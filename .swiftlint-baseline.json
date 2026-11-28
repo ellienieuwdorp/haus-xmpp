@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3613
+    3611
    ]
   ],
   "function_body_length": [
@@ -351,7 +351,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3145
+    3143
    ]
   ]
  },
@@ -483,10 +483,6 @@
    ],
    [
     "reactions: message.isRetracted ? [] : emoji.map { TimelineReaction(emoji: $0, count: counts[$0]!, isSelected: selected.contains($0)) },",
-    0
-   ],
-   [
-    "thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources), messageID: $0.messageID) },",
     0
    ]
   ]
@@ -5205,10 +5201,6 @@
    ],
    [
     "guard MessageContent.validAddress(sender), MessageContent.validAddress(recipient), let contents = try? content.xml() else { throw OMEMOError.invalidContent }",
-    0
-   ],
-   [
-    "let quote = reply.map { \"> \\($0.senderID)\\n\" + $0.body.replacingOccurrences(of: \"\\r\\n\", with: \"\\n\").replacingOccurrences(of: \"\\r\", with: \"\\n\").split(separator: \"\\n\", omittingEmptySubsequences: false).map { \"> \\($0)\\n\" }.joined() + \"\\n\" } ?? \"\"",
     0
    ],
    [

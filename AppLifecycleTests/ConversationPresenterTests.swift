@@ -123,6 +123,32 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertNil(photo.thumbnail?.localURL, "not loaded, so nothing to show in the slot yet")
     }
 
+    // A reply without a reference carries its quotation in the body: the bubble shows it as a quote of the loaded
+    // message with the same author and words, and as an unlinked quote when none matches.
+    func testABodyQuotationShowsAsAQuote() throws {
+        let quotation = ReplyQuotation.text(author: Self.peer, quoting: "See you\nat ten")
+        source.messages = [
+            message("source", body: "See you\nat ten"),
+            message("linked", from: Self.account, body: quotation + "Ten it is"),
+            message("unlinked", body: ReplyQuotation.text(author: Self.account, quoting: "Never said") + "Sure"),
+            message("stranger", body: ReplyQuotation.text(author: "sam@example.org", quoting: "See you\nat ten") + "Hi"),
+            message("bare", body: quotation),
+            message("kept", from: Self.account, body: "Ten it is",
+                    reply: MessageReply(messageID: "source", senderID: Self.peer, body: "See you\nat ten")),
+        ]
+        let linked = try shown("linked")
+        XCTAssertEqual(linked.body, "Ten it is")
+        XCTAssertEqual(linked.reply, TimelineReply(author: "Alex", body: "See you\nat ten", messageID: "source"))
+        let unlinked = try shown("unlinked")
+        XCTAssertEqual(unlinked.body, "Sure")
+        XCTAssertEqual(unlinked.reply, TimelineReply(author: "you", body: "Never said"))
+        // In a direct chat a third author would show as the peer, so the text stays as written.
+        XCTAssertNil(try shown("stranger").reply)
+        XCTAssertNil(try shown("bare").reply, "a quotation with nothing after it is not a reply")
+        XCTAssertEqual(try shown("bare").body, quotation)
+        XCTAssertEqual(try shown("kept").reply?.messageID, "source")
+    }
+
     // Report also blocks the sender, so a blocked sender or a room message offers none.
     func testOnlyAReceivedDirectMessageCanBeReported() throws {
         let room = "team@rooms.example.org"
