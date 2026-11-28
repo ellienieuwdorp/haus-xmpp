@@ -254,8 +254,7 @@ struct ConversationView: View {
             // Without "+" (a group, or a server with no upload service) there is no panel to warm up.
             attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard)
             // The controller pins the composer to the keyboard itself and insets the messages to match.
-            .ignoresSafeArea(.keyboard)
-            .ignoresSafeArea(.container, edges: [.top, .bottom])
+            .ignoresSafeArea([.container, .keyboard], edges: [.top, .bottom])
             .overlay {
                 if let notice = presenter.emptyNotice {
                     ContentUnavailableView(LocalizedStringKey(notice.title), systemImage: notice.systemImage)
