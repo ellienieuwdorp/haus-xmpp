@@ -320,6 +320,58 @@ final class TimelineCellSemanticsTests: XCTestCase {
         XCTAssertEqual(after.height, first.height, accuracy: 0.5)
         XCTAssertGreaterThan(after.minY, try bubble("arrived").maxY)
     }
+
+    // Only a quote with a message to show takes the tap, over at least 44 pt, and VoiceOver offers it as an action. The
+    // jump lands on the quoted message with it in view and lit.
+    func testATapOnAQuoteShowsTheQuotedMessage() async throws {
+        let history = QuoteHistory()
+        let started = expectation(description: "filters close first")
+        controller.setChat(history.messagesLoadedFor ?? "", history: history, onShowQuote: { started.fulfill() })
+        var shown = (0..<40).map { TimelineMessage(id: "m\($0)", body: "Message \($0)", isOutgoing: false, isStarred: false, sentAt: sentAt) }
+        shown.append(TimelineMessage(id: "plain", body: "Quoted from text", isOutgoing: true, isStarred: false, sentAt: sentAt,
+                                     reply: TimelineReply(author: "Alex", body: "Something")))
+        shown.append(TimelineMessage(id: "reply", body: "Yes, that one", isOutgoing: true, isStarred: false, sentAt: sentAt,
+                                     reply: TimelineReply(author: "Alex", body: "Message 0", messageID: "wire-m0")))
+        show(shown)
+
+        XCTAssertFalse(actions(try speaker("plain")).contains(MessageActionMenu.showQuoteTitle), "no message to show")
+        XCTAssertTrue(actions(try speaker("reply")).contains(MessageActionMenu.showQuoteTitle))
+        let replyCell = try cell(at: XCTUnwrap(dataSource?.indexPath(for: "reply")))
+        let bubble = try XCTUnwrap(try speaker("reply").superview)
+        let quote = try XCTUnwrap(descendants(of: bubble).first { $0.layer.cornerRadius == 12 && !$0.isHidden })
+        let taps = bubble.gestureRecognizers?.filter { type(of: $0) == UITapGestureRecognizer.self && $0.delegate === replyCell } ?? []
+        let tap = try XCTUnwrap(taps.last as? UITapGestureRecognizer)
+        object_setClass(tap, PinnedTap.self)
+        PinnedTouch.at = (CGPoint(x: quote.frame.midX, y: quote.frame.maxY + 30), bubble)
+        XCTAssertFalse(replyCell.gestureRecognizerShouldBegin(tap), "the text below is not the quote's")
+        PinnedTouch.at = (CGPoint(x: quote.frame.midX, y: quote.frame.midY - 21), bubble)
+        XCTAssertTrue(replyCell.gestureRecognizerShouldBegin(tap), "44 pt around the quote's middle")
+        let landed = expectation(description: "the quoted message is in view and lit")
+        landed.assertForOverFulfill = false
+        let watch = collectionView.observe(\.contentOffset) { view, _ in
+            MainActor.assumeIsolated {
+                let source = view.dataSource as? UICollectionViewDiffableDataSource<Int, String>
+                guard let path = source?.indexPath(for: "m0"), let original = view.cellForItem(at: path),
+                      original.contentView.subviews.contains(where: { $0 is TimelineHighlightView && $0.alpha == 1 }),
+                      view.bounds.contains(original.frame) else { return }
+                landed.fulfill()
+            }
+        }
+        tap.state = .ended
+        PinnedTouch.at = nil
+        await fulfillment(of: [started, landed], timeout: 5)
+        watch.invalidate()
+    }
+}
+
+@MainActor private final class QuoteHistory: TimelineHistory {
+    let accountID = "me@example.org"
+    let messagesLoadedFor: String? = "alex@example.org"
+    let oldestLoadedMessageID: String? = "m0"
+    func hasLoaded(_ messageID: String) -> Bool { messageID.hasPrefix("m") }
+    func loadOlderMessages(all: Bool) -> Bool { false }
+    func isBackfilling(chat: String) -> Bool { false }
+    func quotedMessageID(_ reference: String, in chatID: String) -> String? { reference == "wire-m0" ? "m0" : nil }
 }
 
 @MainActor private enum PinnedTouch {

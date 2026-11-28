@@ -519,7 +519,7 @@
   "file_length": [
    [
     "",
-    1760
+    1680
    ]
   ],
   "force_unwrapping": [
@@ -535,7 +535,7 @@
   "function_body_length": [
    [
     "func configure(row: TimelineRow, toggleStar: @escaping () -> Void, retry: @escaping () -> Void, reply: @escaping () -> Void, reaction: @escaping (String) -> Void,",
-    117
+    91
    ],
    [
     "func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = \"\", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },",
@@ -543,11 +543,11 @@
    ],
    [
     "override func loadView() {",
-    86
+    81
    ],
    [
     "override init(frame: CGRect) {",
-    234
+    186
    ]
   ],
   "function_parameter_count": [
@@ -570,19 +570,11 @@
     0
    ],
    [
-    "private var authorHeight: NSLayoutConstraint!",
-    0
-   ],
-   [
     "private var authorTop: NSLayoutConstraint!",
     0
    ],
    [
     "private var bubbleBottom: NSLayoutConstraint!",
-    0
-   ],
-   [
-    "private var bubbleTop: NSLayoutConstraint!",
     0
    ],
    [
@@ -716,10 +708,6 @@
     0
    ],
    [
-    "func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { item ?? Item(url: URL(fileURLWithPath: \"/\"), title: nil) }",
-    0
-   ],
-   [
     "func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = \"\", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },",
     0
    ],
@@ -759,11 +747,11 @@
   "type_body_length": [
    [
     "final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {",
-    574
+    553
    ],
    [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    857
+    785
    ]
   ]
  },
@@ -3308,12 +3296,6 @@
    [
     "setFocused(TimelineMessageFocus.step(from: nil, forward: false, ids: rows.map(\\.message.id), placed: table.placedRows(), frameHeight: table.frameHeight))",
     0
-   ]
-  ],
-  "type_body_length": [
-   [
-    "@MainActor @Observable final class MacTimelineController {",
-    353
    ]
   ]
  },
