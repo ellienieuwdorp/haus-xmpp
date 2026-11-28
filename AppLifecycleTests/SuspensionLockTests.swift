@@ -8,7 +8,7 @@ import MessagingCore
 
 // iOS kills an app suspended holding a file lock (0xdead10cc); an idle WAL connection locks the database and its -shm.
 // Each test moves a scene away from the front, waits for the last background time to end, and finds no descriptor on
-// the store's SQLite files and no transport lock. The host app's model shares the store, so it must park too.
+// the store's SQLite files or its transport lock file. The host app's model shares the store, so it must park too.
 @MainActor final class SuspensionLockTests: XCTestCase {
     private let parkingClock = StorageParking.shared.clock
     private let parkStores = StorageParking.shared.parkStores
@@ -37,6 +37,8 @@ import MessagingCore
     private func assertNothingLocked(_ scene: AppScene, _ moment: String, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertEqual(StorageLockProbe.sqliteDescriptors(scene.database), [], "\(moment): descriptors left on the store", file: file, line: line)
         XCTAssertFalse(MessageStore.processHasOpenConnection, "\(moment): a SQLite connection is still open", file: file, line: line)
+        XCTAssertEqual(StorageLockProbe.transportLockDescriptors(scene.database), 0, "\(moment): the transport lock file is open",
+                       file: file, line: line)
         XCTAssertTrue(StorageLockProbe.transportLockIsFree(scene.database), "\(moment): the transport lock is held", file: file, line: line)
     }
 
@@ -77,6 +79,7 @@ import MessagingCore
         let scene = try await start(), model = scene.model, database = scene.database
         await model.prepare()
         let other = try MessageStore(url: database)
+        XCTAssertGreaterThan(StorageLockProbe.transportLockDescriptors(database), 0, "an open store's lock file is visible to the probe")
         await scene.leave()
         assertNothingLocked(scene, "parked, a store the app does not hold included")
 
