@@ -118,7 +118,7 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(text.body, "Message unsent")
         XCTAssertNil(text.thumbnail)
         let photo = try XCTUnwrap(try shown("photo").reply)
-        XCTAssertEqual(photo.author, "you")
+        XCTAssertEqual(photo.author, "You")
         XCTAssertEqual(photo.thumbnail?.mediaType, "image/jpeg")
         XCTAssertNil(photo.thumbnail?.localURL, "not loaded, so nothing to show in the slot yet")
     }
@@ -141,7 +141,7 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(linked.reply, TimelineReply(author: "Alex", body: "See you\nat ten", messageID: "source"))
         let unlinked = try shown("unlinked")
         XCTAssertEqual(unlinked.body, "Sure")
-        XCTAssertEqual(unlinked.reply, TimelineReply(author: "you", body: "Never said"))
+        XCTAssertEqual(unlinked.reply, TimelineReply(author: "You", body: "Never said"))
         // In a direct chat a third author would show as the peer, so the text stays as written.
         XCTAssertNil(try shown("stranger").reply)
         XCTAssertNil(try shown("bare").reply, "a quotation with nothing after it is not a reply")
@@ -164,8 +164,8 @@ final class ConversationPresenterTests: XCTestCase {
         ]
         let copied = try shown("copied")
         XCTAssertEqual(copied.body, "Will listen")
-        XCTAssertEqual(copied.reply, TimelineReply(author: "you", body: "Watch this\nhttps://video.example/v", messageID: "link"))
-        XCTAssertEqual(try shown("nested").reply, TimelineReply(author: "you", body: "Forgot the thing", messageID: "old"))
+        XCTAssertEqual(copied.reply, TimelineReply(author: "You", body: "Watch this\nhttps://video.example/v", messageID: "link"))
+        XCTAssertEqual(try shown("nested").reply, TimelineReply(author: "You", body: "Forgot the thing", messageID: "old"))
         XCTAssertEqual(try shown("toSent").reply?.messageID, "sent")
         XCTAssertEqual(try shown("selection").reply, TimelineReply(author: "", body: "this"), "no loaded message has those words")
         XCTAssertNil(try shown("face").reply)

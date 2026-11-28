@@ -75,7 +75,7 @@ final class ReplyUITests: XCTestCase {
             composer.typeText(answer)
             app.buttons["sendMessage"].tap()
             XCTAssertTrue(reply.waitForExistence(timeout: 5))
-            XCTAssertTrue(reply.label.contains("Replying to you: See you there!"), reply.label)
+            XCTAssertTrue(reply.label.contains("Replying to You: See you there!"), reply.label)
             XCTAssertFalse(cancelReply.exists)
             capture(app, "Sent reply bubble")
         }

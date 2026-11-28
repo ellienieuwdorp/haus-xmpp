@@ -64,6 +64,11 @@ struct ConversationPresenter {
         sender == source.accountID ? "you" : (isGroup ? sender : title)
     }
 
+    // A quote's author line stands alone, so it is capitalized; a quote without an author has none.
+    private func quoteAuthor(_ sender: String) -> String {
+        sender.isEmpty ? "" : (sender == source.accountID ? "You" : authorName(sender))
+    }
+
     var newestEditable: ChatMessage? {
         source.messages.last { $0.chatID == chatID && !$0.body.isEmpty && source.canRevise($0) }
     }
@@ -200,7 +205,7 @@ struct ConversationPresenter {
                                                                                        download: source.attachmentDownloads[message.id] ?? .loading) },
                                sentAt: message.sentAt, status: status(message),
                                failure: message.transportState == .failed ? message.rejection.map { RejectionCopy.reason($0, isGroup: isGroup) } : nil,
-                               reply: reply.map { TimelineReply(author: $0.senderID.isEmpty ? "" : authorName($0.senderID),
+                               reply: reply.map { TimelineReply(author: quoteAuthor($0.senderID),
                                                                 body: quotedUnsent ? "Message unsent" : $0.body,
                                                                 thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources),
                                                                 messageID: $0.messageID.isEmpty ? nil : $0.messageID) },
