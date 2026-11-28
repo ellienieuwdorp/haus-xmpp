@@ -125,7 +125,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
         if isEdited { descriptions.append("edited") }
         if !showsPlaceholder, let attachment { descriptions.append("\(attachment.kindLabel) \(attachment.name)" + (attachment.localURL == nil ? ", " + attachment.downloadAccessibility : "")) }
         if !showsPlaceholder, let linkPreview { descriptions.append(linkPreview.accessibilityDescription) }
-        if let quote = reply { descriptions.append("Replying to \(quote.author): \(quote.body)") }
+        if let quote = reply { descriptions.append(quote.author.isEmpty ? "Quoting: \(quote.body)" : "Replying to \(quote.author): \(quote.body)") }
         if isStarred { descriptions.append("starred") }
         if let date = sentAt { descriptions.append(date.formatted(date: .abbreviated, time: .shortened)) }
         if isOutgoing, let state = status {

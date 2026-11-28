@@ -149,6 +149,29 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(try shown("kept").reply?.messageID, "source")
     }
 
+    // A plain quote names no author, so it takes the author of the message whose words it copied, if one is loaded.
+    func testAConversationsQuoteShowsAsAQuoteOfTheMessageItCopied() throws {
+        let ours = ReplyQuotation.text(author: Self.peer, quoting: "Saturday?") + "Forgot the thing"
+        source.messages = [
+            message("link", from: Self.account, body: "Watch this\nhttps://video.example/v"),
+            message("old", from: Self.account, body: ours),
+            message("sent", from: Self.account, body: "Sure", reply: MessageReply(messageID: "x", senderID: Self.peer, body: "Lunch?")),
+            message("copied", body: "> Watch this\n> https://video.example/v\nWill listen"),
+            message("nested", body: ">> \(Self.peer)\n>> Saturday?\n> \n> Forgot the thing\nMe too"),
+            message("toSent", body: ">> \(Self.peer)\n>> Lunch?\n>\n> Sure\nGreat"),
+            message("selection", body: "> this\nYes"),
+            message("face", body: ">_< oops\nfine"),
+        ]
+        let copied = try shown("copied")
+        XCTAssertEqual(copied.body, "Will listen")
+        XCTAssertEqual(copied.reply, TimelineReply(author: "you", body: "Watch this\nhttps://video.example/v", messageID: "link"))
+        XCTAssertEqual(try shown("nested").reply, TimelineReply(author: "you", body: "Forgot the thing", messageID: "old"))
+        XCTAssertEqual(try shown("toSent").reply?.messageID, "sent")
+        XCTAssertEqual(try shown("selection").reply, TimelineReply(author: "", body: "this"), "no loaded message has those words")
+        XCTAssertNil(try shown("face").reply)
+        XCTAssertEqual(ConversationPresenter.shownBody(of: message("p", body: "> Hi\nHello"), accountID: Self.account, isGroup: false), "Hello")
+    }
+
     // Report also blocks the sender, so a blocked sender or a room message offers none.
     func testOnlyAReceivedDirectMessageCanBeReported() throws {
         let room = "team@rooms.example.org"

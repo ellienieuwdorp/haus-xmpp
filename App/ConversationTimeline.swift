@@ -1662,7 +1662,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         // The cell reserves the part of the pill below the bubble, plus 2pt, so it never meets the next message.
         bubbleBottom.constant = message.reactions.isEmpty ? 0 : -(Self.pillHeight - Self.pillHang + 2)
         quote.isHidden = message.reply == nil
-        quoteAuthor.text = message.reply?.author
+        quoteAuthor.showText(message.reply?.author)
         quoteBody.text = message.reply?.body
         configureQuoteThumbnail(message.reply?.thumbnail)
         NSLayoutConstraint.deactivate([plainTextTop, replyTextTop, plainAttachmentTop, replyAttachmentTop])
