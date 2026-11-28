@@ -64,6 +64,11 @@ struct ConversationPresenter {
         sender == source.accountID ? "you" : (isGroup ? sender : title)
     }
 
+    // A quote's author line stands alone, so it is capitalized; a quote without an author has none.
+    private func quoteAuthor(_ sender: String) -> String {
+        sender.isEmpty ? "" : (sender == source.accountID ? "You" : authorName(sender))
+    }
+
     var newestEditable: ChatMessage? {
         source.messages.last { $0.chatID == chatID && !$0.body.isEmpty && source.canRevise($0) }
     }
@@ -86,8 +91,7 @@ struct ConversationPresenter {
     var timelineMessages: [TimelineMessage] {
         let messages = messages
         let retracted = Set(source.messages.lazy.filter(\.isRetracted).map(\.id))
-        var quotations: [String: (reply: MessageReply, body: String)] = [:]
-        for message in messages { if let shown = quotation(in: message) { quotations[message.id] = shown } }
+        let quotations = quotations(in: messages)
         let quoted = Set(messages.lazy.compactMap { $0.reply?.messageID }).union(quotations.values.map(\.reply.messageID))
         var sources: [String: ChatMessage] = [:]
         if !quoted.isEmpty {
@@ -104,8 +108,49 @@ struct ConversationPresenter {
         return parts
     }
 
+    // A plain quote (Conversations' style) when the body does not open with our quotation at all.
+    static func plainQuotation(in message: ChatMessage) -> (quote: String, rest: String)? {
+        guard message.reply == nil, message.attachment == nil, ReplyQuotation.split(message.body) == nil else { return nil }
+        return ReplyQuotation.splitPlain(message.body)
+    }
+
     static func shownBody(of message: ChatMessage, accountID: String, isGroup: Bool) -> String {
-        quotation(in: message, accountID: accountID, chatID: message.chatID, isGroup: isGroup)?.rest ?? message.body
+        quotation(in: message, accountID: accountID, chatID: message.chatID, isGroup: isGroup)?.rest ?? plainQuotation(in: message)?.rest ?? message.body
+    }
+
+    private func quotations(in messages: [ChatMessage]) -> [String: (reply: MessageReply, body: String)] {
+        var found: [String: (reply: MessageReply, body: String)] = [:]
+        var plain: [String: (quote: String, rest: String)] = [:]
+        for message in messages {
+            if let shown = quotation(in: message) {
+                found[message.id] = shown
+            } else if let parts = Self.plainQuotation(in: message) {
+                plain[message.id] = parts
+            }
+        }
+        guard !plain.isEmpty else { return found }
+        // A plain quote names no author: it links to the newest earlier loaded message with the same words, as the
+        // quoting client copied them, and has no author when none is loaded.
+        var whole: [String: ChatMessage] = [:], replies: [String: ChatMessage] = [:]
+        for loaded in source.messages where loaded.chatID == chatID {
+            if let parts = plain[loaded.id] {
+                let shown = ReplyQuotation.reply(in: parts.quote)
+                let target = whole[Self.quoteKey(parts.quote)] ?? replies[Self.quoteKey(shown)]
+                found[loaded.id] = (MessageReply(messageID: target?.id ?? "", senderID: target?.senderID ?? "", body: shown,
+                                                 mediaType: target?.attachment?.mediaType), parts.rest)
+            }
+            guard !loaded.body.isEmpty, loaded.unreadableReason == nil else { continue }
+            whole[Self.quoteKey(loaded.body)] = loaded
+            replies[Self.quoteKey(ReplyQuotation.reply(in: loaded.body))] = loaded
+        }
+        return found
+    }
+
+    // Conversations quotes a body with each line trimmed and lines already quoted twice left out.
+    private static func quoteKey(_ text: String) -> String {
+        text.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { line in line.first != ">" || line.dropFirst().drop { $0 == " " }.first != ">" }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.joined(separator: "\n").trimmingCharacters(in: .newlines)
     }
 
     // Quotes the newest earlier loaded message with the same author and words, or no message when none is loaded.
@@ -160,7 +205,8 @@ struct ConversationPresenter {
                                                                                        download: source.attachmentDownloads[message.id] ?? .loading) },
                                sentAt: message.sentAt, status: status(message),
                                failure: message.transportState == .failed ? message.rejection.map { RejectionCopy.reason($0, isGroup: isGroup) } : nil,
-                               reply: reply.map { TimelineReply(author: authorName($0.senderID), body: quotedUnsent ? "Message unsent" : $0.body,
+                               reply: reply.map { TimelineReply(author: quoteAuthor($0.senderID),
+                                                                body: quotedUnsent ? "Message unsent" : $0.body,
                                                                 thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources),
                                                                 messageID: $0.messageID.isEmpty ? nil : $0.messageID) },
                                securityNotice: !source.isDemo && message.encryptionProfile == nil ? "Not encrypted" : nil,

@@ -26,4 +26,26 @@ public enum ReplyQuotation {
         guard !quoted.isEmpty, lines.popFirst() == "" else { return nil }
         return (author, quoted.joined(separator: "\n"), lines.joined(separator: "\n"))
     }
+
+    /// A plain quote with no author, as Conversations writes one: leading lines that each open with `>` followed by a
+    /// space, another `>` or nothing (so `>_<` is text), then the rest after any blank lines. `quote` loses one level.
+    public static func splitPlain(_ text: String) -> (quote: String, rest: String)? {
+        var lines = text.split(separator: "\n", omittingEmptySubsequences: false)[...]
+        var quoted: [Substring] = []
+        while let line = lines.first, line.first == ">" {
+            let inner = line.dropFirst()
+            guard inner.isEmpty || inner.first == ">" || inner.first == " " else { break }
+            quoted.append(inner.first == " " ? inner.dropFirst() : inner)
+            lines.removeFirst()
+        }
+        while lines.first?.allSatisfy(\.isWhitespace) == true { lines.removeFirst() }
+        guard !quoted.isEmpty, !lines.isEmpty else { return nil }
+        return (quoted.joined(separator: "\n"), lines.joined(separator: "\n"))
+    }
+
+    /// `text` after the quotation it opens with, ours or a plain one; all of it when it opens with none or is only one.
+    public static func reply(in text: String) -> String {
+        if let rest = split(text)?.rest, !rest.isEmpty { return rest }
+        return splitPlain(text)?.rest ?? text
+    }
 }

@@ -167,12 +167,12 @@ final class TimelineCellSemanticsTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
         show([TimelineMessage(id: "photo", body: "", isOutgoing: true, isStarred: false,
                               attachment: TimelineAttachment(name: "IMG_0001.jpg", mediaType: "image/jpeg", size: 120_000, width: 1200, height: 900, localURL: file),
-                              sentAt: sentAt, status: .serverAccepted, reply: TimelineReply(author: "you", body: "Love this view"))])
+                              sentAt: sentAt, status: .serverAccepted, reply: TimelineReply(author: "You", body: "Love this view"))])
         let photo = try speaker("photo")
         XCTAssertFalse(photo is UITextView, "the file, not the hidden text view, speaks")
         let label = try XCTUnwrap(photo.accessibilityLabel)
         XCTAssertTrue(label.hasPrefix("You, Photo IMG_0001.jpg"), label)
-        XCTAssertTrue(label.contains("Replying to you: Love this view"), label)
+        XCTAssertTrue(label.contains("Replying to You: Love this view"), label)
         XCTAssertTrue(photo.accessibilityTraits.contains(.image))
         XCTAssertEqual(actions(photo).prefix(1), ["Reply"])
         XCTAssertTrue(actions(photo).contains("Open photo"))

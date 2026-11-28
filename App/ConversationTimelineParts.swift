@@ -180,6 +180,14 @@ struct TimelineQuoteJump {
     var highlightEnd: Task<Void, Never>?
 }
 
+extension UILabel {
+    // A quote without an author drops the line; inside a stack view a hidden label takes no space.
+    func showText(_ text: String?) {
+        self.text = text
+        isHidden = text?.isEmpty ?? true
+    }
+}
+
 extension UIColor {
     static var incomingBubble: UIColor {
         UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.149, green: 0.149, blue: 0.165, alpha: 1) : .secondarySystemBackground }

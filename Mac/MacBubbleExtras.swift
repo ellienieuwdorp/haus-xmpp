@@ -25,7 +25,7 @@ struct MacBubbleExtrasContent: View {
             if let reply = message.reply {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(reply.author).font(.caption.weight(.semibold))
+                        if !reply.author.isEmpty { Text(reply.author).font(.caption.weight(.semibold)) }
                         Text(reply.body).font(.caption).lineLimit(2)
                     }
                     .foregroundStyle(textColor.opacity(0.85))

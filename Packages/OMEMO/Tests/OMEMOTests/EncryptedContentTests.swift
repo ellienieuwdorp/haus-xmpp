@@ -99,6 +99,20 @@ final class EncryptedContentTests: XCTestCase {
         XCTAssertEqual(ReplyQuotation.split("> bob@localhost\n> \n\n")?.quote, "")
     }
 
+    // Conversations quotes with `> ` per line and doubles a `>` already there, then the answer on the next line.
+    func testAPlainQuoteSplitsOffOneLevel() throws {
+        let nested = try XCTUnwrap(ReplyQuotation.splitPlain(">> bob@localhost\n>> See you\n> \n> Ten it is\nMe too"))
+        XCTAssertEqual(nested.quote, "> bob@localhost\n> See you\n\nTen it is")
+        XCTAssertEqual(nested.rest, "Me too")
+        XCTAssertEqual(ReplyQuotation.reply(in: nested.quote), "Ten it is")
+        XCTAssertEqual(ReplyQuotation.splitPlain(">\n> Line\n\nAnswer\n> kept")?.rest, "Answer\n> kept")
+        for text in [">_< sorry\nfine", ">5 items\nok", "> only a quote\n\n", "Answer\n> quote"] {
+            XCTAssertNil(ReplyQuotation.splitPlain(text), text)
+            XCTAssertEqual(ReplyQuotation.reply(in: text), text)
+        }
+        XCTAssertEqual(ReplyQuotation.reply(in: ReplyQuotation.text(author: "bob@localhost", quoting: "Hi") + "Answer"), "Answer")
+    }
+
     func testMalformedReplyFallbackDoesNotDiscardMessageText() throws {
         let body = "<body xmlns='jabber:client'>Quote and answer</body>"
         let reference = "<reply xmlns='urn:xmpp:reply:0' id='target' to='bob@localhost'/>"
