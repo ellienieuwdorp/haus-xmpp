@@ -2467,12 +2467,7 @@ final class AppModel {
     // Stored so a restart or a queued retry sends the same words.
     private func replySnapshot(of source: ChatMessage, in chatID: String) -> MessageReply {
         MessageReply(messageID: source.id, senderID: source.senderID, body: source.quoteText,
-                     wireID: Self.replyWireID(of: source, isGroup: isGroup(chatID)), mediaType: source.attachment?.mediaType)
-    }
-
-    // Only our own sent direct message has an ID we know the peer holds.
-    nonisolated static func replyWireID(of source: ChatMessage, isGroup: Bool) -> String? {
-        !isGroup && source.isOutgoing && source.transportState != nil ? source.id : nil
+                     wireID: ComposerPlan.replyWireID(of: source, isGroup: isGroup(chatID)), mediaType: source.attachment?.mediaType)
     }
 
     // A file's body must stay exactly its link, so the reply can only be the XEP-0461 reference without a quote: that
@@ -2486,7 +2481,7 @@ final class AppModel {
                                                isDemo: Bool, chatProfile: XMPPOMEMOProfile?) -> Bool {
         guard source.accountID == accountID, source.chatID == chatID, !isGroup, source.isOutgoing else { return false }
         if isDemo { return true }
-        return replyWireID(of: source, isGroup: isGroup) != nil && chatProfile == .modern
+        return ComposerPlan.replyWireID(of: source, isGroup: isGroup) != nil && chatProfile == .modern
     }
 
     nonisolated static func sendFailure(_ problem: XMPPClient.MessageProblem) -> String {
@@ -3700,7 +3695,8 @@ final class AppModel {
         var summaries = storedChats.map { ChatSummary(id: $0.id, title: $0.title,
             preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
                 last.isRetracted ? "Message unsent"
-                    : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "") : last.body) } ?? ""),
+                    : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
+                        : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,

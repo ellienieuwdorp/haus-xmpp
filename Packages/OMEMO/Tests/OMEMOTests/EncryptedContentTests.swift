@@ -78,6 +78,27 @@ final class EncryptedContentTests: XCTestCase {
         XCTAssertEqual(result.reply?.body, "👩🏽‍💻 source\nline & <two>")
     }
 
+    // With no reference to carry, the quotation goes out as body text, which `ReplyQuotation.split` takes apart again.
+    func testAReplyWithoutAReferenceSplitsBackIntoItsQuotation() throws {
+        let reply = MessageReply(messageID: "local-id", senderID: "bob@localhost", body: "First\r\n\n> nested", wireID: nil)
+        let data = try EncryptedContent.encode(body: "My answer\n\nsecond paragraph", reply: reply, sender: sender, recipient: recipient, modern: true)
+        let result = try EncryptedContent.decode(data, sender: sender, recipient: recipient, modern: true)
+        XCTAssertNil(result.reply)
+        let parts = try XCTUnwrap(ReplyQuotation.split(result.body))
+        XCTAssertEqual(parts.author, "bob@localhost")
+        XCTAssertEqual(parts.quote, "First\n\n> nested")
+        XCTAssertEqual(parts.rest, "My answer\n\nsecond paragraph")
+    }
+
+    func testOnlyTheExactQuotationSplits() {
+        for text in ["> bob@localhost\nno quoted lines\n\nAnswer", "> bob@localhost\n> quote\nAnswer", "> not an address\n> quote\n\nAnswer",
+                     ">bob@localhost\n> quote\n\nAnswer", "> bob@localhost\n\nAnswer", "Answer"] {
+            XCTAssertNil(ReplyQuotation.split(text), text)
+        }
+        XCTAssertEqual(ReplyQuotation.split("> bob@localhost\n> \n\n")?.rest, "")
+        XCTAssertEqual(ReplyQuotation.split("> bob@localhost\n> \n\n")?.quote, "")
+    }
+
     func testMalformedReplyFallbackDoesNotDiscardMessageText() throws {
         let body = "<body xmlns='jabber:client'>Quote and answer</body>"
         let reference = "<reply xmlns='urn:xmpp:reply:0' id='target' to='bob@localhost'/>"

@@ -86,12 +86,35 @@ struct ConversationPresenter {
     var timelineMessages: [TimelineMessage] {
         let messages = messages
         let retracted = Set(source.messages.lazy.filter(\.isRetracted).map(\.id))
-        let quoted = Set(messages.lazy.compactMap { $0.reply?.messageID })
+        var quotations: [String: (reply: MessageReply, body: String)] = [:]
+        for message in messages { if let shown = quotation(in: message) { quotations[message.id] = shown } }
+        let quoted = Set(messages.lazy.compactMap { $0.reply?.messageID }).union(quotations.values.map(\.reply.messageID))
         var sources: [String: ChatMessage] = [:]
         if !quoted.isEmpty {
             for loaded in source.messages where quoted.contains(loaded.id) { sources[loaded.id] = loaded }
         }
-        return messages.map { timelineMessage($0, retracted: retracted, sources: sources) }
+        return messages.map { timelineMessage($0, quotation: quotations[$0.id], retracted: retracted, sources: sources) }
+    }
+
+    // The quotation a reply without an XEP-0461 reference opens its body with, and the text after it. In a direct chat
+    // only the two people in it can be quoted, since any other author would show as the chat's title.
+    static func quotation(in message: ChatMessage, accountID: String, chatID: String, isGroup: Bool) -> (author: String, quote: String, rest: String)? {
+        guard message.reply == nil, message.attachment == nil, let parts = ReplyQuotation.split(message.body), !parts.rest.isEmpty,
+              isGroup || parts.author == accountID || parts.author == chatID else { return nil }
+        return parts
+    }
+
+    static func shownBody(of message: ChatMessage, accountID: String, isGroup: Bool) -> String {
+        quotation(in: message, accountID: accountID, chatID: message.chatID, isGroup: isGroup)?.rest ?? message.body
+    }
+
+    // Quotes the newest earlier loaded message with the same author and words, or no message when none is loaded.
+    private func quotation(in message: ChatMessage) -> (reply: MessageReply, body: String)? {
+        guard let parts = Self.quotation(in: message, accountID: source.accountID, chatID: chatID, isGroup: isGroup) else { return nil }
+        let target = source.messages.last {
+            $0.id != message.id && $0.chatID == chatID && $0.senderID == parts.author && $0.sentAt <= message.sentAt && $0.quoteText == parts.quote
+        }
+        return (MessageReply(messageID: target?.id ?? "", senderID: parts.author, body: parts.quote, mediaType: target?.attachment?.mediaType), parts.rest)
     }
 
     // The still's slot comes from the reply snapshot's media type, so the bubble does not widen when the file
@@ -105,7 +128,8 @@ struct ConversationPresenter {
                                   localURL: source?.attachment == nil ? nil : self.source.attachmentFiles[reply.messageID])
     }
 
-    private func timelineMessage(_ message: ChatMessage, retracted: Set<String>, sources: [String: ChatMessage]) -> TimelineMessage {
+    private func timelineMessage(_ message: ChatMessage, quotation: (reply: MessageReply, body: String)?, retracted: Set<String>,
+                                 sources: [String: ChatMessage]) -> TimelineMessage {
         var counts: [String: Int] = [:]
         var selected: Set<String> = []
         for update in source.messageReactions[message.id] ?? [] {
@@ -119,8 +143,9 @@ struct ConversationPresenter {
             let right = TimelineReaction.choices.firstIndex(of: $1) ?? Int.max
             return left == right ? $0 < $1 : left < right
         }
+        let reply = message.reply ?? quotation?.reply
         // A quote keeps its snapshot text unless the quoted message has since been unsent.
-        let quotedUnsent = message.reply.map { retracted.contains($0.messageID) } ?? false
+        let quotedUnsent = reply.map { retracted.contains($0.messageID) } ?? false
         if let unreadable = message.unreadableReason {
             // An own send from another device keeps its server-held check (receipts cannot project onto it); an
             // incoming one shows no status.
@@ -129,14 +154,15 @@ struct ConversationPresenter {
                                    unreadable: unreadable)
         }
         let canRevise = source.canRevise(message)
-        var shown = TimelineMessage(id: message.id, body: message.body, isOutgoing: message.isOutgoing, isStarred: message.isStarred,
+        var shown = TimelineMessage(id: message.id, body: quotation?.body ?? message.body, isOutgoing: message.isOutgoing, isStarred: message.isStarred,
                                attachment: message.attachment.map { TimelineAttachment(name: $0.name, mediaType: $0.mediaType, size: $0.size, width: $0.width, height: $0.height,
                                                                                        localURL: source.attachmentFiles[message.id],
                                                                                        download: source.attachmentDownloads[message.id] ?? .loading) },
                                sentAt: message.sentAt, status: status(message),
                                failure: message.transportState == .failed ? message.rejection.map { RejectionCopy.reason($0, isGroup: isGroup) } : nil,
-                               reply: message.reply.map { TimelineReply(author: authorName($0.senderID), body: quotedUnsent ? "Message unsent" : $0.body,
-                                                                        thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources), messageID: $0.messageID) },
+                               reply: reply.map { TimelineReply(author: authorName($0.senderID), body: quotedUnsent ? "Message unsent" : $0.body,
+                                                                thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources),
+                                                                messageID: $0.messageID.isEmpty ? nil : $0.messageID) },
                                securityNotice: !source.isDemo && message.encryptionProfile == nil ? "Not encrypted" : nil,
                                reactions: message.isRetracted ? [] : emoji.map { TimelineReaction(emoji: $0, count: counts[$0]!, isSelected: selected.contains($0)) },
                                canReact: !message.isRetracted && source.canReact(to: message),
