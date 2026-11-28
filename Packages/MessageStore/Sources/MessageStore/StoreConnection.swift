@@ -47,13 +47,15 @@ extension MessageStore {
         return live
     }
 
-    /// Closes SQLite so the process holds no lock on the database or its sidecars while it may be suspended; the next
-    /// call reopens it (refused with `suspended` while `reopeningAllowed` is off). The transport lock file stays open and
-    /// unlocked, so a later lease locks the same inode. Refused with `parkingRefused` while this store holds the lease
-    /// or SQLite is inside a transaction. A closed or parked store is left as it is.
+    /// Closes SQLite and the transport lock file, so while it may be suspended the process has no descriptor on the
+    /// database, its sidecars or a lock another process may hold; the next call reopens SQLite (refused with `suspended`
+    /// while `reopeningAllowed` is off) and the next lease the lock file, refusing a different file with `replaced`.
+    /// Refused with `parkingRefused` while this store holds the lease or SQLite is inside a transaction. A closed or
+    /// parked store is left as it is.
     public func park() throws {
         guard case .open(let live) = state else { return }
         guard !transportOwnership.isHeld, !live.inTransaction else { throw MessageStoreError.parkingRefused }
+        transportOwnership.closeDescriptor()
         try live.close()
         state = .parked
     }
@@ -97,6 +99,7 @@ extension MessageStore {
     /// Acquires a nonblocking kernel lock shared by the app and extensions. Process termination
     /// releases it automatically; a suspended owner retains it and contenders must defer transport.
     /// Reading/opening a database never recovers or modifies another owner's active submissions.
+    /// Throws `replaced` when the database or the lock file is no longer the file this store first opened.
     public func acquireTransportOwnership() throws {
         _ = try connection
         try transportOwnership.acquire()
@@ -118,8 +121,10 @@ extension MessageStore {
     /// Stop and join all socket, sender and crypto work first; this must complete before deleting or replacing the
     /// database or its sidecars. Idempotent; later operations throw `closed`. Holding the lease, interrupted submissions
     /// are marked first and the kernel lock goes last, after SQLite closed, whatever failed; the first failure is thrown.
+    /// The transport lock file closes last on every path, so no descriptor on it outlives this call.
     public func close() throws {
         if case .closed = state { return }
+        defer { transportOwnership.closeDescriptor() }
         guard transportOwnership.isHeld else { return try shut() }
         let marked = Result { try markSubmissionsUnconfirmed() }
         let closed = Result { try shut() }
@@ -135,10 +140,11 @@ extension MessageStore {
     }
 
     /// Containing-app migration only. Stop and join all work and close every other connection first. SQLite closes before
-    /// the synchronous directory rename while the same transport-lock inode stays held. The store is unusable afterwards,
-    /// even if the move fails; reopening either location is the caller's decision.
+    /// the synchronous directory rename while the same transport-lock inode stays held; the lock file closes after the
+    /// release. The store is unusable afterwards, even if the move fails; reopening either location is the caller's decision.
     public func closeForMigration(_ move: @Sendable () throws -> Void) throws {
         try requireTransportOwnership()
+        defer { transportOwnership.closeDescriptor() }
         let moved = Result { try shut(); try move() }
         try transportOwnership.release()
         try moved.get()
@@ -169,21 +175,46 @@ extension MessageStore {
     }
 }
 
-// No timer lease: suspension must not let another process send concurrently with a live socket. The sidecar is
-// never removed, so all owners lock the same inode. CLOEXEC prevents inheritance into launched helpers; process death
-// closes the descriptor and releases ownership.
+// No timer lease: suspension must not let another process send concurrently with a live socket. All owners lock one inode:
+// the file is never removed and a reopen refuses any other. flock records no owner, so iOS blames a held lock on every
+// suspended process with the file open: `park` and `close` close it. CLOEXEC keeps it from launched helpers.
 final class TransportOwnership: @unchecked Sendable {
     // Counted before the kernel call so the count never reads lower than the truth.
     static let locked = OSAllocatedUnfairLock(initialState: 0)
-    private let descriptor: Int32
+    private let lockPath: String
+    private let identity: FileIdentity
+    // -1 while closed.
+    private var descriptor: Int32
     private(set) var isHeld = false
     init(url: URL) throws {
-        let lockPath = url.resolvingSymlinksInPath().path + ".transport-lock"
-        descriptor = Darwin.open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+        lockPath = url.resolvingSymlinksInPath().path + ".transport-lock"
+        descriptor = try Self.open(lockPath)
+        guard let identity = FileIdentity(descriptor: descriptor) else {
+            let code = errno
+            Darwin.close(descriptor)
+            throw MessageStoreError.database(code: code, message: "Unable to identify transport lock")
+        }
+        self.identity = identity
+    }
+    private static func open(_ path: String) throws -> Int32 {
+        let descriptor = Darwin.open(path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
         guard descriptor >= 0 else { throw MessageStoreError.database(code: errno, message: "Unable to open transport lock") }
+        return descriptor
+    }
+    // Reopens the lock file closed by `closeDescriptor`, refusing one that is not the file first opened.
+    private func openDescriptor() throws -> Int32 {
+        if descriptor >= 0 { return descriptor }
+        let reopened = try Self.open(lockPath)
+        guard FileIdentity(descriptor: reopened) == identity else {
+            Darwin.close(reopened)
+            throw MessageStoreError.replaced
+        }
+        descriptor = reopened
+        return reopened
     }
     func acquire() throws {
         if isHeld { return }
+        let descriptor = try openDescriptor()
         Self.locked.withLock { $0 += 1 }
         guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
             let code = errno
@@ -202,9 +233,12 @@ final class TransportOwnership: @unchecked Sendable {
         isHeld = false
         Self.locked.withLock { $0 -= 1 }
     }
-    deinit {
-        // Closing the descriptor drops a lock still held.
+    // Closing the descriptor drops a lock still held; the next `acquire` reopens the file.
+    func closeDescriptor() {
+        guard descriptor >= 0 else { return }
         Darwin.close(descriptor)
-        if isHeld { Self.locked.withLock { $0 -= 1 } }
+        descriptor = -1
+        if isHeld { isHeld = false; Self.locked.withLock { $0 -= 1 } }
     }
+    deinit { closeDescriptor() }
 }
