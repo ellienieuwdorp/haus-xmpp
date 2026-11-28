@@ -1,4 +1,5 @@
 import QuickLook
+import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
@@ -290,5 +291,30 @@ final class TypingIndicatorCell: UICollectionViewCell {
         bubble.transform = .identity
         bubble.alpha = 1
         author.alpha = 1
+    }
+}
+
+// Lets UIKit code find what SwiftUI built around a control. The anchor reports itself when it joins a window, never on
+// an update: an `.id` rebuild makes the new anchor and then updates the departing one, which would otherwise report
+// last and leave nothing once it is freed.
+struct FieldAnchor: UIViewRepresentable {
+    let onPlaced: (UIView) -> Void
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        view.onPlaced = onPlaced
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) { view.onPlaced = onPlaced }
+
+    final class AnchorView: UIView {
+        var onPlaced: (UIView) -> Void = { _ in }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { onPlaced(self) }
+        }
     }
 }
