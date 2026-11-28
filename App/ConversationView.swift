@@ -796,20 +796,6 @@ struct AttachmentTray: View {
     }
 }
 
-// Lets UIKit code find what SwiftUI built around a control.
-struct FieldAnchor: UIViewRepresentable {
-    let onPlaced: (UIView) -> Void
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        onPlaced(view)
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) { onPlaced(view) }
-}
-
 // Watches the window and never takes part in the touch, so the button on top of it behaves normally.
 struct TouchDownProbe: UIViewRepresentable {
     let onTouchDown: () -> Void
