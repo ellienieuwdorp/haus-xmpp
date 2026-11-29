@@ -94,13 +94,14 @@ struct MacBubbleExtrasContent: View {
     }
 }
 
-// Unbounded, as `MacExtrasSizer.ideal` proposes, its content is no wider than `limit`; a real width passes through, so
-// the content still fills the bubble.
+// At its ideal width, the nil proposal `.fixedSize()` makes for `MacExtrasSizer.ideal`, its content is no wider than
+// `limit`. Any other proposal passes through, so the content still fills the bubble and stacks probing with an infinite
+// width see it grow.
 private struct IdealWidthLimit: Layout {
     let limit: CGFloat
 
     private func proposal(_ proposal: ProposedViewSize, _ subview: LayoutSubview) -> ProposedViewSize {
-        guard proposal.width.map({ !$0.isFinite }) ?? true else { return proposal }
+        guard proposal.width == nil else { return proposal }
         return ProposedViewSize(width: min(limit, subview.sizeThatFits(.unspecified).width), height: proposal.height)
     }
 

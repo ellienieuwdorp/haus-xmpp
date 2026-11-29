@@ -251,7 +251,11 @@ final class MacTimelineCellTests: XCTestCase {
     func testALongQuoteOrFileNameNeverWidensTheBubble() {
         var reply = message(body: "ok", outgoing: true)
         reply.reply = TimelineReply(author: "Alex", body: String(repeating: "A long quoted message that goes on and on. ", count: 6))
-        XCTAssertLessThanOrEqual(record(reply, width: 1_000).bubbleFrame.width, 230 + 8 + 2 * MacTimelineMetrics.bubblePaddingH)
+        let quoteLimit = 230 + 8 + 2 * MacTimelineMetrics.bubblePaddingH
+        XCTAssertLessThanOrEqual(record(reply, width: 1_000).bubbleFrame.width, quoteLimit)
+        var longer = message(body: String(repeating: "A reply longer than its quote. ", count: 3), outgoing: true)
+        longer.reply = reply.reply
+        XCTAssertGreaterThan(record(longer, width: 1_000).bubbleFrame.width, quoteLimit + 100, "the reply's own text widens it")
         for name in ["a.pdf", String(repeating: "quarterly-report-final-", count: 4) + ".pdf"] {
             var file = message(body: "", outgoing: false)
             file.attachment = TimelineAttachment(name: name, mediaType: "application/pdf", size: 1_000, width: nil, height: nil)
