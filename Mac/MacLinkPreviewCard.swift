@@ -57,7 +57,7 @@ struct MacLinkPreviewCard: View {
                 Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(textColor).lineLimit(2)
             }
             if let summary = preview.summary {
-                Text(summary).font(.footnote).foregroundStyle(textColor.opacity(0.8)).lineLimit(2)
+                Text(summary).font(.footnote).foregroundStyle(textColor.opacity(0.9)).lineLimit(2)
             }
             Text(preview.host).font(.caption).foregroundStyle(metaColor).lineLimit(1).truncationMode(.middle)
         }

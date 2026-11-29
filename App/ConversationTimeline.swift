@@ -1282,7 +1282,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         if showsCard {
             fileIcon.tintColor = textColor
             fileName.textColor = textColor
-            fileDetail.textColor = textColor.withAlphaComponent(0.75)
+            fileDetail.textColor = textColor.withAlphaComponent(0.85)
             fileName.text = attachment.name
             if attachment.localURL != nil {
                 fileDetail.text = attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) : attachment.mediaType
@@ -1300,7 +1300,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             }
             mediaStatusIcon.image = UIImage(systemName: symbol)
             mediaStatusIcon.tintColor = textColor
-            mediaStatusLabel.textColor = textColor.withAlphaComponent(0.75)
+            mediaStatusLabel.textColor = textColor.withAlphaComponent(0.85)
             mediaStatusLabel.text = attachment.downloadDetail
             mediaStatus.isHidden = false
             return
