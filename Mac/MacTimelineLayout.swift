@@ -43,7 +43,8 @@ struct MacTimelineMetrics: @unchecked Sendable {
     static let partSpacing: CGFloat = 4
     static let stackSpacing: CGFloat = 2
     static let cornerRadius: CGFloat = 16
-    static let statusSlot = CGSize(width: MessageStatusArt.slotWidth, height: MessageStatusArt.designHeight)
+    static let statusScale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
+    static let statusSlot = CGSize(width: MessageStatusArt.slotWidth * statusScale, height: MessageStatusArt.bubbleHeight)
     static let mediaContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
 
     static func cap(contentWidth width: CGFloat) -> CGFloat { floor(max(120, min(560, width * 0.84, width - 32))) }
@@ -313,7 +314,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         let bubbleWidth = contentWidth + 2 * M.bubblePaddingH
         let footerHeight = max(metrics.caption2Line, M.statusSlot.height, metrics.starSize.height)
 
-        var y: CGFloat = input.startsRun && input.header == nil ? 8 : 2
+        var y: CGFloat = input.startsRun && input.header == nil ? 10 : 2
         var header: (width: CGFloat, y: CGFloat, height: CGFloat)?
         if let text = input.header {
             y += 10
@@ -354,11 +355,11 @@ final class MacRowMeasurer: @unchecked Sendable {
             pills = fitPills(input.reactions, available: available - 20)
             let width = pills.reduce(0) { $0 + $1.width } + CGFloat(max(0, pills.count - 1)) * 4
             let height = metrics.captionLine + 4
-            // Into the bubble's 6 pt bottom padding only, clear of the footer, with 2 pt kept below so the pills stay
+            // Into the bubble's 6 pt bottom padding only, clear of the footer, with 6 pt kept below so the pills stay
             // clear of the next message.
             y -= 3
             reactionsFrame = CGRect(x: M.sidePadding + 10, y: y, width: width, height: height)
-            y += height + 2
+            y += height + 6
         }
         let drawsWhole = input.text.length <= 1_000 && input.text.string.unicodeScalars.lazy.filter(CharacterSet.newlines.contains).count <= 40
             || measureText(input.text, width: BubbleTextView.narrowestText).height <= 4_000
@@ -392,7 +393,7 @@ enum MacBubbleTextBuilder {
         let font = message.showsPlaceholder ? NSFont(descriptor: body.fontDescriptor.withSymbolicTraits(.italic), size: 0) ?? body : body
         let color: NSColor = switch (message.isOutgoing, message.showsPlaceholder) {
         case (true, false): accent.bubbleText
-        case (true, true): accent.bubbleText.withAlphaComponent(0.75)
+        case (true, true): accent.bubbleText.withAlphaComponent(0.85)
         case (false, false): .labelColor
         case (false, true): .secondaryLabelColor
         }

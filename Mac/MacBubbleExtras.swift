@@ -11,7 +11,7 @@ struct MacBubbleExtrasContent: View {
     let menu: (URL?) -> MacMessageMenuContent
 
     private var textColor: Color { message.isOutgoing ? Color(platform: accent.bubbleText) : .primary }
-    private var metaColor: Color { message.isOutgoing ? Color(platform: accent.bubbleText.withAlphaComponent(0.75)) : .secondary }
+    private var metaColor: Color { message.isOutgoing ? Color(platform: accent.bubbleText.withAlphaComponent(0.85)) : .secondary }
     private var panelFill: Color { Color(platform: accent.panelFill(outgoing: message.isOutgoing)) }
 
     @MainActor static func sizing(_ message: TimelineMessage) -> MacBubbleExtrasContent {
@@ -28,7 +28,7 @@ struct MacBubbleExtrasContent: View {
                         if !reply.author.isEmpty { Text(reply.author).font(.caption.weight(.semibold)) }
                         Text(reply.body).font(.caption).lineLimit(2)
                     }
-                    .foregroundStyle(textColor.opacity(0.85))
+                    .foregroundStyle(textColor.opacity(0.9))
                     .padding(.leading, 8)
                     .overlay(alignment: .leading) { Capsule().fill(textColor.opacity(0.5)).frame(width: 2) }
                     if let still = reply.thumbnail {

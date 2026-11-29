@@ -6,7 +6,7 @@ struct AppearanceView: View {
     @Environment(\.appearance) private var appearance
 
     private var accent: AccentTheme { appearance.accent }
-    @ScaledMetric(relativeTo: .caption2) private var statusScale: CGFloat = 1
+    @ScaledMetric(relativeTo: .caption2) private var statusScale: CGFloat = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
 
     var body: some View {
         @Bindable var appearance = appearance
@@ -103,12 +103,12 @@ struct AppearanceView: View {
     // Matches the real bubble footer: caption2 time and read mark in the meta colour, 20 pt bubble, 12/10/8 insets.
     private func bubble(_ text: String, time: String, incoming: Bool) -> some View {
         let textColor = incoming ? Color.primary : Color(platform: accent.bubbleText)
-        let meta = incoming ? Color.secondaryLabel : Color(platform: accent.bubbleText.withAlphaComponent(0.75))
+        let meta = incoming ? Color.secondaryLabel : Color(platform: accent.bubbleText.withAlphaComponent(0.85))
         return HStack {
             if !incoming { Spacer(minLength: 60) }
             VStack(alignment: .trailing, spacing: 3) {
                 Text(text).foregroundStyle(textColor)
-                HStack(spacing: 5) {
+                HStack(spacing: 4) {
                     Text(time).font(.caption2)
                     if !incoming {
                         Image(platformImage: MessageStatusArt.image(.read, scale: statusScale))

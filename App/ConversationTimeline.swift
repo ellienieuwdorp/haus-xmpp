@@ -136,7 +136,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             subitems: [item]
         )
         let section = NSCollectionLayoutSection(group: group)
-        // 2pt inside a run; a run's first cell adds its own 6pt on top.
+        // 2pt inside a run; a run's first cell adds its own 8pt on top.
         section.interGroupSpacing = 2
         section.contentInsets = .init(top: 8, leading: 0, bottom: 12, trailing: 0)
         collectionView = ConversationCollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
@@ -891,7 +891,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private var footerAfterText: NSLayoutConstraint!
     private var footerAfterMedia: NSLayoutConstraint!
     private static let mediaInset: CGFloat = 3
-    private static let mediaFooterGap: CGFloat = 5
+    private static let mediaFooterGap: CGFloat = 2
     private var toggleStar: () -> Void = {}
     private var retry: () -> Void = {}
     private var replyAction: () -> Void = {}
@@ -1095,7 +1095,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         footer.translatesAutoresizingMaskIntoConstraints = false
         footer.axis = .horizontal
         footer.alignment = .center
-        footer.spacing = 5
+        footer.spacing = 4
         footer.isAccessibilityElement = false
         bubble.addSubview(footer)
         star.preferredSymbolConfiguration = .init(textStyle: .caption2, scale: .small)
@@ -1652,15 +1652,15 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         dateLabel.text = row.dateHeader
         dateLabel.isHidden = !hasHeader
         dateHeight.isActive = !hasHeader
-        dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 6 : 0)
+        dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 8 : 0)
         authorTop.constant = hasHeader ? 8 : 0
         author.text = showsAuthor ? message.author : nil
         author.isHidden = !showsAuthor
         authorHeight.isActive = !showsAuthor
         author.textColor = message.author.map(AvatarPalette.color(for:)) ?? theme.tint
         bubbleTop.constant = showsAuthor ? 3 : 0
-        // The cell reserves the part of the pill below the bubble, plus 2pt, so it never meets the next message.
-        bubbleBottom.constant = message.reactions.isEmpty ? 0 : -(Self.pillHeight - Self.pillHang + 2)
+        // The cell reserves the part of the pill below the bubble, plus 6pt, so it never meets the next message.
+        bubbleBottom.constant = message.reactions.isEmpty ? 0 : -(Self.pillHeight - Self.pillHang + 6)
         quote.isHidden = message.reply == nil
         quoteAuthor.showText(message.reply?.author)
         quoteBody.text = message.reply?.body
@@ -1682,7 +1682,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         reactionLeading.isActive = !message.isOutgoing
         reactionTrailing.isActive = message.isOutgoing
         let text: UIColor = message.isOutgoing ? theme.bubbleText : .label
-        let meta: UIColor = message.isOutgoing ? theme.bubbleText.withAlphaComponent(0.75) : .secondaryLabel
+        let meta: UIColor = message.isOutgoing ? theme.bubbleText.withAlphaComponent(0.85) : .secondaryLabel
         bubble.backgroundColor = message.isOutgoing ? theme.bubble : .incomingBubble
         textView.textColor = text
         quote.backgroundColor = theme.panelFill(outgoing: message.isOutgoing)
@@ -1750,7 +1750,7 @@ extension MessageBubbleCell {
         quoteAuthor.numberOfLines = 1
         quoteBody.font = .preferredFont(forTextStyle: .footnote)
         quoteBody.numberOfLines = 1
-        quoteBody.alpha = 0.75
+        quoteBody.alpha = 0.9
         for label in [quoteAuthor, quoteBody] {
             label.adjustsFontForContentSizeCategory = true
             label.isAccessibilityElement = false

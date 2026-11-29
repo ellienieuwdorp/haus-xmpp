@@ -1656,7 +1656,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         let textWidth = max(96, MacTimelineMetrics.cap(contentWidth: max(1, width - 32)) - 24)
         let lines = max(1, ceil(CGFloat(row.message.body.count) * 7 / textWidth)) + CGFloat(row.message.body.filter(\.isNewline).count)
         let extras: CGFloat = MacBubbleTextBuilder.extras(row.message)?.estimate ?? 0
-        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 6 : 0) + 8 + extras + lines * 16 + 4 + 13 + 6 + (row.message.reactions.isEmpty ? 0 : 19)
+        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 8 : 0) + 8 + extras + lines * 16 + 4 + 13 + 6 + (row.message.reactions.isEmpty ? 0 : 23)
     }
 
     private func hostedHeight(_ key: String, _ view: some View) -> CGFloat {
