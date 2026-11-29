@@ -163,11 +163,22 @@ struct SignInView: View {
                 Button("Restore from a transfer…") { showingRestore = true }
                     .accessibilityIdentifier("signInRestoreTransfer")
             }
+            if model.accountID.isEmpty {
+                Button("Explore sample conversations", action: exploreSamples)
+                    .accessibilityIdentifier("exploreSamples")
+            }
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
     }
     #endif
+
+    private func exploreSamples() {
+        Task {
+            await model.loadDemo()
+            dismiss()
+        }
+    }
 
     private func connect() {
         Task {
@@ -240,12 +251,7 @@ struct SignInView: View {
                 } footer: {
                     if let sessionNote { Text(sessionNote).frame(maxWidth: .infinity, alignment: .leading) }
                 }
-                if model.canRestoreTransfer {
-                    Section {
-                        Button("Restore from a Transfer…") { showingRestore = true }
-                            .accessibilityIdentifier("signInRestoreTransfer")
-                    }
-                }
+                macAlternatives
             }
             .formStyle(.grouped)
             .defaultFocus($focus, .address)
@@ -264,6 +270,21 @@ struct SignInView: View {
             .onChange(of: model.transferRestored) { _, restored in if restored { dismiss() } }
         }
         .allowsQuitWhileOpen()
+    }
+
+    @ViewBuilder private var macAlternatives: some View {
+        if model.canRestoreTransfer || model.accountID.isEmpty {
+            Section {
+                if model.canRestoreTransfer {
+                    Button("Restore from a Transfer…") { showingRestore = true }
+                        .accessibilityIdentifier("signInRestoreTransfer")
+                }
+                if model.accountID.isEmpty {
+                    Button("Explore Sample Conversations", action: exploreSamples)
+                        .accessibilityIdentifier("exploreSamples")
+                }
+            }
+        }
     }
     #endif
 

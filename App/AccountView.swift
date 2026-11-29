@@ -33,7 +33,9 @@ struct AccountSummary: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(lines.title).font(.title3.weight(.bold))
                 if let subtitle = lines.subtitle {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    // An address keeps its domain in view; a sentence wraps.
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                        .lineLimit(lines.showsStatus ? 1 : nil).truncationMode(.middle)
                 }
                 if lines.showsStatus {
                     HStack(spacing: 6) {
@@ -95,18 +97,7 @@ struct AccountView: View {
                     .accessibilityIdentifier("yourDevices")
                 }
             }
-            if model.session.isConnected {
-                Section {
-                    Button("Disconnect") { Task { await model.disconnect() } }
-                        .listRowButton()
-                }
-            } else if signedIn, model.userWantsOffline {
-                Section {
-                    Button("Connect") { model.reconnect() }
-                        .listRowButton()
-                        .accessibilityIdentifier("reconnect")
-                }
-            }
+            connectionSection
             transferSection
             signInSection
             // The samples have nothing to sign out of; Sign in leaves them.
@@ -140,26 +131,39 @@ struct AccountView: View {
         .sheet(isPresented: $showingRestore) { RestoreTransferView(model: model).themedRoot() }
     }
 
+    @ViewBuilder private var connectionSection: some View {
+        if model.session.isConnected {
+            Section {
+                Button("Disconnect") { Task { await model.disconnect() } }
+                    .foregroundStyle(.primary)
+                    .listRowButton()
+            }
+        } else if signedIn, model.userWantsOffline {
+            Section {
+                Button("Connect") { model.reconnect() }
+                    .foregroundStyle(.primary)
+                    .listRowButton()
+                    .accessibilityIdentifier("reconnect")
+            }
+        } else if signedIn, !model.session.isConnecting {
+            // A first sign-in that never connected leaves no saved password to retry with; the same address keeps
+            // the account's data.
+            Section {
+                Button("Sign in again…", action: signIn)
+                    .foregroundStyle(.primary)
+                    .listRowButton()
+                    .accessibilityIdentifier("signInAgain")
+            }
+        }
+    }
+
     @ViewBuilder private var transferSection: some View {
         if model.canTransfer {
             Section {
-                Button { showingTransfer = true } label: {
-                    Label { Text("Transfer to another app or device…") } icon: {
-                        SettingsIconTile(systemName: "shippingbox.and.arrow.backward.fill", color: .indigo)
-                    }
-                }
-                .foregroundStyle(.primary)
-                .listRowButton()
-                .accessibilityIdentifier("transferAccount")
-            }
-        } else if model.canRestoreTransfer {
-            Section {
-                Button { showingRestore = true } label: {
-                    Label { Text("Restore from a transfer…") } icon: { SettingsIconTile(systemName: "arrow.down.app.fill", color: .indigo) }
-                }
-                .foregroundStyle(.primary)
-                .listRowButton()
-                .accessibilityIdentifier("restoreTransferRow")
+                Button("Transfer to another app or device…") { showingTransfer = true }
+                    .foregroundStyle(.primary)
+                    .listRowButton()
+                    .accessibilityIdentifier("transferAccount")
             }
         }
     }
@@ -183,12 +187,11 @@ struct AccountView: View {
                     .foregroundStyle(.primary)
                     .listRowButton()
                     .accessibilityIdentifier("accountSignIn")
-                // The samples are already showing in the demo.
-                if model.accountID.isEmpty {
-                    Button("Explore sample conversations") { Task { await model.loadDemo() } }
+                if model.canRestoreTransfer {
+                    Button("Restore from a transfer…") { showingRestore = true }
                         .foregroundStyle(.primary)
                         .listRowButton()
-                        .accessibilityIdentifier("exploreSamples")
+                        .accessibilityIdentifier("restoreTransferRow")
                 }
             }
         }
