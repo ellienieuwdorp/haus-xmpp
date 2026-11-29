@@ -24,7 +24,7 @@ enum DetailsHeroMetrics {
     static let avatar: CGFloat = 96, top: CGFloat = 35, bottom: CGFloat = 36
     static let title = Font.title.weight(.bold)
     #else
-    static let avatar: CGFloat = 64, top: CGFloat = 8, bottom: CGFloat = 12
+    static let avatar: CGFloat = 64, top: CGFloat = 8, bottom: CGFloat = 4
     static let title = Font.title2.weight(.bold)
     #endif
 }
