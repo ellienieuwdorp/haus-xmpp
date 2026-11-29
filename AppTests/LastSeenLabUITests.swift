@@ -8,7 +8,7 @@ final class LastSeenLabUITests: XCTestCase {
         let started = Date()
         let lab = try LabFixture(orSkip: "Requires disposable local OMEMO echo peer")
         let app = lab.launch()
-        app.buttons["Settings"].tap()
+        app.openSettingsPage("privacyRow")
         XCTAssertTrue(app.switches["lastSeen"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["lastSeen"].value as? String, "1")
         app.connectToLab()

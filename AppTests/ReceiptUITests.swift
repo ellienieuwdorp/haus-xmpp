@@ -7,7 +7,7 @@ final class ReceiptUITests: XCTestCase {
         let lab = try LabFixture(orSkip: "Requires disposable local OMEMO echo peer")
         let peer = lab.peer
         let app = lab.launch()
-        app.buttons["Settings"].tap()
+        app.openSettingsPage("privacyRow")
         XCTAssertTrue(app.switches["deliveryReceipts"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.switches["deliveryReceipts"].value as? String, "1")
         XCTAssertEqual(app.switches["readReceipts"].value as? String, "1")

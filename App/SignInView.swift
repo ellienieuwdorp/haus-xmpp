@@ -133,25 +133,7 @@ struct SignInView: View {
                         }
                     }
                 }
-                Section {
-                    VStack(spacing: 16) {
-                        Button(action: connect) {
-                            Text(model.session.isConnecting ? "Connecting…" : "Connect")
-                                .font(.headline)
-                                .frame(maxWidth: .infinity, minHeight: 50)
-                        }
-                        .buttonStyle(.glassProminent)
-                        .buttonBorderShape(.capsule)
-                        .disabled(!canConnect)
-                        Text(model.session.label).font(.subheadline).foregroundStyle(.secondary)
-                        if model.canRestoreTransfer {
-                            Button("Restore from a transfer…") { showingRestore = true }
-                                .accessibilityIdentifier("signInRestoreTransfer")
-                        }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
+                Section { actions }
             }
             .toolbarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -160,6 +142,42 @@ struct SignInView: View {
             .onChange(of: model.transferRestored) { _, restored in if restored { dismiss() } }
         }
         #endif
+    }
+
+    #if os(iOS)
+    private var actions: some View {
+        VStack(spacing: 16) {
+            Button(action: connect) {
+                Text(model.session.isConnecting ? "Signing in…" : "Sign In")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .disabled(!canConnect)
+            .accessibilityIdentifier("Connect")
+            if let sessionNote {
+                Text(sessionNote).font(.subheadline).foregroundStyle(.secondary)
+            }
+            if model.canRestoreTransfer {
+                Button("Restore from a transfer…") { showingRestore = true }
+                    .accessibilityIdentifier("signInRestoreTransfer")
+            }
+            if model.accountID.isEmpty {
+                Button("Explore sample conversations", action: exploreSamples)
+                    .accessibilityIdentifier("exploreSamples")
+            }
+        }
+        .listRowBackground(Color.clear)
+        .listRowInsets(EdgeInsets())
+    }
+    #endif
+
+    private func exploreSamples() {
+        Task {
+            await model.loadDemo()
+            dismiss()
+        }
     }
 
     private func connect() {
@@ -171,11 +189,12 @@ struct SignInView: View {
         }
     }
 
-    #if os(macOS)
+    // The idle "Offline" says nothing before a first try.
     private var sessionNote: String? {
         model.session == .offline(reason: nil) ? nil : model.session.label
     }
 
+    #if os(macOS)
     private var macForm: some View {
         NavigationStack {
             Form {
@@ -232,22 +251,18 @@ struct SignInView: View {
                 } footer: {
                     if let sessionNote { Text(sessionNote).frame(maxWidth: .infinity, alignment: .leading) }
                 }
-                if model.canRestoreTransfer {
-                    Section {
-                        Button("Restore from a Transfer…") { showingRestore = true }
-                            .accessibilityIdentifier("signInRestoreTransfer")
-                    }
-                }
+                macAlternatives
             }
             .formStyle(.grouped)
             .defaultFocus($focus, .address)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(model.session.isConnecting ? "Connecting…" : "Connect", action: connect)
+                    Button(model.session.isConnecting ? "Signing In…" : "Sign In", action: connect)
                         .buttonStyle(.borderedProminent)
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canConnect)
+                        .accessibilityIdentifier("Connect")
                 }
             }
             .sheet(isPresented: $showingRestore) { RestoreTransferView(model: model).themedRoot() }
@@ -255,6 +270,21 @@ struct SignInView: View {
             .onChange(of: model.transferRestored) { _, restored in if restored { dismiss() } }
         }
         .allowsQuitWhileOpen()
+    }
+
+    @ViewBuilder private var macAlternatives: some View {
+        if model.canRestoreTransfer || model.accountID.isEmpty {
+            Section {
+                if model.canRestoreTransfer {
+                    Button("Restore from a Transfer…") { showingRestore = true }
+                        .accessibilityIdentifier("signInRestoreTransfer")
+                }
+                if model.accountID.isEmpty {
+                    Button("Explore Sample Conversations", action: exploreSamples)
+                        .accessibilityIdentifier("exploreSamples")
+                }
+            }
+        }
     }
     #endif
 

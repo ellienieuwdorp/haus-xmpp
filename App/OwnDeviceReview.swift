@@ -23,10 +23,18 @@ enum OwnDeviceReview {
     // A device ID publishing different identities in the two versions stays two entries: only one fingerprint is
     // decided together.
     static func candidates(_ devices: [EncryptionDevice]) -> [OwnDeviceCandidate] {
+        grouped(devices.filter { $0.active && $0.trust == .undecided })
+    }
+
+    // Every own device once per fingerprint, the advertised ones first, for the account's device list.
+    static func entries(_ devices: [EncryptionDevice]) -> [OwnDeviceCandidate] {
+        let all = grouped(devices)
+        return all.filter { $0.records.contains(where: \.active) } + all.filter { !$0.records.contains(where: \.active) }
+    }
+
+    private static func grouped(_ devices: [EncryptionDevice]) -> [OwnDeviceCandidate] {
         var groups: [String: [EncryptionDevice]] = [:]
-        for device in devices where device.active && device.trust == .undecided {
-            groups["\(device.deviceID)|\(device.fingerprint)", default: []].append(device)
-        }
+        for device in devices { groups["\(device.deviceID)|\(device.fingerprint)", default: []].append(device) }
         return groups.values.map { records in
             OwnDeviceCandidate(deviceID: records[0].deviceID, fingerprint: records[0].fingerprint,
                                records: records.sorted { $0.profile == .legacy && $1.profile == .modern })

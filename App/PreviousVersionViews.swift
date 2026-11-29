@@ -311,3 +311,47 @@ struct PreviousVersionBackupView: View {
         return text + "This version keeps a copy of its own data. The backups stay on this \(ThisDevice.noun) until you open this version again and delete them. Then install the previous version."
     }
 }
+
+// Shown only while a backup is on this device: restoring it or deleting it is the user's call.
+struct PreviousVersionBackupSection: View {
+    @Bindable var model: AppModel
+    @State private var showingBackup = false
+    @State private var confirmingDeleteUnreadable = false
+
+    var body: some View {
+        if let backup = model.previousVersionBackup {
+            let old = Date() >= backup.suggestDeletionAfter
+            Section {
+                Button { showingBackup = true } label: {
+                    SettingsLinkLabel(title: "Previous version backup",
+                                      value: old ? "Over 2 weeks old" : backup.takenAt.formatted(.dateTime.day().month()),
+                                      systemName: "clock.arrow.circlepath", color: .gray)
+                }
+                .foregroundStyle(.primary)
+                .listRowButton()
+                .accessibilityIdentifier("previousVersionBackupRow")
+            } footer: {
+                // Asked, never done on a clock reading: the clock can jump.
+                if old { Text("Delete the backup if you will not go back to the previous version.") }
+            }
+            .sheet(isPresented: $showingBackup) { PreviousVersionBackupView(model: model, backup: backup).themedRoot() }
+        } else if model.previousVersionBackupUnreadable {
+            Section {
+                Button { confirmingDeleteUnreadable = true } label: {
+                    SettingsLinkLabel(title: "Previous version backup", value: "Can’t be read",
+                                      systemName: "exclamationmark.triangle.fill", color: .orange)
+                }
+                .foregroundStyle(.primary)
+                .listRowButton()
+                .accessibilityIdentifier("previousVersionBackupRow")
+            } footer: {
+                Text("A backup is on this \(ThisDevice.noun) but its description could not be read, so it cannot be restored.")
+            }
+            .confirmationDialog("Delete backup?", isPresented: $confirmingDeleteUnreadable, titleVisibility: .visible) {
+                Button("Delete backup", role: .destructive) { model.deletePreviousVersionBackup() }
+            } message: {
+                Text("You will no longer be able to go back to the previous version on this \(ThisDevice.noun).")
+            }
+        }
+    }
+}

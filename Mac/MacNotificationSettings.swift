@@ -19,13 +19,11 @@ struct MacNotificationPermissionRow: View {
                 .accessibilityIdentifier("openNotificationSettings")
             }
         } label: {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Notifications")
-                    Text(status).font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("notificationPermission")
-                }
-            } icon: { SettingsIconTile(systemName: "bell.fill", color: .red) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Notifications")
+                Text(status).font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("notificationPermission")
+            }
         }
     }
 
@@ -49,17 +47,15 @@ struct MacPushNotificationRows: View {
         // On while push is on or being set up; a status that reads "Off" shows it off, as on the iPhone.
         Toggle(isOn: Binding(get: { model.pushWanted && ![.off, .notAllowed].contains(model.pushStatus) },
             set: { on in Task { if on { await model.enableNotifications() } else { await model.disableNotifications() } } })) {
-            Label {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Push notifications")
-                    Text(model.pushStatus.text).font(.footnote).foregroundStyle(.secondary)
-                        .accessibilityIdentifier("pushStatus")
-                    if let permission {
-                        Text(permission).font(.footnote).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("notificationPermission")
-                    }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Push notifications")
+                Text(model.pushStatus.text).font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("pushStatus")
+                if let permission {
+                    Text(permission).font(.footnote).foregroundStyle(.secondary)
+                        .accessibilityIdentifier("notificationPermission")
                 }
-            } icon: { SettingsIconTile(systemName: "bell.fill", color: .red) }
+            }
         }
         .accessibilityIdentifier("pushNotifications")
         if model.pushWanted, [.unreachable, .unsupported].contains(model.pushStatus) {
@@ -103,10 +99,8 @@ struct MacLoginItemSection: View {
 
     var body: some View {
         Section {
-            Toggle(isOn: Binding(get: { [.enabled, .requiresApproval].contains(status) }, set: change)) {
-                Label { Text("Open at login") } icon: { SettingsIconTile(systemName: "power", color: .gray) }
-            }
-            .accessibilityIdentifier("openAtLogin")
+            Toggle("Open at login", isOn: Binding(get: { [.enabled, .requiresApproval].contains(status) }, set: change))
+                .accessibilityIdentifier("openAtLogin")
             if status == .requiresApproval {
                 Button("Allow in Login Items…") { SMAppService.openSystemSettingsLoginItems() }
             }

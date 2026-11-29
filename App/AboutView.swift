@@ -38,6 +38,9 @@ enum AppInfo {
 }
 
 struct AboutView: View {
+    // The Mac's Settings has no root list to hold it, so its About tab does.
+    var includesContactSupport = false
+
     var body: some View {
         GroupedList {
             Section {
@@ -58,6 +61,7 @@ struct AboutView: View {
                 ExternalLinkRow(title: "Source code", url: AppInfo.sourceCode, systemName: "chevron.left.forwardslash.chevron.right", color: .gray)
                 ExternalLinkRow(title: "Privacy policy", url: AppInfo.privacyPolicy, systemName: "hand.raised.fill", color: .blue)
                 ExternalLinkRow(title: "Support", url: AppInfo.support, systemName: "questionmark", color: .green)
+                if includesContactSupport { ContactSupportRow() }
                 NavigationLink { LicencesView() } label: {
                     Label { Text("Licences") } icon: { SettingsIconTile(systemName: "doc.text.fill", color: .indigo) }
                 }
@@ -81,6 +85,28 @@ struct AboutView: View {
         .font(.footnote)
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
+    }
+}
+
+struct ContactSupportRow: View {
+    @Environment(\.openURL) private var openURL
+    @State private var noMailApp = false
+
+    var body: some View {
+        Button {
+            openURL(AppInfo.supportMail) { opened in if !opened { noMailApp = true } }
+        } label: {
+            Label { Text("Contact support") } icon: { SettingsIconTile(systemName: "envelope.fill", color: .blue) }
+        }
+        .foregroundStyle(.primary)
+        .listRowButton()
+        .accessibilityHint("Writes an email to \(AppInfo.supportAddress)")
+        .accessibilityIdentifier("contactSupport")
+        .alert("No mail app", isPresented: $noMailApp) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Write to \(AppInfo.supportAddress) from any email app.")
+        }
     }
 }
 
