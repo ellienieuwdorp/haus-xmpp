@@ -42,8 +42,9 @@ struct ChatRow: View {
         #if os(iOS)
         let scale = UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: MessageStatusArt.designHeight) / MessageStatusArt.designHeight
         #else
-        // The Mac has no Dynamic Type; the mark keeps its design size.
-        let scale: CGFloat = 1
+        // The design height is drawn against the iPhone's 15 pt subheadline; the Mac's smaller subheadline keeps
+        // that proportion.
+        let scale = NSFont.preferredFont(forTextStyle: .subheadline).pointSize / 15
         #endif
         // Sits the ring on the text's x-height rather than its baseline.
         #if os(iOS)
@@ -67,7 +68,7 @@ struct ChatRow: View {
             ChatAvatar(key: chat.id, name: chat.displayTitle, image: avatar, isGroup: isGroup, size: avatarSize)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(chat.displayTitle).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    Text(chat.displayTitle).font(.headline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                     // Follows the name rather than leading the time, whose width changes from row to row.
                     if isBlocked {
                         Text(Image(systemName: "hand.raised.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
