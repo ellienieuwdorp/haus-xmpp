@@ -12,17 +12,16 @@ struct ChatRow: View {
     var avatarSize: CGFloat = 52
     var isBlocked = false
 
-    private static let dayMonth: DateFormatter = { let f = DateFormatter(); f.dateFormat = "dd/MM"; return f }()
-
     private var timeLabel: String? {
         guard let date = chat.lastMessageAt else { return nil }
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) }
+        // The bubbles' time format, so a time reads the same in the list and the chat.
+        if cal.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
         if cal.isDateInYesterday(date) { return "Yesterday" }
         if let weekAgo = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: .now)), date >= weekAgo {
             return date.formatted(.dateTime.weekday(.abbreviated))
         }
-        return Self.dayMonth.string(from: date)
+        return date.formatted(.dateTime.day().month(.defaultDigits))
     }
 
     private var lastStatus: TimelineMessage.Status? {
@@ -77,12 +76,12 @@ struct ChatRow: View {
                     }
                     Spacer(minLength: 8)
                     if let timeLabel {
-                        Text(timeLabel).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                        Text(timeLabel).font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    // The preview keeps its lines while hidden, so the row never changes height.
-                    preview.font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    // Two lines are reserved and kept while hidden, so every row has one height.
+                    preview.font(.subheadline).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .opacity(typing == nil ? 1 : 0)
                         .accessibilityHidden(typing != nil)
