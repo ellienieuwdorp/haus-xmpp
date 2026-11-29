@@ -24,9 +24,12 @@ struct MacBubbleExtrasContent: View {
         VStack(alignment: .leading, spacing: MacTimelineMetrics.partSpacing) {
             if let reply = message.reply {
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        if !reply.author.isEmpty { Text(reply.author).font(.caption.weight(.semibold)) }
-                        Text(reply.body).font(.caption).lineLimit(2)
+                    // At most 230 pt wide of its own, as on the iPhone, so a long quote never widens a short reply.
+                    IdealWidthLimit(limit: 230) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            if !reply.author.isEmpty { Text(reply.author).font(.caption.weight(.semibold)).lineLimit(1) }
+                            Text(reply.body).font(.caption).lineLimit(2)
+                        }
                     }
                     .foregroundStyle(textColor.opacity(0.9))
                     .padding(.leading, 8)
@@ -51,17 +54,7 @@ struct MacBubbleExtrasContent: View {
                             .padding(.horizontal, -MacMediaPreview.edge)
                             .padding(.top, message.reply == nil ? -MacMediaPreview.top : 0)
                     } else {
-                        Label {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(attachment.name.isEmpty ? attachment.kindLabel : attachment.name).foregroundStyle(textColor)
-                                Text(attachment.localURL == nil ? attachment.downloadDetail
-                                     : attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) : attachment.mediaType)
-                                    .font(.caption).foregroundStyle(metaColor)
-                            }
-                        } icon: {
-                            Image(systemName: "doc").foregroundStyle(textColor)
-                        }
-                        .font(.callout)
+                        fileChip(attachment)
                     }
                 }
                 .buttonStyle(.plain)
@@ -78,6 +71,44 @@ struct MacBubbleExtrasContent: View {
                     .padding(.horizontal, -4)
             }
         }
+    }
+
+    // No wider of its own than the 240 pt bubble a file chip gets, as on the iPhone.
+    private func fileChip(_ attachment: TimelineAttachment) -> some View {
+        IdealWidthLimit(limit: MacTimelineMetrics.fileChipContentWidth) {
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(attachment.name.isEmpty ? attachment.kindLabel : attachment.name).foregroundStyle(textColor)
+                        .lineLimit(2).truncationMode(.middle)
+                    Text(attachment.localURL == nil ? attachment.downloadDetail
+                         : attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) : attachment.mediaType)
+                        .font(.caption).foregroundStyle(metaColor).lineLimit(1)
+                }
+            } icon: {
+                Image(systemName: "doc").foregroundStyle(textColor)
+            }
+            .font(.callout)
+        }
+    }
+}
+
+// Unbounded, as `MacExtrasSizer.ideal` proposes, its content is no wider than `limit`; a real width passes through, so
+// the content still fills the bubble.
+private struct IdealWidthLimit: Layout {
+    let limit: CGFloat
+
+    private func proposal(_ proposal: ProposedViewSize, _ subview: LayoutSubview) -> ProposedViewSize {
+        guard proposal.width.map({ !$0.isFinite }) ?? true else { return proposal }
+        return ProposedViewSize(width: min(limit, subview.sizeThatFits(.unspecified).width), height: proposal.height)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        return subview.sizeThatFits(self.proposal(proposal, subview))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
     }
 }
 

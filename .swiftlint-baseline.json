@@ -2751,20 +2751,6 @@
    ]
   ]
  },
- "Mac/MacBubbleExtras.swift": {
-  "closure_body_length": [
-   [
-    "VStack(alignment: .leading, spacing: MacTimelineMetrics.partSpacing) {",
-    51
-   ]
-  ],
-  "line_length": [
-   [
-    ": attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) : attachment.mediaType)",
-    0
-   ]
-  ]
- },
  "Mac/MacChatList.swift": {
   "line_length": [
    [

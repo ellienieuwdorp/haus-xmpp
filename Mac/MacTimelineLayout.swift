@@ -53,6 +53,7 @@ struct MacTimelineMetrics: @unchecked Sendable {
     static let statusSlot = CGSize(width: MessageStatusArt.slotWidth * statusScale, height: MessageStatusArt.bubbleHeight)
     static let mediaContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
     static let minimumContentWidth: CGFloat = 44 - 2 * bubblePaddingH
+    static let fileChipContentWidth: CGFloat = 240 - 2 * bubblePaddingH
 
     static func cap(contentWidth width: CGFloat) -> CGFloat { floor(max(120, min(560, width * 0.84, width - 32))) }
 
@@ -282,7 +283,7 @@ final class MacRowMeasurer: @unchecked Sendable {
     }
 
     // `known` is false while the extras' width is a guess. As on the iPhone: text wider than the cap wraps there and
-    // the bubble shrinks to its widest line; a bubble is at least 44 pt.
+    // the bubble shrinks to its widest line; a bubble is at least 44 pt, one with a file chip 240 pt.
     func contentWidth(for input: MacRowInput, available: CGFloat) -> (width: CGFloat, known: Bool) {
         typealias M = MacTimelineMetrics
         if let fixed = input.extras?.fixedWidth { return (fixed, true) }
@@ -291,7 +292,8 @@ final class MacRowMeasurer: @unchecked Sendable {
         let text = widths.text > capContent ? wrappedWidth(input, at: capContent) : widths.text
         var natural = max(text, widths.footer, M.minimumContentWidth)
         var known = true
-        if input.extras != nil {
+        if let extras = input.extras {
+            if extras.content.attachment != nil { natural = max(natural, M.fileChipContentWidth) }
             if let ideal = extrasIdeal(input) { natural = max(natural, ideal) } else { known = false }
         }
         return (min(ceil(natural), capContent), known)

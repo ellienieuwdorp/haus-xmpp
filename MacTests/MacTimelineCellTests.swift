@@ -228,4 +228,16 @@ final class MacTimelineCellTests: XCTestCase {
         let hebrew = input(message(body: "שלום, מה שלומך היום?\nאני בסדר גמור, תודה רבה", outgoing: false)).text
         XCTAssertGreaterThan(measurer().measureText(hebrew, width: nil).width, 100)
     }
+
+    // The quote's own width stops at 230 pt, as on the iPhone; a file chip's bubble is 240 pt whatever its name.
+    func testALongQuoteOrFileNameNeverWidensTheBubble() {
+        var reply = message(body: "ok", outgoing: true)
+        reply.reply = TimelineReply(author: "Alex", body: String(repeating: "A long quoted message that goes on and on. ", count: 6))
+        XCTAssertLessThanOrEqual(record(reply, width: 1_000).bubbleFrame.width, 230 + 8 + 2 * MacTimelineMetrics.bubblePaddingH)
+        for name in ["a.pdf", String(repeating: "quarterly-report-final-", count: 4) + ".pdf"] {
+            var file = message(body: "", outgoing: false)
+            file.attachment = TimelineAttachment(name: name, mediaType: "application/pdf", size: 1_000, width: nil, height: nil)
+            XCTAssertEqual(record(file, width: 1_000).bubbleFrame.width, 240, name)
+        }
+    }
 }
