@@ -102,10 +102,10 @@ struct MacRowLayout: @unchecked Sendable {
         let id: String
         let revision: Int
         let contentWidth: CGFloat
-        // 0 when the author's name shows whole, else the width it is clipped to.
-        var authorLimit: CGFloat = 0
-        // 0 when every reaction pill fits, else the width they are folded to.
-        var pillBudget: CGFloat = 0
+        // The width the author's name is clipped to; nil when it shows whole.
+        var authorLimit: CGFloat?
+        // How many reaction pills show before the "+N" pill; nil when all of them do.
+        var shownPills: Int?
     }
 
     let key: Key
@@ -324,9 +324,10 @@ final class MacRowMeasurer: @unchecked Sendable {
     // keeps its record across widths giving the same content width.
     private func key(_ input: MacRowInput, available: CGFloat, contentWidth: CGFloat) -> MacRowLayout.Key {
         let widths = naturalWidths(input)
-        let authorRoom = available - 12, pillRoom = available - 20
+        // At least a point of room, so a pane laid out before it has a width still clips and folds.
+        let authorRoom = max(1, available - 12), pillRoom = max(1, available - 20)
         return MacRowLayout.Key(id: input.id, revision: input.revision, contentWidth: contentWidth,
-                                authorLimit: widths.author > authorRoom ? authorRoom : 0, pillBudget: rowWidth(widths.pills) > pillRoom ? pillRoom : 0)
+                                authorLimit: widths.author > authorRoom ? authorRoom : nil, shownPills: shownPills(widths.pills, room: pillRoom))
     }
 
     // On the main thread the extras' measured height replaces a queue record's guess.
@@ -354,7 +355,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         }
         var authorFrame: CGRect?
         if input.startsRun, input.author != nil {
-            let width = key.authorLimit > 0 ? key.authorLimit : naturalWidths(input).author
+            let width = key.authorLimit ?? naturalWidths(input).author
             authorFrame = CGRect(x: M.sidePadding + 12, y: y, width: width, height: metrics.captionLine)
             y += metrics.captionLine + M.stackSpacing
         }
@@ -382,7 +383,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         var reactionsFrame: CGRect?
         var pills: [MacReactionPill] = []
         if !input.reactions.isEmpty {
-            pills = fitPills(input.reactions, available: key.pillBudget > 0 ? key.pillBudget : .greatestFiniteMagnitude)
+            pills = self.pills(input, shown: key.shownPills)
             let width = rowWidth(pills)
             let height = metrics.pillHeight
             // Into the bubble's 6 pt bottom padding only, clear of the footer, with 6 pt kept below so the pills stay
@@ -409,13 +410,18 @@ final class MacRowMeasurer: @unchecked Sendable {
 
     private func rowWidth(_ widths: [CGFloat]) -> CGFloat { widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * 4 }
 
-    private func fitPills(_ reactions: [(emoji: String, count: String?)], available: CGFloat) -> [MacReactionPill] {
-        for shown in (1...reactions.count).reversed() {
-            var pills = reactions.prefix(shown).map { pill($0.emoji, $0.count) }
-            if shown < reactions.count { pills.append(pill(nil, "+\(reactions.count - shown)")) }
-            if rowWidth(pills) <= available || shown == 1 { return pills }
-        }
-        return []
+    private func pills(_ input: MacRowInput, shown: Int?) -> [MacReactionPill] {
+        let shown = shown ?? input.reactions.count
+        let pills = zip(input.reactions.prefix(shown), naturalWidths(input).pills).map { MacReactionPill(emoji: $0.emoji, count: $0.count, width: $1) }
+        return shown < input.reactions.count ? pills + [pill(nil, "+\(input.reactions.count - shown)")] : pills
+    }
+
+    // Pills that do not fit fold into one "+N" pill; at least one shows.
+    private func shownPills(_ widths: [CGFloat], room: CGFloat) -> Int? {
+        guard widths.count > 1, rowWidth(widths) > room else { return nil }
+        return (1..<widths.count).last { shown in
+            rowWidth(Array(widths.prefix(shown)) + [pill(nil, "+\(widths.count - shown)").width]) <= room
+        } ?? 1
     }
 }
 

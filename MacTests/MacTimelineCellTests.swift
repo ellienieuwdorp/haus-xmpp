@@ -280,9 +280,9 @@ final class MacTimelineCellTests: XCTestCase {
         }
     }
 
-    // Reactions folded in a narrow pane unfold once it widens, though the bubble's width stays; a row the width does not
-    // bind keeps its record.
-    func testWideningUnfoldsReactionsFoldedInANarrowPane() {
+    // Reactions folded and an author clipped in a narrow pane show whole once it widens, though the bubble's width stays;
+    // a row the width does not bind keeps its record.
+    func testWideningUnfoldsReactionsAndAuthorsFittedToANarrowPane() throws {
         let reactions = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🎉", "🔥", "👀", "💯"].map { TimelineReaction(emoji: $0, count: 1, isSelected: false) }
         let measurer = measurer()
         let reacted = input(message(outgoing: false, reactions: reactions))
@@ -291,6 +291,15 @@ final class MacTimelineCellTests: XCTestCase {
         XCTAssertEqual(wide.key.contentWidth, narrow.key.contentWidth)
         XCTAssertTrue(narrow.pills.contains { $0.emoji == nil }, "folded")
         XCTAssertFalse(wide.pills.contains { $0.emoji == nil }, "unfolded")
+        XCTAssertEqual(measurer.layout(reacted, tableWidth: 301, previous: narrow).key, narrow.key, "the same pills: the record holds")
+        var named = message("a", outgoing: false)
+        named.author = String(repeating: "Averyverylongname ", count: 8)
+        let group = MacBubbleTextBuilder.input(TimelineRow(message: named, dateHeader: nil, startsRun: true, endsRun: true), revision: 0,
+                                               isGroup: true, accent: context.accent, body: MacTimelineMetrics.shared.body)
+        let clipped = measurer.layout(group, tableWidth: 300)
+        XCTAssertEqual(try XCTUnwrap(clipped.authorFrame).width, 300 - 2 * side - 12, "clipped to the pane")
+        XCTAssertGreaterThan(try XCTUnwrap(measurer.layout(group, tableWidth: 1_000, previous: clipped).authorFrame).width, 300, "whole once widened")
+        XCTAssertEqual(measurer.layout(group, tableWidth: 1).authorFrame?.width, 1, "clipped before the pane has a width")
         let bare = input(message("b", outgoing: false))
         XCTAssertEqual(measurer.layout(bare, tableWidth: 1_000, previous: measurer.layout(bare, tableWidth: width)).key,
                        measurer.layout(bare, tableWidth: width).key)
