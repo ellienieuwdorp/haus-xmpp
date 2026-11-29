@@ -172,7 +172,7 @@ struct MacComposer: View {
                             field
                             sendButton
                         }
-                        .frame(minHeight: 44)
+                        .frame(minHeight: MacComposerTextField.oneLineHeight)
                     }
                     // A capsule at one line; the same radius keeps eight lines, the tray and the card readable.
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))

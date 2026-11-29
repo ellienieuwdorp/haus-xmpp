@@ -30,7 +30,7 @@ final class MacFooterView: MacTimelineDrawnView {
             x -= 4
         }
         if let text = content.text {
-            let width = ceil((text as NSString).size(withAttributes: [.font: metrics.caption2]).width)
+            let width = MacTimelineMetrics.lineWidth(text, metrics.caption2)
             x -= width
             placement.text = CGRect(x: x, y: (bounds.height - metrics.caption2Line) / 2, width: width, height: metrics.caption2Line)
             x -= 4

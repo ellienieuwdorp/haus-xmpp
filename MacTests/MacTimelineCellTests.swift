@@ -14,20 +14,30 @@ final class MacTimelineCellTests: XCTestCase {
     override func tearDown() async throws {
         XCTAssertEqual(NSApp.windows.filter(\.isVisible).count, 0, "no window was shown")
         XCTAssertFalse(NSApp.isActive)
+        try await super.tearDown()
     }
 
     private func message(_ id: String = "m", body: String = "Ok", outgoing: Bool, starred: Bool = false,
-                         reactions: [TimelineReaction] = [], edited: Bool = false) -> TimelineMessage {
-        TimelineMessage(id: id, body: body, isOutgoing: outgoing, isStarred: starred, sentAt: sentAt,
+                         reactions: [TimelineReaction] = [], edited: Bool = false, timed: Bool = true) -> TimelineMessage {
+        TimelineMessage(id: id, body: body, isOutgoing: outgoing, isStarred: starred, sentAt: timed ? sentAt : nil,
                         status: outgoing ? .displayed : nil, reactions: reactions, canReact: true, isEdited: edited)
     }
 
+    private func input(_ message: TimelineMessage) -> MacRowInput {
+        let row = TimelineRow(message: message, dateHeader: nil, startsRun: true, endsRun: true)
+        return MacBubbleTextBuilder.input(row, revision: 0, isGroup: false, accent: context.accent, body: MacTimelineMetrics.shared.body)
+    }
+
+    // The main thread's measurer, which sizes the extras as the table does for rows in sight.
+    private func measurer() -> MacRowMeasurer { MacRowMeasurer(metrics: .shared, sizer: MacExtrasSizer(), natural: MacNaturalWidths()) }
+
     // A fresh measurer each time: its natural-width cache is per revision, and a cached width would hide a change.
     private func record(_ message: TimelineMessage, width: CGFloat) -> MacRowLayout {
-        let row = TimelineRow(message: message, dateHeader: nil, startsRun: true, endsRun: true)
-        let metrics = MacTimelineMetrics.shared
-        let input = MacBubbleTextBuilder.input(row, revision: 0, isGroup: false, accent: context.accent, body: metrics.body)
-        return MacRowMeasurer(metrics: metrics, sizer: nil, natural: MacNaturalWidths()).layout(input, tableWidth: width)
+        measurer().layout(input(message), tableWidth: width)
+    }
+
+    private func capContent(_ width: CGFloat) -> CGFloat {
+        MacTimelineMetrics.cap(contentWidth: width - 2 * side) - 2 * MacTimelineMetrics.bubblePaddingH
     }
 
     private func cell(_ message: TimelineMessage, width: CGFloat? = nil) -> MacTimelineMessageCell {
@@ -177,5 +187,141 @@ final class MacTimelineCellTests: XCTestCase {
             XCTAssertNil(cell.menu(at: NSPoint(x: gutterX, y: bubble.midY)), "the gutter: \(label(outgoing))")
             XCTAssertNil(cell.menu(at: NSPoint(x: outgoing ? side / 2 : width - side / 2, y: bubble.midY)), "the row's far edge: \(label(outgoing))")
         }
+    }
+
+    // A footer-led bubble is as wide as what its footer draws, the star's slot reserved at its leading edge.
+    func testAFooterLedBubbleIsAsWideAsItsFooter() throws {
+        for outgoing in [true, false] {
+            let cell = cell(message(body: "k", outgoing: outgoing, starred: true))
+            let placement = try footerPlacement(cell)
+            XCTAssertEqual(try XCTUnwrap(placement.star).minX, 0, accuracy: 0.5, label(outgoing))
+        }
+    }
+
+    // As on the iPhone: wrapped at the cap, the bubble shrinks to its widest line and the lines stay as they broke.
+    func testWrappedTextShrinksToItsWidestLine() throws {
+        let texts = [
+            "https://open.spotify.com/track/3lPu0O9diHKNpumMWlQPNa?si=_BlfZj99SeytClIPNpTXOw",
+            "The ferry leaves at ten from the north pier, so if we meet at half nine by the café we will have time for coffee.",
+            "Spaces at the wrap stay put:" + String(repeating: " ", count: 200) + "and the next line follows them.",
+        ]
+        for (index, text) in texts.enumerated() {
+            let wide = capContent(1_000)
+            let layout = record(message("t\(index)", body: text, outgoing: false), width: 1_000)
+            let textFrame = try XCTUnwrap(layout.textFrame)
+            let atCap = measurer().measureText(input(message(body: text, outgoing: false)).text, width: wide)
+            XCTAssertGreaterThan(atCap.height, 20, "wraps: \(text)")
+            XCTAssertEqual(textFrame.height, atCap.height, "the same lines: \(text)")
+            if index < 2 {
+                XCTAssertLessThan(layout.key.contentWidth, wide - (index == 0 ? 100 : 0), "narrower than the cap: \(text)")
+                XCTAssertEqual(layout.key.contentWidth, atCap.width, accuracy: 1, "the widest line at the cap: \(text)")
+            }
+            let cell = cell(message("t\(index)", body: text, outgoing: false), width: 1_000)
+            let manager = try XCTUnwrap(cell.textView.layoutManager), container = try XCTUnwrap(cell.textView.textContainer)
+            manager.ensureLayout(for: container)
+            XCTAssertEqual(ceil(manager.usedRect(for: container).height), textFrame.height, "the cell lays it out alike: \(text)")
+        }
+    }
+
+    // A quote wider than the reply's widest line lays the reply out between that line and the cap: the lines stay as
+    // they broke at the cap, in the record and in the cell.
+    func testAWrappedReplyWidenedByItsQuoteKeepsItsLines() throws {
+        let word = String(repeating: "m", count: 18)
+        var reply = message(body: Array(repeating: word, count: 3).joined(separator: " "), outgoing: true)
+        reply.reply = TimelineReply(author: "Alex", body: String(repeating: "A long quoted message. ", count: 8))
+        let wordWidth = measurer().measureText(input(message(body: word, outgoing: true)).text, width: nil).width
+        let table = ceil((1.5 * wordWidth + 2 * MacTimelineMetrics.bubblePaddingH) / 0.84) + 2 * side
+        let atCap = measurer().measureText(input(reply).text, width: capContent(table))
+        let layout = record(reply, width: table)
+        XCTAssertGreaterThan(layout.key.contentWidth, atCap.width + 1, "the quote widens it past its widest line")
+        XCTAssertLessThan(layout.key.contentWidth, capContent(table), "and stays inside the cap")
+        let textFrame = try XCTUnwrap(layout.textFrame)
+        XCTAssertEqual(textFrame.height, atCap.height)
+        let text = cell(reply, width: table).textView
+        let manager = try XCTUnwrap(text.layoutManager), container = try XCTUnwrap(text.textContainer)
+        manager.ensureLayout(for: container)
+        XCTAssertEqual(ceil(manager.usedRect(for: container).height), textFrame.height)
+    }
+
+    func testABubbleIsAtLeast44PointsWide() {
+        XCTAssertEqual(record(message(body: "k", outgoing: false, timed: false), width: width).bubbleFrame.width, 44)
+    }
+
+    func testRightToLeftTextHasItsNaturalWidth() {
+        let hebrew = input(message(body: "שלום, מה שלומך היום?\nאני בסדר גמור, תודה רבה", outgoing: false)).text
+        let natural = measurer().measureText(hebrew, width: nil).width
+        XCTAssertEqual(natural, measurer().measureText(hebrew, width: 100_000).width, accuracy: 1)
+        XCTAssertGreaterThan(natural, 100)
+        XCTAssertLessThan(natural, 400)
+    }
+
+    // A left-to-right line beside a right-to-left one: the bubble takes the wider line, and both draw inside the text.
+    func testMixedDirectionTextTakesItsWidestLine() throws {
+        let mixed = message(body: "Hello\nשלום", outgoing: false, timed: false)
+        XCTAssertLessThan(record(mixed, width: 1_000).key.contentWidth, 60)
+        let text = cell(mixed, width: 1_000).textView
+        let manager = try XCTUnwrap(text.layoutManager), container = try XCTUnwrap(text.textContainer)
+        manager.ensureLayout(for: container)
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, used, _, _, _ in
+            XCTAssertTrue(text.bounds.insetBy(dx: -0.5, dy: -0.5).contains(used), "\(used) in \(text.bounds)")
+        }
+    }
+
+    // The quote's own width stops at 230 pt, as on the iPhone; a file chip's bubble is 240 pt whatever its name.
+    func testALongQuoteOrFileNameNeverWidensTheBubble() {
+        var reply = message(body: "ok", outgoing: true)
+        reply.reply = TimelineReply(author: "Alex", body: String(repeating: "A long quoted message that goes on and on. ", count: 6))
+        let quoteLimit = 230 + 8 + 2 * MacTimelineMetrics.bubblePaddingH
+        XCTAssertLessThanOrEqual(record(reply, width: 1_000).bubbleFrame.width, quoteLimit)
+        var longer = message(body: String(repeating: "A reply longer than its quote. ", count: 3), outgoing: true)
+        longer.reply = reply.reply
+        XCTAssertGreaterThan(record(longer, width: 1_000).bubbleFrame.width, quoteLimit + 100, "the reply's own text widens it")
+        for name in ["a.pdf", String(repeating: "quarterly-report-final-", count: 4) + ".pdf"] {
+            var file = message(body: "", outgoing: false)
+            file.attachment = TimelineAttachment(name: name, mediaType: "application/pdf", size: 1_000, width: nil, height: nil)
+            XCTAssertEqual(record(file, width: 1_000).bubbleFrame.width, 240, name)
+        }
+    }
+
+    // One preview width for photos and link cards, within the cap in the narrowest pane, the photo's height following it.
+    func testLinkCardsAndPhotosShareOneWidthWithinTheCap() throws {
+        var link = message("l", body: "Coffee? https://example.org/cafe", outgoing: false)
+        link.linkPreview = TimelineLinkPreview(url: try XCTUnwrap(URL(string: "https://example.org/cafe")), host: "example.org",
+                                               title: "The Boathouse Café, on the water since the old ferry days", summary: "Coffee and buns.", variant: .small)
+        var photo = message("p", body: "", outgoing: false)
+        photo.attachment = TimelineAttachment(name: "p.jpg", mediaType: "image/jpeg", size: 1_000, width: 400, height: 300)
+        for width in [1_000, 320] as [CGFloat] {
+            let card = record(link, width: width), picture = record(photo, width: width)
+            let cap = MacTimelineMetrics.cap(contentWidth: width - 2 * side)
+            XCTAssertEqual(card.bubbleFrame.width, picture.bubbleFrame.width, "at \(width)")
+            XCTAssertEqual(picture.bubbleFrame.width, min(280, cap), "at \(width)")
+            let shown = MacMediaPreview.height(for: try XCTUnwrap(photo.attachment), width: picture.key.contentWidth + 2 * MacMediaPreview.edge)
+            XCTAssertEqual(try XCTUnwrap(picture.extrasFrame).height, MacTimelineMetrics.bubbleTop + shown - MacMediaPreview.top)
+        }
+    }
+
+    // Reactions folded and an author clipped in a narrow pane show whole once it widens, though the bubble's width stays;
+    // a row the width does not bind keeps its record.
+    func testWideningUnfoldsReactionsAndAuthorsFittedToANarrowPane() throws {
+        let reactions = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🎉", "🔥", "👀", "💯"].map { TimelineReaction(emoji: $0, count: 1, isSelected: false) }
+        let measurer = measurer()
+        let reacted = input(message(outgoing: false, reactions: reactions))
+        let narrow = measurer.layout(reacted, tableWidth: 300)
+        let wide = measurer.layout(reacted, tableWidth: width, previous: narrow)
+        XCTAssertEqual(wide.key.contentWidth, narrow.key.contentWidth)
+        XCTAssertTrue(narrow.pills.contains { $0.emoji == nil }, "folded")
+        XCTAssertFalse(wide.pills.contains { $0.emoji == nil }, "unfolded")
+        XCTAssertEqual(measurer.layout(reacted, tableWidth: 301, previous: narrow).key, narrow.key, "the same pills: the record holds")
+        var named = message("a", outgoing: false)
+        named.author = String(repeating: "Averyverylongname ", count: 8)
+        let group = MacBubbleTextBuilder.input(TimelineRow(message: named, dateHeader: nil, startsRun: true, endsRun: true), revision: 0,
+                                               isGroup: true, accent: context.accent, body: MacTimelineMetrics.shared.body)
+        let clipped = measurer.layout(group, tableWidth: 300)
+        XCTAssertEqual(try XCTUnwrap(clipped.authorFrame).width, 300 - 2 * side - 12, "clipped to the pane")
+        XCTAssertGreaterThan(try XCTUnwrap(measurer.layout(group, tableWidth: 1_000, previous: clipped).authorFrame).width, 300, "whole once widened")
+        XCTAssertEqual(measurer.layout(group, tableWidth: 1).authorFrame?.width, 1, "clipped before the pane has a width")
+        let bare = input(message("b", outgoing: false))
+        XCTAssertEqual(measurer.layout(bare, tableWidth: 1_000, previous: measurer.layout(bare, tableWidth: width)).key,
+                       measurer.layout(bare, tableWidth: width).key)
     }
 }

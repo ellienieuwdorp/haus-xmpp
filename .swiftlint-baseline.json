@@ -2751,20 +2751,6 @@
    ]
   ]
  },
- "Mac/MacBubbleExtras.swift": {
-  "closure_body_length": [
-   [
-    "VStack(alignment: .leading, spacing: MacTimelineMetrics.partSpacing) {",
-    51
-   ]
-  ],
-  "line_length": [
-   [
-    ": attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) : attachment.mediaType)",
-    0
-   ]
-  ]
- },
  "Mac/MacChatList.swift": {
   "line_length": [
    [
@@ -3187,7 +3173,7 @@
   "file_length": [
    [
     "",
-    1640
+    1634
    ]
   ],
   "function_body_length": [
@@ -3263,7 +3249,7 @@
   "type_body_length": [
    [
     "@MainActor final class MacTimelineTableController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, @preconcurrency NSAccessibilityCustomRotorItemSearchDelegate {",
-    1368
+    1362
    ]
   ]
  },

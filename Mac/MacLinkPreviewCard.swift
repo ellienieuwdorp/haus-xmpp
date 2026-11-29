@@ -10,7 +10,10 @@ struct MacLinkPreviewCard: View {
     let textColor: Color
     let metaColor: Color
 
-    nonisolated static let idealWidth: CGFloat = 300
+    // Past the bubble's content edge on each side.
+    nonisolated static let overhang: CGFloat = 4
+    // The bubble's fixed preview width sizes the card; an unbounded proposal gets that width.
+    nonisolated static let shownWidth = MacTimelineMetrics.previewContentWidth + 2 * overhang
     static let thumbnailSide: CGFloat = 56
 
     @Environment(\.openURL) private var openURL
@@ -19,7 +22,7 @@ struct MacLinkPreviewCard: View {
     var body: some View {
         Button { openURL(preview.url) } label: {
             content
-                .frame(idealWidth: Self.idealWidth, maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(fill)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -39,7 +42,7 @@ struct MacLinkPreviewCard: View {
                 labels.padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 8)
             }
         case .small:
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 labels.frame(maxWidth: .infinity, alignment: .leading)
                 picture
                     .frame(width: Self.thumbnailSide, height: Self.thumbnailSide)
@@ -105,8 +108,8 @@ private struct ClampedAspectHeight: Layout {
     let aspect: Double
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let proposed = proposal.width ?? MacLinkPreviewCard.idealWidth
-        let width = proposed.isFinite ? proposed : MacLinkPreviewCard.idealWidth
+        let proposed = proposal.width ?? MacLinkPreviewCard.shownWidth
+        let width = proposed.isFinite ? proposed : MacLinkPreviewCard.shownWidth
         return CGSize(width: width, height: min(220, max(120, (width / max(0.1, aspect)).rounded())))
     }
 

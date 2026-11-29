@@ -66,7 +66,7 @@ struct MacChatList: View {
                 Text(listCaption)
                     .font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
+                    .padding(.top, 6).padding(.bottom, 10)
             }
         }
     }
