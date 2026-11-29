@@ -157,6 +157,8 @@ targets:
           - RecentPhotosRail.swift
           - RecentPhotoTile.swift
           - NotificationHarness.swift
+          # The iPhone's Settings sheet; the Mac splits its pages into the Settings window's tabs and the account sheet.
+          - SettingsView.swift
           # The iPhone's system contact picker and contact card; the Mac adds contacts through Mac/MacContacts.swift.
           - ContactSystemViews.swift
           - Info.plist

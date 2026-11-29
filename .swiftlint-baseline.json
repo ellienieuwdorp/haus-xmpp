@@ -1223,44 +1223,6 @@
    ]
   ]
  },
- "App/SettingsView.swift": {
-  "closure_body_length": [
-   [
-    "GroupedList {",
-    247
-   ]
-  ],
-  "line_length": [
-   [
-    "Label { Text(\"Transfer to another app or device\u2026\") } icon: { SettingsIconTile(systemName: \"shippingbox.and.arrow.backward.fill\", color: .indigo) }",
-    0
-   ],
-   [
-    "Text(\"Show message text after decryption on this \\(ThisDevice.noun). Your \\(ThisDevice.systemName) Show Previews setting still controls when it is revealed.\")",
-    0
-   ],
-   [
-    "Text(\"Tell contacts when their messages reach this \\(ThisDevice.noun) and when you read them. You still see what contacts send you, and their messages are still asked for receipts. Last seen lets contacts you chat with see when you were last online. Turning it off stops sharing your online status with everyone; you still see what contacts share.\")",
-    0
-   ],
-   [
-    "Text(\"This signs you out of \\(model.accountID). You\u2019ll need your password to sign in again. Messages and keys stay on this \\(ThisDevice.noun).\")",
-    0
-   ],
-   [
-    "Text(\"You\u2019ll need your password to sign in again. Messages and keys stay on this \\(ThisDevice.noun). The backup of the previous version\u2019s data stays too, until you delete it; restoring it would sign you back in as you were then.\")",
-    0
-   ],
-   [
-    "Toggle(isOn: Binding(get: { model.accountPreferences.deliveryReceipts }, set: { on in Task { await model.updatePreferences { $0.deliveryReceipts = on } } })) {",
-    0
-   ],
-   [
-    "Toggle(isOn: Binding(get: { model.accountPreferences.readReceipts }, set: { on in Task { await model.updatePreferences { $0.readReceipts = on } } })) {",
-    0
-   ]
-  ]
- },
  "App/SignInView.swift": {
   "closure_body_length": [
    [

@@ -4,8 +4,8 @@ import SwiftUI
 struct ChatListView: View {
     @Bindable var model: AppModel
     @Binding var path: [ChatRoute]
-    @Binding var showingConnection: Bool
-    @Binding var showingSettings: Bool
+    // The sheet belongs to the root, which closes it for a notification's route and the blocking screens.
+    let openSettings: (SettingsPage?) -> Void
     @State private var search = ""
     @State private var recipient = ""
     @State private var showingNewChat = false
@@ -139,11 +139,19 @@ struct ChatListView: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 // The bar's own backing is a capsule around a custom label; the style draws the bar's 44 pt circle.
-                Button { showingConnection = true } label: {
+                Button { openSettings(nil) } label: {
                     ChatAvatar(key: model.accountID, name: accountInitial ?? "", image: model.avatars[model.accountID], size: 36)
+                        .overlay(alignment: .topTrailing) {
+                            if !model.ownDeviceReview.isEmpty {
+                                Circle().fill(.orange).frame(width: 10, height: 10)
+                                    .overlay { Circle().strokeBorder(.background, lineWidth: 1.5) }
+                            }
+                        }
                 }
                 .buttonStyle(CircularGlassButtonStyle(diameter: 44, tinted: false))
-                .accessibilityLabel("Account")
+                .accessibilityLabel("Settings")
+                .accessibilityValue(model.ownDeviceReview.isEmpty ? "" : "Devices need review")
+                .accessibilityIdentifier("Settings")
             }
             .sharedBackgroundVisibility(.hidden)
             if model.isSettlingConnection || model.isCatchingUp {
@@ -153,13 +161,9 @@ struct ChatListView: View {
                 .sharedBackgroundVisibility(.hidden)
             } else if model.connectionNeedsAttention {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingSettings = true } label: { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
+                    Button { openSettings(.account) } label: { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
                         .accessibilityLabel("Encryption setup needs attention")
                 }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showingSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-                    .accessibilityIdentifier("Settings")
             }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.flexible, placement: .bottomBar)

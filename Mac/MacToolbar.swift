@@ -69,7 +69,7 @@ import SwiftUI
             item.image = NSImage(systemSymbolName: "exclamationmark.circle", accessibilityDescription: item.label)?
                 .withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [.systemOrange]))
             item.isBordered = true
-            item.action = #selector(showSettings)
+            item.action = #selector(showAccount)
         case Self.newChat:
             item.label = "New Chat"
             item.toolTip = "New Chat (⌘N)"
@@ -180,7 +180,6 @@ import SwiftUI
     @objc private func showAccount() { state.showingAccount = true }
     @objc private func newChat() { state.showingNewChat = true }
     @objc private func toggleDetails() { state.inspectorShown.toggle() }
-    @objc private func showSettings() { MacSettingsOpening.open() }
 
     @objc private func refresh() {
         let model = model
@@ -383,10 +382,4 @@ private final class MacAvatarView: NSView {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var wantsUpdateLayer: Bool { true }
-}
-
-@MainActor enum MacSettingsOpening {
-    static func open() {
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-    }
 }

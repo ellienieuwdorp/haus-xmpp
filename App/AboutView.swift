@@ -38,6 +38,9 @@ enum AppInfo {
 }
 
 struct AboutView: View {
+    // The Mac's Settings has no root list to hold it, so its About tab does.
+    var includesContactSupport = false
+
     var body: some View {
         GroupedList {
             Section {
@@ -62,6 +65,7 @@ struct AboutView: View {
                     Label { Text("Licences") } icon: { SettingsIconTile(systemName: "doc.text.fill", color: .indigo) }
                 }
                 .accessibilityIdentifier("licencesRow")
+                if includesContactSupport { ContactSupportRow() }
             } footer: {
                 legalNotice
             }
@@ -81,6 +85,28 @@ struct AboutView: View {
         .font(.footnote)
         .foregroundStyle(.secondary)
         .textSelection(.enabled)
+    }
+}
+
+struct ContactSupportRow: View {
+    @Environment(\.openURL) private var openURL
+    @State private var noMailApp = false
+
+    var body: some View {
+        Button {
+            openURL(AppInfo.supportMail) { opened in if !opened { noMailApp = true } }
+        } label: {
+            Label { Text("Contact support") } icon: { SettingsIconTile(systemName: "envelope.fill", color: .blue) }
+        }
+        .foregroundStyle(.primary)
+        .listRowButton()
+        .accessibilityHint("Writes an email to \(AppInfo.supportAddress)")
+        .accessibilityIdentifier("contactSupport")
+        .alert("No mail app", isPresented: $noMailApp) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Write to \(AppInfo.supportAddress) from any email app.")
+        }
     }
 }
 

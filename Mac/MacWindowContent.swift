@@ -71,11 +71,7 @@ private struct MacChatsPresenter: View {
             } message: {
                 Text("Your chats are here. To finish the move, open Haus XMPP on the other device and choose Delete Data.")
             }
-            .sheet(isPresented: $window.showingAccount) {
-                SignInView(model: model)
-                    .frame(minWidth: 440, idealWidth: 460, minHeight: 460, idealHeight: 520)
-                    .themedRoot()
-            }
+            .sheet(isPresented: $window.showingAccount) { MacAccountSheet(model: model) }
             .sheet(isPresented: $window.showingRestore) { RestoreTransferView(model: model).themedRoot() }
             .sheet(isPresented: $window.showingNewChat) {
                 MacNewChatSheet(model: model) { chatID in
@@ -94,6 +90,30 @@ private struct MacChatsPresenter: View {
     private static func route(_ route: ChatRoute, isFor chatID: String?) -> Bool {
         switch route {
         case .chat(let id), .details(let id), .encryption(let id), .groupDetails(let id): id == chatID
+        }
+    }
+}
+
+// A signed-in account's page; otherwise the sign-in form, which signing out from the page turns it into.
+private struct MacAccountSheet: View {
+    @Bindable var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if !model.accountID.isEmpty, !model.isDemo {
+            // The page's Sign in rows show only signed out, when this sheet is the sign-in form already.
+            NavigationStack {
+                AccountView(model: model) {}
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                    .settingsDestinations(model: model) {}
+            }
+            .labelStyle(.listRow)
+            .frame(minWidth: 460, idealWidth: 480, minHeight: 480, idealHeight: 560)
+            .themedRoot()
+        } else {
+            SignInView(model: model)
+                .frame(minWidth: 440, idealWidth: 460, minHeight: 460, idealHeight: 520)
+                .themedRoot()
         }
     }
 }

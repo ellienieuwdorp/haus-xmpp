@@ -150,7 +150,7 @@ final class AppModel {
     @ObservationIgnored private var unreleasedLease: BackgroundActivity?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored private var reconnection = ReconnectPolicy()
-    @ObservationIgnored private var userWantsOffline = false
+    private(set) var userWantsOffline = false
     @ObservationIgnored private var authenticationRejected = false
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     // Set as a chat opens, before its store read returns, and kept across pop-back and reconnect; only another chat or
@@ -165,19 +165,12 @@ final class AppModel {
     // dismissed review card.
     var encryptionStatus: String { encryptionOverviewChatID.map { trustSummary(for: $0).subtitle } ?? "" }
     var encryptionNeedsReview: Bool { encryptionOverviewChatID.map { chatCapabilities($0).encryption == .needsReview } ?? false }
-    // A 1:1 chat's sending then waits only on the account's own devices, so the card must not name the contact.
-    var encryptionReviewIsOwnDevice: Bool {
-        guard let chat = encryptionOverviewChatID, !isGroup(chat), let overview = encryptionOverview(for: chat) else { return false }
-        let undecided = overview.devices.filter { $0.profile == overview.profile && $0.active && $0.trust == .undecided }
-        return !undecided.isEmpty && undecided.allSatisfy { $0.jid == accountID }
-    }
     // Sending is unaffected, so this asks for a review but never pauses the composer.
     var encryptionIncomingReview: Bool {
         guard let chat = encryptionOverviewChatID, !isGroup(chat) else { return false }
         return encryptionOverview(for: chat)?.needsIncomingReview ?? false
     }
     private(set) var ownDevices: [EncryptionDevice] = []
-    var ownDeviceReview: [OwnDeviceCandidate] { OwnDeviceReview.candidates(ownDevices) }
     @ObservationIgnored private lazy var ownDevicePasses = RerunningPass { [weak self] in self?.ownDevicePass() }
     private var encryption: OMEMOService? { get { engine.encryption } set { engine.encryption = newValue } }
     var isDemo: Bool { accountID == "preview.local" }
@@ -724,6 +717,12 @@ final class AppModel {
         userWantsOffline = true
         reconnectTask?.cancel(); reconnectTask = nil
         await quiesceTransport()
+    }
+
+    // Undoes Disconnect: the retry backoff starts over, as after a manual sign-in.
+    func reconnect() {
+        guard !accountID.isEmpty, !isDemo, !quiescing else { return }
+        userWantsOffline = false; reconnection = ReconnectPolicy(); reconcile()
     }
 
     private func forgetAccount() async {
@@ -2844,7 +2843,7 @@ final class AppModel {
             try await encryption.repairSession(account: account, deviceID: device.id, transport: client)
             guard generation == token else { return }
             await flushEncryptionControls(account: account, client: client)
-            await loadEncryptionDetails(for: chatID, refreshFromServer: false)
+            if chatID != account { await loadEncryptionDetails(for: chatID, refreshFromServer: false) }
             startOutbox()
         } catch {
             if generation == token { self.error = (error as? OMEMOError)?.errorDescription ?? "Could not repair this session. Your identity and saved messages are unchanged." }
@@ -2860,8 +2859,10 @@ final class AppModel {
         do {
             try await encryption.retireOwnDevice(account: account, deviceID: device.id, transport: client)
             guard generation == token else { return }
-            // The server's device list just changed, so the per-connection fence must not skip the re-fetch.
-            await loadEncryptionDetails(for: chatID, force: true)
+            // From the account's own page no chat is named, so the shown chat's overview stays and every chat rereads.
+            // From a chat the server's device list just changed, so the per-connection fence must not skip the re-fetch.
+            if chatID == account { await ownDeviceChanged(encryption, account: account, token: token) }
+            else { await loadEncryptionDetails(for: chatID, force: true) }
         } catch {
             if generation == token { self.error = (error as? OMEMOError)?.errorDescription ?? "Could not remove this device. Refresh its fingerprint and try again." }
         }
@@ -2884,6 +2885,8 @@ final class AppModel {
             }
         }
     }
+
+    func refreshOwnDevices() { ownDevicePasses.request() }
 
     // Every OMEMO version's record carrying the reviewed fingerprint gets `trust`, which every chat reads.
     func decideOwnDevice(_ candidate: OwnDeviceCandidate, trust: DeviceTrust) async {
