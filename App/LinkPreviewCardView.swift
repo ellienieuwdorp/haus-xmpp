@@ -95,7 +95,7 @@ final class LinkPreviewCardView: UIView {
         summary.isHidden = preview.summary == nil
         host.text = preview.host
         title.textColor = textColor
-        summary.textColor = textColor.withAlphaComponent(0.8)
+        summary.textColor = textColor.withAlphaComponent(0.9)
         host.textColor = metaColor
         image.layer.cornerRadius = preview.variant == .small ? 8 : 0
         image.layer.cornerCurve = .continuous

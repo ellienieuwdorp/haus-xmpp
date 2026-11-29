@@ -97,7 +97,7 @@ enum AccentTheme: String, CaseIterable, Identifiable {
     var swatch: Color { Color(platform: bubble) }
     // On a received bubble: a shade in light mode, a lift in dark mode, where a shade would vanish into the bubble.
     func panelFill(outgoing: Bool) -> PlatformColor {
-        outgoing ? bubbleText.withAlphaComponent(bubbleText == .white ? 0.18 : 0.08)
+        outgoing ? bubbleText.withAlphaComponent(bubbleText == .white ? 0.10 : 0.08)
             : .dynamic(light: PlatformColor.black.withAlphaComponent(0.06), dark: PlatformColor.white.withAlphaComponent(0.08))
     }
 }

@@ -25,7 +25,7 @@ final class MacFooterView: MacTimelineDrawnView {
         var x = bounds.width
         if let glyph = content.glyph {
             x -= slot.width
-            let width = MessageStatusArt.designWidth(glyph)
+            let width = MessageStatusArt.designWidth(glyph) * MacTimelineMetrics.statusScale
             placement.glyph = CGRect(x: x + slot.width - width, y: (bounds.height - slot.height) / 2, width: width, height: slot.height)
             x -= 4
         }
@@ -47,10 +47,10 @@ final class MacFooterView: MacTimelineDrawnView {
         debugNoteDraw(dirtyRect)
         #endif
         let metrics = MacTimelineMetrics.shared
-        let color = content.isOutgoing ? content.accent.bubbleText.withAlphaComponent(0.75) : .secondaryLabelColor
+        let color = content.isOutgoing ? content.accent.bubbleText.withAlphaComponent(0.85) : .secondaryLabelColor
         let placement = Self.placement(content, in: bounds, metrics: metrics)
         if let glyph = content.glyph, let rect = placement.glyph {
-            Self.drawTinted(MessageStatusArt.image(glyph, scale: 1), in: rect, color: color)
+            Self.drawTinted(MessageStatusArt.image(glyph, scale: MacTimelineMetrics.statusScale), in: rect, color: color)
         }
         if let text = content.text, let rect = placement.text {
             (text as NSString).draw(at: rect.origin, withAttributes: [.font: metrics.caption2, .foregroundColor: color])

@@ -604,7 +604,8 @@ struct ConversationComposer: View {
                         }
                         if showsTray { AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } }
                         HStack(alignment: .bottom, spacing: 4) {
-                            TextField(placeholder, text: $state.draft, axis: .vertical)
+                            // The default placeholder is too faint to read on glass.
+                            TextField(placeholder, text: $state.draft, prompt: Text(placeholder).foregroundStyle(Color.secondary), axis: .vertical)
                                 .lineLimit(1...5)
                                 .padding(.leading, 16).padding(.vertical, 11)
                                 .focused($focused)

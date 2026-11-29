@@ -58,7 +58,7 @@ struct ChatListView: View {
                 Text(listCaption)
                     .font(.footnote).foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
             }
             if showsOwnDeviceReview {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,
@@ -68,13 +68,15 @@ struct ChatListView: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
             }
+            let chats = visibleChats
             // Identity includes the pin state, so List animates a pin as delete + insert (a fade in place); a real move
             // slides the row from below the last cell under its siblings (iOS 26.5, 27).
-            ForEach(visibleChats, id: \.listIdentity) { chat in
+            ForEach(chats, id: \.listIdentity) { chat in
                 Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }
                     .buttonStyle(.plain)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
-                    .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowSeparator(chat.id == chats.last?.id ? .hidden : .automatic, edges: .bottom)
                     .accessibilityValue([chat.isPinned ? "Pinned" : nil, chat.notification.isMuted() ? "Muted" : nil].compactMap { $0 }.joined(separator: ", "))
                     .accessibilityIdentifier("chat.\(chat.id)")
                     .modifier(MuteDialog(model: model, chat: chat, muting: $muting))
@@ -106,6 +108,8 @@ struct ChatListView: View {
             }
         }
         .listStyle(.plain)
+        // The caption row is shorter than the default 44 pt minimum; the chat rows are taller than any minimum.
+        .environment(\.defaultMinListRowHeight, 0)
         .overlay {
             if model.chats.isEmpty {
                 // Quiet until storage is read: a signed-in cold start must not flash "no conversations".
@@ -134,11 +138,14 @@ struct ChatListView: View {
         .searchable(text: $search, prompt: "Search")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
+                // The bar's own backing is a capsule around a custom label; the style draws the bar's 44 pt circle.
                 Button { showingConnection = true } label: {
-                    ChatAvatar(key: model.accountID, name: accountInitial ?? "", image: model.avatars[model.accountID], size: 30)
+                    ChatAvatar(key: model.accountID, name: accountInitial ?? "", image: model.avatars[model.accountID], size: 36)
                 }
+                .buttonStyle(CircularGlassButtonStyle(diameter: 44, tinted: false))
                 .accessibilityLabel("Account")
             }
+            .sharedBackgroundVisibility(.hidden)
             if model.isSettlingConnection || model.isCatchingUp {
                 ToolbarItem(placement: .topBarTrailing) {
                     ProgressView().controlSize(.small).accessibilityLabel(model.isCatchingUp ? "Catching up" : "Connecting")

@@ -82,6 +82,8 @@ extension View {
 // at least 3.2:1.
 enum MessageStatusArt {
     static let designHeight: CGFloat = 12
+    // Bubble footers draw the mark this tall at the default text size, so it reads lighter than the caption2 time beside it.
+    static let bubbleHeight: CGFloat = 10
     static let slotWidth: CGFloat = 18
     private static let line: CGFloat = 1.1
     private static let gap: CGFloat = 0.6
@@ -208,7 +210,7 @@ final class MessageStatusView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var scale: CGFloat {
-        UIFontMetrics(forTextStyle: .caption2).scaledValue(for: MessageStatusArt.designHeight, compatibleWith: traitCollection) / MessageStatusArt.designHeight
+        UIFontMetrics(forTextStyle: .caption2).scaledValue(for: MessageStatusArt.bubbleHeight, compatibleWith: traitCollection) / MessageStatusArt.designHeight
     }
 
     override var intrinsicContentSize: CGSize {
