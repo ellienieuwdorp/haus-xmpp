@@ -29,11 +29,20 @@ enum DetailsHeroMetrics {
     #endif
 }
 
+private enum DetailsTileMetrics {
+    #if os(iOS)
+    static let height: CGFloat = 60, glyph: CGFloat = 24, verticalPadding: CGFloat = 7, corner: CGFloat = 16
+    #else
+    // The corner is a Mac grouped form's section card's.
+    static let height: CGFloat = 50, glyph: CGFloat = 20, verticalPadding: CGFloat = 6, corner: CGFloat = 12
+    #endif
+}
+
 struct ChatDetailsView: View {
     @Bindable var model: AppModel
     let chatID: String
     @Environment(\.dismiss) private var dismiss
-    @ScaledMetric(relativeTo: .title3) private var tileGlyphHeight: CGFloat = 24
+    @ScaledMetric(relativeTo: .title3) private var tileGlyphHeight: CGFloat = DetailsTileMetrics.glyph
 
     private var title: String { model.chatName(for: chatID) }
     private var isGroup: Bool { model.isGroup(chatID) }
@@ -67,6 +76,11 @@ struct ChatDetailsView: View {
                         tile("Search", systemImage: "magnifyingglass") { leave(with: .search(chatID: chatID)) }
                         tile("Starred", systemImage: "star") { leave(with: .starred(chatID: chatID)) }
                     }
+                    #if os(macOS)
+                    // A Mac grouped form indents a section header's content 10 pt inside the section cards, and
+                    // `listRowInsets` does not reach a header: the tiles' outer edges line up with the cards'.
+                    .padding(.horizontal, -10)
+                    #endif
                 }
                 // Undo the header's secondary caption styling, and keep the old sections' spacing.
                 .foregroundStyle(.primary)
@@ -122,15 +136,15 @@ struct ChatDetailsView: View {
     }
 
     private func tile(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: DetailsTileMetrics.corner, style: .continuous)
         return Button(action: action) {
             // The two symbols differ in height, so the glyph box and tile height are fixed.
             VStack(spacing: 4) {
                 Image(systemName: systemImage).font(.title3.weight(.medium)).frame(height: tileGlyphHeight)
                 Text(title).font(.footnote.weight(.semibold))
             }
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, minHeight: 60)
+            .padding(.vertical, DetailsTileMetrics.verticalPadding)
+            .frame(maxWidth: .infinity, minHeight: DetailsTileMetrics.height)
             .foregroundStyle(.tint)
             .detailsTileSurface(shape)
             .contentShape(shape)
