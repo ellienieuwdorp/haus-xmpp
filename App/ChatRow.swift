@@ -42,9 +42,9 @@ struct ChatRow: View {
         #if os(iOS)
         let scale = UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: MessageStatusArt.designHeight) / MessageStatusArt.designHeight
         #else
-        // The design height is drawn against the iPhone's 15 pt subheadline; the Mac's smaller subheadline keeps
-        // that proportion.
-        let scale = NSFont.preferredFont(forTextStyle: .subheadline).pointSize / 15
+        // The Mac's subheadline is 11 pt, so the design size would stand half again as tall as the text; the bubbles'
+        // receipt size is the smallest that keeps the read mark's tick legible.
+        let scale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
         #endif
         // Sits the ring on the text's x-height rather than its baseline.
         #if os(iOS)
