@@ -39,7 +39,7 @@ struct MacLinkPreviewCard: View {
                 labels.padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 8)
             }
         case .small:
-            HStack(alignment: .top, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
                 labels.frame(maxWidth: .infinity, alignment: .leading)
                 picture
                     .frame(width: Self.thumbnailSide, height: Self.thumbnailSide)
