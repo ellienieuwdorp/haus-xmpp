@@ -114,6 +114,58 @@ private struct IdealWidthLimit: Layout {
     }
 }
 
+// Readable from the measuring queue. Held per message only while its extras stay the same, not per revision:
+// revisions are a table's own and start over when a chat opens again.
+final class MacExtrasSizes: @unchecked Sendable {
+    static let shared = MacExtrasSizes()
+
+    // Without the card's image, whose stored aspect sizes it.
+    struct Content: Equatable, Sendable {
+        let reply: TimelineReply?
+        let attachment: TimelineAttachment?
+        let linkPreview: TimelineLinkPreview?
+
+        init(_ message: TimelineMessage) {
+            reply = message.reply
+            attachment = message.attachment
+            var preview = message.linkPreview
+            preview?.image = nil
+            linkPreview = preview
+        }
+    }
+
+    private struct Entry {
+        var content: Content
+        var ideal: CGFloat?
+        var heights: [CGFloat: CGFloat]
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+
+    func ideal(_ id: String, content: Content) -> CGFloat? {
+        lock.withLock { entries[id].flatMap { $0.content == content ? $0.ideal : nil } }
+    }
+
+    func height(_ id: String, content: Content, width: CGFloat) -> CGFloat? {
+        lock.withLock { entries[id].flatMap { $0.content == content ? $0.heights[width] : nil } }
+    }
+
+    func store(_ id: String, content: Content, ideal: CGFloat) {
+        lock.withLock {
+            if entries[id]?.content != content { entries[id] = Entry(content: content, ideal: nil, heights: [:]) }
+            entries[id]?.ideal = ideal
+        }
+    }
+
+    func store(_ id: String, content: Content, width: CGFloat, height: CGFloat) {
+        lock.withLock {
+            if entries[id]?.content != content { entries[id] = Entry(content: content, ideal: nil, heights: [:]) }
+            entries[id]?.heights[width] = height
+        }
+    }
+}
+
 // One hosting controller, its root swapped for each.
 @MainActor final class MacExtrasSizer {
     private let host = NSHostingController(rootView: AnyView(EmptyView()))

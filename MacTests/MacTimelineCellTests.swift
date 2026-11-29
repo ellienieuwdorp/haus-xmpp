@@ -212,7 +212,10 @@ final class MacTimelineCellTests: XCTestCase {
             let atCap = measurer().measureText(input(message(body: text, outgoing: false)).text, width: wide)
             XCTAssertGreaterThan(atCap.height, 20, "wraps: \(text)")
             XCTAssertEqual(textFrame.height, atCap.height, "the same lines: \(text)")
-            if index < 2 { XCTAssertLessThan(layout.key.contentWidth, wide - (index == 0 ? 100 : 0), "narrower than the cap: \(text)") }
+            if index < 2 {
+                XCTAssertLessThan(layout.key.contentWidth, wide - (index == 0 ? 100 : 0), "narrower than the cap: \(text)")
+                XCTAssertEqual(layout.key.contentWidth, atCap.width, accuracy: 1, "the widest line at the cap: \(text)")
+            }
             let cell = cell(message("t\(index)", body: text, outgoing: false), width: 1_000)
             let manager = try XCTUnwrap(cell.textView.layoutManager), container = try XCTUnwrap(cell.textView.textContainer)
             manager.ensureLayout(for: container)

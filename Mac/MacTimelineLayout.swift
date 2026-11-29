@@ -152,74 +152,34 @@ struct MacReactionPill: Equatable, Sendable {
     let width: CGFloat
 }
 
-// Readable from the measuring queue. Held per message only while its extras stay the same, not per revision:
-// revisions are a table's own and start over when a chat opens again.
-final class MacExtrasSizes: @unchecked Sendable {
-    static let shared = MacExtrasSizes()
-
-    // Without the card's image, whose stored aspect sizes it.
-    struct Content: Equatable, Sendable {
-        let reply: TimelineReply?
-        let attachment: TimelineAttachment?
-        let linkPreview: TimelineLinkPreview?
-
-        init(_ message: TimelineMessage) {
-            reply = message.reply
-            attachment = message.attachment
-            var preview = message.linkPreview
-            preview?.image = nil
-            linkPreview = preview
-        }
-    }
-
-    private struct Entry {
-        var content: Content
-        var ideal: CGFloat?
-        var heights: [CGFloat: CGFloat]
-    }
-
-    private let lock = NSLock()
-    private var entries: [String: Entry] = [:]
-
-    func ideal(_ id: String, content: Content) -> CGFloat? {
-        lock.withLock { entries[id].flatMap { $0.content == content ? $0.ideal : nil } }
-    }
-
-    func height(_ id: String, content: Content, width: CGFloat) -> CGFloat? {
-        lock.withLock { entries[id].flatMap { $0.content == content ? $0.heights[width] : nil } }
-    }
-
-    func store(_ id: String, content: Content, ideal: CGFloat) {
-        lock.withLock {
-            if entries[id]?.content != content { entries[id] = Entry(content: content, ideal: nil, heights: [:]) }
-            entries[id]?.ideal = ideal
-        }
-    }
-
-    func store(_ id: String, content: Content, width: CGFloat, height: CGFloat) {
-        lock.withLock {
-            if entries[id]?.content != content { entries[id] = Entry(content: content, ideal: nil, heights: [:]) }
-            entries[id]?.heights[width] = height
-        }
-    }
-}
-
 // One per table, as its revisions are, shared by its two measurers so the main thread finds what the queue measured.
 final class MacNaturalWidths: @unchecked Sendable {
     struct Widths {
-        let text: CGFloat
         let footer: CGFloat
         let author: CGFloat
-        let pills: CGFloat
+        let pills: [CGFloat]
+    }
+
+    // The text laid out at `width`: its widest line and its height. Greedy line breaking breaks the same lines at any
+    // width from `widest` to `width`, so the wrap answers for all of them.
+    struct Wrap {
+        let width: CGFloat
+        let widest: CGFloat
+        let height: CGFloat
+
+        func holds(_ width: CGFloat) -> Bool { widest <= width && width <= self.width }
     }
 
     private struct Entry {
         let revision: Int
         let widths: Widths
-        // The widest line of the text wrapped at each cap's content width.
-        var wrapped: [CGFloat: CGFloat] = [:]
+        // Measured only for a row that may take its text's width, never for one with a fixed preview width.
+        var unwrapped: Wrap?
+        // The last few caps' wraps, so a resize back and forth measures nothing.
+        var wraps: [Wrap] = []
     }
 
+    private static let keptWraps = 3
     private let lock = NSLock()
     private var entries: [String: Entry] = [:]
 
@@ -231,12 +191,29 @@ final class MacNaturalWidths: @unchecked Sendable {
         lock.withLock { entries[id] = Entry(revision: revision, widths: widths) }
     }
 
-    func wrapped(_ id: String, revision: Int, at width: CGFloat) -> CGFloat? {
-        lock.withLock { entries[id].flatMap { $0.revision == revision ? $0.wrapped[width] : nil } }
+    func unwrapped(_ id: String, revision: Int) -> Wrap? {
+        lock.withLock { entries[id].flatMap { $0.revision == revision ? $0.unwrapped : nil } }
     }
 
-    func store(_ id: String, revision: Int, wrapped: CGFloat, at width: CGFloat) {
-        lock.withLock { if entries[id]?.revision == revision { entries[id]?.wrapped[width] = wrapped } }
+    // A wrap whose lines are those at `width`.
+    func wrap(_ id: String, revision: Int, holding width: CGFloat) -> Wrap? {
+        lock.withLock {
+            guard let entry = entries[id], entry.revision == revision else { return nil }
+            if let unwrapped = entry.unwrapped, unwrapped.holds(width) { return unwrapped }
+            return entry.wraps.last { $0.holds(width) }
+        }
+    }
+
+    func store(_ id: String, revision: Int, unwrapped: Wrap) {
+        lock.withLock { if entries[id]?.revision == revision { entries[id]?.unwrapped = unwrapped } }
+    }
+
+    func store(_ id: String, revision: Int, wrap: Wrap) {
+        lock.withLock {
+            guard var entry = entries[id], entry.revision == revision else { return }
+            entry.wraps = Array((entry.wraps + [wrap]).suffix(Self.keptWraps))
+            entries[id] = entry
+        }
     }
 }
 
@@ -277,7 +254,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         let capContent = M.cap(contentWidth: available) - 2 * M.bubblePaddingH
         let widths = naturalWidths(input)
         if let fixed = input.extras?.fixedWidth { return (min(max(min(fixed, capContent), widths.footer), capContent), true) }
-        let text = widths.text > capContent ? wrappedWidth(input, at: capContent) : widths.text
+        let text = input.hasText ? textWidth(input, cap: capContent) : 0
         var natural = max(text, widths.footer, M.minimumContentWidth)
         var known = true
         if let extras = input.extras {
@@ -287,15 +264,25 @@ final class MacRowMeasurer: @unchecked Sendable {
         return (min(ceil(natural), capContent), known)
     }
 
-    // The widest line of the text laid out at `width`. Laid out again at that narrower width TextKit breaks the same
+    // The text's widest line once wrapped at `cap`. Laid out again at that narrower width TextKit must break the same
     // lines; if it did not, the text keeps the whole width.
-    private func wrappedWidth(_ input: MacRowInput, at width: CGFloat) -> CGFloat {
-        if let cached = natural.wrapped(input.id, revision: input.revision, at: width) { return cached }
-        let wrapped = measureText(input.text, width: width)
+    private func textWidth(_ input: MacRowInput, cap: CGFloat) -> CGFloat {
+        if let wrap = natural.wrap(input.id, revision: input.revision, holding: cap) { return wrap.widest }
+        if natural.unwrapped(input.id, revision: input.revision) == nil {
+            let size = measureText(input.text, width: nil)
+            let unwrapped = MacNaturalWidths.Wrap(width: .greatestFiniteMagnitude, widest: size.width, height: size.height)
+            natural.store(input.id, revision: input.revision, unwrapped: unwrapped)
+            if unwrapped.holds(cap) { return unwrapped.widest }
+        }
+        let wrapped = measureText(input.text, width: cap)
         var widest = wrapped.width
-        if widest < width, measureText(input.text, width: widest).height != wrapped.height { widest = width }
-        natural.store(input.id, revision: input.revision, wrapped: widest, at: width)
+        if widest < cap, measureText(input.text, width: widest).height != wrapped.height { widest = cap }
+        natural.store(input.id, revision: input.revision, wrap: MacNaturalWidths.Wrap(width: cap, widest: widest, height: wrapped.height))
         return widest
+    }
+
+    private func textHeight(_ input: MacRowInput, width: CGFloat) -> CGFloat {
+        natural.wrap(input.id, revision: input.revision, holding: width)?.height ?? measureText(input.text, width: width).height
     }
 
     private func extrasIdeal(_ input: MacRowInput) -> CGFloat? {
@@ -313,9 +300,9 @@ final class MacRowMeasurer: @unchecked Sendable {
     private func naturalWidths(_ input: MacRowInput) -> MacNaturalWidths.Widths {
         if let cached = natural.widths(input.id, revision: input.revision) { return cached }
         let widths = MacNaturalWidths.Widths(
-            text: input.hasText ? measureText(input.text, width: nil).width : 0, footer: footerWidth(input),
+            footer: footerWidth(input),
             author: input.startsRun ? input.author.map { MacTimelineMetrics.lineWidth($0, metrics.captionSemibold) } ?? 0 : 0,
-            pills: input.reactions.isEmpty ? 0 : rowWidth(input.reactions.map { pill($0.emoji, $0.count) }))
+            pills: input.reactions.map { pill($0.emoji, $0.count).width })
         natural.store(input.id, revision: input.revision, widths: widths)
         return widths
     }
@@ -335,7 +322,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         let widths = naturalWidths(input)
         let authorRoom = available - 12, pillRoom = available - 20
         return MacRowLayout.Key(id: input.id, revision: input.revision, contentWidth: contentWidth,
-                                authorLimit: widths.author > authorRoom ? authorRoom : 0, pillBudget: widths.pills > pillRoom ? pillRoom : 0)
+                                authorLimit: widths.author > authorRoom ? authorRoom : 0, pillBudget: rowWidth(widths.pills) > pillRoom ? pillRoom : 0)
     }
 
     // On the main thread the extras' measured height replaces a queue record's guess.
@@ -381,9 +368,9 @@ final class MacRowMeasurer: @unchecked Sendable {
         }
         var textFrame: CGRect?
         if input.hasText {
-            let size = measureText(input.text, width: contentWidth)
-            textFrame = CGRect(x: bubbleX + M.bubblePaddingH, y: inner, width: contentWidth, height: size.height)
-            inner += size.height + M.partSpacing
+            let height = textHeight(input, width: contentWidth)
+            textFrame = CGRect(x: bubbleX + M.bubblePaddingH, y: inner, width: contentWidth, height: height)
+            inner += height + M.partSpacing
         }
         let footerFrame = CGRect(x: bubbleX + M.bubblePaddingH, y: inner, width: contentWidth, height: footerHeight)
         let bubbleFrame = CGRect(x: bubbleX, y: bubbleTop, width: bubbleWidth, height: footerFrame.maxY + M.bubbleBottom - bubbleTop)
@@ -414,9 +401,9 @@ final class MacRowMeasurer: @unchecked Sendable {
         return MacReactionPill(emoji: emoji, count: count, width: width)
     }
 
-    private func rowWidth(_ pills: [MacReactionPill]) -> CGFloat {
-        pills.reduce(0) { $0 + $1.width } + CGFloat(max(0, pills.count - 1)) * 4
-    }
+    private func rowWidth(_ pills: [MacReactionPill]) -> CGFloat { rowWidth(pills.map(\.width)) }
+
+    private func rowWidth(_ widths: [CGFloat]) -> CGFloat { widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * 4 }
 
     private func fitPills(_ reactions: [(emoji: String, count: String?)], available: CGFloat) -> [MacReactionPill] {
         for shown in (1...reactions.count).reversed() {
