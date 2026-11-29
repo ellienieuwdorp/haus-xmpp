@@ -223,6 +223,26 @@ final class MacTimelineCellTests: XCTestCase {
         }
     }
 
+    // A quote wider than the reply's widest line lays the reply out between that line and the cap: the lines stay as
+    // they broke at the cap, in the record and in the cell.
+    func testAWrappedReplyWidenedByItsQuoteKeepsItsLines() throws {
+        let word = String(repeating: "m", count: 18)
+        var reply = message(body: Array(repeating: word, count: 3).joined(separator: " "), outgoing: true)
+        reply.reply = TimelineReply(author: "Alex", body: String(repeating: "A long quoted message. ", count: 8))
+        let wordWidth = measurer().measureText(input(message(body: word, outgoing: true)).text, width: nil).width
+        let table = ceil((1.5 * wordWidth + 2 * MacTimelineMetrics.bubblePaddingH) / 0.84) + 2 * side
+        let atCap = measurer().measureText(input(reply).text, width: capContent(table))
+        let layout = record(reply, width: table)
+        XCTAssertGreaterThan(layout.key.contentWidth, atCap.width + 1, "the quote widens it past its widest line")
+        XCTAssertLessThan(layout.key.contentWidth, capContent(table), "and stays inside the cap")
+        let textFrame = try XCTUnwrap(layout.textFrame)
+        XCTAssertEqual(textFrame.height, atCap.height)
+        let text = cell(reply, width: table).textView
+        let manager = try XCTUnwrap(text.layoutManager), container = try XCTUnwrap(text.textContainer)
+        manager.ensureLayout(for: container)
+        XCTAssertEqual(ceil(manager.usedRect(for: container).height), textFrame.height)
+    }
+
     func testABubbleIsAtLeast44PointsWide() {
         XCTAssertEqual(record(message(body: "k", outgoing: false, timed: false), width: width).bubbleFrame.width, 44)
     }
