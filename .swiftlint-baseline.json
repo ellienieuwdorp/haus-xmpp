@@ -3173,7 +3173,7 @@
   "file_length": [
    [
     "",
-    1640
+    1634
    ]
   ],
   "function_body_length": [
@@ -3249,7 +3249,7 @@
   "type_body_length": [
    [
     "@MainActor final class MacTimelineTableController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, @preconcurrency NSAccessibilityCustomRotorItemSearchDelegate {",
-    1368
+    1362
    ]
   ]
  },

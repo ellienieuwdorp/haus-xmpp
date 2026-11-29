@@ -1645,18 +1645,11 @@ final class MacTimelineGeneration: @unchecked Sendable {
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         guard row < entries.count else { return 1 }
         switch entries[row] {
-        case .message(let message): return layouts[message.message.id]?.height ?? estimate(message)
+        case .message(let message): return layouts[message.message.id]?.height ?? MacBubbleTextBuilder.estimatedHeight(message, tableWidth: width)
         case .typing(let typing): return hostedHeight(typing.accessibilityLabel + (typing.author ?? ""), MacTypingRow(typing: typing))
         case .loading: return hostedHeight("loading", MacLoadingEarlierRow())
         case .filler: return fillerHeight
         }
-    }
-
-    private func estimate(_ row: TimelineRow) -> CGFloat {
-        let textWidth = max(96, MacTimelineMetrics.cap(contentWidth: max(1, width - 32)) - 24)
-        let lines = max(1, ceil(CGFloat(row.message.body.count) * 7 / textWidth)) + CGFloat(row.message.body.filter(\.isNewline).count)
-        let extras = MacBubbleTextBuilder.extras(row.message).map { $0.estimate(contentWidth: min($0.fixedWidth ?? textWidth, textWidth)) } ?? 0
-        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 8 : 0) + 8 + extras + lines * 16 + 4 + 13 + 6 + (row.message.reactions.isEmpty ? 0 : 23)
     }
 
     private func hostedHeight(_ key: String, _ view: some View) -> CGFloat {

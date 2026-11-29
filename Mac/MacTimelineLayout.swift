@@ -448,6 +448,18 @@ enum MacBubbleTextBuilder {
                            extras: extras(message), message: message)
     }
 
+    // A row's height before it is measured. A caption beside a photo, a video or a link card wraps at the fixed preview
+    // width.
+    static func estimatedHeight(_ row: TimelineRow, tableWidth: CGFloat) -> CGFloat {
+        let capWidth = max(96, MacTimelineMetrics.cap(contentWidth: max(1, tableWidth - 32)) - 24)
+        let extras = extras(row.message)
+        let textWidth = min(extras?.fixedWidth ?? capWidth, capWidth)
+        let lines = max(1, ceil(CGFloat(row.message.body.count) * 7 / textWidth)) + CGFloat(row.message.body.filter(\.isNewline).count)
+        let extrasHeight = extras?.estimate(contentWidth: textWidth) ?? 0
+        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 8 : 0) + 8 + extrasHeight + lines * 16 + 4 + 13 + 6
+            + (row.message.reactions.isEmpty ? 0 : 23)
+    }
+
     static func extras(_ message: TimelineMessage) -> MacRowInput.Extras? {
         guard !message.showsPlaceholder, message.reply != nil || message.attachment != nil || message.linkPreview != nil else { return nil }
         var estimate: CGFloat = 0

@@ -70,7 +70,7 @@ struct MacBubbleExtrasContent: View {
             if let preview = message.linkPreview {
                 MacLinkPreviewCard(preview: preview, fill: panelFill, textColor: textColor, metaColor: metaColor)
                     .contextMenu { menu(preview.url) }
-                    .padding(.horizontal, -4)
+                    .padding(.horizontal, -MacLinkPreviewCard.overhang)
             }
         }
     }
