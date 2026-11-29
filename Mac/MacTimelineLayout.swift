@@ -10,12 +10,13 @@ import XMPPProtocol
 // Fonts are immutable, so the measuring queue may read them.
 struct MacTimelineMetrics: @unchecked Sendable {
     let body: NSFont
-    let caption: NSFont
     let captionSemibold: NSFont
     let caption2: NSFont
     let caption2Semibold: NSFont
+    let pillEmoji: NSFont
     let captionLine: CGFloat
     let caption2Line: CGFloat
+    let pillEmojiLine: CGFloat
     let starSize: CGSize
     let star: NSImage
 
@@ -23,13 +24,15 @@ struct MacTimelineMetrics: @unchecked Sendable {
 
     @MainActor private init() {
         body = NSFont.preferredFont(forTextStyle: .body)
-        caption = NSFont.preferredFont(forTextStyle: .caption1)
+        let caption = NSFont.preferredFont(forTextStyle: .caption1)
         captionSemibold = NSFont.systemFont(ofSize: caption.pointSize, weight: .semibold)
         caption2 = NSFont.preferredFont(forTextStyle: .caption2)
         caption2Semibold = NSFont.systemFont(ofSize: caption2.pointSize, weight: .semibold)
+        pillEmoji = NSFont.systemFont(ofSize: 12)
         let layout = NSLayoutManager()
         captionLine = ceil(layout.defaultLineHeight(for: caption))
         caption2Line = ceil(layout.defaultLineHeight(for: caption2))
+        pillEmojiLine = ceil(layout.defaultLineHeight(for: pillEmoji))
         let configuration = NSImage.SymbolConfiguration(pointSize: caption2.pointSize, weight: .regular)
         star = NSImage(systemSymbolName: "star.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
         star.isTemplate = true
@@ -43,6 +46,9 @@ struct MacTimelineMetrics: @unchecked Sendable {
     static let partSpacing: CGFloat = 4
     static let stackSpacing: CGFloat = 2
     static let cornerRadius: CGFloat = 16
+    static let pillPaddingH: CGFloat = 7
+    // The emoji's line with 2.5 pt clear above and below it: 20 pt for the 12 pt emoji.
+    var pillHeight: CGFloat { pillEmojiLine + 5 }
     static let statusScale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
     static let statusSlot = CGSize(width: MessageStatusArt.slotWidth * statusScale, height: MessageStatusArt.bubbleHeight)
     static let mediaContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
@@ -354,7 +360,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         if !input.reactions.isEmpty {
             pills = fitPills(input.reactions, available: available - 20)
             let width = pills.reduce(0) { $0 + $1.width } + CGFloat(max(0, pills.count - 1)) * 4
-            let height = metrics.captionLine + 4
+            let height = metrics.pillHeight
             // Into the bubble's 6 pt bottom padding only, clear of the footer, with 6 pt kept below so the pills stay
             // clear of the next message.
             y -= 3
@@ -370,8 +376,8 @@ final class MacRowMeasurer: @unchecked Sendable {
 
     private func fitPills(_ reactions: [(emoji: String, count: String?)], available: CGFloat) -> [MacReactionPill] {
         func pill(_ emoji: String?, _ count: String?) -> MacReactionPill {
-            var width: CGFloat = 12
-            if let emoji { width += lineWidth(emoji, metrics.caption) }
+            var width = 2 * MacTimelineMetrics.pillPaddingH
+            if let emoji { width += lineWidth(emoji, metrics.pillEmoji) }
             if let count { width += (emoji == nil ? 0 : 2) + lineWidth(count, metrics.caption2Semibold) }
             return MacReactionPill(emoji: emoji, count: count, width: width)
         }
