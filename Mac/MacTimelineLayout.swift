@@ -51,7 +51,8 @@ struct MacTimelineMetrics: @unchecked Sendable {
     var pillHeight: CGFloat { pillEmojiLine + 5 }
     static let statusScale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
     static let statusSlot = CGSize(width: MessageStatusArt.slotWidth * statusScale, height: MessageStatusArt.bubbleHeight)
-    static let mediaContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
+    // Photos, videos and link cards share one 280 pt bubble, as on the iPhone, so a card never follows its caption.
+    static let previewContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
     static let minimumContentWidth: CGFloat = 44 - 2 * bubblePaddingH
     static let fileChipContentWidth: CGFloat = 240 - 2 * bubblePaddingH
 
@@ -469,7 +470,8 @@ enum MacBubbleTextBuilder {
         }
         if message.linkPreview != nil { estimate += 72; parts += 1 }
         estimate += CGFloat(max(0, parts - 1)) * MacTimelineMetrics.partSpacing
-        let media = message.attachment?.showsPreview == true
-        return MacRowInput.Extras(content: MacExtrasSizes.Content(message), fixedWidth: media ? MacTimelineMetrics.mediaContentWidth : nil, estimate: estimate)
+        let fixed = message.attachment?.showsPreview == true || message.linkPreview != nil
+        return MacRowInput.Extras(content: MacExtrasSizes.Content(message), fixedWidth: fixed ? MacTimelineMetrics.previewContentWidth : nil,
+                                  estimate: estimate)
     }
 }
