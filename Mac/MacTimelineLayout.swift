@@ -238,13 +238,17 @@ final class MacRowMeasurer: @unchecked Sendable {
         storage.addLayoutManager(layoutManager)
     }
 
+    // The widest line, not the union of the lines: a right-aligned line would stretch that to the container's edge.
     func measureText(_ text: NSAttributedString, width: CGFloat?) -> CGSize {
         let available = width ?? .greatestFiniteMagnitude
         storage.setAttributedString(text)
         container.size = NSSize(width: available, height: .greatestFiniteMagnitude)
         layoutManager.ensureLayout(for: container)
-        let used = layoutManager.usedRect(for: container)
-        return CGSize(width: min(available, ceil(used.width)), height: ceil(used.height))
+        var widest: CGFloat = 0
+        layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(for: container)) { _, used, _, _, _ in
+            widest = max(widest, used.width)
+        }
+        return CGSize(width: min(available, ceil(widest)), height: ceil(layoutManager.usedRect(for: container).height))
     }
 
     // `known` is false while the extras' width is a guess. As on the iPhone: text wider than the cap wraps there and

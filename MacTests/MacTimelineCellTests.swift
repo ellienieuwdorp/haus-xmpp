@@ -229,7 +229,22 @@ final class MacTimelineCellTests: XCTestCase {
 
     func testRightToLeftTextHasItsNaturalWidth() {
         let hebrew = input(message(body: "שלום, מה שלומך היום?\nאני בסדר גמור, תודה רבה", outgoing: false)).text
-        XCTAssertGreaterThan(measurer().measureText(hebrew, width: nil).width, 100)
+        let natural = measurer().measureText(hebrew, width: nil).width
+        XCTAssertEqual(natural, measurer().measureText(hebrew, width: 100_000).width, accuracy: 1)
+        XCTAssertGreaterThan(natural, 100)
+        XCTAssertLessThan(natural, 400)
+    }
+
+    // A left-to-right line beside a right-to-left one: the bubble takes the wider line, and both draw inside the text.
+    func testMixedDirectionTextTakesItsWidestLine() throws {
+        let mixed = message(body: "Hello\nשלום", outgoing: false, timed: false)
+        XCTAssertLessThan(record(mixed, width: 1_000).key.contentWidth, 60)
+        let text = cell(mixed, width: 1_000).textView
+        let manager = try XCTUnwrap(text.layoutManager), container = try XCTUnwrap(text.textContainer)
+        manager.ensureLayout(for: container)
+        manager.enumerateLineFragments(forGlyphRange: manager.glyphRange(for: container)) { _, used, _, _, _ in
+            XCTAssertTrue(text.bounds.insetBy(dx: -0.5, dy: -0.5).contains(used), "\(used) in \(text.bounds)")
+        }
     }
 
     // The quote's own width stops at 230 pt, as on the iPhone; a file chip's bubble is 240 pt whatever its name.
