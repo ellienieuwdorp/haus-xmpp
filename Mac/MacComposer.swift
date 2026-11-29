@@ -219,7 +219,8 @@ struct MacComposer: View {
                 if state.draft.isEmpty {
                     Text(placeholder)
                         .font(Font(MacComposerTextField.font))
-                        .foregroundStyle(Color(nsColor: .placeholderTextColor))
+                        // The placeholder colour is too faint to read on glass.
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .padding(.top, MacComposerTextField.verticalInset)
                         .allowsHitTesting(false)
