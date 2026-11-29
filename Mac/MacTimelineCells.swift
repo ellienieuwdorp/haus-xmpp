@@ -202,7 +202,7 @@ final class MacReactionsView: MacTimelineDrawnView {
             var x = rect.minX + MacTimelineMetrics.pillPaddingH
             if let emoji = pill.emoji {
                 (emoji as NSString).draw(at: NSPoint(x: x, y: ((height - metrics.pillEmojiLine) / 2).rounded()), withAttributes: [.font: metrics.pillEmoji])
-                x += ceil((emoji as NSString).size(withAttributes: [.font: metrics.pillEmoji]).width) + 2
+                x += MacTimelineMetrics.lineWidth(emoji, metrics.pillEmoji) + 2
             }
             if let count = pill.count {
                 let attributes: [NSAttributedString.Key: Any] = [.font: metrics.caption2Semibold, .foregroundColor: NSColor.secondaryLabelColor]

@@ -54,6 +54,12 @@ struct MacTimelineMetrics: @unchecked Sendable {
     static let mediaContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
 
     static func cap(contentWidth width: CGFloat) -> CGFloat { floor(max(120, min(560, width * 0.84, width - 32))) }
+
+    // Core Text, so the measuring queue may call it; the footer and the pills draw at the widths it gives.
+    static func lineWidth(_ string: String, _ font: NSFont) -> CGFloat {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: [.font: font]))
+        return ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
+    }
 }
 
 // An immutable snapshot the measuring queue may read.
@@ -287,15 +293,11 @@ final class MacRowMeasurer: @unchecked Sendable {
         return (text, footer)
     }
 
-    func lineWidth(_ string: String, _ font: NSFont) -> CGFloat {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: string, attributes: [.font: font]))
-        return ceil(CTLineGetTypographicBounds(line, nil, nil, nil))
-    }
-
-    // The star's slot is there on every message, so starring never widens the bubble.
+    // The star's slot is there on every message, so starring never widens the bubble. Laid out as
+    // `MacFooterView.placement` places it: the star from the leading edge, then the time and the receipt 4 pt apart.
     private func footerWidth(_ input: MacRowInput) -> CGFloat {
-        var width = 4 + metrics.starSize.width
-        if let footer = input.footer { width += 4 + lineWidth(footer, metrics.caption2) }
+        var width = metrics.starSize.width
+        if let footer = input.footer { width += 4 + MacTimelineMetrics.lineWidth(footer, metrics.caption2) }
         if input.hasStatus { width += 4 + MacTimelineMetrics.statusSlot.width }
         return width
     }
@@ -325,12 +327,12 @@ final class MacRowMeasurer: @unchecked Sendable {
         if let text = input.header {
             y += 10
             let height = metrics.captionLine + 8
-            header = (lineWidth(text, metrics.captionSemibold) + 20, y, height)
+            header = (MacTimelineMetrics.lineWidth(text, metrics.captionSemibold) + 20, y, height)
             y += height + 10 + M.stackSpacing
         }
         var authorFrame: CGRect?
         if input.startsRun, let author = input.author {
-            let width = lineWidth(author, metrics.captionSemibold)
+            let width = MacTimelineMetrics.lineWidth(author, metrics.captionSemibold)
             authorFrame = CGRect(x: M.sidePadding + 12, y: y, width: min(width, available - 12), height: metrics.captionLine)
             y += metrics.captionLine + M.stackSpacing
         }
@@ -377,8 +379,8 @@ final class MacRowMeasurer: @unchecked Sendable {
     private func fitPills(_ reactions: [(emoji: String, count: String?)], available: CGFloat) -> [MacReactionPill] {
         func pill(_ emoji: String?, _ count: String?) -> MacReactionPill {
             var width = 2 * MacTimelineMetrics.pillPaddingH
-            if let emoji { width += lineWidth(emoji, metrics.pillEmoji) }
-            if let count { width += (emoji == nil ? 0 : 2) + lineWidth(count, metrics.caption2Semibold) }
+            if let emoji { width += MacTimelineMetrics.lineWidth(emoji, metrics.pillEmoji) }
+            if let count { width += (emoji == nil ? 0 : 2) + MacTimelineMetrics.lineWidth(count, metrics.caption2Semibold) }
             return MacReactionPill(emoji: emoji, count: count, width: width)
         }
         for shown in (1...reactions.count).reversed() {

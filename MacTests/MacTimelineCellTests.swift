@@ -14,6 +14,7 @@ final class MacTimelineCellTests: XCTestCase {
     override func tearDown() async throws {
         XCTAssertEqual(NSApp.windows.filter(\.isVisible).count, 0, "no window was shown")
         XCTAssertFalse(NSApp.isActive)
+        try await super.tearDown()
     }
 
     private func message(_ id: String = "m", body: String = "Ok", outgoing: Bool, starred: Bool = false,
@@ -176,6 +177,15 @@ final class MacTimelineCellTests: XCTestCase {
             let gutterX = outgoing ? bubble.minX - 20 : bubble.maxX + 20
             XCTAssertNil(cell.menu(at: NSPoint(x: gutterX, y: bubble.midY)), "the gutter: \(label(outgoing))")
             XCTAssertNil(cell.menu(at: NSPoint(x: outgoing ? side / 2 : width - side / 2, y: bubble.midY)), "the row's far edge: \(label(outgoing))")
+        }
+    }
+
+    // A footer-led bubble is as wide as what its footer draws, the star's slot reserved at its leading edge.
+    func testAFooterLedBubbleIsAsWideAsItsFooter() throws {
+        for outgoing in [true, false] {
+            let cell = cell(message(body: "k", outgoing: outgoing, starred: true))
+            let placement = try footerPlacement(cell)
+            XCTAssertEqual(try XCTUnwrap(placement.star).minX, 0, accuracy: 0.5, label(outgoing))
         }
     }
 }
