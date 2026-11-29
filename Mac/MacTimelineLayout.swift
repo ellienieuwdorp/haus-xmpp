@@ -52,6 +52,7 @@ struct MacTimelineMetrics: @unchecked Sendable {
     static let statusScale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
     static let statusSlot = CGSize(width: MessageStatusArt.slotWidth * statusScale, height: MessageStatusArt.bubbleHeight)
     static let mediaContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
+    static let minimumContentWidth: CGFloat = 44 - 2 * bubblePaddingH
 
     static func cap(contentWidth width: CGFloat) -> CGFloat { floor(max(120, min(560, width * 0.84, width - 32))) }
 
@@ -218,15 +219,35 @@ final class MacExtrasSizes: @unchecked Sendable {
 
 // One per table, as its revisions are, shared by its two measurers so the main thread finds what the queue measured.
 final class MacNaturalWidths: @unchecked Sendable {
-    private let lock = NSLock()
-    private var widths: [String: (revision: Int, text: CGFloat, footer: CGFloat)] = [:]
-
-    func widths(_ id: String, revision: Int) -> (text: CGFloat, footer: CGFloat)? {
-        lock.withLock { widths[id].flatMap { $0.revision == revision ? ($0.text, $0.footer) : nil } }
+    struct Widths {
+        let text: CGFloat
+        let footer: CGFloat
     }
 
-    func store(_ id: String, revision: Int, text: CGFloat, footer: CGFloat) {
-        lock.withLock { widths[id] = (revision, text, footer) }
+    private struct Entry {
+        let revision: Int
+        let widths: Widths
+        // The widest line of the text wrapped at each cap's content width.
+        var wrapped: [CGFloat: CGFloat] = [:]
+    }
+
+    private let lock = NSLock()
+    private var entries: [String: Entry] = [:]
+
+    func widths(_ id: String, revision: Int) -> Widths? {
+        lock.withLock { entries[id].flatMap { $0.revision == revision ? $0.widths : nil } }
+    }
+
+    func store(_ id: String, revision: Int, widths: Widths) {
+        lock.withLock { entries[id] = Entry(revision: revision, widths: widths) }
+    }
+
+    func wrapped(_ id: String, revision: Int, at width: CGFloat) -> CGFloat? {
+        lock.withLock { entries[id].flatMap { $0.revision == revision ? $0.wrapped[width] : nil } }
+    }
+
+    func store(_ id: String, revision: Int, wrapped: CGFloat, at width: CGFloat) {
+        lock.withLock { if entries[id]?.revision == revision { entries[id]?.wrapped[width] = wrapped } }
     }
 }
 
@@ -260,17 +281,31 @@ final class MacRowMeasurer: @unchecked Sendable {
         return CGSize(width: min(available, ceil(used.width)), height: ceil(used.height))
     }
 
-    // `known` is false while the extras' width is a guess.
+    // `known` is false while the extras' width is a guess. As on the iPhone: text wider than the cap wraps there and
+    // the bubble shrinks to its widest line; a bubble is at least 44 pt.
     func contentWidth(for input: MacRowInput, available: CGFloat) -> (width: CGFloat, known: Bool) {
+        typealias M = MacTimelineMetrics
         if let fixed = input.extras?.fixedWidth { return (fixed, true) }
-        let (text, footer) = naturalWidths(input)
-        var natural = max(text, footer)
+        let capContent = M.cap(contentWidth: available) - 2 * M.bubblePaddingH
+        let widths = naturalWidths(input)
+        let text = widths.text > capContent ? wrappedWidth(input, at: capContent) : widths.text
+        var natural = max(text, widths.footer, M.minimumContentWidth)
         var known = true
         if input.extras != nil {
             if let ideal = extrasIdeal(input) { natural = max(natural, ideal) } else { known = false }
         }
-        let bubble = min(ceil(natural) + 2 * MacTimelineMetrics.bubblePaddingH, MacTimelineMetrics.cap(contentWidth: available))
-        return (bubble - 2 * MacTimelineMetrics.bubblePaddingH, known)
+        return (min(ceil(natural), capContent), known)
+    }
+
+    // The widest line of the text laid out at `width`. Laid out again at that narrower width TextKit breaks the same
+    // lines; if it did not, the text keeps the whole width.
+    private func wrappedWidth(_ input: MacRowInput, at width: CGFloat) -> CGFloat {
+        if let cached = natural.wrapped(input.id, revision: input.revision, at: width) { return cached }
+        let wrapped = measureText(input.text, width: width)
+        var widest = wrapped.width
+        if widest < width, measureText(input.text, width: widest).height != wrapped.height { widest = width }
+        natural.store(input.id, revision: input.revision, wrapped: widest, at: width)
+        return widest
     }
 
     private func extrasIdeal(_ input: MacRowInput) -> CGFloat? {
@@ -285,12 +320,11 @@ final class MacRowMeasurer: @unchecked Sendable {
         return MacExtrasSizes.shared.height(input.id, content: content, width: width)
     }
 
-    private func naturalWidths(_ input: MacRowInput) -> (CGFloat, CGFloat) {
+    private func naturalWidths(_ input: MacRowInput) -> MacNaturalWidths.Widths {
         if let cached = natural.widths(input.id, revision: input.revision) { return cached }
-        let text = input.hasText ? measureText(input.text, width: nil).width : 0
-        let footer = footerWidth(input)
-        natural.store(input.id, revision: input.revision, text: text, footer: footer)
-        return (text, footer)
+        let widths = MacNaturalWidths.Widths(text: input.hasText ? measureText(input.text, width: nil).width : 0, footer: footerWidth(input))
+        natural.store(input.id, revision: input.revision, widths: widths)
+        return widths
     }
 
     // The star's slot is there on every message, so starring never widens the bubble. Laid out as

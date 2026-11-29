@@ -18,17 +18,26 @@ final class MacTimelineCellTests: XCTestCase {
     }
 
     private func message(_ id: String = "m", body: String = "Ok", outgoing: Bool, starred: Bool = false,
-                         reactions: [TimelineReaction] = [], edited: Bool = false) -> TimelineMessage {
-        TimelineMessage(id: id, body: body, isOutgoing: outgoing, isStarred: starred, sentAt: sentAt,
+                         reactions: [TimelineReaction] = [], edited: Bool = false, timed: Bool = true) -> TimelineMessage {
+        TimelineMessage(id: id, body: body, isOutgoing: outgoing, isStarred: starred, sentAt: timed ? sentAt : nil,
                         status: outgoing ? .displayed : nil, reactions: reactions, canReact: true, isEdited: edited)
     }
 
+    private func input(_ message: TimelineMessage) -> MacRowInput {
+        let row = TimelineRow(message: message, dateHeader: nil, startsRun: true, endsRun: true)
+        return MacBubbleTextBuilder.input(row, revision: 0, isGroup: false, accent: context.accent, body: MacTimelineMetrics.shared.body)
+    }
+
+    // The main thread's measurer, which sizes the extras as the table does for rows in sight.
+    private func measurer() -> MacRowMeasurer { MacRowMeasurer(metrics: .shared, sizer: MacExtrasSizer(), natural: MacNaturalWidths()) }
+
     // A fresh measurer each time: its natural-width cache is per revision, and a cached width would hide a change.
     private func record(_ message: TimelineMessage, width: CGFloat) -> MacRowLayout {
-        let row = TimelineRow(message: message, dateHeader: nil, startsRun: true, endsRun: true)
-        let metrics = MacTimelineMetrics.shared
-        let input = MacBubbleTextBuilder.input(row, revision: 0, isGroup: false, accent: context.accent, body: metrics.body)
-        return MacRowMeasurer(metrics: metrics, sizer: nil, natural: MacNaturalWidths()).layout(input, tableWidth: width)
+        measurer().layout(input(message), tableWidth: width)
+    }
+
+    private func capContent(_ width: CGFloat) -> CGFloat {
+        MacTimelineMetrics.cap(contentWidth: width - 2 * side) - 2 * MacTimelineMetrics.bubblePaddingH
     }
 
     private func cell(_ message: TimelineMessage, width: CGFloat? = nil) -> MacTimelineMessageCell {
@@ -187,5 +196,36 @@ final class MacTimelineCellTests: XCTestCase {
             let placement = try footerPlacement(cell)
             XCTAssertEqual(try XCTUnwrap(placement.star).minX, 0, accuracy: 0.5, label(outgoing))
         }
+    }
+
+    // As on the iPhone: wrapped at the cap, the bubble shrinks to its widest line and the lines stay as they broke.
+    func testWrappedTextShrinksToItsWidestLine() throws {
+        let texts = [
+            "https://open.spotify.com/track/3lPu0O9diHKNpumMWlQPNa?si=_BlfZj99SeytClIPNpTXOw",
+            "The ferry leaves at ten from the north pier, so if we meet at half nine by the café we will have time for coffee.",
+            "Spaces at the wrap stay put:" + String(repeating: " ", count: 200) + "and the next line follows them.",
+        ]
+        for (index, text) in texts.enumerated() {
+            let wide = capContent(1_000)
+            let layout = record(message("t\(index)", body: text, outgoing: false), width: 1_000)
+            let textFrame = try XCTUnwrap(layout.textFrame)
+            let atCap = measurer().measureText(input(message(body: text, outgoing: false)).text, width: wide)
+            XCTAssertGreaterThan(atCap.height, 20, "wraps: \(text)")
+            XCTAssertEqual(textFrame.height, atCap.height, "the same lines: \(text)")
+            if index < 2 { XCTAssertLessThan(layout.key.contentWidth, wide - (index == 0 ? 100 : 0), "narrower than the cap: \(text)") }
+            let cell = cell(message("t\(index)", body: text, outgoing: false), width: 1_000)
+            let manager = try XCTUnwrap(cell.textView.layoutManager), container = try XCTUnwrap(cell.textView.textContainer)
+            manager.ensureLayout(for: container)
+            XCTAssertEqual(ceil(manager.usedRect(for: container).height), textFrame.height, "the cell lays it out alike: \(text)")
+        }
+    }
+
+    func testABubbleIsAtLeast44PointsWide() {
+        XCTAssertEqual(record(message(body: "k", outgoing: false, timed: false), width: width).bubbleFrame.width, 44)
+    }
+
+    func testRightToLeftTextHasItsNaturalWidth() {
+        let hebrew = input(message(body: "שלום, מה שלומך היום?\nאני בסדר גמור, תודה רבה", outgoing: false)).text
+        XCTAssertGreaterThan(measurer().measureText(hebrew, width: nil).width, 100)
     }
 }
