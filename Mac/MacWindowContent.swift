@@ -94,16 +94,17 @@ private struct MacChatsPresenter: View {
     }
 }
 
-// A signed-in account's page; otherwise the sign-in form, which signing out from the page turns it into.
+// A signed-in account's page; otherwise the sign-in form, which signing out from the page or its Sign in again turn
+// it into.
 private struct MacAccountSheet: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var signingIn = false
 
     var body: some View {
-        if !model.accountID.isEmpty, !model.isDemo {
-            // The page's Sign in rows show only signed out, when this sheet is the sign-in form already.
+        if !signingIn, !model.accountID.isEmpty, !model.isDemo {
             NavigationStack {
-                AccountView(model: model) {}
+                AccountView(model: model) { signingIn = true }
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
                     .settingsDestinations(model: model) {}
             }
