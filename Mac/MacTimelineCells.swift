@@ -201,12 +201,12 @@ final class MacReactionsView: MacTimelineDrawnView {
             path.stroke()
             var x = rect.minX + MacTimelineMetrics.pillPaddingH
             if let emoji = pill.emoji {
-                (emoji as NSString).draw(at: NSPoint(x: x, y: (height - metrics.pillEmojiLine) / 2), withAttributes: [.font: metrics.pillEmoji])
+                (emoji as NSString).draw(at: NSPoint(x: x, y: ((height - metrics.pillEmojiLine) / 2).rounded()), withAttributes: [.font: metrics.pillEmoji])
                 x += ceil((emoji as NSString).size(withAttributes: [.font: metrics.pillEmoji]).width) + 2
             }
             if let count = pill.count {
                 let attributes: [NSAttributedString.Key: Any] = [.font: metrics.caption2Semibold, .foregroundColor: NSColor.secondaryLabelColor]
-                (count as NSString).draw(at: NSPoint(x: x, y: (height - metrics.caption2Line) / 2), withAttributes: attributes)
+                (count as NSString).draw(at: NSPoint(x: x, y: ((height - metrics.caption2Line) / 2).rounded()), withAttributes: attributes)
             }
         }
     }
