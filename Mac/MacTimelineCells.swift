@@ -380,7 +380,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     private func configureExtras(_ layout: MacRowLayout, message: TimelineMessage) {
         guard let frame = layout.extrasFrame else { extras?.isHidden = true; return }
         let root = MacBubbleExtras(content: MacBubbleExtrasContent(
-            message: message, accent: context.accent,
+            message: message, accent: context.accent, contentWidth: layout.key.contentWidth,
             openAttachment: { [context] in context.openAttachment(message) },
             openQuote: { [context] reference in context.openQuote(reference) },
             menu: { [weak self] link in self?.menuContent(link) ?? MacMessageMenuContent(menu: MacMessageMenu(message: message, link: link), perform: { _, _ in }, react: { _ in }, moreReactions: {}) }),

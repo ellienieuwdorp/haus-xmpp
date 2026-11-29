@@ -6,6 +6,8 @@ import SwiftUI
 struct MacBubbleExtrasContent: View {
     let message: TimelineMessage
     let accent: AccentTheme
+    // The record's content width, which a photo or video fills to the bubble's frame.
+    let contentWidth: CGFloat
     let openAttachment: () -> Void
     let openQuote: (String) -> Void
     let menu: (URL?) -> MacMessageMenuContent
@@ -14,8 +16,8 @@ struct MacBubbleExtrasContent: View {
     private var metaColor: Color { message.isOutgoing ? Color(platform: accent.bubbleText.withAlphaComponent(0.85)) : .secondary }
     private var panelFill: Color { Color(platform: accent.panelFill(outgoing: message.isOutgoing)) }
 
-    @MainActor static func sizing(_ message: TimelineMessage) -> MacBubbleExtrasContent {
-        MacBubbleExtrasContent(message: message, accent: .current, openAttachment: {}, openQuote: { _ in }, menu: { link in
+    @MainActor static func sizing(_ message: TimelineMessage, contentWidth: CGFloat) -> MacBubbleExtrasContent {
+        MacBubbleExtrasContent(message: message, accent: .current, contentWidth: contentWidth, openAttachment: {}, openQuote: { _ in }, menu: { link in
             MacMessageMenuContent(menu: MacMessageMenu(message: message, link: link), perform: { _, _ in }, react: { _ in }, moreReactions: {})
         })
     }
@@ -49,7 +51,7 @@ struct MacBubbleExtrasContent: View {
             if let attachment = message.attachment {
                 Button(action: openAttachment) {
                     if attachment.showsPreview {
-                        MacMediaPreview(attachment: attachment, tint: metaColor)
+                        MacMediaPreview(attachment: attachment, tint: metaColor, width: contentWidth + 2 * MacMediaPreview.edge)
                             // Framed by the bubble colour, as on the iPhone: 3 pt to the bubble's edges.
                             .padding(.horizontal, -MacMediaPreview.edge)
                             .padding(.top, message.reply == nil ? -MacMediaPreview.top : 0)
@@ -134,24 +136,28 @@ struct MacBubbleExtras: View {
     }
 }
 
-// Sized as on the iPhone; until the file is here the frame keeps that size and says where the download stands.
+// Sized as on the iPhone, narrower only where the bubble cap is; until the file is here the frame keeps that size and
+// says where the download stands.
 struct MacMediaPreview: View {
     let attachment: TimelineAttachment
     let tint: Color
+    let width: CGFloat
     @State private var image: NSImage?
 
-    nonisolated static let width: CGFloat = 274
+    // Inside the 280 pt bubble's 3 pt frame.
+    nonisolated static let widest: CGFloat = 274
     // From the bubble's content edge to its outer edge, less the 3 pt frame.
     nonisolated static let edge: CGFloat = 9
     nonisolated static let top: CGFloat = 5
 
-    nonisolated static func height(for attachment: TimelineAttachment) -> CGFloat {
+    nonisolated static func height(for attachment: TimelineAttachment, width: CGFloat) -> CGFloat {
         min(334, max(114, (width / attachment.aspectRatio).rounded()))
     }
 
-    init(attachment: TimelineAttachment, tint: Color) {
+    init(attachment: TimelineAttachment, tint: Color, width: CGFloat) {
         self.attachment = attachment
         self.tint = tint
+        self.width = width
         // A still decoded before shows in the first frame, so a row that comes back never blinks.
         _image = State(initialValue: attachment.localURL.flatMap(AttachmentThumbnails.cached(for:)))
     }
@@ -179,7 +185,7 @@ struct MacMediaPreview: View {
                 Image(systemName: attachment.isVideo ? "video" : "photo").font(.title).foregroundStyle(tint)
             }
         }
-        .frame(width: Self.width, height: Self.height(for: attachment))
+        .frame(width: width, height: Self.height(for: attachment, width: width))
         .clipShape(RoundedRectangle(cornerRadius: 16 - 3, style: .continuous))
         .contentShape(Rectangle())
         .task(id: attachment.localURL) {

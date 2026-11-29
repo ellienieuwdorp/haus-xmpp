@@ -52,7 +52,7 @@ struct MacTimelineMetrics: @unchecked Sendable {
     static let statusScale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
     static let statusSlot = CGSize(width: MessageStatusArt.slotWidth * statusScale, height: MessageStatusArt.bubbleHeight)
     // Photos, videos and link cards share one 280 pt bubble, as on the iPhone, so a card never follows its caption.
-    static let previewContentWidth = MacMediaPreview.width - 2 * MacMediaPreview.edge
+    static let previewContentWidth = MacMediaPreview.widest - 2 * MacMediaPreview.edge
     static let minimumContentWidth: CGFloat = 44 - 2 * bubblePaddingH
     static let fileChipContentWidth: CGFloat = 240 - 2 * bubblePaddingH
 
@@ -83,7 +83,14 @@ struct MacRowInput: @unchecked Sendable {
     struct Extras: Sendable {
         let content: MacExtrasSizes.Content
         let fixedWidth: CGFloat?
-        let estimate: CGFloat
+        // Everything but a photo's or video's preview, whose height follows the width it is shown at.
+        let estimateBesideMedia: CGFloat
+
+        func estimate(contentWidth: CGFloat) -> CGFloat {
+            guard let attachment = content.attachment, attachment.showsPreview else { return estimateBesideMedia }
+            return estimateBesideMedia + MacMediaPreview.height(for: attachment, width: contentWidth + 2 * MacMediaPreview.edge)
+                - (content.reply == nil ? MacMediaPreview.top : 0)
+        }
     }
 
     var hasText: Bool { text.length > 0 }
@@ -201,7 +208,8 @@ final class MacExtrasSizes: @unchecked Sendable {
 
     func ideal(_ message: TimelineMessage, content: MacExtrasSizes.Content) -> CGFloat {
         if let ideal = MacExtrasSizes.shared.ideal(message.id, content: content) { return ideal }
-        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message).fixedSize())
+        // Rows with a photo, a video or a link card take the fixed preview width and are never sized here.
+        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: MacTimelineMetrics.previewContentWidth).fixedSize())
         let ideal = ceil(host.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).width)
         MacExtrasSizes.shared.store(message.id, content: content, ideal: ideal)
         return ideal
@@ -212,7 +220,7 @@ final class MacExtrasSizes: @unchecked Sendable {
         #if DEBUG
         MacPerfProbe.count("extras.measure")
         #endif
-        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message).frame(width: width))
+        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: width).frame(width: width))
         let height = ceil(host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
         MacExtrasSizes.shared.store(message.id, content: content, width: width, height: height)
         return height
@@ -287,9 +295,9 @@ final class MacRowMeasurer: @unchecked Sendable {
     // the bubble shrinks to its widest line; a bubble is at least 44 pt, one with a file chip 240 pt.
     func contentWidth(for input: MacRowInput, available: CGFloat) -> (width: CGFloat, known: Bool) {
         typealias M = MacTimelineMetrics
-        if let fixed = input.extras?.fixedWidth { return (fixed, true) }
         let capContent = M.cap(contentWidth: available) - 2 * M.bubblePaddingH
         let widths = naturalWidths(input)
+        if let fixed = input.extras?.fixedWidth { return (min(max(min(fixed, capContent), widths.footer), capContent), true) }
         let text = widths.text > capContent ? wrappedWidth(input, at: capContent) : widths.text
         var natural = max(text, widths.footer, M.minimumContentWidth)
         var known = true
@@ -381,7 +389,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         if let extras = input.extras {
             let measured = widthKnown ? extrasHeight(input, width: contentWidth) : nil
             if measured == nil { provisional = true }
-            let height = measured ?? extras.estimate
+            let height = measured ?? extras.estimate(contentWidth: contentWidth)
             extrasFrame = CGRect(x: bubbleX, y: bubbleTop, width: bubbleWidth, height: M.bubbleTop + height)
             inner += height + M.partSpacing
         }
@@ -465,13 +473,13 @@ enum MacBubbleTextBuilder {
         var parts = 0
         if message.reply != nil { estimate += 32; parts += 1 }
         if let attachment = message.attachment {
-            estimate += attachment.showsPreview ? MacMediaPreview.height(for: attachment) - (message.reply == nil ? MacMediaPreview.top : 0) : 36
+            if !attachment.showsPreview { estimate += 36 }
             parts += 1
         }
         if message.linkPreview != nil { estimate += 72; parts += 1 }
         estimate += CGFloat(max(0, parts - 1)) * MacTimelineMetrics.partSpacing
         let fixed = message.attachment?.showsPreview == true || message.linkPreview != nil
         return MacRowInput.Extras(content: MacExtrasSizes.Content(message), fixedWidth: fixed ? MacTimelineMetrics.previewContentWidth : nil,
-                                  estimate: estimate)
+                                  estimateBesideMedia: estimate)
     }
 }

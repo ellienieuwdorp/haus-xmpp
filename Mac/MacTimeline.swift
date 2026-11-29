@@ -1655,7 +1655,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     private func estimate(_ row: TimelineRow) -> CGFloat {
         let textWidth = max(96, MacTimelineMetrics.cap(contentWidth: max(1, width - 32)) - 24)
         let lines = max(1, ceil(CGFloat(row.message.body.count) * 7 / textWidth)) + CGFloat(row.message.body.filter(\.isNewline).count)
-        let extras: CGFloat = MacBubbleTextBuilder.extras(row.message)?.estimate ?? 0
+        let extras = MacBubbleTextBuilder.extras(row.message).map { $0.estimate(contentWidth: min($0.fixedWidth ?? textWidth, textWidth)) } ?? 0
         return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 8 : 0) + 8 + extras + lines * 16 + 4 + 13 + 6 + (row.message.reactions.isEmpty ? 0 : 23)
     }
 
@@ -1839,7 +1839,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
             if cell.debugExtras != nil, let message = cell.message, let frame = record.extrasFrame, !record.provisional, !record.isStandIn {
                 // What SwiftUI fits them in now, sized afresh, past every cache.
                 let width = record.key.contentWidth
-                sizer.rootView = AnyView(MacBubbleExtrasContent.sizing(message).frame(width: width))
+                sizer.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: width).frame(width: width))
                 let fits = MacTimelineMetrics.bubbleTop + ceil(sizer.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
                 if abs(fits - frame.height) > 0.5 { extrasOff.append("\(id) \(frame.height)/\(fits)") }
             }

@@ -240,4 +240,21 @@ final class MacTimelineCellTests: XCTestCase {
             XCTAssertEqual(record(file, width: 1_000).bubbleFrame.width, 240, name)
         }
     }
+
+    // One preview width for photos and link cards, within the cap in the narrowest pane, the photo's height following it.
+    func testLinkCardsAndPhotosShareOneWidthWithinTheCap() throws {
+        var link = message("l", body: "Coffee? https://example.org/cafe", outgoing: false)
+        link.linkPreview = TimelineLinkPreview(url: try XCTUnwrap(URL(string: "https://example.org/cafe")), host: "example.org",
+                                               title: "The Boathouse Café, on the water since the old ferry days", summary: "Coffee and buns.", variant: .small)
+        var photo = message("p", body: "", outgoing: false)
+        photo.attachment = TimelineAttachment(name: "p.jpg", mediaType: "image/jpeg", size: 1_000, width: 400, height: 300)
+        for width in [1_000, 320] as [CGFloat] {
+            let card = record(link, width: width), picture = record(photo, width: width)
+            let cap = MacTimelineMetrics.cap(contentWidth: width - 2 * side)
+            XCTAssertEqual(card.bubbleFrame.width, picture.bubbleFrame.width, "at \(width)")
+            XCTAssertEqual(picture.bubbleFrame.width, min(280, cap), "at \(width)")
+            let shown = MacMediaPreview.height(for: try XCTUnwrap(photo.attachment), width: picture.key.contentWidth + 2 * MacMediaPreview.edge)
+            XCTAssertEqual(try XCTUnwrap(picture.extrasFrame).height, MacTimelineMetrics.bubbleTop + shown - MacMediaPreview.top)
+        }
+    }
 }
