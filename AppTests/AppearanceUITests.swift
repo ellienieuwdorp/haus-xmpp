@@ -14,13 +14,13 @@ final class AppearanceUITests: XCTestCase {
 
         let row = app.buttons["appearanceRow"]
         let done = app.buttons["Done"]
-        let receipts = app.switches["deliveryReceipts"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.label.contains("Indigo"), row.label)
-        let start = sample(app, receipts)
+        // The switches are a page down, in Privacy: the sheet's pages repaint with it.
+        let start = samplePrivacy(app)
         XCTAssertGreaterThan(start.track.blue, start.track.red, "indigo switch track: \(start.track)")
-        attach(app, "Settings before, Indigo")
         let lightBackground = start.background
+        attach(app, "Settings before, Indigo")
 
         row.tap()
         let crab = app.buttons["Crab"]
@@ -34,10 +34,10 @@ final class AppearanceUITests: XCTestCase {
 
         XCTAssertTrue(done.waitForExistence(timeout: 5), "the sheet is still open")
         XCTAssertTrue(row.wait(for: \.label, toEqual: "Appearance, Crab", timeout: 2), row.label)
-        let changed = sample(app, receipts)
+        attach(app, "Settings after Crab and Dark, sheet still open")
+        let changed = samplePrivacy(app)
         XCTAssertGreaterThan(changed.track.red, changed.track.blue + 0.2, "crab switch track: \(changed.track)")
         XCTAssertLessThan(changed.background.luminance, 0.25, "dark sheet background: \(changed.background)")
-        attach(app, "Settings after Crab and Dark, sheet still open")
 
         // Back to the defaults, which also covers Dark to Automatic with the sheet open.
         row.tap()
@@ -47,12 +47,22 @@ final class AppearanceUITests: XCTestCase {
         attach(app, "Appearance after Indigo and Automatic")
         back(app)
         XCTAssertTrue(row.wait(for: \.label, toEqual: "Appearance, Indigo", timeout: 2), row.label)
-        let reset = sample(app, receipts)
+        attach(app, "Settings after reset")
+        let reset = samplePrivacy(app)
         XCTAssertGreaterThan(reset.track.blue, reset.track.red, "indigo switch track: \(reset.track)")
         XCTAssertEqual(reset.background.luminance, lightBackground.luminance, accuracy: 0.1,
                        "the sheet follows the system again: \(reset.background)")
-        attach(app, "Settings after reset")
         done.tap()
+    }
+
+    // Opens Privacy from the sheet's root, samples its first switch and comes back.
+    @MainActor private func samplePrivacy(_ app: XCUIApplication) -> (track: RGB, background: RGB) {
+        let privacy = app.buttons["privacyRow"]
+        XCTAssertTrue(privacy.waitForExistence(timeout: 5))
+        privacy.tap()
+        let sampled = sample(app, app.switches["deliveryReceipts"])
+        back(app)
+        return sampled
     }
 
     @MainActor private func back(_ app: XCUIApplication) {

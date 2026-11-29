@@ -22,7 +22,7 @@ final class PushUITests: XCTestCase {
         }
         app.launch()
         XCTAssertTrue(app.buttons["Settings"].waitForExistence(timeout: 10))
-        app.buttons["Settings"].tap()
+        app.openSettingsPage("notificationsRow")
         let push = app.switches["pushNotifications"]
         XCTAssertTrue(push.waitForExistence(timeout: 15))
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Inspection complete"), object: push)], timeout: 15)
@@ -62,8 +62,10 @@ final class PushUITests: XCTestCase {
         allowSystemPermissionIfPresent()
 
         allowSystemPermissionIfPresent()
+        XCTAssertTrue(app.buttons["notificationsRow"].waitForExistence(timeout: 25), "Staging account must connect and dismiss its sheet")
+        app.openSettingsPage("notificationsRow")
         let push = app.switches["pushNotifications"]
-        XCTAssertTrue(push.waitForExistence(timeout: 25), "Staging account must connect and dismiss its sheet")
+        XCTAssertTrue(push.waitForExistence(timeout: 5))
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label ENDSWITH %@", ", On"), object: push)], timeout: 40)
 
         // App-only screenshot stays in the private xcresult. Never capture SpringBoard,

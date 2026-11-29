@@ -30,7 +30,16 @@ struct LabFixture {
 
 extension XCUIApplication {
     func connectToLab(timeout: TimeInterval = 30) {
-        if !navigationBars["Settings"].exists { buttons["Settings"].tap() }
+        openSettings()
+        guard buttons["accountSignIn"].exists else {
+            // Signed in already: a relaunch reconnects by itself, and a Disconnect needs Connect on the Account page.
+            buttons["accountRow"].tap()
+            let reconnect = buttons["reconnect"]
+            if reconnect.waitForExistence(timeout: 2) { reconnect.tap() }
+            let connected = staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Connected")).firstMatch
+            XCTAssertTrue(connected.waitForExistence(timeout: timeout), "the lab account connects")
+            return
+        }
         buttons["accountSignIn"].tap()
         let consent = switches["labConsent"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5))
@@ -54,6 +63,13 @@ extension XCUIApplication {
         while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }
         if allow.exists { allow.tap() }
         XCTAssertTrue(connected.waitForExistence(timeout: max(1, deadline.timeIntervalSinceNow)), "the lab account connects")
+    }
+
+    func disconnectFromLab() {
+        openSettingsPage("accountRow")
+        let disconnect = buttons["Disconnect"]
+        XCTAssertTrue(disconnect.waitForExistence(timeout: 5))
+        disconnect.tap()
     }
 
     // A multiline SwiftUI text field is exposed as a text view on some runtimes.
