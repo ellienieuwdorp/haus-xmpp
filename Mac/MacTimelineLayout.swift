@@ -33,7 +33,7 @@ struct MacTimelineMetrics: @unchecked Sendable {
         captionLine = ceil(layout.defaultLineHeight(for: caption))
         caption2Line = ceil(layout.defaultLineHeight(for: caption2))
         pillEmojiLine = ceil(layout.defaultLineHeight(for: pillEmoji))
-        let configuration = NSImage.SymbolConfiguration(pointSize: caption2.pointSize, weight: .regular)
+        let configuration = NSImage.SymbolConfiguration(pointSize: caption2.pointSize, weight: .regular, scale: .small)
         star = NSImage(systemSymbolName: "star.fill", accessibilityDescription: nil)?.withSymbolConfiguration(configuration) ?? NSImage()
         star.isTemplate = true
         starSize = CGSize(width: ceil(star.size.width), height: ceil(star.size.height))
