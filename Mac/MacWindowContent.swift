@@ -64,6 +64,7 @@ private struct MacChatsPresenter: View {
             .onChange(of: model.signInRequested) { _, requested in
                 guard requested else { return }
                 model.signInRequested = false
+                window.accountStartsWithSignIn = true
                 window.showingAccount = true
             }
             .alert("Transfer restored", isPresented: $model.transferRestored) {
@@ -71,7 +72,9 @@ private struct MacChatsPresenter: View {
             } message: {
                 Text("Your chats are here. To finish the move, open Haus XMPP on the other device and choose Delete Data.")
             }
-            .sheet(isPresented: $window.showingAccount) { MacAccountSheet(model: model) }
+            .sheet(isPresented: $window.showingAccount, onDismiss: { window.accountStartsWithSignIn = false }) {
+                MacAccountSheet(model: model, startsWithSignIn: window.accountStartsWithSignIn)
+            }
             .sheet(isPresented: $window.showingRestore) { RestoreTransferView(model: model).themedRoot() }
             .sheet(isPresented: $window.showingNewChat) {
                 MacNewChatSheet(model: model) { chatID in
@@ -99,7 +102,12 @@ private struct MacChatsPresenter: View {
 private struct MacAccountSheet: View {
     @Bindable var model: AppModel
     @Environment(\.dismiss) private var dismiss
-    @State private var signingIn = false
+    @State private var signingIn: Bool
+
+    init(model: AppModel, startsWithSignIn: Bool) {
+        self.model = model
+        _signingIn = State(initialValue: startsWithSignIn)
+    }
 
     var body: some View {
         if !signingIn, !model.accountID.isEmpty, !model.isDemo {
@@ -110,6 +118,8 @@ private struct MacAccountSheet: View {
             }
             .labelStyle(.listRow)
             .frame(minWidth: 460, idealWidth: 480, minHeight: 480, idealHeight: 560)
+            .modelErrorAlert(model)
+            .allowsQuitWhileOpen()
             .themedRoot()
         } else {
             SignInView(model: model)

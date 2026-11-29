@@ -2469,26 +2469,6 @@
    ]
   ]
  },
- "AppTests/LabUITestSupport.swift": {
-  "no_wall_clock_in_tests": [
-   [
-    "XCTAssertTrue(connected.waitForExistence(timeout: max(1, deadline.timeIntervalSinceNow)), \"the lab account connects\")",
-    0
-   ],
-   [
-    "while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }",
-    0
-   ],
-   [
-    "while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }",
-    0
-   ],
-   [
-    "while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }",
-    0
-   ]
-  ]
- },
  "AppTests/LastSeenLabUITests.swift": {
   "no_wall_clock_in_tests": [
    [

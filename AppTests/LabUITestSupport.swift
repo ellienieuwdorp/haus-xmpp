@@ -31,16 +31,22 @@ struct LabFixture {
 extension XCUIApplication {
     func connectToLab(timeout: TimeInterval = 30) {
         openSettings()
-        guard buttons["accountSignIn"].exists else {
-            // Signed in already: a relaunch reconnects by itself, and a Disconnect needs Connect on the Account page.
+        let connected = staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Connected")).firstMatch
+        if buttons["accountSignIn"].exists {
+            buttons["accountSignIn"].tap()
+        } else {
+            // An account is set. A Disconnect needs Connect; a relaunch on isolated storage keeps the account but not its
+            // password, which needs Sign in again; otherwise it reconnects by itself.
             buttons["accountRow"].tap()
-            let reconnect = buttons["reconnect"]
-            if reconnect.waitForExistence(timeout: 2) { reconnect.tap() }
-            let connected = staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Connected")).firstMatch
-            XCTAssertTrue(connected.waitForExistence(timeout: timeout), "the lab account connects")
-            return
+            let reconnect = buttons["reconnect"], signInAgain = buttons["signInAgain"]
+            _ = reconnect.waitForExistence(timeout: 2) || signInAgain.exists
+            if reconnect.exists { reconnect.tap() }
+            guard signInAgain.exists else {
+                XCTAssertTrue(connected.waitForExistence(timeout: timeout), "the lab account connects")
+                return
+            }
+            signInAgain.tap()
         }
-        buttons["accountSignIn"].tap()
         let consent = switches["labConsent"]
         XCTAssertTrue(consent.waitForExistence(timeout: 5))
         consent.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)).tap()
@@ -56,13 +62,14 @@ extension XCUIApplication {
             textFields["serverPort"].typeText(port)
         }
         buttons["Connect"].tap()
-        // The system asks once per install: stop at whichever comes first.
+        // The system asks once per install: stop at whichever comes first. A sign-in that succeeds closes Settings.
         let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.buttons["Allow"]
-        let connected = staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Connected")).firstMatch
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }
+        let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in allow.exists || !consent.exists }, object: nil)
+        _ = XCTWaiter().wait(for: [settled], timeout: timeout)
         if allow.exists { allow.tap() }
-        XCTAssertTrue(connected.waitForExistence(timeout: max(1, deadline.timeIntervalSinceNow)), "the lab account connects")
+        XCTAssertTrue(consent.waitForNonExistence(timeout: timeout), "the sign-in form closes")
+        openSettings()
+        XCTAssertTrue(connected.waitForExistence(timeout: timeout), "the lab account connects")
     }
 
     func disconnectFromLab() {

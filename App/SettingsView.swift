@@ -9,7 +9,14 @@ struct SettingsView: View {
 
     private var notificationsValue: String {
         if model.pushStatus == .notAllowed { return "Not allowed" }
-        return model.pushWanted && model.pushStatus != .off ? "On" : "Off"
+        guard model.pushWanted else { return "Off" }
+        return switch model.pushStatus {
+        case .on, .inspected: "On"
+        case .settingUp: "Setting up"
+        case .notAllowed: "Not allowed"
+        case .unsupported, .unreachable: "Unavailable"
+        case .off: "Off"
+        }
     }
 
     var body: some View {
@@ -21,22 +28,30 @@ struct SettingsView: View {
         }
     }
 
+    private var accountSection: some View {
+        Section {
+            let signedOut = model.accountID.isEmpty
+            let needsReview = !model.ownDeviceReview.isEmpty
+            Button { if signedOut { signIn() } else { path.append(.account) } } label: {
+                HStack {
+                    AccountSummary(model: model, invitesSignIn: true)
+                    Spacer(minLength: 0)
+                    if needsReview { Circle().fill(.orange).frame(width: 10, height: 10) }
+                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(needsReview ? "Devices need review" : "")
+            .accessibilityHint(signedOut ? "Opens sign in" : "Opens your account")
+            .accessibilityIdentifier(signedOut ? "accountSignIn" : "accountRow")
+        }
+    }
+
     private var settings: some View {
         List {
-            Section {
-                let signedOut = model.accountID.isEmpty
-                Button { if signedOut { signIn() } else { path.append(.account) } } label: {
-                    HStack {
-                        AccountSummary(model: model, invitesSignIn: true)
-                        Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint(signedOut ? "Opens sign in" : "Opens your account")
-                .accessibilityIdentifier(signedOut ? "accountSignIn" : "accountRow")
-            }
+            accountSection
             Section {
                 if model.showsNotificationSettings {
                     NavigationLink(value: SettingsPage.notifications) {

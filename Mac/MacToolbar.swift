@@ -10,7 +10,7 @@ import SwiftUI
     private weak var window: NSWindow?
     private lazy var chatHeader = MacChatHeaderButton(target: self, action: #selector(toggleDetails))
     // Each drawn again only when it changes.
-    private var accountPicture: (account: String, image: NSImage?, dimmed: Bool)?
+    private var accountPicture: (account: String, image: NSImage?, dimmed: Bool, review: Bool)?
     private var chatPicture: (chatID: String, initial: Character?, image: NSImage?, isGroup: Bool)?
     private var avatarRequest: String?
     // Rolls a relative "Last seen" over while one shows.
@@ -105,13 +105,19 @@ import SwiftUI
         if MacDebugHooks.tour.connecting { connecting = true }
         #endif
         if let button = accountButton {
-            button.toolTip = signedIn ? model.accountID : "Sign in"
+            let review = !model.ownDeviceReview.isEmpty
+            button.toolTip = signedIn ? (review ? "\(model.accountID) · Devices need review" : model.accountID) : "Sign in"
+            button.reviewNote = review ? "Devices need review" : nil
             // Faded under the spinner, which reads over any picture.
-            let picture = (account: model.accountID, image: model.avatars[model.accountID], dimmed: connecting)
-            if accountPicture?.account != picture.account || accountPicture?.image !== picture.image || accountPicture?.dimmed != picture.dimmed {
+            let picture = (account: model.accountID, image: model.avatars[model.accountID], dimmed: connecting, review: review)
+            if accountPicture?.account != picture.account || accountPicture?.image !== picture.image || accountPicture?.dimmed != picture.dimmed
+                || accountPicture?.review != picture.review {
                 accountPicture = picture
                 button.image = Self.render(ChatAvatar(key: picture.account, name: Self.initial(of: picture.account), image: picture.image, size: 22)
-                                               .opacity(picture.dimmed ? 0.4 : 1),
+                                               .opacity(picture.dimmed ? 0.4 : 1)
+                                               .overlay(alignment: .topTrailing) {
+                                                   if picture.review { Circle().fill(.orange).frame(width: 7, height: 7).offset(x: 1, y: -1) }
+                                               },
                                            label: "Account")
             }
             button.progress = connecting ? (model.isCatchingUp ? "Catching up" : "Connecting") : nil
@@ -213,8 +219,12 @@ private final class MacAccountButton: NSButton {
             guard progress != oldValue else { return }
             spinner.isHidden = progress == nil
             if progress == nil { spinner.stopAnimation(nil) } else { spinner.startAnimation(nil) }
-            setAccessibilityValue(progress)
+            setAccessibilityValue(progress ?? reviewNote)
         }
+    }
+
+    var reviewNote: String? {
+        didSet { if reviewNote != oldValue { setAccessibilityValue(progress ?? reviewNote) } }
     }
 
     init(target: AnyObject, action: Selector) {

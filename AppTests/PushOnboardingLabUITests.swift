@@ -30,7 +30,6 @@ final class PushOnboardingLabUITests: XCTestCase {
         XCTAssertTrue(allow.exists)
         allow.tap()
 
-        XCTAssertTrue(app.buttons["notificationsRow"].waitForExistence(timeout: 10))
         app.openSettingsPage("notificationsRow")
         let push = app.switches["pushNotifications"]
         XCTAssertTrue(push.waitForExistence(timeout: 10))

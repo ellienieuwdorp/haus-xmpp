@@ -44,9 +44,9 @@ struct ChatListView: View {
 
     private var signedOutHint: String {
         #if DEBUG
-        "Connect to the local lab in Settings, or explore sample conversations."
+        "Sign in to the local lab, or explore sample conversations."
         #else
-        "Sign in to your XMPP account in Settings, or explore sample conversations."
+        "Sign in to your XMPP account, or explore sample conversations."
         #endif
     }
 
@@ -120,8 +120,10 @@ struct ChatListView: View {
                         Text(model.accountID.isEmpty ? signedOutHint : "Tap the compose button to start a conversation.")
                     } actions: {
                         if model.accountID.isEmpty {
-                            Button("Explore sample conversations") { Task { await model.loadDemo() } }
+                            Button("Sign In") { model.signInRequested = true }
                                 .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("emptySignIn")
+                            Button("Explore sample conversations") { Task { await model.loadDemo() } }
                             if model.canRestoreTransfer {
                                 Button("Restore from a transfer…") { showingRestore = true }
                                     .accessibilityIdentifier("emptyRestoreTransfer")

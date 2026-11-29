@@ -20,16 +20,19 @@ struct OwnDevicesView: View {
 
     var body: some View {
         GroupedList {
-            Section("This \(ThisDevice.noun)") {
-                if identities.isEmpty {
-                    Text(AppModel.ownDevicesPending).foregroundStyle(.secondary)
-                }
-                ForEach(identities, id: \.profile) { identity in
-                    VStack(alignment: .leading, spacing: 6) {
-                        LabeledContent("Device \(String(identity.deviceID))", value: identity.profile.label)
-                        FingerprintGrid(value: identity.fingerprint, font: .system(.footnote, design: .monospaced))
+            // The samples have no encryption store, so there is no device of this install to show.
+            if !model.isDemo {
+                Section("This \(ThisDevice.noun)") {
+                    if identities.isEmpty {
+                        Text(AppModel.ownDevicesPending).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 4)
+                    ForEach(Self.keys(identities), id: \.fingerprint) { key in
+                        VStack(alignment: .leading, spacing: 6) {
+                            LabeledContent("Device \(String(key.deviceID))", value: key.versions)
+                            FingerprintGrid(value: key.fingerprint, font: .system(.footnote, design: .monospaced))
+                        }
+                        .padding(.vertical, 4)
+                    }
                 }
             }
             if !model.ownDeviceReview.isEmpty {
@@ -80,6 +83,19 @@ struct OwnDevicesView: View {
         }
     }
 
+    // Both versions normally share this install's key; one row then names both, as the review groups a fingerprint.
+    private static func keys(_ identities: [OwnIdentity]) -> [(deviceID: UInt32, fingerprint: String, versions: String)] {
+        var keys: [(deviceID: UInt32, fingerprint: String, versions: String)] = []
+        for identity in identities {
+            if let index = keys.firstIndex(where: { $0.deviceID == identity.deviceID && $0.fingerprint == identity.fingerprint }) {
+                keys[index].versions = "Both versions"
+            } else {
+                keys.append((identity.deviceID, identity.fingerprint, identity.profile.label))
+            }
+        }
+        return keys
+    }
+
     // The record whose state the row shows: one still waiting for a decision wins over one already decided.
     private static func shown(_ entry: OwnDeviceCandidate) -> EncryptionDevice {
         entry.records.first { $0.active && $0.trust == .undecided } ?? entry.records.first(where: \.active) ?? entry.records[0]
@@ -87,5 +103,5 @@ struct OwnDevicesView: View {
 }
 
 extension AppModel {
-    static let ownDevicesPending = "They appear after this account connects."
+    static let ownDevicesPending = "Shown once this account connects."
 }

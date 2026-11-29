@@ -62,7 +62,8 @@ final class PushUITests: XCTestCase {
         allowSystemPermissionIfPresent()
 
         allowSystemPermissionIfPresent()
-        XCTAssertTrue(app.buttons["notificationsRow"].waitForExistence(timeout: 25), "Staging account must connect and dismiss its sheet")
+        // A sign-in that succeeds closes the form and Settings with it.
+        XCTAssertTrue(app.buttons["Connect"].waitForNonExistence(timeout: 25), "Staging account must connect and dismiss its sheet")
         app.openSettingsPage("notificationsRow")
         let push = app.switches["pushNotifications"]
         XCTAssertTrue(push.waitForExistence(timeout: 5))

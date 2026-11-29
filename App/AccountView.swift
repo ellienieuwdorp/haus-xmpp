@@ -35,7 +35,7 @@ struct AccountSummary: View {
                 if let subtitle = lines.subtitle {
                     // An address keeps its domain in view; a sentence wraps.
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
-                        .lineLimit(lines.showsStatus ? 1 : nil).truncationMode(.middle)
+                        .lineLimit(lines.showsStatus ? 1 : nil).truncationMode(lines.showsStatus ? .middle : .tail)
                 }
                 if lines.showsStatus {
                     HStack(spacing: 6) {
@@ -97,9 +97,7 @@ struct AccountView: View {
                     .accessibilityIdentifier("yourDevices")
                 }
             }
-            connectionSection
-            transferSection
-            signInSection
+            actionsSection
             // The samples have nothing to sign out of; Sign in leaves them.
             if signedIn {
                 Section {
@@ -131,46 +129,17 @@ struct AccountView: View {
         .sheet(isPresented: $showingRestore) { RestoreTransferView(model: model).themedRoot() }
     }
 
-    @ViewBuilder private var connectionSection: some View {
-        if model.session.isConnected {
-            Section {
-                Button("Disconnect") { Task { await model.disconnect() } }
-                    .foregroundStyle(.primary)
-                    .listRowButton()
-            }
-        } else if signedIn, model.userWantsOffline {
-            Section {
-                Button("Connect") { model.reconnect() }
-                    .foregroundStyle(.primary)
-                    .listRowButton()
-                    .accessibilityIdentifier("reconnect")
-            }
-        } else if signedIn, !model.session.isConnecting {
-            // A first sign-in that never connected leaves no saved password to retry with; the same address keeps
-            // the account's data.
-            Section {
-                Button("Sign in again…", action: signIn)
-                    .foregroundStyle(.primary)
-                    .listRowButton()
-                    .accessibilityIdentifier("signInAgain")
-            }
-        }
-    }
-
-    @ViewBuilder private var transferSection: some View {
-        if model.canTransfer {
-            Section {
-                Button("Transfer to another app or device…") { showingTransfer = true }
-                    .foregroundStyle(.primary)
-                    .listRowButton()
-                    .accessibilityIdentifier("transferAccount")
-            }
-        }
-    }
-
-    @ViewBuilder private var signInSection: some View {
+    // One card of plain actions; only Sign out stands apart.
+    @ViewBuilder private var actionsSection: some View {
         if signedIn {
             Section {
+                connectionRow
+                if model.canTransfer {
+                    Button("Transfer to another app or device…") { showingTransfer = true }
+                        .foregroundStyle(.primary)
+                        .listRowButton()
+                        .accessibilityIdentifier("transferAccount")
+                }
                 Button("Sign in with another address…") { confirmingAnotherAddress = true }
                     .foregroundStyle(.primary)
                     .listRowButton()
@@ -194,6 +163,26 @@ struct AccountView: View {
                         .accessibilityIdentifier("restoreTransferRow")
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var connectionRow: some View {
+        if model.session.isConnected {
+            Button("Disconnect") { Task { await model.disconnect() } }
+                .foregroundStyle(.primary)
+                .listRowButton()
+        } else if model.userWantsOffline {
+            Button("Connect") { model.reconnect() }
+                .foregroundStyle(.primary)
+                .listRowButton()
+                .accessibilityIdentifier("reconnect")
+        } else if !model.session.isConnecting, !model.wantsConnection {
+            // Nothing reconnects by itself: the password was refused, or a first sign-in never connected and left none
+            // to retry with. A dropped network retries on its own and offers nothing here.
+            Button("Sign in again…", action: signIn)
+                .foregroundStyle(.primary)
+                .listRowButton()
+                .accessibilityIdentifier("signInAgain")
         }
     }
 

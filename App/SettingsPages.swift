@@ -70,6 +70,17 @@ enum IconTileMetrics {
     #endif
 }
 
+extension View {
+    // A sheet covers the chats, whose own alert cannot show over it.
+    func modelErrorAlert(_ model: AppModel) -> some View {
+        alert("Something needs attention", isPresented: Binding(
+            get: { model.error != nil }, set: { if !$0 { model.error = nil } }
+        )) {
+            Button("OK") { model.error = nil }
+        } message: { Text(model.error ?? "") }
+    }
+}
+
 extension AppModel {
     // Push and banners only mean something for a real account.
     var showsNotificationSettings: Bool {

@@ -8,6 +8,7 @@ struct RootView: View {
     @State private var settingsPath: [SettingsPage] = []
     // Sign-in over the Settings sheet, which a sheet on the chats cannot cover.
     @State private var settingsSignIn = false
+    @State private var accountBeforeSignIn = ""
 
     var body: some View {
         if model.transferState == .none, model.upgradeState == .none, model.keyRecovery == nil {
@@ -26,6 +27,11 @@ struct RootView: View {
                 Button("OK") { model.error = nil }
             } message: { Text(model.error ?? "") }
         }
+    }
+
+    // A sign-in or the samples land on the chats, as a sign-in from the chats does; Cancel stays in Settings.
+    private func leaveSettingsAfterSignIn() {
+        if model.accountID != accountBeforeSignIn || model.session.isConnected { showingSettings = false }
     }
 
     private var chats: some View {
@@ -69,7 +75,9 @@ struct RootView: View {
                     }
                     .settingsDestinations(model: model) { settingsSignIn = true }
             }
-            .sheet(isPresented: $settingsSignIn) { SignInView(model: model).themedRoot() }
+            .sheet(isPresented: $settingsSignIn, onDismiss: leaveSettingsAfterSignIn) { SignInView(model: model).themedRoot() }
+            .onChange(of: settingsSignIn) { _, shown in if shown { accountBeforeSignIn = model.accountID } }
+            .modelErrorAlert(model)
             .themedRoot()
         }
         .alert("Something needs attention", isPresented: Binding(

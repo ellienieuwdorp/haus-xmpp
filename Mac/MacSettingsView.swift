@@ -21,7 +21,7 @@ struct MacSettingsView: View {
         // end with their content.
         TabView(selection: $pane) {
             Tab("General", systemImage: "gearshape", value: .general) {
-                page(height: 280) {
+                page(height: 240) {
                     GroupedList {
                         MacLoginItemSection()
                         PreviousVersionBackupSection(model: model)
@@ -31,11 +31,11 @@ struct MacSettingsView: View {
             }
             if model.showsNotificationSettings {
                 Tab("Notifications", systemImage: "bell.badge", value: .notifications) {
-                    page(height: 400) { NotificationSettingsView(model: model) }
+                    page(height: 320) { NotificationSettingsView(model: model) }
                 }
             }
             Tab("Privacy", systemImage: "hand.raised", value: .privacy) {
-                page(height: 560) { PrivacySettingsView(model: model) }
+                page(height: 460) { PrivacySettingsView(model: model) }
             }
             Tab("Appearance", systemImage: "paintpalette", value: .appearance) {
                 page(height: 400) { AppearanceView() }

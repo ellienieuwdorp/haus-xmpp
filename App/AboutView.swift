@@ -61,11 +61,11 @@ struct AboutView: View {
                 ExternalLinkRow(title: "Source code", url: AppInfo.sourceCode, systemName: "chevron.left.forwardslash.chevron.right", color: .gray)
                 ExternalLinkRow(title: "Privacy policy", url: AppInfo.privacyPolicy, systemName: "hand.raised.fill", color: .blue)
                 ExternalLinkRow(title: "Support", url: AppInfo.support, systemName: "questionmark", color: .green)
+                if includesContactSupport { ContactSupportRow() }
                 NavigationLink { LicencesView() } label: {
                     Label { Text("Licences") } icon: { SettingsIconTile(systemName: "doc.text.fill", color: .indigo) }
                 }
                 .accessibilityIdentifier("licencesRow")
-                if includesContactSupport { ContactSupportRow() }
             } footer: {
                 legalNotice
             }
