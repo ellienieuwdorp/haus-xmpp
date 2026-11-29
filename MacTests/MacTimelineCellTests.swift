@@ -257,4 +257,20 @@ final class MacTimelineCellTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(picture.extrasFrame).height, MacTimelineMetrics.bubbleTop + shown - MacMediaPreview.top)
         }
     }
+
+    // Reactions folded in a narrow pane unfold once it widens, though the bubble's width stays; a row the width does not
+    // bind keeps its record.
+    func testWideningUnfoldsReactionsFoldedInANarrowPane() {
+        let reactions = ["❤️", "👍", "😂", "😮", "😢", "🙏", "🎉", "🔥", "👀", "💯"].map { TimelineReaction(emoji: $0, count: 1, isSelected: false) }
+        let measurer = measurer()
+        let reacted = input(message(outgoing: false, reactions: reactions))
+        let narrow = measurer.layout(reacted, tableWidth: 300)
+        let wide = measurer.layout(reacted, tableWidth: width, previous: narrow)
+        XCTAssertEqual(wide.key.contentWidth, narrow.key.contentWidth)
+        XCTAssertTrue(narrow.pills.contains { $0.emoji == nil }, "folded")
+        XCTAssertFalse(wide.pills.contains { $0.emoji == nil }, "unfolded")
+        let bare = input(message("b", outgoing: false))
+        XCTAssertEqual(measurer.layout(bare, tableWidth: 1_000, previous: measurer.layout(bare, tableWidth: width)).key,
+                       measurer.layout(bare, tableWidth: width).key)
+    }
 }

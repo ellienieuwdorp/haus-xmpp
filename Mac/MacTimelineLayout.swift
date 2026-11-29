@@ -3,9 +3,9 @@ import CoreText
 import SwiftUI
 import XMPPProtocol
 
-// Row geometry is held as immutable records keyed by row id, revision and content width, so timeline widths giving the
-// same content width (from about 699 pt, the 560 pt cap) reuse them. Records are made on a serial queue and, for rows
-// in sight, on the main thread; the cell mirrors them for sent messages.
+// Row records are keyed by id, revision and content width (and the width that clips an author or folds reactions), so
+// widths giving one content width (a bubble's own, or from about 699 pt the 560 pt cap) reuse them. Records are made on
+// a serial queue and, for rows in sight, on the main thread; the cell mirrors them for sent messages.
 
 // Fonts are immutable, so the measuring queue may read them.
 struct MacTimelineMetrics: @unchecked Sendable {
@@ -102,6 +102,10 @@ struct MacRowLayout: @unchecked Sendable {
         let id: String
         let revision: Int
         let contentWidth: CGFloat
+        // 0 when the author's name shows whole, else the width it is clipped to.
+        var authorLimit: CGFloat = 0
+        // 0 when every reaction pill fits, else the width they are folded to.
+        var pillBudget: CGFloat = 0
     }
 
     let key: Key
@@ -200,38 +204,13 @@ final class MacExtrasSizes: @unchecked Sendable {
     }
 }
 
-// One hosting controller, its root swapped for each.
-@MainActor final class MacExtrasSizer {
-    private let host = NSHostingController(rootView: AnyView(EmptyView()))
-
-    init() { host.sizingOptions = [] }
-
-    func ideal(_ message: TimelineMessage, content: MacExtrasSizes.Content) -> CGFloat {
-        if let ideal = MacExtrasSizes.shared.ideal(message.id, content: content) { return ideal }
-        // Rows with a photo, a video or a link card take the fixed preview width and are never sized here.
-        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: MacTimelineMetrics.previewContentWidth).fixedSize())
-        let ideal = ceil(host.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).width)
-        MacExtrasSizes.shared.store(message.id, content: content, ideal: ideal)
-        return ideal
-    }
-
-    func height(_ message: TimelineMessage, content: MacExtrasSizes.Content, width: CGFloat) -> CGFloat {
-        if let height = MacExtrasSizes.shared.height(message.id, content: content, width: width) { return height }
-        #if DEBUG
-        MacPerfProbe.count("extras.measure")
-        #endif
-        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: width).frame(width: width))
-        let height = ceil(host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        MacExtrasSizes.shared.store(message.id, content: content, width: width, height: height)
-        return height
-    }
-}
-
 // One per table, as its revisions are, shared by its two measurers so the main thread finds what the queue measured.
 final class MacNaturalWidths: @unchecked Sendable {
     struct Widths {
         let text: CGFloat
         let footer: CGFloat
+        let author: CGFloat
+        let pills: CGFloat
     }
 
     private struct Entry {
@@ -333,7 +312,10 @@ final class MacRowMeasurer: @unchecked Sendable {
 
     private func naturalWidths(_ input: MacRowInput) -> MacNaturalWidths.Widths {
         if let cached = natural.widths(input.id, revision: input.revision) { return cached }
-        let widths = MacNaturalWidths.Widths(text: input.hasText ? measureText(input.text, width: nil).width : 0, footer: footerWidth(input))
+        let widths = MacNaturalWidths.Widths(
+            text: input.hasText ? measureText(input.text, width: nil).width : 0, footer: footerWidth(input),
+            author: input.startsRun ? input.author.map { MacTimelineMetrics.lineWidth($0, metrics.captionSemibold) } ?? 0 : 0,
+            pills: input.reactions.isEmpty ? 0 : rowWidth(input.reactions.map { pill($0.emoji, $0.count) }))
         natural.store(input.id, revision: input.revision, widths: widths)
         return widths
     }
@@ -347,9 +329,13 @@ final class MacRowMeasurer: @unchecked Sendable {
         return width
     }
 
-    func key(_ input: MacRowInput, tableWidth: CGFloat) -> MacRowLayout.Key {
-        let available = max(1, tableWidth - 2 * MacTimelineMetrics.sidePadding)
-        return MacRowLayout.Key(id: input.id, revision: input.revision, contentWidth: contentWidth(for: input, available: available).width)
+    // The available width binds only a row whose author name it clips or whose reactions it folds; every other row
+    // keeps its record across widths giving the same content width.
+    private func key(_ input: MacRowInput, available: CGFloat, contentWidth: CGFloat) -> MacRowLayout.Key {
+        let widths = naturalWidths(input)
+        let authorRoom = available - 12, pillRoom = available - 20
+        return MacRowLayout.Key(id: input.id, revision: input.revision, contentWidth: contentWidth,
+                                authorLimit: widths.author > authorRoom ? authorRoom : 0, pillBudget: widths.pills > pillRoom ? pillRoom : 0)
     }
 
     // On the main thread the extras' measured height replaces a queue record's guess.
@@ -357,7 +343,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         typealias M = MacTimelineMetrics
         let available = max(1, tableWidth - 2 * M.sidePadding)
         let (contentWidth, widthKnown) = self.contentWidth(for: input, available: available)
-        let key = MacRowLayout.Key(id: input.id, revision: input.revision, contentWidth: contentWidth)
+        let key = key(input, available: available, contentWidth: contentWidth)
         if let previous, previous.key == key, !previous.isStandIn {
             guard previous.provisional, sizer != nil else { return previous }
             if let frame = previous.extrasFrame, let height = extrasHeight(input, width: contentWidth) {
@@ -376,9 +362,9 @@ final class MacRowMeasurer: @unchecked Sendable {
             y += height + 10 + M.stackSpacing
         }
         var authorFrame: CGRect?
-        if input.startsRun, let author = input.author {
-            let width = MacTimelineMetrics.lineWidth(author, metrics.captionSemibold)
-            authorFrame = CGRect(x: M.sidePadding + 12, y: y, width: min(width, available - 12), height: metrics.captionLine)
+        if input.startsRun, input.author != nil {
+            let width = key.authorLimit > 0 ? key.authorLimit : naturalWidths(input).author
+            authorFrame = CGRect(x: M.sidePadding + 12, y: y, width: width, height: metrics.captionLine)
             y += metrics.captionLine + M.stackSpacing
         }
         let bubbleX = M.sidePadding
@@ -405,8 +391,8 @@ final class MacRowMeasurer: @unchecked Sendable {
         var reactionsFrame: CGRect?
         var pills: [MacReactionPill] = []
         if !input.reactions.isEmpty {
-            pills = fitPills(input.reactions, available: available - 20)
-            let width = pills.reduce(0) { $0 + $1.width } + CGFloat(max(0, pills.count - 1)) * 4
+            pills = fitPills(input.reactions, available: key.pillBudget > 0 ? key.pillBudget : .greatestFiniteMagnitude)
+            let width = rowWidth(pills)
             let height = metrics.pillHeight
             // Into the bubble's 6 pt bottom padding only, clear of the footer, with 6 pt kept below so the pills stay
             // clear of the next message.
@@ -421,18 +407,22 @@ final class MacRowMeasurer: @unchecked Sendable {
                             drawsWhole: drawsWhole, provisional: provisional)
     }
 
+    private func pill(_ emoji: String?, _ count: String?) -> MacReactionPill {
+        var width = 2 * MacTimelineMetrics.pillPaddingH
+        if let emoji { width += MacTimelineMetrics.lineWidth(emoji, metrics.pillEmoji) }
+        if let count { width += (emoji == nil ? 0 : 2) + MacTimelineMetrics.lineWidth(count, metrics.caption2Semibold) }
+        return MacReactionPill(emoji: emoji, count: count, width: width)
+    }
+
+    private func rowWidth(_ pills: [MacReactionPill]) -> CGFloat {
+        pills.reduce(0) { $0 + $1.width } + CGFloat(max(0, pills.count - 1)) * 4
+    }
+
     private func fitPills(_ reactions: [(emoji: String, count: String?)], available: CGFloat) -> [MacReactionPill] {
-        func pill(_ emoji: String?, _ count: String?) -> MacReactionPill {
-            var width = 2 * MacTimelineMetrics.pillPaddingH
-            if let emoji { width += MacTimelineMetrics.lineWidth(emoji, metrics.pillEmoji) }
-            if let count { width += (emoji == nil ? 0 : 2) + MacTimelineMetrics.lineWidth(count, metrics.caption2Semibold) }
-            return MacReactionPill(emoji: emoji, count: count, width: width)
-        }
         for shown in (1...reactions.count).reversed() {
             var pills = reactions.prefix(shown).map { pill($0.emoji, $0.count) }
             if shown < reactions.count { pills.append(pill(nil, "+\(reactions.count - shown)")) }
-            let total = pills.reduce(0) { $0 + $1.width } + CGFloat(pills.count - 1) * 4
-            if total <= available || shown == 1 { return pills }
+            if rowWidth(pills) <= available || shown == 1 { return pills }
         }
         return []
     }

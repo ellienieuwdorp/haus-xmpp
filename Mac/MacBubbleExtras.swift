@@ -114,6 +114,33 @@ private struct IdealWidthLimit: Layout {
     }
 }
 
+// One hosting controller, its root swapped for each.
+@MainActor final class MacExtrasSizer {
+    private let host = NSHostingController(rootView: AnyView(EmptyView()))
+
+    init() { host.sizingOptions = [] }
+
+    func ideal(_ message: TimelineMessage, content: MacExtrasSizes.Content) -> CGFloat {
+        if let ideal = MacExtrasSizes.shared.ideal(message.id, content: content) { return ideal }
+        // Rows with a photo, a video or a link card take the fixed preview width and are never sized here.
+        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: MacTimelineMetrics.previewContentWidth).fixedSize())
+        let ideal = ceil(host.sizeThatFits(in: CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)).width)
+        MacExtrasSizes.shared.store(message.id, content: content, ideal: ideal)
+        return ideal
+    }
+
+    func height(_ message: TimelineMessage, content: MacExtrasSizes.Content, width: CGFloat) -> CGFloat {
+        if let height = MacExtrasSizes.shared.height(message.id, content: content, width: width) { return height }
+        #if DEBUG
+        MacPerfProbe.count("extras.measure")
+        #endif
+        host.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: width).frame(width: width))
+        let height = ceil(host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+        MacExtrasSizes.shared.store(message.id, content: content, width: width, height: height)
+        return height
+    }
+}
+
 // The row's VoiceOver element speaks for all of it.
 struct MacBubbleExtras: View {
     let content: MacBubbleExtrasContent
