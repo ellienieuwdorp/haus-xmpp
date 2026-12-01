@@ -148,9 +148,9 @@ struct PinnedDock: View {
             EdgeMarkerButton(count: marker.unread, leading: leading) {
                 withAnimation(reduceMotion ? nil : .snappy) { proxy.scrollTo(pins[marker.target].id, anchor: leading ? .leading : .trailing) }
             }
-            // Level with the avatars' centres: the row's top padding, the ring's inset and half an avatar, less half the
-            // marker's 44 pt target.
-            .padding(.top, 8 + 4 + PinnedDockLayout.avatarSize / 2 - 22)
+            // The tab's centre on the avatars' top edge (the row's top padding and the ring's inset), inside the dock: drawing
+            // above it would cut the list's fade.
+            .padding(.top, 8 + 4 - 12)
         }
     }
 }

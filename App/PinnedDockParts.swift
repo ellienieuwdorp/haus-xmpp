@@ -144,29 +144,37 @@ private struct TypingDots: View {
     }
 }
 
-// "2 ›": unread messages in the pins beyond this edge; a tap scrolls to the nearest of them.
+// "2 ›": unread messages in the pins beyond this edge; a tap scrolls to the nearest of them. A tab flush with the screen
+// edge, rounded on its inner side, at the top of a 52 by 44 pt target.
 struct EdgeMarkerButton: View {
     let count: Int
     let leading: Bool
     let action: () -> Void
 
+    private var shape: UnevenRoundedRectangle {
+        leading ? UnevenRoundedRectangle(bottomTrailingRadius: 12, topTrailingRadius: 12)
+            : UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12)
+    }
+
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 2) {
+            HStack(spacing: 1) {
                 if leading { Image(systemName: "chevron.left") }
                 Text(count > 99 ? "99+" : "\(count)").monospacedDigit()
                 if !leading { Image(systemName: "chevron.right") }
             }
-            .font(.caption.weight(.bold))
+            .font(.footnote.weight(.semibold))
+            .imageScale(.small)
             .foregroundStyle(Color(platform: AccentTheme.current.bubbleText))
-            .padding(.horizontal, 8)
+            .padding(.leading, leading ? 5 : 9)
+            .padding(.trailing, leading ? 9 : 5)
             .frame(height: 24)
-            .background(Color(platform: AccentTheme.current.bubble), in: Capsule())
-            .frame(minWidth: 44, minHeight: 44)
+            .background(Color(platform: AccentTheme.current.bubble), in: shape)
+            .overlay { shape.stroke(Color(.systemBackground), lineWidth: 2.5) }
+            .frame(minWidth: 52, minHeight: 44, alignment: leading ? .topLeading : .topTrailing)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 4)
         .accessibilityLabel("\(count) unread in pinned chats out of view")
         .accessibilityIdentifier(leading ? "pins.edge.leading" : "pins.edge.trailing")
     }
