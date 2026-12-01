@@ -155,6 +155,7 @@ targets:
           - ConversationSearchBar.swift
           - DateChipView.swift
           - MessageActionsOverlay.swift
+          - MessageActionsParts.swift
           - AttachmentKeyboard.swift
           - RecentPhotosRail.swift
           - RecentPhotoTile.swift
