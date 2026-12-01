@@ -74,11 +74,19 @@ jobs:
           "$RUNNER_TEMP/bin/gitleaks" version
       # A cold build of slop-check compiles swift-syntax, a few minutes. A checker change reuses the swift-syntax build
       # from the newest cache with the same toolchain and Package.resolved.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: slop-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: Tools/slop-check/.build
           key: slop-check-${{ runner.os }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('Tools/slop-check/Package.resolved') }}-${{ hashFiles('Tools/slop-check/Package.swift', 'Tools/slop-check/Sources/**', 'Tools/slop-check/Tests/**') }}
           restore-keys: slop-check-${{ runner.os }}-${{ steps.toolchain.outputs.hash }}-${{ hashFiles('Tools/slop-check/Package.resolved') }}-
+      # An exact hit holds the release binary built from these very sources with this toolchain. The checkout leaves
+      # the sources newer than it, so Tools/check.sh would build it again in release, about seven minutes.
+      - name: Use the cached slop-check
+        if: steps.slop-cache.outputs.cache-hit == 'true'
+        run: |
+          slop=Tools/slop-check/.build/release/slop-check
+          if [ -x "$slop" ]; then touch "$slop"; fi
       - name: Test slop-check
         # Its own scratch path: a debug build in the release build's directory makes the next release build start over.
         run: swift test --package-path Tools/slop-check --scratch-path Tools/slop-check/.build/tests
