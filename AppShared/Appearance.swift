@@ -136,6 +136,12 @@ struct ChatAvatar: View {
         .foregroundStyle(.white)
         .frame(width: size, height: size)
         .clipShape(Circle())
+        // A photo with light or dark edges otherwise melts into the surface behind it; drawn circles have their own edge.
+        .overlay {
+            if image != nil, !isNoteToSelf {
+                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: size >= 48 ? 1 : 0.5)
+            }
+        }
         .overlay(alignment: .bottomLeading) {
             if isGroup, image == nil, !isNoteToSelf {
                 GroupBadge(hue: key.isEmpty ? Color.placeholderGray : Color(platform: AvatarPalette.color(for: key)), size: size * 0.34)
