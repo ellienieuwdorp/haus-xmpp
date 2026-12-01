@@ -136,12 +136,6 @@ jobs:
           test -n "$udid"
           echo "Simulator SDK $sdk: $udid"
           echo "udid=${udid%% *}" >> "$GITHUB_OUTPUT"
-      # The simulator boots in the background while the app builds. The runner stops leftover processes when the job
-      # ends.
-      - name: Start booting the simulator
-        env:
-          UDID: ${{ steps.simulator.outputs.udid }}
-        run: nohup xcrun simctl bootstatus "$UDID" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
       - name: Build for testing
@@ -150,12 +144,13 @@ jobs:
         run: |
           xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
-      - name: Wait for the simulator
+      - name: Boot the simulator
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
+          sysctl -n hw.ncpu hw.memsize
           xcrun simctl bootstatus "$UDID" -b
-          cat "$RUNNER_TEMP/boot.log"
+          top -l 2 -s 5 -o cpu -n 15 -stats pid,command,cpu,time | tail -17
       - name: Test
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
@@ -165,9 +160,11 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" -parallel-testing-enabled NO -quiet
       # The time the test action took beyond the tests themselves is install, launch and teardown.
       - name: Summarise test timings
-        if: ${{ !cancelled() && hashFiles(format('{0}/lifecycle.xcresult/Info.plist', runner.temp)) != '' }}
+        if: ${{ !cancelled() }}
         run: |
+          top -l 1 -o time -n 25 -stats pid,command,cpu,time | tail -26
           bundle="$RUNNER_TEMP/lifecycle.xcresult"
+          test -d "$bundle" || exit 0
           xcrun xcresulttool get test-results summary --path "$bundle" --format json > "$RUNNER_TEMP/summary.json"
           xcrun xcresulttool get test-results tests --path "$bundle" --format json > "$RUNNER_TEMP/tests.json"
           python3 -I -c '
