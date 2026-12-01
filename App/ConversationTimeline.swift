@@ -1439,14 +1439,14 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             // The prepared overlay draws its source at the squeeze's end scale, which it will have when it is shown.
             var context = actionsContext(link: link)
             context?.sourceScale = Self.squeezedScale
-            UIView.animate(withDuration: Self.squeezeDuration, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            MenuMotion.curve(Self.squeezeDuration, .curveEaseInOut) {
                 self.squeeze(Self.squeezedScale)
             } completion: { [weak self] _ in
                 guard let self, generation == pressGeneration, press.state == .began || press.state == .changed else { return }
                 presentMenu(context)
             }
-            // The overlay is built hidden on the next turn, once the squeeze is committed: the render server runs the
-            // squeeze while the main thread does the hosting setup, and the squeeze's end only has to unhide it.
+            // The overlay is built off the window on the next turn, once the squeeze is committed: the render server runs
+            // the squeeze while the main thread builds the views, and none of them reaches it before the squeeze's end.
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == pressGeneration, let context, let window else { return }
                 MessageActionsOverlay.prepare(in: window, context: context)
@@ -1468,7 +1468,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
 
     private func releaseSqueeze() {
         guard bubble.transform.a != 1 else { return }
-        UIView.animate(springDuration: 0.25, bounce: 0.2, options: [.beginFromCurrentState, .allowUserInteraction]) { self.squeeze(1) }
+        MenuMotion.spring(0.25, bounce: 0.2) { self.squeeze(1) }
     }
 
     private func unsqueezedFrame(_ view: UIView) -> CGRect {
