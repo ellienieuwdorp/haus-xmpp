@@ -16,12 +16,12 @@ enum EmojiPickerSection: Hashable {
         }
     }
 
-    // The category toolbar's icon; nil for sections it has no button for.
+    // The category toolbar's icon; nil for sections it has no button for. Eight buttons are the most that keep 44
+    // points each on a 375-point screen, so the sections above the first category share its button.
     var symbol: String? {
         switch self {
-        case .recents: "clock"
         case .category(let category): category.symbol
-        case .onMessage, .results: nil
+        case .onMessage, .recents, .results: nil
         }
     }
 }
@@ -35,7 +35,7 @@ struct EmojiPickerItem: Hashable {
 final class EmojiCell: UICollectionViewCell {
     private let glyph = UILabel()
     private var selectedReaction = false
-    // Built only when VoiceOver asks: finding an emoji's tones scans the catalogue.
+    // Built only when VoiceOver asks for them.
     var toneActions: (() -> [UIAccessibilityCustomAction])?
 
     override init(frame: CGRect) {
@@ -124,8 +124,8 @@ final class EmojiCategoryBar: UIVisualEffectView {
         stack.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 4),
-            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -4),
+            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 2),
+            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -2),
             stack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             stack.heightAnchor.constraint(equalToConstant: 44),
         ])
@@ -155,7 +155,7 @@ final class EmojiCategoryBar: UIVisualEffectView {
     }
 
     override var intrinsicContentSize: CGSize {
-        CGSize(width: 8 + CGFloat(buttons.count) * 44, height: Self.height)
+        CGSize(width: 4 + CGFloat(buttons.count) * 44, height: Self.height)
     }
 
     private func makeButton(_ section: EmojiPickerSection, symbol: String) -> UIButton {

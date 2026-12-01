@@ -164,7 +164,7 @@ final class EmojiPickerSheet: UIViewController {
         edge.scrollView = collectionView
         edge.edge = .bottom
         barArea.addInteraction(edge)
-        let fits = bar.widthAnchor.constraint(lessThanOrEqualTo: barArea.widthAnchor, constant: -2 * Self.margin)
+        let fits = bar.widthAnchor.constraint(lessThanOrEqualTo: barArea.widthAnchor, constant: -Self.margin)
         NSLayoutConstraint.activate([
             barArea.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             barArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
@@ -238,7 +238,10 @@ final class EmojiPickerSheet: UIViewController {
         guard let index = dataSource?.snapshot().indexOfSection(section) else { return }
         collectionView.layoutIfNeeded()
         let path = IndexPath(item: 0, section: index)
-        if let header = collectionView.layoutAttributesForSupplementaryElement(ofKind: UICollectionView.elementKindSectionHeader, at: path) {
+        // The first button also stands for the sections above it, so it goes to the top.
+        if section == bar.sections.first {
+            collectionView.setContentOffset(CGPoint(x: 0, y: -collectionView.adjustedContentInset.top), animated: false)
+        } else if let header = collectionView.layoutAttributesForSupplementaryElement(ofKind: UICollectionView.elementKindSectionHeader, at: path) {
             collectionView.setContentOffset(CGPoint(x: 0, y: header.frame.minY - collectionView.contentInset.top), animated: false)
         }
         jumpedTo = section
