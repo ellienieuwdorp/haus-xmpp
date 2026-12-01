@@ -121,6 +121,12 @@ import SwiftUI
                                     canAnimate: false).placement
     }
 
+    // A legacy scroller takes this width from the rows; an overlay one covers it while the reader scrolls.
+    var scrollerWidth: CGFloat {
+        guard let scroller = table.scrollView.verticalScroller else { return 0 }
+        return NSScroller.scrollerWidth(for: scroller.controlSize, scrollerStyle: scroller.scrollerStyle)
+    }
+
     func setShowsJumpToNewest(_ shows: Bool) {
         guard shows != showsJumpToNewest else { return }
         showsJumpToNewest = shows

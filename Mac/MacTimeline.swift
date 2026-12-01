@@ -87,7 +87,9 @@ private struct MacJumpToNewest: View {
                 .buttonStyle(CircularGlassButtonStyle(diameter: 36, tinted: false))
                 .accessibilityLabel("Scroll to Newest Message")
                 .help("Scroll to the newest message")
-                .padding(.trailing, 12).padding(.bottom, 8)
+                // The circle keeps 10 pt from the scroller and from the composer's bar, the edges of the area the rows
+                // scroll in; the 44 pt hit target already adds 4 pt around the 36 pt circle.
+                .padding(.trailing, controller.scrollerWidth + 6).padding(.bottom, 6)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         }
