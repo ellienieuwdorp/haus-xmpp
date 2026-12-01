@@ -47,6 +47,9 @@ import SwiftUI
     @ObservationIgnored private var loadingAllTask: Task<Void, Never>?
 
     static let topMargin: CGFloat = 12
+    // The jump-to-newest circle's trailing edge lines up with the composer's, and the scroller stops `jumpClearance`
+    // above the composer so the two never sit side by side; the 44 pt hit target adds 4 pt round the 36 pt circle.
+    static let jumpTrailing: CGFloat = 12, jumpBottom: CGFloat = 8, jumpClearance = jumpBottom + 44 + 4
 
     init(model: AppModel, chatID: String, presenter: @escaping () -> ConversationPresenter) {
         self.model = model
@@ -119,12 +122,6 @@ import SwiftUI
         TimelineScrollPolicy.Update(previousTailID: rows.last?.message.id, rows: next.rows, wasNearBottom: wasNearBottom,
                                     typingChanged: typing != next.typing, typingLeft: typing != nil && next.typing == nil,
                                     canAnimate: false).placement
-    }
-
-    // A legacy scroller takes this width from the rows; an overlay one covers it while the reader scrolls.
-    var scrollerWidth: CGFloat {
-        guard let scroller = table.scrollView.verticalScroller else { return 0 }
-        return NSScroller.scrollerWidth(for: scroller.controlSize, scrollerStyle: scroller.scrollerStyle)
     }
 
     func setShowsJumpToNewest(_ shows: Bool) {
