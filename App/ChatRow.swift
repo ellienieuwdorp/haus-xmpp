@@ -12,17 +12,16 @@ struct ChatRow: View {
     var avatarSize: CGFloat = 52
     var isBlocked = false
 
-    private static let dayMonth: DateFormatter = { let f = DateFormatter(); f.dateFormat = "dd/MM"; return f }()
-
     private var timeLabel: String? {
         guard let date = chat.lastMessageAt else { return nil }
         let cal = Calendar.current
-        if cal.isDateInToday(date) { return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)) }
+        // The bubbles' time format, so a time reads the same in the list and the chat.
+        if cal.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
         if cal.isDateInYesterday(date) { return "Yesterday" }
         if let weekAgo = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: .now)), date >= weekAgo {
             return date.formatted(.dateTime.weekday(.abbreviated))
         }
-        return Self.dayMonth.string(from: date)
+        return date.formatted(.dateTime.day().month(.defaultDigits))
     }
 
     private var lastStatus: TimelineMessage.Status? {
@@ -43,8 +42,9 @@ struct ChatRow: View {
         #if os(iOS)
         let scale = UIFontMetrics(forTextStyle: .subheadline).scaledValue(for: MessageStatusArt.designHeight) / MessageStatusArt.designHeight
         #else
-        // The Mac has no Dynamic Type; the mark keeps its design size.
-        let scale: CGFloat = 1
+        // The Mac's subheadline is 11 pt, so the design size would stand half again as tall as the text; the bubbles'
+        // receipt size is the smallest that keeps the read mark's tick legible.
+        let scale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
         #endif
         // Sits the ring on the text's x-height rather than its baseline.
         #if os(iOS)
@@ -68,7 +68,7 @@ struct ChatRow: View {
             ChatAvatar(key: chat.id, name: chat.displayTitle, image: avatar, isGroup: isGroup, size: avatarSize)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(chat.displayTitle).font(.headline).foregroundStyle(.primary).lineLimit(1)
+                    Text(chat.displayTitle).font(.headline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
                     // Follows the name rather than leading the time, whose width changes from row to row.
                     if isBlocked {
                         Text(Image(systemName: "hand.raised.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -77,12 +77,12 @@ struct ChatRow: View {
                     }
                     Spacer(minLength: 8)
                     if let timeLabel {
-                        Text(timeLabel).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                        Text(timeLabel).font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    // The preview keeps its lines while hidden, so the row never changes height.
-                    preview.font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+                    // Two lines are reserved and kept while hidden, so every row has one height.
+                    preview.font(.subheadline).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .opacity(typing == nil ? 1 : 0)
                         .accessibilityHidden(typing != nil)

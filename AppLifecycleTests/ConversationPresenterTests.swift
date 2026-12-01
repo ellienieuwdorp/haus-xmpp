@@ -118,9 +118,58 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(text.body, "Message unsent")
         XCTAssertNil(text.thumbnail)
         let photo = try XCTUnwrap(try shown("photo").reply)
-        XCTAssertEqual(photo.author, "you")
+        XCTAssertEqual(photo.author, "You")
         XCTAssertEqual(photo.thumbnail?.mediaType, "image/jpeg")
         XCTAssertNil(photo.thumbnail?.localURL, "not loaded, so nothing to show in the slot yet")
+    }
+
+    // A reply without a reference carries its quotation in the body: the bubble shows it as a quote of the loaded
+    // message with the same author and words, and as an unlinked quote when none matches.
+    func testABodyQuotationShowsAsAQuote() throws {
+        let quotation = ReplyQuotation.text(author: Self.peer, quoting: "See you\nat ten")
+        source.messages = [
+            message("source", body: "See you\nat ten"),
+            message("linked", from: Self.account, body: quotation + "Ten it is"),
+            message("unlinked", body: ReplyQuotation.text(author: Self.account, quoting: "Never said") + "Sure"),
+            message("stranger", body: ReplyQuotation.text(author: "sam@example.org", quoting: "See you\nat ten") + "Hi"),
+            message("bare", body: quotation),
+            message("kept", from: Self.account, body: "Ten it is",
+                    reply: MessageReply(messageID: "source", senderID: Self.peer, body: "See you\nat ten")),
+        ]
+        let linked = try shown("linked")
+        XCTAssertEqual(linked.body, "Ten it is")
+        XCTAssertEqual(linked.reply, TimelineReply(author: "Alex", body: "See you\nat ten", messageID: "source"))
+        let unlinked = try shown("unlinked")
+        XCTAssertEqual(unlinked.body, "Sure")
+        XCTAssertEqual(unlinked.reply, TimelineReply(author: "You", body: "Never said"))
+        // In a direct chat a third author would show as the peer, so the text stays as written.
+        XCTAssertNil(try shown("stranger").reply)
+        XCTAssertNil(try shown("bare").reply, "a quotation with nothing after it is not a reply")
+        XCTAssertEqual(try shown("bare").body, quotation)
+        XCTAssertEqual(try shown("kept").reply?.messageID, "source")
+    }
+
+    // A plain quote names no author, so it takes the author of the message whose words it copied, if one is loaded.
+    func testAConversationsQuoteShowsAsAQuoteOfTheMessageItCopied() throws {
+        let ours = ReplyQuotation.text(author: Self.peer, quoting: "Saturday?") + "Forgot the thing"
+        source.messages = [
+            message("link", from: Self.account, body: "Watch this\nhttps://video.example/v"),
+            message("old", from: Self.account, body: ours),
+            message("sent", from: Self.account, body: "Sure", reply: MessageReply(messageID: "x", senderID: Self.peer, body: "Lunch?")),
+            message("copied", body: "> Watch this\n> https://video.example/v\nWill listen"),
+            message("nested", body: ">> \(Self.peer)\n>> Saturday?\n> \n> Forgot the thing\nMe too"),
+            message("toSent", body: ">> \(Self.peer)\n>> Lunch?\n>\n> Sure\nGreat"),
+            message("selection", body: "> this\nYes"),
+            message("face", body: ">_< oops\nfine"),
+        ]
+        let copied = try shown("copied")
+        XCTAssertEqual(copied.body, "Will listen")
+        XCTAssertEqual(copied.reply, TimelineReply(author: "You", body: "Watch this\nhttps://video.example/v", messageID: "link"))
+        XCTAssertEqual(try shown("nested").reply, TimelineReply(author: "You", body: "Forgot the thing", messageID: "old"))
+        XCTAssertEqual(try shown("toSent").reply?.messageID, "sent")
+        XCTAssertEqual(try shown("selection").reply, TimelineReply(author: "", body: "this"), "no loaded message has those words")
+        XCTAssertNil(try shown("face").reply)
+        XCTAssertEqual(ConversationPresenter.shownBody(of: message("p", body: "> Hi\nHello"), accountID: Self.account, isGroup: false), "Hello")
     }
 
     // Report also blocks the sender, so a blocked sender or a room message offers none.

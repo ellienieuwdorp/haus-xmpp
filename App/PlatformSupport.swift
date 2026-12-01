@@ -67,12 +67,14 @@ extension View {
         #endif
     }
 
-    // A details tile is a control on iPhone, so glass; in the Mac inspector it sits in the content column.
+    // A details tile is a control on iPhone, so glass; in the Mac inspector it sits in the content column and takes the
+    // grouped form's section fill, a faint wash of the label colour. A system colour, not a hierarchical style, which
+    // would take the tile's accent foreground.
     func detailsTileSurface(_ shape: some Shape) -> some View {
         #if os(iOS)
         glassEffect(.regular.interactive(), in: shape)
         #else
-        background(Color.secondaryGroupedBackground, in: shape)
+        background(Color(nsColor: .quaternarySystemFill), in: shape)
         #endif
     }
 

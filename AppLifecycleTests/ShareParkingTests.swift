@@ -4,7 +4,8 @@ import XCTest
 @testable import HausXMPP
 
 // The share sheet's process is suspended with its host, or once the sheet is swiped away. Before either it closes
-// SQLite, so it holds no lock on the App Group database, and the store opens again once the host is back.
+// SQLite and the transport lock file, so it holds no lock on the App Group database and no descriptor on a lock the app
+// may hold, and the store opens again once the host is back.
 @MainActor final class ShareParkingTests: XCTestCase {
     private let account = NotificationAccount(accountID: "alice@localhost", host: "localhost", port: 5223, domain: "localhost",
                                               username: "alice", password: "synthetic", push: nil)
@@ -33,6 +34,7 @@ import XCTest
         for moment in ["the host went to the background", "the sheet was swiped away"] {
             await model.suspend()
             XCTAssertEqual(StorageLockProbe.sqliteDescriptors(database), [], "\(moment): descriptors left on the store")
+            XCTAssertEqual(StorageLockProbe.transportLockDescriptors(database), 0, "\(moment): the transport lock file is open")
             XCTAssertTrue(StorageLockProbe.transportLockIsFree(database), "\(moment): the transport lock is held")
             XCTAssertFalse(MessageStore.reopeningAllowed, "\(moment): nothing reopens it while away")
             model.resume()

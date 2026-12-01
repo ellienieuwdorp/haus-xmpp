@@ -30,6 +30,7 @@ final class PushOnboardingLabUITests: XCTestCase {
         XCTAssertTrue(allow.exists)
         allow.tap()
 
+        app.openSettingsPage("notificationsRow")
         let push = app.switches["pushNotifications"]
         XCTAssertTrue(push.waitForExistence(timeout: 10))
         let settled = NSPredicate(format: "label ENDSWITH %@ OR label ENDSWITH %@", ", On", ", Couldn't reach the push service")
@@ -50,15 +51,12 @@ final class PushOnboardingLabUITests: XCTestCase {
     }
 
     @MainActor private func setAppearance(_ app: XCUIApplication, _ mode: String) {
-        let row = app.buttons["appearanceRow"]
-        for _ in 0..<4 where !row.isHittable { app.swipeUp() }
-        row.tap()
+        app.openSettingsPage("appearanceRow")
         XCTAssertTrue(app.buttons[mode].waitForExistence(timeout: 5))
         app.buttons[mode].tap()
-        app.navigationBars.buttons["BackButton"].firstMatch.tap()
+        app.openSettingsPage("notificationsRow")
         let push = app.switches["pushNotifications"]
-        for _ in 0..<4 where !push.isHittable { app.swipeDown() }
-        XCTAssertTrue(push.isHittable)
+        XCTAssertTrue(push.waitForExistence(timeout: 5) && push.isHittable)
     }
 
     @MainActor private func attach(_ app: XCUIApplication, _ name: String) { capture(app, name, settle: 1.5) }

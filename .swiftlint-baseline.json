@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3613
+    3611
    ]
   ],
   "function_body_length": [
@@ -351,7 +351,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3145
+    3143
    ]
   ]
  },
@@ -484,10 +484,6 @@
    [
     "reactions: message.isRetracted ? [] : emoji.map { TimelineReaction(emoji: $0, count: counts[$0]!, isSelected: selected.contains($0)) },",
     0
-   ],
-   [
-    "thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources), messageID: $0.messageID) },",
-    0
    ]
   ]
  },
@@ -523,7 +519,7 @@
   "file_length": [
    [
     "",
-    1760
+    1680
    ]
   ],
   "force_unwrapping": [
@@ -539,7 +535,7 @@
   "function_body_length": [
    [
     "func configure(row: TimelineRow, toggleStar: @escaping () -> Void, retry: @escaping () -> Void, reply: @escaping () -> Void, reaction: @escaping (String) -> Void,",
-    117
+    91
    ],
    [
     "func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = \"\", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },",
@@ -547,11 +543,11 @@
    ],
    [
     "override func loadView() {",
-    86
+    81
    ],
    [
     "override init(frame: CGRect) {",
-    234
+    186
    ]
   ],
   "function_parameter_count": [
@@ -574,19 +570,11 @@
     0
    ],
    [
-    "private var authorHeight: NSLayoutConstraint!",
-    0
-   ],
-   [
     "private var authorTop: NSLayoutConstraint!",
     0
    ],
    [
     "private var bubbleBottom: NSLayoutConstraint!",
-    0
-   ],
-   [
-    "private var bubbleTop: NSLayoutConstraint!",
     0
    ],
    [
@@ -720,10 +708,6 @@
     0
    ],
    [
-    "func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { item ?? Item(url: URL(fileURLWithPath: \"/\"), title: nil) }",
-    0
-   ],
-   [
     "func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = \"\", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },",
     0
    ],
@@ -763,11 +747,11 @@
   "type_body_length": [
    [
     "final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {",
-    574
+    553
    ],
    [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    857
+    785
    ]
   ]
  },
@@ -775,7 +759,7 @@
   "file_length": [
    [
     "",
-    741
+    730
    ]
   ],
   "line_length": [
@@ -1239,61 +1223,23 @@
    ]
   ]
  },
- "App/SettingsView.swift": {
-  "closure_body_length": [
-   [
-    "GroupedList {",
-    247
-   ]
-  ],
-  "line_length": [
-   [
-    "Label { Text(\"Transfer to another app or device\u2026\") } icon: { SettingsIconTile(systemName: \"shippingbox.and.arrow.backward.fill\", color: .indigo) }",
-    0
-   ],
-   [
-    "Text(\"Show message text after decryption on this \\(ThisDevice.noun). Your \\(ThisDevice.systemName) Show Previews setting still controls when it is revealed.\")",
-    0
-   ],
-   [
-    "Text(\"Tell contacts when their messages reach this \\(ThisDevice.noun) and when you read them. You still see what contacts send you, and their messages are still asked for receipts. Last seen lets contacts you chat with see when you were last online. Turning it off stops sharing your online status with everyone; you still see what contacts share.\")",
-    0
-   ],
-   [
-    "Text(\"This signs you out of \\(model.accountID). You\u2019ll need your password to sign in again. Messages and keys stay on this \\(ThisDevice.noun).\")",
-    0
-   ],
-   [
-    "Text(\"You\u2019ll need your password to sign in again. Messages and keys stay on this \\(ThisDevice.noun). The backup of the previous version\u2019s data stays too, until you delete it; restoring it would sign you back in as you were then.\")",
-    0
-   ],
-   [
-    "Toggle(isOn: Binding(get: { model.accountPreferences.deliveryReceipts }, set: { on in Task { await model.updatePreferences { $0.deliveryReceipts = on } } })) {",
-    0
-   ],
-   [
-    "Toggle(isOn: Binding(get: { model.accountPreferences.readReceipts }, set: { on in Task { await model.updatePreferences { $0.readReceipts = on } } })) {",
-    0
-   ]
-  ]
- },
  "App/SignInView.swift": {
   "closure_body_length": [
    [
     "Form {",
-    59
+    54
    ],
    [
     "List {",
-    82
+    64
    ],
    [
     "NavigationStack {",
-    74
+    70
    ],
    [
     "NavigationStack {",
-    88
+    70
    ]
   ]
  },
@@ -2523,26 +2469,6 @@
    ]
   ]
  },
- "AppTests/LabUITestSupport.swift": {
-  "no_wall_clock_in_tests": [
-   [
-    "XCTAssertTrue(connected.waitForExistence(timeout: max(1, deadline.timeIntervalSinceNow)), \"the lab account connects\")",
-    0
-   ],
-   [
-    "while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }",
-    0
-   ],
-   [
-    "while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }",
-    0
-   ],
-   [
-    "while Date() < deadline, !allow.exists, !connected.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.2)) }",
-    0
-   ]
-  ]
- },
  "AppTests/LastSeenLabUITests.swift": {
   "no_wall_clock_in_tests": [
    [
@@ -2763,20 +2689,6 @@
    ],
    [
     "let name = message.attachment.map { MacAttachmentActions.fileName(for: TimelineAttachment(name: $0.name, mediaType: $0.mediaType, size: $0.size, width: $0.width, height: $0.height), at: url) } ?? \"-\"",
-    0
-   ]
-  ]
- },
- "Mac/MacBubbleExtras.swift": {
-  "closure_body_length": [
-   [
-    "VStack(alignment: .leading, spacing: MacTimelineMetrics.partSpacing) {",
-    51
-   ]
-  ],
-  "line_length": [
-   [
-    ": attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) : attachment.mediaType)",
     0
    ]
   ]
@@ -3203,7 +3115,7 @@
   "file_length": [
    [
     "",
-    1640
+    1634
    ]
   ],
   "function_body_length": [
@@ -3279,7 +3191,7 @@
   "type_body_length": [
    [
     "@MainActor final class MacTimelineTableController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, @preconcurrency NSAccessibilityCustomRotorItemSearchDelegate {",
-    1368
+    1362
    ]
   ]
  },
@@ -3312,12 +3224,6 @@
    [
     "setFocused(TimelineMessageFocus.step(from: nil, forward: false, ids: rows.map(\\.message.id), placed: table.placedRows(), frameHeight: table.frameHeight))",
     0
-   ]
-  ],
-  "type_body_length": [
-   [
-    "@MainActor @Observable final class MacTimelineController {",
-    353
    ]
   ]
  },
@@ -5195,10 +5101,6 @@
    ],
    [
     "guard MessageContent.validAddress(sender), MessageContent.validAddress(recipient), let contents = try? content.xml() else { throw OMEMOError.invalidContent }",
-    0
-   ],
-   [
-    "let quote = reply.map { \"> \\($0.senderID)\\n\" + $0.body.replacingOccurrences(of: \"\\r\\n\", with: \"\\n\").replacingOccurrences(of: \"\\r\", with: \"\\n\").split(separator: \"\\n\", omittingEmptySubsequences: false).map { \"> \\($0)\\n\" }.joined() + \"\\n\" } ?? \"\"",
     0
    ],
    [

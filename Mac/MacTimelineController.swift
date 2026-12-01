@@ -196,37 +196,10 @@ import SwiftUI
     }
 
     private func reveal(_ resolve: () async -> String?) async {
-        var target = await resolve()
-        // Each round raises the window a page or backfills archive pages, bounded by the window's ceiling. A round may
-        // bring nothing yet, so only several empty rounds in a row, or the model saying nothing more can come, end the
-        // search.
-        var idle = 0
-        for _ in 0..<40 {
-            guard !Task.isCancelled, model.messagesLoadedFor == chatID else { break }
-            if let target, indexByID[target] != nil || model.messages.contains(where: { $0.id == target }) { break }
-            let oldest = model.messages.first?.id
-            let more = await model.loadOlderMessages()
-            // A window raise has reloaded by now; an archive backfill pages in over time.
-            let clock = ContinuousClock()
-            var deadline = clock.now + .seconds(1)
-            while model.messages.first?.id == oldest, !Task.isCancelled {
-                if model.isBackfilling(chat: chatID) { deadline = clock.now + .seconds(1) }
-                guard clock.now < deadline else { break }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
-            if model.messages.first?.id == oldest {
-                idle += 1
-                guard more, idle < 3 else { break }
-            } else {
-                idle = 0
-                await settle()
-            }
-            if target == nil { target = await resolve() }
-        }
-        await settle()
-        guard !Task.isCancelled, let id = target, indexByID[id] != nil else {
+        let search = TimelineMessageSearch(history: model, chatID: chatID, clock: ContinuousClock())
+        guard let id = await search.find(resolve: resolve, isShown: { indexByID[$0] != nil }, settle: { _ in await settle() }) else {
             #if DEBUG
-            MacDebugHooks.log("timeline: \(target ?? "quoted message") not found")
+            MacDebugHooks.log("timeline: message not found")
             #endif
             return
         }

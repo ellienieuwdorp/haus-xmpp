@@ -39,6 +39,12 @@ private func batch(_ candidates: [NotificationCandidate], previews: Bool = true)
     #expect(NotificationPlanner.plan(batch([])).requests.isEmpty)
 }
 
+@Test func aQuotedReplyNotifiesWithTheAnswerOnly() {
+    let plan = NotificationPlanner.plan(batch([candidate("a", body: "> Lunch?\nSure", at: 1), candidate("b", body: "> me@example.org\n> Lunch?\n\nYes", at: 2),
+                                               candidate("c", body: "> only a quote", at: 3)]))
+    #expect(plan.requests.map(\.body) == ["Sure", "Yes", "> only a quote"])
+}
+
 @Test func hiddenPreviewsShowNoTitleSenderOrContent() {
     let id = UUID().uuidString
     let plan = NotificationPlanner.plan(batch([candidate(id, chat: "room@rooms", sender: "bob@x", body: "Secret", chatTitle: "Book club", avatar: "abc"),

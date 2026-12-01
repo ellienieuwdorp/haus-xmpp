@@ -1,5 +1,6 @@
 import Foundation
 import MessageStore
+import OMEMO
 
 /// Only local authenticated state creates one. iOS separately enforces its Show Previews setting; the category never
 /// opts into revealing hidden titles.
@@ -187,7 +188,7 @@ public enum NotificationPlanner {
     // "Reacted 👍 to “Lunch?”", or "Bob reacted 👍 to “Lunch?”" in a room unless the system already names the actor.
     static func reactionBody(_ reaction: ReactionNotificationCandidate, namingActor: Bool = true) -> String {
         let emoji = clean(reaction.reactions.joined(), limit: 24, maximumBytes: 128)
-        let text = clean(reaction.target.body, limit: 240)
+        let text = clean(shownBody(reaction.target), limit: 240)
         let object = text.isEmpty ? "your " + (reaction.target.attachment?.kindLabel.lowercased() ?? "message") : "“" + text + "”"
         let verb = "eacted \(emoji) to \(object)"
         guard reaction.isGroup, namingActor else { return "R" + verb }
@@ -232,11 +233,16 @@ public enum NotificationPlanner {
         switch candidate.content {
         case let .message(message):
             guard !message.isRetracted else { return nil }
-            let text = clean(message.body, limit: 240)
+            let text = clean(shownBody(message), limit: 240)
             return text.isEmpty ? (message.attachment?.kindLabel ?? hiddenBody) : text
         case .unreadable: return unreadableBody
         case .pendingEncrypted: return reviewBody
         }
+    }
+
+    // A reply without a reference opens with its quotation; the notification shows only the answer, as the chat does.
+    private static func shownBody(_ message: StoredMessage) -> String {
+        message.reply == nil && message.attachment == nil ? ReplyQuotation.reply(in: message.body) : message.body
     }
 
     private static func senderName(_ candidate: NotificationCandidate) -> String {
