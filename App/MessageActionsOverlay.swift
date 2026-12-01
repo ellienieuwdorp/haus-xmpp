@@ -203,6 +203,8 @@ private final class MessageActionsView: UIView {
         self.menu = menu
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChange(_:)),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(quickReactionsChanged),
+                                               name: ReactionEmojiMemory.quickReactionsChanged, object: nil)
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: MessageActionsView, _: UITraitCollection) in view.styleChanged() }
         place()
     }
@@ -211,13 +213,7 @@ private final class MessageActionsView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     private func buildGroup() {
-        let pill = ReactionStrip(TimelineReaction.choices, selected: selected, enabled: message.canReact, height: Self.pillHeight,
-                                 react: { [weak self] in self?.react($0) }, more: { [weak self] in self?.openPicker() })
-        for button in pill.buttons {
-            button.transform = CGAffineTransform(translationX: 0, y: 24)
-            button.alpha = 0
-        }
-        pill.alpha = message.canReact ? 1 : 0.45
+        let pill = makePill()
         group.alpha = 0
         group.addSubview(pill)
         self.pill = pill
@@ -229,6 +225,29 @@ private final class MessageActionsView: UIView {
         reason.textAlignment = .center
         reason.accessibilityIdentifier = "reactionUnavailableReason"
         group.addSubview(reason)
+    }
+
+    // Its buttons wait below the capsule until `enter` slides them in.
+    private func makePill() -> ReactionStrip {
+        let pill = ReactionStrip(TimelineReaction.choices, selected: selected, enabled: message.canReact, height: Self.pillHeight,
+                                 react: { [weak self] in self?.react($0) }, more: { [weak self] in self?.openPicker() })
+        pill.accessibilityIdentifier = "reactionStrip"
+        pill.alpha = message.canReact ? 1 : 0.45
+        for button in pill.buttons where !entered {
+            button.transform = CGAffineTransform(translationX: 0, y: 24)
+            button.alpha = 0
+        }
+        return pill
+    }
+
+    // The quick reactions editor saved over the sheet: the strip behind it takes the new set where it stands.
+    @objc private func quickReactionsChanged() {
+        guard let old = pill, !dismissing else { return }
+        let pill = makePill()
+        pill.frame = old.frame
+        group.insertSubview(pill, aboveSubview: old)
+        old.removeFromSuperview()
+        self.pill = pill
     }
 
     private func makeSnapshot(_ view: UIView, frame: CGRect, shadow: CGPath?) -> Snapshot {
@@ -443,12 +462,5 @@ private final class MessageActionsView: UIView {
         let duration = info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let curve = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? UInt(UIView.AnimationCurve.easeInOut.rawValue)
         MenuMotion.curve(duration, UIView.AnimationOptions(rawValue: curve << 16)) { [self] in place() }
-    }
-}
-
-private extension CGAffineTransform {
-    // Scales around `point`, given from the view's centre.
-    static func scale(_ scale: CGFloat, about point: CGPoint) -> CGAffineTransform {
-        CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: point.x * (1 - scale), ty: point.y * (1 - scale))
     }
 }

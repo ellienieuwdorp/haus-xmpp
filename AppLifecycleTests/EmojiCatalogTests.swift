@@ -14,7 +14,7 @@ final class EmojiCatalogTests: XCTestCase {
 
     func testTheQuickChoicesAreInTheCatalogue() {
         let emoji = Set(EmojiCatalog.all.map(\.emoji))
-        for choice in TimelineReaction.choices { XCTAssertTrue(emoji.contains(choice), choice) }
+        for choice in ReactionEmojiMemory.quickDefaults { XCTAssertTrue(emoji.contains(choice), choice) }
     }
 
     func testKeycapsAreListedAndSkinTonesFoundByName() {

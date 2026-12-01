@@ -2945,14 +2945,6 @@
    ]
   ]
  },
- "Mac/MacMessageActionsPicker.swift": {
-  "line_length": [
-   [
-    ".background(isSelected ? Color(platform: appearance.accent.tint).opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))",
-    0
-   ]
-  ]
- },
  "Mac/MacMessageActionsText.swift": {
   "line_length": [
    [

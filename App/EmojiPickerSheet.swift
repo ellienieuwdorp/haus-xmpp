@@ -1,8 +1,8 @@
 import UIKit
 import XMPPProtocol
 
-// The reaction strip's More sheet. It records every pick as a recent and calls `react` once it has gone; dismissed
-// without a pick, it calls `cancel`.
+// The reaction strip's More sheet, and the quick reactions editor's picker. It calls `react` with the pick once it has
+// gone, recording it as a recent unless it picks a quick reaction; dismissed without a pick, it calls `cancel`.
 final class EmojiPickerSheet: UIViewController {
     private static let cell: CGFloat = 38
     private static let spacing: CGFloat = 10
@@ -13,7 +13,9 @@ final class EmojiPickerSheet: UIViewController {
     private let react: (String) -> Void
     private let onMessage: [EmojiCatalog.Entry]
     private let selected: Set<String>
+    private let picksQuickReaction: Bool
     private let searchBar = UISearchBar()
+    private let editButton = UIButton(configuration: .plain())
     private let searchArea = UIView()
     private lazy var collectionView = UICollectionView(frame: .zero, collectionViewLayout: makeLayout())
     private lazy var bar = EmojiCategoryBar { [weak self] in self?.jump(to: $0) }
@@ -32,10 +34,11 @@ final class EmojiPickerSheet: UIViewController {
     private var toneCache: [String: [EmojiCatalog.Entry]] = [:]
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
 
-    init(onMessage: [String], selected: Set<String>, react: @escaping (String) -> Void) {
+    init(onMessage: [String], selected: Set<String>, picksQuickReaction: Bool = false, react: @escaping (String) -> Void) {
         var seen = Set<String>()
         self.onMessage = onMessage.filter { seen.insert($0).inserted }.map(Self.entry(for:))
         self.selected = selected
+        self.picksQuickReaction = picksQuickReaction
         self.react = react
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
@@ -150,9 +153,38 @@ final class EmojiPickerSheet: UIViewController {
             searchArea.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             searchBar.topAnchor.constraint(equalTo: searchArea.topAnchor, constant: 14),
             searchBar.leadingAnchor.constraint(equalTo: searchArea.leadingAnchor, constant: Self.margin - 8),
-            searchBar.trailingAnchor.constraint(equalTo: searchArea.trailingAnchor, constant: 8 - Self.margin),
             searchBar.bottomAnchor.constraint(equalTo: searchArea.bottomAnchor),
         ])
+        guard !picksQuickReaction else {
+            searchBar.trailingAnchor.constraint(equalTo: searchArea.trailingAnchor, constant: 8 - Self.margin).isActive = true
+            return
+        }
+        buildEditButton()
+    }
+
+    // The minimal search bar insets its field 8 points and the 44-point button centres its glyph, so both edges line up
+    // with the grid's margins.
+    private func buildEditButton() {
+        editButton.configuration?.image = UIImage(systemName: "gearshape", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19, weight: .regular))
+        editButton.configuration?.baseForegroundColor = .secondaryLabel
+        editButton.configuration?.contentInsets = .zero
+        editButton.addAction(UIAction { [weak self] _ in self?.editQuickReactions() }, for: .primaryActionTriggered)
+        editButton.accessibilityLabel = "Edit quick reactions"
+        editButton.accessibilityIdentifier = "editQuickReactions"
+        editButton.translatesAutoresizingMaskIntoConstraints = false
+        searchArea.addSubview(editButton)
+        NSLayoutConstraint.activate([
+            editButton.widthAnchor.constraint(equalToConstant: 44),
+            editButton.heightAnchor.constraint(equalToConstant: 44),
+            editButton.centerYAnchor.constraint(equalTo: searchBar.searchTextField.centerYAnchor),
+            editButton.trailingAnchor.constraint(equalTo: searchArea.trailingAnchor, constant: 11 - Self.margin),
+            searchBar.trailingAnchor.constraint(equalTo: editButton.leadingAnchor, constant: 4),
+        ])
+    }
+
+    private func editQuickReactions() {
+        searchBar.resignFirstResponder()
+        present(QuickReactionsEditor.inNavigation(), animated: true)
     }
 
     private func buildBar() {
@@ -280,7 +312,7 @@ final class EmojiPickerSheet: UIViewController {
         guard !chosen else { return }
         chosen = true
         UIImpactFeedbackGenerator(style: .light, view: view).impactOccurred()
-        ReactionEmojiMemory.record(emoji)
+        if !picksQuickReaction { ReactionEmojiMemory.record(emoji) }
         view.isUserInteractionEnabled = false
         dismiss(animated: true) { [react] in react(emoji) }
     }
