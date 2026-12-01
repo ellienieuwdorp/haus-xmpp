@@ -33,6 +33,8 @@ private struct MacChatsPresenter: View {
             // A Block or Report from the sidebar's menu or the Chat menu; here, so it shows with the sidebar collapsed
             // too.
             .blockConfirmation(model: model, request: $window.blockRequest)
+            // A pin past the limit from the sidebar's menu or the Chat menu.
+            .pinLimitAlert(isPresented: $model.pinLimitReached, model: model)
             .onChange(of: model.accountID) { _, _ in
                 window.selection = nil
                 window.inspectorShown = false
