@@ -38,7 +38,7 @@ struct ContactLinkTests {
         try await old.close()
         #expect(sqliteExecute(url: url, sql: "DROP TABLE contact_links; PRAGMA user_version=26"))
 
-        // The second open is already at 27 and changes nothing.
+        // The second open is already current and changes nothing.
         for _ in 0..<2 {
             let store = try MessageStore(url: url)
             #expect(try await store.chats(accountID: "a").map(\.id) == ["bob@x"])
@@ -46,7 +46,7 @@ struct ContactLinkTests {
             #expect(unsaved(try await store.contactLink(accountID: "a", jid: "bob@x")) == link())
             try await store.close()
         }
-        #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["27"]])
+        #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["\(MessageStore.currentSchemaVersion)"]])
     }
 
     // The previous release's real store (schema 25) migrates through 26 to 27 and can hold links.

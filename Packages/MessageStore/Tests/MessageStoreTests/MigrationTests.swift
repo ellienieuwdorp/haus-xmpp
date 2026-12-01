@@ -5,7 +5,7 @@ import Testing
 @testable import MessageStore
 
 // The schema this build writes. A schema bump changes this one literal.
-private let currentSchemaVersion: Int32 = 27
+private let currentSchemaVersion: Int32 = 28
 
 struct MigrationTests {
     @Test func openingStampsTheCurrentSchemaAndRefusesANewerOne() async throws {
@@ -113,7 +113,7 @@ struct MigrationTests {
             try await old.insertMessage(StoredMessage(id: "m\(Int(offset))", accountID: typed, chatID: chat, senderID: sender, body: "hi",
                                                       sentAt: start.addingTimeInterval(offset), isOutgoing: sender == typed))
         }
-        try await old.setPinned(accountID: typed, chatID: "Bob@Example.org", pinned: true)
+        #expect(try await old.pin(accountID: typed, chatID: "Bob@Example.org") == .pinned(0))
         try await old.markChatRead(accountID: typed, chatID: "Bob@Example.org")
         try await old.markChatRead(accountID: typed, chatID: "bob@example.org")
         try await old.close()

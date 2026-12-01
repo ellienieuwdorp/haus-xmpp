@@ -3347,7 +3347,7 @@
   "closure_body_length": [
    [
     "try connection.transaction {",
-    338
+    330
    ]
   ],
   "cyclomatic_complexity": [
@@ -3359,7 +3359,7 @@
   "file_length": [
    [
     "",
-    2441
+    2429
    ]
   ],
   "force_unwrapping": [
@@ -3387,7 +3387,7 @@
   "function_body_length": [
    [
     "private static func migrate(_ connection: Connection) throws {",
-    341
+    333
    ]
   ],
   "function_parameter_count": [
@@ -3813,7 +3813,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2164
+    2152
    ]
   ]
  },
@@ -3929,10 +3929,6 @@
    ]
   ],
   "line_length": [
-   [
-    "#expect(chats.map(\\.id) == [\"pinnedOld\", \"pinnedEmpty\", \"linkPreviewRetracted\", \"linkPreviewCorrected\", \"linkPreview\", \"unreadable\", \"reply\", \"avatar\", \"queued\", incomingRoom, room,",
-    0
-   ],
    [
     "#expect(try await store.reconcileArchivedOutgoing(accountID: \"a\", messageID: \"g-own\", expectedEncryptedWire: Data([3]), groupRoom: room, roomStanzaID: \"room-stanza-own\"))",
     0

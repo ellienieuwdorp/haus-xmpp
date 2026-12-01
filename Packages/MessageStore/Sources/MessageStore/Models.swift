@@ -119,7 +119,8 @@ public struct StoredChat: Identifiable, Equatable, Sendable {
     public let id: String
     public let accountID: String
     public let title: String
-    public let isPinned: Bool
+    /// Zero-based place among the account's pins; nil when the chat isn't pinned.
+    public let pinOrder: Int?
     public let lastMessage: StoredMessage?
     /// SHA-1 of the verified avatar bytes on disk; nil when none is known.
     public var avatarHash: String? = nil
@@ -129,6 +130,7 @@ public struct StoredChat: Identifiable, Equatable, Sendable {
     public var notification = ChatNotificationSetting()
     /// Incoming messages after the chat's read pointer (`MessageStore.unreadCounts`).
     public var unreadCount: Int = 0
+    public var isPinned: Bool { pinOrder != nil }
 }
 
 /// A chat's read pointer: everything at or below this message (by `sentAt`, then id) has been read on some device.
