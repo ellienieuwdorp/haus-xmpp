@@ -890,7 +890,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private var textHeight: NSLayoutConstraint!
     private var footerAfterText: NSLayoutConstraint!
     private var footerAfterMedia: NSLayoutConstraint!
-    private static let mediaInset: CGFloat = 3
+    private static let cornerRadius: CGFloat = 20
     private static let mediaFooterGap: CGFloat = 2
     private var toggleStar: () -> Void = {}
     private var retry: () -> Void = {}
@@ -1027,9 +1027,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         media.translatesAutoresizingMaskIntoConstraints = false
         media.contentMode = .scaleAspectFill
         media.clipsToBounds = true
-        // Framed by the bubble colour so a white photo keeps an edge on a white canvas; the radius is the
-        // bubble's 20pt corner less the frame, so the two curves stay concentric.
-        media.cornerConfiguration = .uniformCorners(radius: .fixed(20 - Self.mediaInset))
+        // Framed by the bubble colour so a white photo keeps an edge on a white canvas; `configureAttachment` rounds it.
         media.backgroundColor = .quaternarySystemFill
         media.accessibilityIgnoresInvertColors = true
         attachmentArea.addSubview(media)
@@ -1063,10 +1061,10 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         fileLabels.spacing = 1
         attachmentArea.addSubview(fileLabels)
         NSLayoutConstraint.activate([
-            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor, constant: Self.mediaInset),
-            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor, constant: -Self.mediaInset),
-            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor, constant: Self.mediaInset),
-            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: -Self.mediaInset),
+            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor, constant: BubbleInsetCorners.mediaFrame),
+            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor, constant: -BubbleInsetCorners.mediaFrame),
+            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor, constant: BubbleInsetCorners.mediaFrame),
+            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: -BubbleInsetCorners.mediaFrame),
             mediaSpinner.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaSpinner.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaStatus.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.leadingAnchor.constraint(greaterThanOrEqualTo: attachmentArea.leadingAnchor, constant: 12),
@@ -1152,12 +1150,12 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var corners: (bottomLeft: CGFloat, bottomRight: CGFloat) {
-        guard let row, row.endsRun else { return (20, 20) }
-        return row.message.isOutgoing ? (20, 6) : (6, 20)
+        guard let row, row.endsRun else { return (Self.cornerRadius, Self.cornerRadius) }
+        return row.message.isOutgoing ? (Self.cornerRadius, 6) : (6, Self.cornerRadius)
     }
 
     private func bubblePath(in rect: CGRect) -> UIBezierPath {
-        let radius = min(20, rect.height / 2)
+        let radius = min(Self.cornerRadius, rect.height / 2)
         let (bottomLeft, bottomRight) = (min(corners.bottomLeft, radius), min(corners.bottomRight, radius))
         let path = UIBezierPath()
         path.move(to: CGPoint(x: rect.minX + radius, y: rect.minY))
@@ -1197,7 +1195,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             if attachment.showsPreview {
                 // A fixed preview width per chat; height follows the photo, bounded so one tall shot never fills the screen.
                 width = min(maximumTextWidth + 24, 280)
-                let frame = 2 * Self.mediaInset
+                let frame = 2 * BubbleInsetCorners.mediaFrame
                 attachmentHeight.constant = frame + min(340 - frame, max(120 - frame, ((width - frame) / attachment.aspectRatio).rounded()))
             } else {
                 width = max(width, min(maximumTextWidth + 24, 240))
@@ -1271,6 +1269,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private func configureAttachment(_ attachment: TimelineAttachment?, isOutgoing: Bool, textColor: UIColor) {
         attachmentArea.isHidden = attachment == nil
         media.isHidden = attachment?.showsPreview != true
+        media.cornerConfiguration = .bubbleMedia(bubbleRadius: Self.cornerRadius, belowQuote: message?.reply != nil)
         let showsCard = attachment != nil && attachment?.showsPreview != true
         fileIcon.isHidden = !showsCard
         fileName.isHidden = !showsCard
@@ -1636,7 +1635,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         self.openAttachment = openAttachment
         self.download = download
         self.handleLink = handleLink
-        bubble.cornerConfiguration = .corners(topLeftRadius: .fixed(20), topRightRadius: .fixed(20),
+        bubble.cornerConfiguration = .corners(topLeftRadius: .fixed(Self.cornerRadius), topRightRadius: .fixed(Self.cornerRadius),
                                               bottomLeftRadius: .fixed(corners.bottomLeft), bottomRightRadius: .fixed(corners.bottomRight))
         if messageID != message.id {
             textView.rotorLink = nil
@@ -1674,7 +1673,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         textView.isHidden = textHeight.isActive
         // A caption keeps its usual 10pt inset from the photo itself, not from the frame below it.
         let showsPreview = !message.showsPlaceholder && message.attachment?.showsPreview == true
-        plainTextTop.constant = showsPreview ? -Self.mediaInset : 0
+        plainTextTop.constant = showsPreview ? -BubbleInsetCorners.mediaFrame : 0
         NSLayoutConstraint.deactivate([footerAfterText, footerAfterMedia])
         (showsPreview && textHeight.isActive ? footerAfterMedia : footerAfterText)?.isActive = true
         leading.isActive = !message.isOutgoing
@@ -1786,22 +1785,22 @@ extension MessageBubbleCell {
 
     @objc private func handleQuoteTap() { showQuote?() }
 
-    // The highlight sits behind the bubble and its pills, from the author line down; the bubble's swipe leaves it in
-    // place.
+    // Behind the author line, the bubble and any pills (whose foot is 6 pt above the cell's), never the day header; it
+    // reaches into the gaps between cells, so its padding is the same above and below. The bubble's swipe leaves it.
     private func buildQuoteJump() {
         quoteTap.addTarget(self, action: #selector(handleQuoteTap))
         quoteTap.delegate = self
         bubble.addGestureRecognizer(quoteTap)
         highlightBand.translatesAutoresizingMaskIntoConstraints = false
         contentView.insertSubview(highlightBand, at: 0)
-        let top = highlightBand.topAnchor.constraint(equalTo: author.topAnchor, constant: -4)
-        top.priority = .defaultHigh
+        let belowBubble = highlightBand.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: TimelineHighlight.padding)
+        belowBubble.priority = .defaultLow
         NSLayoutConstraint.activate([
-            top,
-            highlightBand.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor),
-            highlightBand.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            highlightBand.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8),
-            highlightBand.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
+            highlightBand.topAnchor.constraint(equalTo: author.topAnchor, constant: -TimelineHighlight.padding),
+            belowBubble,
+            highlightBand.bottomAnchor.constraint(greaterThanOrEqualTo: contentView.bottomAnchor, constant: TimelineHighlight.padding - 6),
+            highlightBand.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            highlightBand.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
         ])
     }
 

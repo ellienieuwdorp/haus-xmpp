@@ -87,7 +87,7 @@ private struct MacJumpToNewest: View {
                 .buttonStyle(CircularGlassButtonStyle(diameter: 36, tinted: false))
                 .accessibilityLabel("Scroll to Newest Message")
                 .help("Scroll to the newest message")
-                .padding(.trailing, 12).padding(.bottom, 8)
+                .padding(.trailing, MacTimelineController.jumpTrailing).padding(.bottom, MacTimelineController.jumpBottom)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         }
@@ -447,9 +447,9 @@ final class MacTimelineGeneration: @unchecked Sendable {
         scrollView.contentView.backgroundColor = .textBackgroundColor
         scrollView.automaticallyAdjustsContentInsets = false
         // The scroller is inset by the content insets and then by these: it runs from the toolbar and the bars under
-        // it down to the composer, the frame's whole height, without the margins kept inside the frame.
+        // it, without the margins kept inside the frame, down to just above the jump-to-newest button.
         let margin = MacTimelineController.topMargin
-        scrollView.scrollerInsets = NSEdgeInsets(top: -margin, left: 0, bottom: -(margin - 1), right: 0)
+        scrollView.scrollerInsets = NSEdgeInsets(top: -margin, left: 0, bottom: MacTimelineController.jumpClearance - (margin - 1), right: 0)
         scrollView.verticalScrollElasticity = .allowed
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("message"))
