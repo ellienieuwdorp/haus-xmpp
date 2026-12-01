@@ -220,6 +220,7 @@
 		5ADD5937F6624242EFB05E75 /* AccountIdentityMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36AF6AA9413439022B1456D1 /* AccountIdentityMigration.swift */; };
 		5AE848EDB6FE631D36FE72A8 /* EmojiCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CB468485582E56EB551F30 /* EmojiCatalog.swift */; };
 		5C3990EC1492ECC40A2824ED /* OutboxRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630E29706D39C1EE83DEC25C /* OutboxRing.swift */; };
+		5D74AE0374EAF03D805D0778 /* ReactionEmojiMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26CA748DE43E10F92A924841 /* ReactionEmojiMemory.swift */; };
 		5D7BA322E1F58CF88730EB76 /* MacCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D3AE7709F7666CC6099FAFE /* MacCommands.swift */; };
 		5DB7F44DAC785D2B50A38A94 /* LicencesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1CE4E432CF0E4433A4CEE36 /* LicencesTests.swift */; };
 		5DC00F7EFBF1219558D1A4F3 /* NotificationNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879BC5B4DD701F8AEF61EC4F /* NotificationNavigation.swift */; };
@@ -287,6 +288,7 @@
 		766140FFC89D836BD0DE11C4 /* ContactDirectory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39FC65A732AA1ECEF720F45E /* ContactDirectory.swift */; };
 		7742354A7FFDF4C04C1C3679 /* KeyRecoveryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBC631EB74C9ED026E987E17 /* KeyRecoveryTests.swift */; };
 		77CD710091E8A7B5DA9CC11D /* ChatNotifications.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE5082F6FC8DC6C22351DAF /* ChatNotifications.swift */; };
+		77F359439EE23648FE6F2032 /* ReactionEmojiMemory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 26CA748DE43E10F92A924841 /* ReactionEmojiMemory.swift */; };
 		785A2E8CE8BBD25DFA5D5E8B /* NotificationAccessGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FBE70E902253A52534F4CA /* NotificationAccessGate.swift */; };
 		79412CD53719AD576ED91EE6 /* ThisDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 08A54D67178B7D4A0E4267AB /* ThisDevice.swift */; };
 		79FEE85DDC7CE64EB60B91B3 /* ShareAuthorization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23B578D99D1A8B52E7722B12 /* ShareAuthorization.swift */; };
@@ -731,6 +733,7 @@
 		262C24D8BC85FD3D3A8D858F /* ContactLinkUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactLinkUITests.swift; sourceTree = "<group>"; };
 		26A8B05EE05B5CD4A3A80D8C /* schema-26.sql */ = {isa = PBXFileReference; path = "schema-26.sql"; sourceTree = "<group>"; };
 		26B2C44074131A0283EB0679 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		26CA748DE43E10F92A924841 /* ReactionEmojiMemory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionEmojiMemory.swift; sourceTree = "<group>"; };
 		27EB646C31DA3A5FDA4C1EFF /* HausXMPPMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HausXMPPMacApp.swift; sourceTree = "<group>"; };
 		2816754130CFCCD50BC0B19E /* HausXMPPApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HausXMPPApp.swift; sourceTree = "<group>"; };
 		2899AB2C75D3ED5F81F7097D /* AttachmentKeyboard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentKeyboard.swift; sourceTree = "<group>"; };
@@ -1410,6 +1413,7 @@
 				8A6DDDC91AA22E187B34D17E /* LinkSettings.swift */,
 				4C1F40DFED008D00FB6F520C /* MessageActionMenu.swift */,
 				938A95EE75D3E4F6101F667C /* MessageCopy.swift */,
+				26CA748DE43E10F92A924841 /* ReactionEmojiMemory.swift */,
 				13937D5E37FA31316A6BD155 /* TimelineItems.swift */,
 				C7F9D8E4211A8C9225BF99F6 /* TimelineMessageFocus.swift */,
 				4A43D2DC2337A22C8588EC23 /* TimelineMessageSearch.swift */,
@@ -1795,7 +1799,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					07B447C3F34236371B40FE69 = {
 						DevelopmentTeam = "";
@@ -2068,6 +2072,7 @@
 				3BD066C2E602834E25133D16 /* PushRegistration.swift in Sources */,
 				A0920557A279DC90E4FEB750 /* PushRegistrationState.swift in Sources */,
 				2851A08BBCAE4361516AB371 /* PushService.swift in Sources */,
+				5D74AE0374EAF03D805D0778 /* ReactionEmojiMemory.swift in Sources */,
 				53B23841538F9EB8901F96F9 /* RecentPhotoTile.swift in Sources */,
 				E6378EED33E5250F8E780AF3 /* RecentPhotosRail.swift in Sources */,
 				106C2F5D77A7AD14FAABBDDC /* RootView.swift in Sources */,
@@ -2507,6 +2512,7 @@
 				E533D4E0520BD21614F07930 /* PushRegistration.swift in Sources */,
 				8F63D33541DAB518C6E607BF /* PushRegistrationState.swift in Sources */,
 				D8CEC38A762ADEBF805171D0 /* PushService.swift in Sources */,
+				77F359439EE23648FE6F2032 /* ReactionEmojiMemory.swift in Sources */,
 				8C6B78163B8DBC0A35918F02 /* SessionState.swift in Sources */,
 				E23A99DB1304556F4AEFAB17 /* SettingsPages.swift in Sources */,
 				200247F0195CF6864D57FAAD /* ShareAuthorization.swift in Sources */,
