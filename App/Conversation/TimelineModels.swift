@@ -197,15 +197,14 @@ struct TimelineTyping: Sendable, Equatable {
     let accessibilityLabel: String
 }
 
-// The band a quote's jump lights behind the message it lands on: the row's width less `inset` on each side, and the
-// message (author line, bubble and reaction pills) with `padding` above and below. The padding is the 2 pt gap between
-// two messages of a run, so the band meets a neighbour's bubble without covering it, and a day header stays outside.
+// The band a quote's jump lights behind the message it lands on: the row's full width, and the message (author line,
+// bubble and reaction pills) with `padding` above and below. The padding is the 2 pt gap between two messages of a
+// run, so the band meets a neighbour's bubble without covering it, and a day header stays outside.
 enum TimelineHighlight {
-    static let inset: CGFloat = 8
     static let padding: CGFloat = 2
 
     static func band(around message: CGRect, rowWidth: CGFloat) -> CGRect {
-        CGRect(x: inset, y: message.minY - padding, width: max(0, rowWidth - 2 * inset), height: message.height + 2 * padding)
+        CGRect(x: 0, y: message.minY - padding, width: max(0, rowWidth), height: message.height + 2 * padding)
     }
 }
 

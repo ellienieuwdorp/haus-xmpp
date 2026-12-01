@@ -347,6 +347,8 @@ final class TimelineCellSemanticsTests: XCTestCase {
             for emoji in descendants(of: content).compactMap({ $0 as? UILabel }) where emoji.text == "👍" {
                 message = message.union(frame(try XCTUnwrap(emoji.superview?.superview)))
             }
+            XCTAssertEqual(band.minX, 0, "edge to edge: \(id)")
+            XCTAssertEqual(band.width, collectionView.bounds.width, "edge to edge: \(id)")
             XCTAssertGreaterThan(message.minY - band.minY, 0, id)
             XCTAssertEqual(message.minY - band.minY, band.maxY - message.maxY, accuracy: 0.5, "equal padding: \(id)")
             let headers = labels.filter { $0.accessibilityTraits.contains(.header) }

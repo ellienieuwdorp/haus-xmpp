@@ -245,8 +245,6 @@ final class MacRowTintView: NSView {
 
     override func updateLayer() {
         guard let layer else { return }
-        layer.cornerRadius = 10
-        layer.cornerCurve = .continuous
         effectiveAppearance.performAsCurrentDrawingAppearance {
             switch tint {
             case .hover: layer.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.6 * NSColor.quaternaryLabelColor.alphaComponent).cgColor

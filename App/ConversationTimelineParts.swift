@@ -149,8 +149,6 @@ final class TimelineHighlightView: UIView {
         isUserInteractionEnabled = false
         isAccessibilityElement = false
         alpha = 0
-        layer.cornerRadius = 12
-        layer.cornerCurve = .continuous
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

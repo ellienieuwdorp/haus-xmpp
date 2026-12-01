@@ -1799,8 +1799,8 @@ extension MessageBubbleCell {
             highlightBand.topAnchor.constraint(equalTo: author.topAnchor, constant: -TimelineHighlight.padding),
             belowBubble,
             highlightBand.bottomAnchor.constraint(greaterThanOrEqualTo: contentView.bottomAnchor, constant: TimelineHighlight.padding - 6),
-            highlightBand.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: TimelineHighlight.inset),
-            highlightBand.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -TimelineHighlight.inset),
+            highlightBand.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            highlightBand.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
         ])
     }
 

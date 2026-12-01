@@ -353,6 +353,8 @@ final class MacTimelineCellTests: XCTestCase {
             let id = row.message.id
             let band = try part(MacRowTintView.self, of: cell).frame
             let content = cell.messageFrame
+            XCTAssertEqual(band.minX, 0, "edge to edge: \(id)")
+            XCTAssertEqual(band.width, cell.bounds.width, "edge to edge: \(id)")
             XCTAssertGreaterThan(content.minY - band.minY, 0, id)
             XCTAssertEqual(content.minY - band.minY, band.maxY - content.maxY, accuracy: 0.01, "equal padding: \(id)")
             if row.dateHeader != nil { XCTAssertGreaterThanOrEqual(band.minY, cell.headerFrame.maxY, "below the day header: \(id)") }
