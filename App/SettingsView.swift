@@ -67,6 +67,11 @@ struct SettingsView: View {
                     SettingsLinkLabel(title: "Appearance", value: appearance.accent.title, systemName: "paintpalette.fill", color: .indigo)
                 }
                 .accessibilityIdentifier("appearanceRow")
+                NavigationLink(value: SettingsPage.pinnedChats) {
+                    SettingsLinkLabel(title: "Pinned Chats", value: PinnedChatsPage.settingsValue(model.pinnedChats.count),
+                                      systemName: "pin.fill", color: .orange)
+                }
+                .accessibilityIdentifier("pinnedChatsRow")
             }
             PreviousVersionBackupSection(model: model)
             Section {

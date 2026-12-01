@@ -1,4 +1,5 @@
 import SwiftUI
+import MessageStore
 import OMEMO
 
 extension AppModel {
@@ -47,10 +48,12 @@ struct ChatDetailsView: View {
     let chatID: String
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .title3) private var tileGlyphHeight: CGFloat = DetailsTileMetrics.glyph
+    @State private var showingPinLimit = false
 
     private var title: String { model.chatName(for: chatID) }
     private var isGroup: Bool { model.isGroup(chatID) }
     private var isNoteToSelf: Bool { model.isNoteToSelf(chatID) }
+    private var isPinned: Bool { model.chats.first { $0.id == chatID }?.isPinned == true }
 
     var body: some View {
         GroupedList {
@@ -83,6 +86,8 @@ struct ChatDetailsView: View {
                     HStack(spacing: 8) {
                         tile("Search", systemImage: "magnifyingglass") { leave(with: .search(chatID: chatID)) }
                         tile("Starred", systemImage: "star") { leave(with: .starred(chatID: chatID)) }
+                        tile(isPinned ? "Pinned" : "Pin", systemImage: isPinned ? "pin.fill" : "pin", isSelected: isPinned, action: togglePin)
+                            .accessibilityIdentifier("pinTile")
                     }
                     #if os(macOS)
                     // A Mac grouped form indents a section header's content 10 pt inside the section cards, and
@@ -105,6 +110,7 @@ struct ChatDetailsView: View {
         // On iOS 27 the automatic edge has its own look instead of resolving to soft.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbarTitleDisplayMode(.inline)
+        .pinLimitAlert(isPresented: $showingPinLimit, model: model)
     }
 
     private var hero: some View {
@@ -138,13 +144,22 @@ struct ChatDetailsView: View {
         dismiss()
     }
 
+    private func togglePin() {
+        let account = model.accountID
+        Task {
+            if isPinned { await model.unpin(chatID); return }
+            let outcome = await model.pin(chatID)
+            if outcome == .limitReached, model.accountID == account { showingPinLimit = true }
+        }
+    }
+
     private var deviceCount: String? {
         if isGroup, let members = model.groupChats[chatID]?.members.count { return "\(members) members" }
         guard let devices = model.chatCapabilities(chatID).deviceCount else { return nil }
         return "\(devices) \(devices == 1 ? "device" : "devices")"
     }
 
-    private func tile(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func tile(_ title: String, systemImage: String, isSelected: Bool = false, action: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: DetailsTileMetrics.corner, style: .continuous)
         return Button(action: action) {
             // The two symbols differ in height, so the glyph box and tile height are fixed.
@@ -155,10 +170,11 @@ struct ChatDetailsView: View {
             .padding(.vertical, DetailsTileMetrics.verticalPadding)
             .frame(maxWidth: .infinity, minHeight: DetailsTileMetrics.height)
             .foregroundStyle(.tint)
-            .detailsTileSurface(shape)
+            .detailsTileSurface(shape, tint: isSelected ? Color(platform: AccentTheme.current.tint).opacity(0.14) : nil)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

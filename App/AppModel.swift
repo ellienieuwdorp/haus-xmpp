@@ -122,6 +122,8 @@ final class AppModel {
     private(set) var notificationRoute: NotificationChatRoute?
     @ObservationIgnored var onNotificationRoute: (@MainActor () -> Void)?
     var requestedRoute: ChatRoute?
+    // A Settings page to open; the iPhone's root view presents Settings on it and clears it.
+    var settingsRequest: SettingsPage?
     @ObservationIgnored private(set) var sessionAccount: NotificationAccount?
     @ObservationIgnored private var lifecycleTask: Task<Void, Never>?
     // Only `applyLifecycle` changes these, from the updates of the process-owned platform lifecycle driver.
@@ -1709,8 +1711,7 @@ final class AppModel {
         messageReactions = [:]; messageReceipts = [:]
         attachmentFiles = [:]
         downloads.reset()
-        openChatID = nil
-        requestedRoute = nil
+        openChatID = nil; requestedRoute = nil; settingsRequest = nil
         encryptionOverviewChatID = nil; encryptionOverview = nil; encryptionDetailsChatID = nil
         refreshFence = [:]; encryptionAttention = EncryptionAttention(); ownDevices = []
         uploadService = uploads.load(account: account)
