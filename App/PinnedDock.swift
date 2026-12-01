@@ -17,6 +17,7 @@ struct PinnedDock: View {
     @State private var lift: PinLift?
     @State private var holding: Task<Void, Never>?
     @State private var lifts = 0
+    @State private var liftEnded: ContinuousClock.Instant?
     @State private var width: CGFloat = 0
     @State private var offset: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,7 +74,10 @@ struct PinnedDock: View {
         .offset(x: isLifted ? lift?.translation.width ?? 0 : shift, y: isLifted ? lift?.translation.height ?? 0 : 0)
         .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: shift)
         .zIndex(isLifted ? 1 : 0)
-        .gesture(press(chat.id, index: index).exclusively(before: TapGesture().onEnded { tap(chat.id) }))
+        // Side by side, because an exclusive composition never hands a tap past the press; `tap` drops the touch that
+        // lifted the pin.
+        .gesture(press(chat.id, index: index))
+        .simultaneousGesture(TapGesture().onEnded { tap(chat.id) })
         .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
         .id(chat.id)
         .accessibilityElement(children: .ignore)
@@ -122,6 +126,7 @@ struct PinnedDock: View {
     private func drop() {
         holding?.cancel()
         guard let lift else { return }
+        liftEnded = .now
         let target = dropTarget
         withAnimation(reduceMotion ? .easeOut(duration: 0.15) : .snappy) { self.lift = nil }
         guard let target, target != lift.from else { return }
@@ -130,7 +135,9 @@ struct PinnedDock: View {
 
     private func tap(_ id: String) {
         touched()
-        guard !listIsMoving() else { return }
+        // The tap and the press end on the same touch-up, in either order.
+        let fromLift = lift != nil || liftEnded.map { ContinuousClock.now - $0 < .milliseconds(400) } == true
+        guard !fromLift, !listIsMoving() else { return }
         open(id)
     }
 

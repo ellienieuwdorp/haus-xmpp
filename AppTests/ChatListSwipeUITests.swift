@@ -104,6 +104,13 @@ final class ChatListSwipeUITests: XCTestCase {
             capture(app, "Dock with one pin")
         }
 
+        XCTContext.runActivity(named: "A tap on a pin opens its chat") { _ in
+            app.descendants(matching: .any)["pin.alex@preview.local"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["conversation.timeline"].waitForExistence(timeout: 5), "A tap on a pin must open the chat")
+            app.navigationBars.buttons["Chats"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["pinnedDock"].waitForExistence(timeout: 5))
+        }
+
         XCTContext.runActivity(named: "Search hides the dock and lists the pinned chat as a row") { _ in
             app.searchFields.firstMatch.tap()
             XCTAssertTrue(wait(alex, value: "Pinned"), "The pinned chat is a search result")
