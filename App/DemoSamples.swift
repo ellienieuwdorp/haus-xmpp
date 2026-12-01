@@ -110,3 +110,40 @@ enum DemoSamples {
         return try avatar(.own)
     }
 }
+
+extension DemoSamples {
+    // The samples, then in Debug builds the pins `-demo-pins` and `-demo-many-pins` ask for.
+    static func writeWithPins(to store: MessageStore, files: AttachmentFiles?, avatarRoot: URL?, morning: Date) async throws -> String? {
+        let ownAvatar = try await write(to: store, files: files, avatarRoot: avatarRoot, morning: morning)
+        #if DEBUG
+        try await pin(in: store, morning: morning, arguments: ProcessInfo.processInfo.arguments)
+        #endif
+        return ownAvatar
+    }
+
+    #if DEBUG
+    // `-demo-pins` pins the samples (and the sample group with `-demo-group`); `-demo-many-pins` adds chats up to the
+    // pin limit, so the dock scrolls.
+    private static func pin(in store: MessageStore, morning: Date, arguments: [String]) async throws {
+        guard arguments.contains("-demo-pins") || arguments.contains("-demo-many-pins") else { return }
+        var pins = [maya, OwnDeviceReview.sampleRoom, notes, alex, DemoLinkSamples.chatID]
+        if arguments.contains("-demo-group") {
+            try await store.createChatIfMissing(accountID: account, chatID: OwnDeviceReview.sampleRoom, title: "Trail crew")
+        }
+        if arguments.contains("-demo-many-pins") {
+            let extra = [("jonas", "Jonas", "Can you send the photos from Saturday?"), ("mum", "Mum", "Call me when you land"),
+                         ("priya", "Priya", "Ha, that’s perfect"), ("lena", "Lena", "Lovely, thank you!")]
+            for (index, (local, name, body)) in extra.enumerated() {
+                let chat = "\(local)@preview.local"
+                try await store.upsertChat(accountID: account, chatID: chat, title: name)
+                try await store.insertMessage(StoredMessage(id: "sample-pin-\(index)", accountID: account, chatID: chat, senderID: chat, body: body,
+                                                            sentAt: day(-4 - index, 12, 0, from: morning), isOutgoing: false))
+                pins.append(chat)
+            }
+        }
+        let stored = try await store.chats(accountID: account)
+        let chats = Set(stored.map(\.id))
+        for chat in pins where chats.contains(chat) { _ = try await store.pin(accountID: account, chatID: chat) }
+    }
+    #endif
+}

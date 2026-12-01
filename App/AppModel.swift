@@ -490,7 +490,7 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: AvatarStore.directory(root: storageRoot, account: account))
             }
             let morning = DemoSamples.morning()
-            let ownAvatar = try await DemoSamples.write(to: store, files: files, avatarRoot: storageRoot, morning: morning)
+            let ownAvatar = try await DemoSamples.writeWithPins(to: store, files: files, avatarRoot: storageRoot, morning: morning)
             preferences.set(ownAvatar, forKey: "avatar.\(account)")
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-demo-long") {
