@@ -14,8 +14,7 @@ extension XCUIApplication {
         let row = buttons["encryptionDetails"]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.tap()
-        // The row pushes inside the details sheet; a device row tapped mid-transition is swallowed, so wait for the
-        // push to land.
+        // The row pushes inside the details sheet; a device row tapped mid-transition is swallowed: wait for the push.
         let page = navigationBars.matching(NSPredicate(format: "identifier IN %@", ["Devices & Encryption", "Group details"])).firstMatch
         XCTAssertTrue(page.waitForExistence(timeout: 10))
         RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.8))
@@ -44,7 +43,35 @@ extension XCUIApplication {
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: background, object: self)], timeout: timeout) == .completed
     }
 
+    // Settings is a sheet whose pages push inside it; only its root has Done.
+    static let settingsPages = ["Account", "Your Devices", "Notifications", "Privacy", "Blocked", "Appearance", "About"]
+
+    private var showsSettingsPage: Bool { Self.settingsPages.contains { navigationBars[$0].exists } }
+
+    // The page's own bar: a chat pushed under the sheet has a Back button too.
+    func popToSettings() {
+        for _ in 0..<3 {
+            guard let page = Self.settingsPages.first(where: { navigationBars[$0].exists }) else { return }
+            navigationBars[page].buttons["BackButton"].tap()
+        }
+    }
+
+    // From the chats or from any page of the sheet.
+    func openSettings() {
+        if !navigationBars["Settings"].exists, !showsSettingsPage { buttons["Settings"].tap() }
+        popToSettings()
+        XCTAssertTrue(navigationBars["Settings"].waitForExistence(timeout: 5), "the Settings sheet's root")
+    }
+
+    func openSettingsPage(_ row: String) {
+        openSettings()
+        let link = buttons[row]
+        for _ in 0..<4 where !link.isHittable { swipeUp() }
+        link.tap()
+    }
+
     func returnToChats() {
+        popToSettings()
         if navigationBars["Settings"].exists, buttons["Done"].exists { buttons["Done"].tap(); return }
         if buttons["Chats"].exists { buttons["Chats"].tap(); return }
         if buttons["BackButton"].exists { buttons["BackButton"].tap() }

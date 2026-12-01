@@ -73,6 +73,8 @@ enum MessageActionMenu {
         }
     }
 
+    static let showQuoteTitle = "Show Quoted Message"
+
     static func linkAccessibilityTitle(for link: DetectedLink) -> String {
         switch link.kind {
         case .web: "Open link \(link.text)"

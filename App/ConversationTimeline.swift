@@ -11,6 +11,9 @@ import os
 struct ConversationTimeline: UIViewControllerRepresentable {
     let messages: [TimelineMessage]
     var typing: TimelineTyping? = nil
+    // Where a tap on a quote looks for the quoted message, and in which chat.
+    var history: (any TimelineHistory)? = nil
+    var chatID = ""
     var loadingEarlier = false
     // UIKit only sees the navigation bar as safe area, so this adds the SwiftUI banners' height.
     var topBannerHeight: CGFloat = 0
@@ -30,6 +33,8 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     var onDownloadAttachment: (String) -> Void = { _ in }
     // Fires as a bubble comes on screen or is about to, never at insert time.
     var onLinkPreviewDisplayed: (String) -> Void = { _ in }
+    // Clears what would filter the quoted message out.
+    var onShowQuote: () -> Void = {}
     var onOpenChat: (String) -> Void = { _ in }
     var onOpenGroup: (String) -> Bool = { _ in false }
     var attachmentKeyboard: AttachmentKeyboard? = nil
@@ -51,6 +56,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.onLinkPreviewDisplayed = onLinkPreviewDisplayed
         controller.onOpenChat = onOpenChat
         controller.onOpenGroup = onOpenGroup
+        controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
         controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
                           onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
         controller.setCovered(covered)
@@ -95,7 +101,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var previousSize: CGSize = .zero
     private var revision = 0
     private var followsBottom = true { didSet { updateJumpToNewest() } }
-    private let jump = JumpToNewestControl()
+    private let newestJump = JumpToNewestControl()
     private var covered = false
     private let composerHost = UIHostingController(rootView: AnyView(EmptyView()))
     private let composerDock = ComposerDock()
@@ -127,6 +133,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var dateChipWaitsForLift = false
     private var dateChipMovingY: CGFloat = 0
     private var coveredHeaderID: String?
+    private var jump = TimelineQuoteJump()
 
     override func loadView() {
         let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(64)))
@@ -135,7 +142,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             subitems: [item]
         )
         let section = NSCollectionLayoutSection(group: group)
-        // 2pt inside a run; a run's first cell adds its own 6pt on top.
+        // 2pt inside a run; a run's first cell adds its own 8pt on top.
         section.interGroupSpacing = 2
         section.contentInsets = .init(top: 8, leading: 0, bottom: 12, trailing: 0)
         collectionView = ConversationCollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout(section: section))
@@ -205,18 +212,12 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             cell.configure(row: row, toggleStar: { [weak self] in self?.onToggleStar(id) }, retry: { [weak self] in self?.onRetryMessage(id) }, reply: { [weak self] in self?.onReply(id) }, reaction: { [weak self] emoji in self?.onReaction(id, emoji) },
                            edit: { [weak self] in self?.onEdit(id) }, unsend: { [weak self] in self?.onUnsend(id) }, report: { [weak self] in self?.onReport(id) },
                            openEncryption: { [weak self] in self?.onOpenEncryption() },
-                           presentActions: { [weak self] context in
-                               guard let self, presentedViewController == nil else { return false }
-                               guard MessageActionsOverlay.present(from: self, context: context,
-                                                                   willDismiss: { [weak self] chosen in self?.actionsWillDismiss(chosen: chosen) ?? false },
-                                                                   onDismiss: { [weak self] _ in self?.actionsDismissed() }) else { return false }
-                               actionsVisible = true
-                               // The bubble was measured with the keyboard up and the overlay covers the timeline.
-                               putKeyboardAwayForActions()
-                               return true
+                           presentActions: { [weak self] context in self?.presentActions(context) ?? false
                            }, openAttachment: { [weak self] url in self?.preview(url, title: row.message.attachment?.name, isImage: row.message.attachment?.isImage == true) },
                            download: { [weak self] in self?.onDownloadAttachment(id) },
-                           handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) })
+                           handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) },
+                           showQuote: row.message.reply?.messageID.map { reference in { [weak self] in self?.showQuotedMessage(reference) } })
+            cell.showHighlight(jump.highlightedID == id, animated: false)
             return cell
         }
     }
@@ -387,34 +388,6 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut]) { ghost.alpha = 0 } completion: { _ in ghost.removeFromSuperview() }
     }
 
-    // The keyboard would cover the menu, so it slides away with UIKit's own animation under the blur. Nothing is laid
-    // out synchronously: the overlay's snapshot never depended on where the timeline settles.
-    private func putKeyboardAwayForActions() {
-        attachmentKeyboard?.menuWillPresent() // attachment panel: remember it was up; endEditing below puts it away too
-        restoresKeyboard = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 100
-        guard restoresKeyboard else { return }
-        view.endEditing(true)
-    }
-
-    // The keyboard comes back only when nothing takes its place (reply and edit focus the composer; selection and the
-    // unsend dialog keep it away). It then starts back under the fading blur, and true tells the overlay that the live
-    // bubble lands where the press found it.
-    private func actionsWillDismiss(chosen: MessageAction.Kind?) -> Bool {
-        let keyboardFree = chosen?.returnsFocusToComposer ?? true
-        defer { restoresKeyboard = false }
-        // The attachment panel reopens itself instead when it was up before the menu.
-        if attachmentKeyboard?.menuDismissed(composerTaken: !keyboardFree) == true { return true }
-        guard restoresKeyboard, keyboardFree else { return false }
-        onRestoreComposerFocus()
-        return true
-    }
-
-    private func actionsDismissed() {
-        actionsVisible = false
-        heldUpdate?()
-        heldUpdate = nil
-    }
-
     // The system pop recognizer takes no failure requirement from ours (each ends up waiting for the other), so it is
     // switched off for a touch that starts where a reply swipe can.
     private weak var reservedPopGesture: UIGestureRecognizer?
@@ -434,7 +407,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        jump.install(in: self, container: view, riding: composerHost.view) { [weak self] in self?.jumpToNewest() }
+        newestJump.install(in: self, container: view, riding: composerHost.view) { [weak self] in self?.jumpToNewest() }
     }
 
     // After the push settles, so the first "+" finds the panel built.
@@ -463,7 +436,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         loadViewIfNeeded()
         if composer == nil { attachmentKeyboard?.close() }
         composerHost.view.isHidden = composer == nil
-        jump.ridesComposer(composer != nil)
+        newestJump.ridesComposer(composer != nil)
         // The composer reports the height it wants at this width; the host's intrinsic size is measured without a
         // width, where a long draft never wraps.
         if let composer {
@@ -491,7 +464,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     // Runs inside the keyboard's animation, so the inset and offset move with it.
     private func updateBottomInset() {
         composerDock.followKeyboard(in: view)
-        jump.alignTrailing(composerDock.trailingMargin, in: view)
+        newestJump.alignTrailing(composerDock.trailingMargin, in: view)
         let keyboardTop = view.keyboardLayoutGuide.layoutFrame.minY
         // The guide leaves out the home indicator, which still insets the messages when nothing sits above it.
         let top = composerHost.view.isHidden ? min(keyboardTop, view.bounds.maxY - view.safeAreaInsets.bottom) : composerHost.view.frame.minY
@@ -575,6 +548,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        jump.scrollTarget = nil
         dateChipIdle?.cancel()
         dateChipWaitsForLift = false
         dateChipActive = true
@@ -634,14 +608,14 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             ?? (wasShown && dateChipActive && previous.map { headerTextNearLine($0, line: line) } == true))
         let crossfade = handover ? 0.15 : swap ? 0 : (alpha != dateChip.alpha ? (alpha > 0 ? 0.2 : fade) : 0)
         if stuck?.id != previous {
-            if let previous { dateHeaderCell(for: previous)?.coverDateHeader(false, fade: crossfade) }
+            if let previous { messageCell(for: previous)?.coverDateHeader(false, fade: crossfade) }
             coveredHeaderID = stuck?.id
             // The inline text clears at once and only the capsule fades: the list keeps moving under a fixed chip, so
             // a dissolving inline date would show beside the chip's for a few frames.
-            if let id = stuck?.id { dateHeaderCell(for: id)?.coverDateHeader(true, fade: 0) }
+            if let id = stuck?.id { messageCell(for: id)?.coverDateHeader(true, fade: 0) }
         } else if let id = stuck?.id {
             // A recycled cell comes back with its text showing.
-            dateHeaderCell(for: id)?.coverDateHeader(true, fade: 0)
+            messageCell(for: id)?.coverDateHeader(true, fade: 0)
         }
         if let stuck {
             UIView.performWithoutAnimation {
@@ -711,7 +685,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         return abs(frame.minY + MessageBubbleCell.dateHeaderTop - line) < 40
     }
 
-    private func dateHeaderCell(for id: String) -> MessageBubbleCell? {
+    private func messageCell(for id: String) -> MessageBubbleCell? {
         dataSource.indexPath(for: id).flatMap { collectionView.cellForItem(at: $0) as? MessageBubbleCell }
     }
 
@@ -725,6 +699,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var isNearBottom: Bool { viewport.isNearBottom }
 
     private func visibleAnchor() -> Anchor? {
+        finishJumpScroll()
         let visible = collectionView.indexPathsForVisibleItems.sorted()
         guard let path = visible.first(where: { TimelineScrollPolicy.canAnchor(on: dataSource.itemIdentifier(for: $0)) }),
               let id = dataSource.itemIdentifier(for: path),
@@ -753,15 +728,18 @@ extension ConversationTimelineController {
         recordBottomEdge()
     }
 
-    var showsJumpToNewest: Bool { jump.isShown }
+    var showsJumpToNewest: Bool { newestJump.isShown }
 
     // Every assignment to `followsBottom` comes after the view loaded.
     private func updateJumpToNewest() {
-        jump.show(TimelineScrollPolicy.showsJumpToNewest(in: viewport, followsBottom: followsBottom))
+        newestJump.show(TimelineScrollPolicy.showsJumpToNewest(in: viewport, followsBottom: followsBottom))
     }
 
     // A jump, as on the Mac: a slide from up in history would cross cells that were never drawn.
     func jumpToNewest() {
+        // A quote jump still sliding would otherwise re-centre the quoted message on the next update.
+        jump.search?.cancel()
+        jump.scrollTarget = nil
         followsBottom = true
         scrollToBottom()
         // VoiceOver's focus was on the button, which goes; it lands on the newest message instead.
@@ -781,25 +759,151 @@ extension ConversationTimelineController {
     }
 }
 
-@MainActor
-private final class PreviewSource: NSObject, QLPreviewControllerDataSource, @preconcurrency QLPreviewControllerDelegate {
-    // Immutable so Quick Look may read it from any thread.
-    final class Item: NSObject, QLPreviewItem, Sendable {
-        let previewItemURL: URL?
-        let previewItemTitle: String?
-        init(url: URL, title: String?) { previewItemURL = url; previewItemTitle = title }
+// The long-press menu: while it is up the timeline holds still.
+extension ConversationTimelineController {
+    private func presentActions(_ context: MessageActionsContext) -> Bool {
+        guard presentedViewController == nil else { return false }
+        guard MessageActionsOverlay.present(from: self, context: context,
+                                            willDismiss: { [weak self] chosen in self?.actionsWillDismiss(chosen: chosen) ?? false },
+                                            onDismiss: { [weak self] _ in self?.actionsDismissed() }) else { return false }
+        actionsVisible = true
+        // The bubble was measured with the keyboard up and the overlay covers the timeline.
+        putKeyboardAwayForActions()
+        return true
     }
-    var item: Item?
-    // A delivered file is not a draft: no Markup.
-    func previewController(_ controller: QLPreviewController, editingModeFor previewItem: any QLPreviewItem) -> QLPreviewItemEditingMode { .disabled }
-    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { item == nil ? 0 : 1 }
-    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem { item ?? Item(url: URL(fileURLWithPath: "/"), title: nil) }
+
+    // The keyboard would cover the menu, so it slides away with UIKit's own animation under the blur. Nothing is laid
+    // out synchronously: the overlay's snapshot never depended on where the timeline settles.
+    private func putKeyboardAwayForActions() {
+        attachmentKeyboard?.menuWillPresent() // attachment panel: remember it was up; endEditing below puts it away too
+        restoresKeyboard = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 100
+        guard restoresKeyboard else { return }
+        view.endEditing(true)
+    }
+
+    // The keyboard comes back only when nothing takes its place (reply and edit focus the composer; selection and the
+    // unsend dialog keep it away). It then starts back under the fading blur, and true tells the overlay that the live
+    // bubble lands where the press found it.
+    private func actionsWillDismiss(chosen: MessageAction.Kind?) -> Bool {
+        let keyboardFree = chosen?.returnsFocusToComposer ?? true
+        defer { restoresKeyboard = false }
+        // The attachment panel reopens itself instead when it was up before the menu.
+        if attachmentKeyboard?.menuDismissed(composerTaken: !keyboardFree) == true { return true }
+        guard restoresKeyboard, keyboardFree else { return false }
+        onRestoreComposerFocus()
+        return true
+    }
+
+    private func actionsDismissed() {
+        actionsVisible = false
+        heldUpdate?()
+        heldUpdate = nil
+    }
+}
+
+// A tap on a quote shows the quoted message: paged in when it is older than the loaded window, centred, and lit for a
+// moment.
+extension ConversationTimelineController {
+    func setChat(_ chatID: String, history: (any TimelineHistory)?, onShowQuote: @escaping () -> Void) {
+        jump.onStart = onShowQuote
+        guard chatID != jump.chatID || history?.accountID != jump.accountID || history !== jump.history else { return }
+        jump.search?.cancel()
+        jump = TimelineQuoteJump(history: history, chatID: chatID, accountID: history?.accountID, onStart: onShowQuote)
+    }
+
+    private func showQuotedMessage(_ reference: String) {
+        guard let history = jump.history else { return }
+        let chatID = jump.chatID, account = jump.accountID
+        jump.onStart()
+        jump.search?.cancel()
+        jump.search = Task { [weak self] in
+            let search = TimelineMessageSearch(history: history, chatID: chatID, clock: ContinuousClock())
+            let found = await search.find(resolve: { await history.quotedMessageID(reference, in: chatID) },
+                                          isShown: { self?.rowsByID[$0] != nil }, settle: { await self?.settle(showing: $0) })
+            guard let self, let found, !Task.isCancelled, jump.chatID == chatID, history.accountID == account else { return }
+            reveal(found)
+        }
+    }
+
+    // SwiftUI hands the timeline the model's rows in a later turn of the main queue.
+    private func settle(showing target: String?) async {
+        for _ in 0..<50 {
+            if let target, rowsByID[target] != nil { return }
+            if target == nil, rows.first?.message.id == jump.history?.oldestLoadedMessageID { return }
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
+        }
+    }
+
+    // From far off the slide covers only the last screen, so it never lays out every cell on the way.
+    private func reveal(_ id: String) {
+        guard let path = dataSource.indexPath(for: id) else { return }
+        let start = collectionView.contentOffset.y
+        center(path)
+        let end = collectionView.contentOffset.y
+        highlight(id)
+        let travel = min(abs(end - start), collectionView.bounds.height)
+        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled, travel > 0.5 else { return landed(on: id) }
+        // Until it lands, a layout or inset change must not take the timeline back to the newest message.
+        followsBottom = false
+        jump.scrollTarget = id
+        collectionView.contentOffset.y = viewport.clamped(end + (start > end ? travel : -travel))
+        collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: end), animated: true)
+    }
+
+    // Cells coming on screen size themselves and move the row, so this settles until it holds (usually at once).
+    private func center(_ path: IndexPath) {
+        for _ in 0..<3 {
+            collectionView.layoutIfNeeded()
+            guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { return }
+            let port = viewport
+            let visible = port.height - port.insetTop - port.insetBottom
+            let top = frame.height > visible ? frame.minY - 8 : frame.midY - visible / 2
+            let offset = port.clamped(top - port.insetTop)
+            guard abs(collectionView.contentOffset.y - offset) > 0.5 else { break }
+            collectionView.contentOffset.y = offset
+        }
+        collectionView.layoutIfNeeded()
+    }
+
+    // An update during the slide would anchor on a passing row and the slide would land where the message was before,
+    // so the slide ends on the message first.
+    private func finishJumpScroll() {
+        guard let id = jump.scrollTarget else { return }
+        collectionView.setContentOffset(collectionView.contentOffset, animated: false)
+        if let path = dataSource.indexPath(for: id) { center(path) }
+        landed(on: id)
+    }
+
+    func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        if let id = jump.scrollTarget { landed(on: id) }
+    }
+
+    private func landed(on id: String) {
+        jump.scrollTarget = nil
+        followsBottom = isNearBottom
+        recordBottomEdge()
+        guard UIAccessibility.isVoiceOverRunning, let cell = messageCell(for: id) else { return }
+        UIAccessibility.post(notification: .layoutChanged, argument: cell.speakingElement)
+    }
+
+    private func highlight(_ id: String) {
+        jump.highlightEnd?.cancel()
+        if let previous = jump.highlightedID { messageCell(for: previous)?.showHighlight(false, animated: false) }
+        jump.highlightedID = id
+        messageCell(for: id)?.showHighlight(true, animated: false)
+        jump.highlightEnd = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
+            guard let self, jump.highlightedID == id else { return }
+            jump.highlightedID = nil
+            messageCell(for: id)?.showHighlight(false, animated: true)
+        }
+    }
 }
 
 @MainActor
 private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private static let footerInset: CGFloat = 8
-    static let pillHeight: CGFloat = 24
+    static let pillHeight = ReactionPill.height
     // Reaches into the footer's bottom padding only, so the pill never covers the time row at any text size.
     private static let pillHang: CGFloat = 4
     private var row: TimelineRow?
@@ -829,8 +933,8 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private var textHeight: NSLayoutConstraint!
     private var footerAfterText: NSLayoutConstraint!
     private var footerAfterMedia: NSLayoutConstraint!
-    private static let mediaInset: CGFloat = 3
-    private static let mediaFooterGap: CGFloat = 5
+    private static let cornerRadius: CGFloat = 20
+    private static let mediaFooterGap: CGFloat = 2
     private var toggleStar: () -> Void = {}
     private var retry: () -> Void = {}
     private var replyAction: () -> Void = {}
@@ -868,6 +972,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let quoteAuthor = UILabel()
     private let quoteBody = UILabel()
     private let quoteThumbnail = UIImageView()
+    private let quoteTap = UITapGestureRecognizer()
+    private var showQuote: (() -> Void)?
+    private let highlightBand = TimelineHighlightView()
     private var quoteLabelsTrailing: NSLayoutConstraint!
     private var quoteLabelsBeforeThumbnail: NSLayoutConstraint!
     private var plainTextTop: NSLayoutConstraint!
@@ -887,10 +994,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private var leading: NSLayoutConstraint!
     private var trailing: NSLayoutConstraint!
     private var bubbleWidth: NSLayoutConstraint!
-
-    static var incomingBubble: UIColor {
-        UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.149, green: 0.149, blue: 0.165, alpha: 1) : .secondarySystemBackground }
-    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -944,56 +1047,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             author.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 13),
             author.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -16)
         ])
-        quote.translatesAutoresizingMaskIntoConstraints = false
-        quote.isUserInteractionEnabled = false
-        quote.isAccessibilityElement = false
-        quote.layer.cornerRadius = 12
-        quote.layer.cornerCurve = .continuous
-        bubble.addSubview(quote)
-        quoteBar.translatesAutoresizingMaskIntoConstraints = false
-        quoteBar.layer.cornerRadius = 1.5
-        quote.addSubview(quoteBar)
-        let quoteLabels = UIStackView(arrangedSubviews: [quoteAuthor, quoteBody])
-        quoteLabels.translatesAutoresizingMaskIntoConstraints = false
-        quoteLabels.axis = .vertical
-        quoteLabels.spacing = 1
-        quote.addSubview(quoteLabels)
-        quoteThumbnail.translatesAutoresizingMaskIntoConstraints = false
-        quoteThumbnail.contentMode = .scaleAspectFill
-        quoteThumbnail.clipsToBounds = true
-        quoteThumbnail.layer.cornerRadius = 6
-        quoteThumbnail.layer.cornerCurve = .continuous
-        quoteThumbnail.isAccessibilityElement = false
-        quote.addSubview(quoteThumbnail)
-        quoteLabelsTrailing = quoteLabels.trailingAnchor.constraint(equalTo: quote.trailingAnchor, constant: -10)
-        quoteLabelsBeforeThumbnail = quoteLabels.trailingAnchor.constraint(equalTo: quoteThumbnail.leadingAnchor, constant: -8)
-        quoteAuthor.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
-        quoteAuthor.numberOfLines = 1
-        quoteBody.font = .preferredFont(forTextStyle: .footnote)
-        quoteBody.numberOfLines = 1
-        quoteBody.alpha = 0.75
-        for label in [quoteAuthor, quoteBody] {
-            label.adjustsFontForContentSizeCategory = true
-            label.isAccessibilityElement = false
-        }
-        NSLayoutConstraint.activate([
-            quote.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 8),
-            quote.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -8),
-            quote.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 8),
-            quoteBar.leadingAnchor.constraint(equalTo: quote.leadingAnchor, constant: 8),
-            quoteBar.topAnchor.constraint(equalTo: quote.topAnchor, constant: 6),
-            quoteBar.bottomAnchor.constraint(equalTo: quote.bottomAnchor, constant: -6),
-            quoteBar.widthAnchor.constraint(equalToConstant: 3),
-            quoteLabels.leadingAnchor.constraint(equalTo: quoteBar.trailingAnchor, constant: 8),
-            quoteLabelsTrailing,
-            quoteThumbnail.trailingAnchor.constraint(equalTo: quote.trailingAnchor, constant: -6),
-            quoteThumbnail.centerYAnchor.constraint(equalTo: quote.centerYAnchor),
-            quoteThumbnail.widthAnchor.constraint(equalTo: quoteThumbnail.heightAnchor),
-            quoteThumbnail.heightAnchor.constraint(lessThanOrEqualTo: quote.heightAnchor, constant: -8),
-            { let side = quoteThumbnail.heightAnchor.constraint(equalToConstant: TimelineReply.thumbnailSide); side.priority = .required - 1; return side }(),
-            quoteLabels.topAnchor.constraint(equalTo: quote.topAnchor, constant: 6),
-            quoteLabels.bottomAnchor.constraint(equalTo: quote.bottomAnchor, constant: -6)
-        ])
+        buildQuote()
         attachmentArea.translatesAutoresizingMaskIntoConstraints = false
         attachmentArea.clipsToBounds = true
         attachmentArea.isAccessibilityElement = false
@@ -1016,9 +1070,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         media.translatesAutoresizingMaskIntoConstraints = false
         media.contentMode = .scaleAspectFill
         media.clipsToBounds = true
-        // Framed by the bubble colour so a white photo keeps an edge on a white canvas; the radius is the
-        // bubble's 20pt corner less the frame, so the two curves stay concentric.
-        media.cornerConfiguration = .uniformCorners(radius: .fixed(20 - Self.mediaInset))
+        // Framed by the bubble colour so a white photo keeps an edge on a white canvas; `configureAttachment` rounds it.
         media.backgroundColor = .quaternarySystemFill
         media.accessibilityIgnoresInvertColors = true
         attachmentArea.addSubview(media)
@@ -1052,10 +1104,10 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         fileLabels.spacing = 1
         attachmentArea.addSubview(fileLabels)
         NSLayoutConstraint.activate([
-            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor, constant: Self.mediaInset),
-            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor, constant: -Self.mediaInset),
-            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor, constant: Self.mediaInset),
-            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: -Self.mediaInset),
+            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor, constant: BubbleInsetCorners.mediaFrame),
+            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor, constant: -BubbleInsetCorners.mediaFrame),
+            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor, constant: BubbleInsetCorners.mediaFrame),
+            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: -BubbleInsetCorners.mediaFrame),
             mediaSpinner.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaSpinner.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaStatus.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.leadingAnchor.constraint(greaterThanOrEqualTo: attachmentArea.leadingAnchor, constant: 12),
@@ -1084,7 +1136,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         footer.translatesAutoresizingMaskIntoConstraints = false
         footer.axis = .horizontal
         footer.alignment = .center
-        footer.spacing = 5
+        footer.spacing = 4
         footer.isAccessibilityElement = false
         bubble.addSubview(footer)
         star.preferredSymbolConfiguration = .init(textStyle: .caption2, scale: .small)
@@ -1100,6 +1152,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         footer.addArrangedSubview(time)
         footer.addArrangedSubview(status)
         // The message's accessibility label already reads the pills.
+        buildQuoteJump()
         reactionRow.translatesAutoresizingMaskIntoConstraints = false
         reactionRow.axis = .horizontal
         reactionRow.spacing = 3
@@ -1140,12 +1193,12 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var corners: (bottomLeft: CGFloat, bottomRight: CGFloat) {
-        guard let row, row.endsRun else { return (20, 20) }
-        return row.message.isOutgoing ? (20, 6) : (6, 20)
+        guard let row, row.endsRun else { return (Self.cornerRadius, Self.cornerRadius) }
+        return row.message.isOutgoing ? (Self.cornerRadius, 6) : (6, Self.cornerRadius)
     }
 
     private func bubblePath(in rect: CGRect) -> UIBezierPath {
-        let radius = min(20, rect.height / 2)
+        let radius = min(Self.cornerRadius, rect.height / 2)
         let (bottomLeft, bottomRight) = (min(corners.bottomLeft, radius), min(corners.bottomRight, radius))
         let path = UIBezierPath()
         path.move(to: CGPoint(x: rect.minX + radius, y: rect.minY))
@@ -1185,7 +1238,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             if attachment.showsPreview {
                 // A fixed preview width per chat; height follows the photo, bounded so one tall shot never fills the screen.
                 width = min(maximumTextWidth + 24, 280)
-                let frame = 2 * Self.mediaInset
+                let frame = 2 * BubbleInsetCorners.mediaFrame
                 attachmentHeight.constant = frame + min(340 - frame, max(120 - frame, ((width - frame) / attachment.aspectRatio).rounded()))
             } else {
                 width = max(width, min(maximumTextWidth + 24, 240))
@@ -1260,6 +1313,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private func configureAttachment(_ attachment: TimelineAttachment?, isOutgoing: Bool, textColor: UIColor) {
         attachmentArea.isHidden = attachment == nil
         media.isHidden = attachment?.showsPreview != true
+        media.cornerConfiguration = .bubbleMedia(bubbleRadius: Self.cornerRadius, belowQuote: message?.reply != nil)
         let showsCard = attachment != nil && attachment?.showsPreview != true
         fileIcon.isHidden = !showsCard
         fileName.isHidden = !showsCard
@@ -1271,7 +1325,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         if showsCard {
             fileIcon.tintColor = textColor
             fileName.textColor = textColor
-            fileDetail.textColor = textColor.withAlphaComponent(0.75)
+            fileDetail.textColor = textColor.withAlphaComponent(0.85)
             fileName.text = attachment.name
             if attachment.localURL != nil {
                 fileDetail.text = attachment.size > 0 ? ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file) : attachment.mediaType
@@ -1289,7 +1343,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             }
             mediaStatusIcon.image = UIImage(systemName: symbol)
             mediaStatusIcon.tintColor = textColor
-            mediaStatusLabel.textColor = textColor.withAlphaComponent(0.75)
+            mediaStatusLabel.textColor = textColor.withAlphaComponent(0.85)
             mediaStatusLabel.text = attachment.downloadDetail
             mediaStatus.isHidden = false
             return
@@ -1513,6 +1567,8 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if gestureRecognizer === press { return !isSelectingText && bubbleContains(press.location(in: self)) }
         if gestureRecognizer === linkTap { return !isSelectingText && link(at: linkTap.location(in: bubble)) != nil }
+        let quoteTouch = quoteTap.location(in: bubble)
+        if gestureRecognizer === quoteTap { return !isSelectingText && quoteTapArea.contains(quoteTouch) && link(at: quoteTouch) == nil }
         if gestureRecognizer === attachmentTap { return message?.attachment != nil }
         guard gestureRecognizer === replyPan else { return super.gestureRecognizerShouldBegin(gestureRecognizer) }
         guard !isSelectingText, let start = replyTouchStart, ownsReplySwipe(at: start) else { return false }
@@ -1607,9 +1663,10 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     func configure(row: TimelineRow, toggleStar: @escaping () -> Void, retry: @escaping () -> Void, reply: @escaping () -> Void, reaction: @escaping (String) -> Void,
                    edit: @escaping () -> Void = {}, unsend: @escaping () -> Void = {}, report: @escaping () -> Void = {}, openEncryption: @escaping () -> Void = {},
                    presentActions: @escaping (MessageActionsContext) -> Bool, openAttachment: @escaping (URL) -> Void = { _ in }, download: @escaping () -> Void = {},
-                   handleLink: @escaping (URL, LinkCommand, UIView, CGRect) -> Void = { _, _, _, _ in }) {
+                   handleLink: @escaping (URL, LinkCommand, UIView, CGRect) -> Void = { _, _, _, _ in }, showQuote: (() -> Void)? = nil) {
         let message = row.message
         self.row = row
+        self.showQuote = showQuote
         self.toggleStar = toggleStar
         self.retry = retry
         self.replyAction = reply
@@ -1622,7 +1679,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         self.openAttachment = openAttachment
         self.download = download
         self.handleLink = handleLink
-        bubble.cornerConfiguration = .corners(topLeftRadius: .fixed(20), topRightRadius: .fixed(20),
+        bubble.cornerConfiguration = .corners(topLeftRadius: .fixed(Self.cornerRadius), topRightRadius: .fixed(Self.cornerRadius),
                                               bottomLeftRadius: .fixed(corners.bottomLeft), bottomRightRadius: .fixed(corners.bottomRight))
         if messageID != message.id {
             textView.rotorLink = nil
@@ -1638,17 +1695,17 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         dateLabel.text = row.dateHeader
         dateLabel.isHidden = !hasHeader
         dateHeight.isActive = !hasHeader
-        dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 6 : 0)
+        dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 8 : 0)
         authorTop.constant = hasHeader ? 8 : 0
         author.text = showsAuthor ? message.author : nil
         author.isHidden = !showsAuthor
         authorHeight.isActive = !showsAuthor
         author.textColor = message.author.map(AvatarPalette.color(for:)) ?? theme.tint
         bubbleTop.constant = showsAuthor ? 3 : 0
-        // The cell reserves the part of the pill below the bubble, plus 2pt, so it never meets the next message.
-        bubbleBottom.constant = message.reactions.isEmpty ? 0 : -(Self.pillHeight - Self.pillHang + 2)
+        // The cell reserves the part of the pill below the bubble, plus 6pt, so it never meets the next message.
+        bubbleBottom.constant = message.reactions.isEmpty ? 0 : -(Self.pillHeight - Self.pillHang + 6)
         quote.isHidden = message.reply == nil
-        quoteAuthor.text = message.reply?.author
+        quoteAuthor.showText(message.reply?.author)
         quoteBody.text = message.reply?.body
         configureQuoteThumbnail(message.reply?.thumbnail)
         NSLayoutConstraint.deactivate([plainTextTop, replyTextTop, plainAttachmentTop, replyAttachmentTop])
@@ -1660,7 +1717,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         textView.isHidden = textHeight.isActive
         // A caption keeps its usual 10pt inset from the photo itself, not from the frame below it.
         let showsPreview = !message.showsPlaceholder && message.attachment?.showsPreview == true
-        plainTextTop.constant = showsPreview ? -Self.mediaInset : 0
+        plainTextTop.constant = showsPreview ? -BubbleInsetCorners.mediaFrame : 0
         NSLayoutConstraint.deactivate([footerAfterText, footerAfterMedia])
         (showsPreview && textHeight.isActive ? footerAfterMedia : footerAfterText)?.isActive = true
         leading.isActive = !message.isOutgoing
@@ -1668,8 +1725,8 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         reactionLeading.isActive = !message.isOutgoing
         reactionTrailing.isActive = message.isOutgoing
         let text: UIColor = message.isOutgoing ? theme.bubbleText : .label
-        let meta: UIColor = message.isOutgoing ? theme.bubbleText.withAlphaComponent(0.75) : .secondaryLabel
-        bubble.backgroundColor = message.isOutgoing ? theme.bubble : Self.incomingBubble
+        let meta: UIColor = message.isOutgoing ? theme.bubbleText.withAlphaComponent(0.85) : .secondaryLabel
+        bubble.backgroundColor = message.isOutgoing ? theme.bubble : .incomingBubble
         quote.backgroundColor = theme.panelFill(outgoing: message.isOutgoing)
         quoteBar.backgroundColor = message.isOutgoing ? theme.bubbleText : theme.tint
         quoteAuthor.textColor = text
@@ -1692,6 +1749,111 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         for reaction in message.reactions {
             reactionRow.addArrangedSubview(ReactionPill(reaction, onTap: message.canReact ? { [weak self] in self?.reactionAction(reaction.emoji) } : nil))
         }
+        configureAccessibility(for: message, showsPreview: showsPreview)
+        star.alpha = message.isStarred ? 1 : 0
+        time.text = message.footerText
+        time.isHidden = !message.showsFooterText
+        status.isHidden = message.statusGlyph == nil
+        // Neutral like the time: read is told by the filled rings and failure by the filled exclamation, never by colour.
+        status.tintColor = meta
+        status.show(message.statusGlyph)
+        setNeedsLayout()
+    }
+}
+
+// The quote strip: a tap on it, or the VoiceOver action, shows the quoted message when there is one to show.
+extension MessageBubbleCell {
+    private func buildQuote() {
+        quote.translatesAutoresizingMaskIntoConstraints = false
+        // The bubble takes the tap, as it does a link's, so the press, the reply swipe and selection keep working.
+        quote.isUserInteractionEnabled = false
+        quote.isAccessibilityElement = false
+        quote.layer.cornerRadius = 12
+        quote.layer.cornerCurve = .continuous
+        bubble.addSubview(quote)
+        quoteBar.translatesAutoresizingMaskIntoConstraints = false
+        quoteBar.layer.cornerRadius = 1.5
+        quote.addSubview(quoteBar)
+        let quoteLabels = UIStackView(arrangedSubviews: [quoteAuthor, quoteBody])
+        quoteLabels.translatesAutoresizingMaskIntoConstraints = false
+        quoteLabels.axis = .vertical
+        quoteLabels.spacing = 1
+        quote.addSubview(quoteLabels)
+        quoteThumbnail.translatesAutoresizingMaskIntoConstraints = false
+        quoteThumbnail.contentMode = .scaleAspectFill
+        quoteThumbnail.clipsToBounds = true
+        quoteThumbnail.layer.cornerRadius = 6
+        quoteThumbnail.layer.cornerCurve = .continuous
+        quoteThumbnail.isAccessibilityElement = false
+        quote.addSubview(quoteThumbnail)
+        quoteLabelsTrailing = quoteLabels.trailingAnchor.constraint(equalTo: quote.trailingAnchor, constant: -10)
+        quoteLabelsBeforeThumbnail = quoteLabels.trailingAnchor.constraint(equalTo: quoteThumbnail.leadingAnchor, constant: -8)
+        quoteAuthor.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+        quoteAuthor.numberOfLines = 1
+        quoteBody.font = .preferredFont(forTextStyle: .footnote)
+        quoteBody.numberOfLines = 1
+        quoteBody.alpha = 0.9
+        for label in [quoteAuthor, quoteBody] {
+            label.adjustsFontForContentSizeCategory = true
+            label.isAccessibilityElement = false
+        }
+        NSLayoutConstraint.activate([
+            quote.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 8),
+            quote.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -8),
+            quote.topAnchor.constraint(equalTo: bubble.topAnchor, constant: 8),
+            quoteBar.leadingAnchor.constraint(equalTo: quote.leadingAnchor, constant: 8),
+            quoteBar.topAnchor.constraint(equalTo: quote.topAnchor, constant: 6),
+            quoteBar.bottomAnchor.constraint(equalTo: quote.bottomAnchor, constant: -6),
+            quoteBar.widthAnchor.constraint(equalToConstant: 3),
+            quoteLabels.leadingAnchor.constraint(equalTo: quoteBar.trailingAnchor, constant: 8),
+            quoteLabelsTrailing,
+            quoteThumbnail.trailingAnchor.constraint(equalTo: quote.trailingAnchor, constant: -6),
+            quoteThumbnail.centerYAnchor.constraint(equalTo: quote.centerYAnchor),
+            quoteThumbnail.widthAnchor.constraint(equalTo: quoteThumbnail.heightAnchor),
+            quoteThumbnail.heightAnchor.constraint(lessThanOrEqualTo: quote.heightAnchor, constant: -8),
+            { let side = quoteThumbnail.heightAnchor.constraint(equalToConstant: TimelineReply.thumbnailSide); side.priority = .required - 1; return side }(),
+            quoteLabels.topAnchor.constraint(equalTo: quote.topAnchor, constant: 6),
+            quoteLabels.bottomAnchor.constraint(equalTo: quote.bottomAnchor, constant: -6)
+        ])
+    }
+
+    // At least 44 pt tall, reaching into the bubble's padding but never over the attachment below.
+    private var quoteTapArea: CGRect {
+        guard showQuote != nil, !quote.isHidden else { return .null }
+        let frame = quote.frame
+        var area = frame.insetBy(dx: 0, dy: -max(0, (44 - frame.height) / 2)).intersection(bubble.bounds)
+        if !attachmentArea.isHidden { area.size.height = max(0, min(area.maxY, attachmentArea.frame.minY) - area.minY) }
+        return area
+    }
+
+    @objc private func handleQuoteTap() { showQuote?() }
+
+    // Behind the author line, the bubble and any pills (whose foot is 6 pt above the cell's), never the day header; it
+    // reaches into the gaps between cells, so its padding is the same above and below. The bubble's swipe leaves it.
+    private func buildQuoteJump() {
+        quoteTap.addTarget(self, action: #selector(handleQuoteTap))
+        quoteTap.delegate = self
+        bubble.addGestureRecognizer(quoteTap)
+        highlightBand.translatesAutoresizingMaskIntoConstraints = false
+        contentView.insertSubview(highlightBand, at: 0)
+        let belowBubble = highlightBand.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: TimelineHighlight.padding)
+        belowBubble.priority = .defaultLow
+        NSLayoutConstraint.activate([
+            highlightBand.topAnchor.constraint(equalTo: author.topAnchor, constant: -TimelineHighlight.padding),
+            belowBubble,
+            highlightBand.bottomAnchor.constraint(greaterThanOrEqualTo: contentView.bottomAnchor, constant: TimelineHighlight.padding - 6),
+            highlightBand.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            highlightBand.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+        ])
+    }
+
+    func showHighlight(_ shown: Bool, animated: Bool) { highlightBand.show(shown, animated: animated) }
+
+    // The text view speaks for the message; a file with no caption hides it, so the file itself speaks instead
+    // (otherwise VoiceOver could not reach the message at all).
+    var speakingElement: UIView { textView.isHidden ? attachmentArea : textView }
+
+    private func configureAccessibility(for message: TimelineMessage, showsPreview: Bool) {
         var customActions = actions().map { action in UIAccessibilityCustomAction(name: action.title) { _ in action.perform(); return true } }
         if let (title, action) = MessageActionMenu.attachmentAction(for: message) {
             customActions.append(UIAccessibilityCustomAction(name: title) { [weak self] _ in
@@ -1709,12 +1871,13 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
                 return true
             })
         }
-        for (emoji, title) in MessageActionMenu.reactionToggles(for: message) {
-            customActions.append(UIAccessibilityCustomAction(name: title) { _ in reaction(emoji); return true })
+        if let showQuote {
+            customActions.append(UIAccessibilityCustomAction(name: MessageActionMenu.showQuoteTitle) { _ in showQuote(); return true })
         }
-        // The text view speaks for the message; a file with no caption hides it, so the file itself speaks instead
-        // (otherwise VoiceOver could not reach the message at all).
-        let speaksForMessage: UIView = textView.isHidden ? attachmentArea : textView
+        for (emoji, title) in MessageActionMenu.reactionToggles(for: message) {
+            customActions.append(UIAccessibilityCustomAction(name: title) { [weak self] _ in self?.reactionAction(emoji); return true })
+        }
+        let speaksForMessage = speakingElement
         attachmentArea.isAccessibilityElement = textView.isHidden
         attachmentArea.accessibilityTraits = textView.isHidden && showsPreview ? .image : .none
         for view in [textView, attachmentArea] as [UIView] {
@@ -1722,14 +1885,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             view.accessibilityCustomActions = view === speaksForMessage ? customActions : nil
         }
         textView.accessibilityCustomRotors = textView === speaksForMessage && !links.isEmpty ? [linkRotor()] : nil
-        star.alpha = message.isStarred ? 1 : 0
-        time.text = message.footerText
-        time.isHidden = !message.showsFooterText
-        status.isHidden = message.statusGlyph == nil
-        // Neutral like the time: read is told by the filled rings and failure by the filled exclamation, never by colour.
-        status.tintColor = meta
-        status.show(message.statusGlyph)
-        setNeedsLayout()
     }
 }
 
@@ -1744,252 +1899,5 @@ extension MessageBubbleCell {
         let inset = max(0, Self.textBottomInset - leading)
         if textView.textContainerInset.bottom != inset { textView.textContainerInset.bottom = inset }
         footerAfterText.constant = textView.isHidden ? 0 : min(0, Self.textBottomInset - leading)
-    }
-}
-
-@MainActor
-private final class TypingIndicatorCell: UICollectionViewCell {
-    private let author = UILabel()
-    private let bubble = UIView()
-    private let dots = (0..<3).map { _ in UIView() }
-    private var authorHeight: NSLayoutConstraint!
-    private var bubbleTop: NSLayoutConstraint!
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        author.translatesAutoresizingMaskIntoConstraints = false
-        author.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
-        author.adjustsFontForContentSizeCategory = true
-        author.lineBreakMode = .byTruncatingTail
-        author.isAccessibilityElement = false
-        contentView.addSubview(author)
-        bubble.translatesAutoresizingMaskIntoConstraints = false
-        bubble.backgroundColor = MessageBubbleCell.incomingBubble
-        bubble.cornerConfiguration = .corners(topLeftRadius: .fixed(20), topRightRadius: .fixed(20), bottomLeftRadius: .fixed(6), bottomRightRadius: .fixed(20))
-        bubble.isAccessibilityElement = true
-        bubble.accessibilityIdentifier = "typingIndicator"
-        contentView.addSubview(bubble)
-        let row = UIStackView(arrangedSubviews: dots)
-        row.translatesAutoresizingMaskIntoConstraints = false
-        row.spacing = 5
-        for dot in dots {
-            dot.backgroundColor = .secondaryLabel
-            dot.layer.cornerRadius = 4
-            dot.widthAnchor.constraint(equalToConstant: 8).isActive = true
-            dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
-        }
-        bubble.addSubview(row)
-        authorHeight = author.heightAnchor.constraint(equalToConstant: 0)
-        bubbleTop = bubble.topAnchor.constraint(equalTo: author.bottomAnchor)
-        NSLayoutConstraint.activate([
-            author.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
-            author.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 13),
-            author.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -16),
-            bubbleTop,
-            bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
-            bubble.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            bubble.heightAnchor.constraint(equalToConstant: 40),
-            row.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 16),
-            row.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -16),
-            row.centerYAnchor.constraint(equalTo: bubble.centerYAnchor)
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    func configure(_ typing: TimelineTyping) {
-        author.text = typing.author
-        author.textColor = AvatarPalette.color(for: typing.colorKey)
-        author.isHidden = typing.author == nil
-        authorHeight.isActive = typing.author == nil
-        bubbleTop.constant = typing.author == nil ? 0 : 3
-        bubble.accessibilityLabel = typing.accessibilityLabel
-    }
-
-    override func didMoveToWindow() {
-        super.didMoveToWindow()
-        if window != nil { startDots() }
-    }
-
-    func startDots() {
-        let now = CACurrentMediaTime()
-        for (index, dot) in dots.enumerated() {
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = [0.35, 1, 0.35, 0.35]
-            let group = CAAnimationGroup()
-            group.animations = [fade]
-            if !UIAccessibility.isReduceMotionEnabled {
-                let lift = CAKeyframeAnimation(keyPath: "transform.translation.y")
-                lift.values = [0, -3, 0, 0]
-                group.animations?.append(lift)
-            }
-            for case let animation as CAKeyframeAnimation in group.animations ?? [] {
-                animation.keyTimes = [0, 0.22, 0.44, 1]
-                animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
-            }
-            group.duration = 1.2
-            group.repeatCount = .infinity
-            group.beginTime = now + Double(index) * 0.16
-            group.fillMode = .backwards
-            // Kept across a trip to the background, which otherwise strips running animations.
-            group.isRemovedOnCompletion = false
-            dot.layer.add(group, forKey: "typing")
-        }
-    }
-
-    func animateIn() {
-        let views = [bubble, author]
-        views.forEach { $0.alpha = 0 }
-        let grows = !UIAccessibility.isReduceMotionEnabled
-        if grows { bubble.transform = CGAffineTransform(translationX: -8, y: 5).scaledBy(x: 0.7, y: 0.7) }
-        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
-            views.forEach { $0.alpha = 1 }
-            self.bubble.transform = .identity
-        }
-    }
-
-    override func prepareForReuse() {
-        super.prepareForReuse()
-        bubble.layer.removeAllAnimations()
-        bubble.transform = .identity
-        bubble.alpha = 1
-        author.alpha = 1
-    }
-}
-
-// The user's own reaction looks like anyone else's; the message's VoiceOver label says "including you".
-@MainActor
-private final class ReactionPill: UIView {
-    private let onTap: (() -> Void)?
-    let isOverflow: Bool
-
-    convenience init(_ reaction: TimelineReaction, onTap: (() -> Void)?) {
-        self.init(emoji: reaction.emoji, count: reaction.count > 1 ? "\(reaction.count)" : nil, onTap: onTap)
-    }
-
-    convenience init(overflow hidden: Int) {
-        self.init(emoji: nil, count: "+\(hidden)", onTap: nil)
-    }
-
-    private init(emoji text: String?, count number: String?, onTap: (() -> Void)?) {
-        self.onTap = onTap
-        isOverflow = text == nil
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        isAccessibilityElement = false
-        if onTap != nil { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) }
-        // White in light mode; in dark mode a raised grey, so the pill still reads where it hangs over the black canvas.
-        // The border is the canvas colour, cutting the pill out of the bubble it overlaps.
-        backgroundColor = .tertiarySystemBackground
-        layer.cornerRadius = MessageBubbleCell.pillHeight / 2
-        layer.borderWidth = 1.5
-        layer.shadowOpacity = 0.14
-        layer.shadowRadius = 1.5
-        layer.shadowOffset = CGSize(width: 0, height: 1)
-        let emoji = UILabel()
-        emoji.font = .systemFont(ofSize: 14)
-        emoji.text = text
-        emoji.isHidden = text == nil
-        let count = UILabel()
-        count.font = .systemFont(ofSize: 12, weight: .semibold)
-        count.textColor = .label
-        count.text = number
-        count.isHidden = number == nil
-        let stack = UIStackView(arrangedSubviews: [emoji, count])
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.spacing = 3
-        stack.alignment = .center
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
-        applyColors()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (pill: ReactionPill, _: UITraitCollection) in pill.applyColors() }
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    @objc private func tapped() { onTap?() }
-
-    private func applyColors() {
-        layer.borderColor = UIColor.systemBackground.cgColor
-        layer.shadowColor = UIColor.black.cgColor
-    }
-}
-
-@MainActor
-private final class MessageTextView: UITextView {
-    var rotorLink: (() -> Void)?
-
-    override func accessibilityActivate() -> Bool {
-        guard let rotorLink else { return super.accessibilityActivate() }
-        rotorLink()
-        return true
-    }
-
-    override func accessibilityElementDidLoseFocus() {
-        super.accessibilityElementDidLoseFocus()
-        rotorLink = nil
-    }
-
-    private lazy var selectionMenu: UIEditMenuInteraction = {
-        let interaction = UIEditMenuInteraction(delegate: nil)
-        addInteraction(interaction)
-        return interaction
-    }()
-
-    func presentSelectionMenu() {
-        guard let selectedTextRange else { return }
-        let rect = firstRect(for: selectedTextRange)
-        selectionMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY)))
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned {
-            selectionMenu.dismissMenu()
-            selectedRange = NSRange(location: 0, length: 0)
-            isSelectable = false
-            isUserInteractionEnabled = false
-        }
-        return resigned
-    }
-}
-
-// It never recognizes, so it blocks nothing.
-private final class TouchGate: UIGestureRecognizer {
-    private let down: (CGPoint) -> Void
-    private let up: () -> Void
-
-    init(down: @escaping (CGPoint) -> Void, up: @escaping () -> Void) {
-        self.down = down
-        self.up = up
-        super.init(target: nil, action: nil)
-        cancelsTouchesInView = false
-        delaysTouchesEnded = false
-    }
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        if let touch = touches.first, let view { down(touch.location(in: view)) }
-    }
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
-    // Also reached when another recognizer wins and UIKit fails this one: the touch is spoken for either way.
-    override func reset() { up() }
-    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
-    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
-}
-
-// A horizontal message action must not start vertical scrolling or keyboard dismissal.
-@MainActor
-private final class ConversationCollectionView: UICollectionView {
-    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        if gestureRecognizer === panGestureRecognizer {
-            let velocity = panGestureRecognizer.velocity(in: self)
-            if abs(velocity.x) > abs(velocity.y) * 1.5 { return false }
-        }
-        return super.gestureRecognizerShouldBegin(gestureRecognizer)
     }
 }

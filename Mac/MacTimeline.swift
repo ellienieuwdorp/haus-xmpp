@@ -87,7 +87,7 @@ private struct MacJumpToNewest: View {
                 .buttonStyle(CircularGlassButtonStyle(diameter: 36, tinted: false))
                 .accessibilityLabel("Scroll to Newest Message")
                 .help("Scroll to the newest message")
-                .padding(.trailing, 12).padding(.bottom, 8)
+                .padding(.trailing, MacTimelineController.jumpTrailing).padding(.bottom, MacTimelineController.jumpBottom)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
             }
         }
@@ -447,9 +447,9 @@ final class MacTimelineGeneration: @unchecked Sendable {
         scrollView.contentView.backgroundColor = .textBackgroundColor
         scrollView.automaticallyAdjustsContentInsets = false
         // The scroller is inset by the content insets and then by these: it runs from the toolbar and the bars under
-        // it down to the composer, the frame's whole height, without the margins kept inside the frame.
+        // it, without the margins kept inside the frame, down to just above the jump-to-newest button.
         let margin = MacTimelineController.topMargin
-        scrollView.scrollerInsets = NSEdgeInsets(top: -margin, left: 0, bottom: -(margin - 1), right: 0)
+        scrollView.scrollerInsets = NSEdgeInsets(top: -margin, left: 0, bottom: MacTimelineController.jumpClearance - (margin - 1), right: 0)
         scrollView.verticalScrollElasticity = .allowed
 
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("message"))
@@ -1645,18 +1645,11 @@ final class MacTimelineGeneration: @unchecked Sendable {
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         guard row < entries.count else { return 1 }
         switch entries[row] {
-        case .message(let message): return layouts[message.message.id]?.height ?? estimate(message)
+        case .message(let message): return layouts[message.message.id]?.height ?? MacBubbleTextBuilder.estimatedHeight(message, tableWidth: width)
         case .typing(let typing): return hostedHeight(typing.accessibilityLabel + (typing.author ?? ""), MacTypingRow(typing: typing))
         case .loading: return hostedHeight("loading", MacLoadingEarlierRow())
         case .filler: return fillerHeight
         }
-    }
-
-    private func estimate(_ row: TimelineRow) -> CGFloat {
-        let textWidth = max(96, MacTimelineMetrics.cap(contentWidth: max(1, width - 32)) - 24)
-        let lines = max(1, ceil(CGFloat(row.message.body.count) * 7 / textWidth)) + CGFloat(row.message.body.filter(\.isNewline).count)
-        let extras: CGFloat = MacBubbleTextBuilder.extras(row.message)?.estimate ?? 0
-        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 6 : 0) + 8 + extras + lines * 16 + 4 + 13 + 6 + (row.message.reactions.isEmpty ? 0 : 19)
     }
 
     private func hostedHeight(_ key: String, _ view: some View) -> CGFloat {
@@ -1839,7 +1832,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
             if cell.debugExtras != nil, let message = cell.message, let frame = record.extrasFrame, !record.provisional, !record.isStandIn {
                 // What SwiftUI fits them in now, sized afresh, past every cache.
                 let width = record.key.contentWidth
-                sizer.rootView = AnyView(MacBubbleExtrasContent.sizing(message).frame(width: width))
+                sizer.rootView = AnyView(MacBubbleExtrasContent.sizing(message, contentWidth: width).frame(width: width))
                 let fits = MacTimelineMetrics.bubbleTop + ceil(sizer.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height)
                 if abs(fits - frame.height) > 0.5 { extrasOff.append("\(id) \(frame.height)/\(fits)") }
             }

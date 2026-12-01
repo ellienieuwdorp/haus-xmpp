@@ -222,6 +222,16 @@ final class AttachmentPanelUITests: XCTestCase {
         openPanel(in: app)
         settle()
         XCTAssertEqual(attach.frame.minY, keyboardTop, accuracy: 1)
+
+        // The app switcher's snapshots render the chat in both appearances, so leaving the app rebuilds the composer
+        // twice; "+" still finds the field afterwards.
+        attach.tap()
+        waitForLetters(in: app)
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        settle()
+        openPanel(in: app)
     }
 
     // Sending the tray is covered by AttachmentDispatchTests.

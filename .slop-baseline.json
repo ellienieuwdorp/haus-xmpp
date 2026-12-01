@@ -298,7 +298,6 @@
   "Mac/MacTimelineController.swift" : {
     "unsafe.discarded-try" : [
       "try? await Task.sleep(for: .milliseconds(10))",
-      "try? await Task.sleep(for: .milliseconds(100))",
       "try? await Task.sleep(for: .milliseconds(100))"
     ]
   },

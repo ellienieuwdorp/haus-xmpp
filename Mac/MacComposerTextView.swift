@@ -47,9 +47,10 @@ struct MacComposerTextField: NSViewRepresentable {
 
     static let font = NSFont.preferredFont(forTextStyle: .body)
     static let maxLines = 8
-    // Centres one line in the field's 44 pt minimum.
-    static let verticalInset: CGFloat = 13
+    static let oneLineHeight: CGFloat = 44
     static let lineHeight: CGFloat = NSLayoutManager().defaultLineHeight(for: font)
+    // Makes one line exactly `oneLineHeight` tall, so the field fills the composer row it sits bottom-aligned in.
+    static let verticalInset: CGFloat = ((oneLineHeight - lineHeight) / 2).rounded(.down)
 
     func makeCoordinator() -> Coordinator { Coordinator(state: state) }
 

@@ -1,8 +1,27 @@
+import CoreGraphics
 import Foundation
 import MessageStore
 import XMPPProtocol
 
 typealias ChatMessage = StoredMessage
+
+// Corners of what sits inset in a bubble or card, on the iPhone and the Mac. One in the outer shape's curve shares its
+// centre, so the gap stays even round it; one beside a straight side, the footer, a caption or a quote has no curve
+// to follow and keeps a slight rounding.
+enum BubbleInsetCorners {
+    // The bubble-coloured frame around a photo or video.
+    static let mediaFrame: CGFloat = 3
+    static let besideStraightEdge: CGFloat = 4
+
+    static func concentric(outerRadius: CGFloat, inset: CGFloat) -> CGFloat {
+        max(besideStraightEdge, outerRadius - inset)
+    }
+
+    // The footer or a caption always follows a photo or video; a quote above it takes the bubble's top curves.
+    static func media(bubbleRadius: CGFloat, belowQuote: Bool) -> (top: CGFloat, bottom: CGFloat) {
+        (belowQuote ? besideStraightEdge : concentric(outerRadius: bubbleRadius, inset: mediaFrame), besideStraightEdge)
+    }
+}
 
 struct TimelineReply: Sendable, Equatable {
     let author: String
@@ -125,7 +144,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
         if isEdited { descriptions.append("edited") }
         if !showsPlaceholder, let attachment { descriptions.append("\(attachment.kindLabel) \(attachment.name)" + (attachment.localURL == nil ? ", " + attachment.downloadAccessibility : "")) }
         if !showsPlaceholder, let linkPreview { descriptions.append(linkPreview.accessibilityDescription) }
-        if let quote = reply { descriptions.append("Replying to \(quote.author): \(quote.body)") }
+        if let quote = reply { descriptions.append(quote.author.isEmpty ? "Quoting: \(quote.body)" : "Replying to \(quote.author): \(quote.body)") }
         if isStarred { descriptions.append("starred") }
         if let date = sentAt { descriptions.append(date.formatted(date: .abbreviated, time: .shortened)) }
         if isOutgoing, let state = status {
@@ -176,6 +195,17 @@ struct TimelineTyping: Sendable, Equatable {
     let author: String?
     let colorKey: String
     let accessibilityLabel: String
+}
+
+// The band a quote's jump lights behind the message it lands on: the row's full width, and the message (author line,
+// bubble and reaction pills) with `padding` above and below. The padding is the 2 pt gap between two messages of a
+// run, so the band meets a neighbour's bubble without covering it, and a day header stays outside.
+enum TimelineHighlight {
+    static let padding: CGFloat = 2
+
+    static func band(around message: CGRect, rowWidth: CGFloat) -> CGRect {
+        CGRect(x: 0, y: message.minY - padding, width: max(0, rowWidth), height: message.height + 2 * padding)
+    }
 }
 
 // Neighbours decide the day header, run start (spacing, sender name) and run end (tail corner).

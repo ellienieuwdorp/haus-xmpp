@@ -6,6 +6,8 @@ import SwiftUI
     var selection: String?
     var showingNewChat = false
     var showingAccount = false
+    // A refused password opens the account sheet on its sign-in form rather than the account page.
+    var accountStartsWithSignIn = false
     var inspectorShown = false
     var inspectorPath: [ChatRoute] = []
     var reviewingOwnDevices = false

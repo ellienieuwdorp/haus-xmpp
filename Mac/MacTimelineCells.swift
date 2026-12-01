@@ -199,14 +199,14 @@ final class MacReactionsView: MacTimelineDrawnView {
             NSColor.secondaryLabelColor.withAlphaComponent(0.3).setStroke()
             path.lineWidth = 0.5
             path.stroke()
-            var x = rect.minX + 6
+            var x = rect.minX + MacTimelineMetrics.pillPaddingH
             if let emoji = pill.emoji {
-                (emoji as NSString).draw(at: NSPoint(x: x, y: 2), withAttributes: [.font: metrics.caption])
-                x += ceil((emoji as NSString).size(withAttributes: [.font: metrics.caption]).width) + 2
+                (emoji as NSString).draw(at: NSPoint(x: x, y: ((height - metrics.pillEmojiLine) / 2).rounded()), withAttributes: [.font: metrics.pillEmoji])
+                x += MacTimelineMetrics.lineWidth(emoji, metrics.pillEmoji) + 2
             }
             if let count = pill.count {
                 let attributes: [NSAttributedString.Key: Any] = [.font: metrics.caption2Semibold, .foregroundColor: NSColor.secondaryLabelColor]
-                (count as NSString).draw(at: NSPoint(x: x, y: 2 + (metrics.captionLine - metrics.caption2Line) / 2), withAttributes: attributes)
+                (count as NSString).draw(at: NSPoint(x: x, y: ((height - metrics.caption2Line) / 2).rounded()), withAttributes: attributes)
             }
         }
     }
@@ -245,8 +245,6 @@ final class MacRowTintView: NSView {
 
     override func updateLayer() {
         guard let layer else { return }
-        layer.cornerRadius = 10
-        layer.cornerCurve = .continuous
         effectiveAppearance.performAsCurrentDrawingAppearance {
             switch tint {
             case .hover: layer.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.6 * NSColor.quaternaryLabelColor.alphaComponent).cgColor
@@ -380,7 +378,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     private func configureExtras(_ layout: MacRowLayout, message: TimelineMessage) {
         guard let frame = layout.extrasFrame else { extras?.isHidden = true; return }
         let root = MacBubbleExtras(content: MacBubbleExtrasContent(
-            message: message, accent: context.accent,
+            message: message, accent: context.accent, contentWidth: layout.key.contentWidth,
             openAttachment: { [context] in context.openAttachment(message) },
             openQuote: { [context] reference in context.openQuote(reference) },
             menu: { [weak self] link in self?.menuContent(link) ?? MacMessageMenuContent(menu: MacMessageMenu(message: message, link: link), perform: { _, _ in }, react: { _ in }, moreReactions: {}) }),
@@ -426,7 +424,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         if let frame = layout.reactionsFrame { reactions.frame = travelled(place(frame)) }
         if let frame = layout.extrasFrame, let extras { extras.frame = travelled(place(frame)) }
         placeReplyIndicator(bubble: bubbleFrame)
-        tint.frame = CGRect(x: MacTimelineMetrics.sidePadding - 8, y: 0, width: bounds.width - 2 * (MacTimelineMetrics.sidePadding - 8), height: bounds.height)
+        tint.frame = TimelineHighlight.band(around: messageFrame, rowWidth: bounds.width)
         placeToolbar()
     }
 

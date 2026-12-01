@@ -14,7 +14,6 @@ import SwiftUI
     private let state: MacWindowState
     private var sidebarItem: NSSplitViewItem!
     private var inspectorItem: NSSplitViewItem!
-    private var content: MacContentController!
     private var collapseObservation: NSKeyValueObservation?
     // AppKit's collapse animations do not take over from each other: an open interrupting a close leaves the
     // conversation's width pinned and the window unresizable, so state changes wait until the animation has finished.
@@ -35,7 +34,7 @@ import SwiftUI
         let model = model, state = state
         let sidebar = Self.host(MacPane { MacChatList(model: model, window: state).id(model.accountID) })
         sidebar.view.frame.size.width = Self.sidebarWidth.ideal
-        content = MacContentController(host: Self.host(MacPane { MacDetailPane(model: model, window: state) }, bridging: [.title]))
+        let content = Self.host(MacPane { MacDetailPane(model: model, window: state) }, bridging: [.title])
         let inspector = MacInspectorController(model: model, state: state)
 
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
@@ -115,9 +114,6 @@ import SwiftUI
             inspectorSettled()
             return
         }
-        // Opening, the conversation keeps its width while the column slides over it, laid out once at the end.
-        // Closing, it follows the column: held wider than its pane, it would keep AppKit from animating the next open.
-        content.heldWidth = shows ? content.view.bounds.width : nil
         animatingInspector = true
         NSAnimationContext.runAnimationGroup { _ in
             inspectorItem.animator().isCollapsed = !shows
@@ -125,14 +121,13 @@ import SwiftUI
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.animatingInspector = false
-                self.content.heldWidth = nil
                 self.inspectorSettled()
                 self.applyInspector()
             }
         }
     }
 
-    // Through the window's state, as Chat Details goes, so it gets the same hold and no empty column shows.
+    // Through the window's state, as Chat Details goes: it waits out a running animation, and no empty column shows.
     override func toggleInspector(_ sender: Any?) {
         if inspectorItem.isCollapsed { state.inspectorShown = state.selection != nil } else { state.inspectorShown = false }
     }
@@ -140,53 +135,6 @@ import SwiftUI
     private func inspectorSettled() {
         guard inspectorItem.isCollapsed, !showsInspector, !state.inspectorPath.isEmpty else { return }
         state.inspectorPath.removeAll()
-    }
-}
-
-// While the inspector opens, the hosting view keeps its width (`heldWidth`) and the pane clips it: laying it out at
-// each width of the animation would run the conversation's layout every frame.
-@MainActor final class MacContentController: NSViewController {
-    private let host: NSViewController
-    var heldWidth: CGFloat? {
-        didSet { if heldWidth != oldValue { view.needsLayout = true } }
-    }
-
-    init(host: NSViewController) {
-        self.host = host
-        super.init(nibName: nil, bundle: nil)
-    }
-
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    override func loadView() {
-        let view = PaneView()
-        view.clipsToBounds = true
-        view.controller = self
-        addChild(host)
-        view.addSubview(host.view)
-        self.view = view
-    }
-
-    fileprivate func layoutHost() {
-        let bounds = view.bounds
-        let width = max(bounds.width, heldWidth ?? 0)
-        // Pinned away from the inspector, whose side follows the layout direction.
-        let x = view.userInterfaceLayoutDirection == .rightToLeft ? bounds.maxX - width : bounds.minX
-        let frame = NSRect(x: x, y: bounds.minY, width: width, height: bounds.height)
-        guard host.view.frame != frame else { return }
-        #if DEBUG
-        if frame.width != host.view.frame.width { MacPerfProbe.count("content.width") }
-        #endif
-        host.view.frame = frame
-    }
-
-    private final class PaneView: NSView {
-        weak var controller: MacContentController?
-
-        override func layout() {
-            controller?.layoutHost()
-            super.layout()
-        }
     }
 }
 

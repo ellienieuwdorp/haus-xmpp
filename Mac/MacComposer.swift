@@ -172,7 +172,7 @@ struct MacComposer: View {
                             field
                             sendButton
                         }
-                        .frame(minHeight: 44)
+                        .frame(minHeight: MacComposerTextField.oneLineHeight)
                     }
                     // A capsule at one line; the same radius keeps eight lines, the tray and the card readable.
                     .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -219,7 +219,8 @@ struct MacComposer: View {
                 if state.draft.isEmpty {
                     Text(placeholder)
                         .font(Font(MacComposerTextField.font))
-                        .foregroundStyle(Color(nsColor: .placeholderTextColor))
+                        // The placeholder colour is too faint to read on glass.
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .padding(.top, MacComposerTextField.verticalInset)
                         .allowsHitTesting(false)

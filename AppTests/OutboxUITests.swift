@@ -6,7 +6,7 @@ final class OutboxUITests: XCTestCase {
         let lab = try LabFixture(orSkip: "Requires disposable local OMEMO peer")
         let peer = lab.peer
         let app = lab.launch()
-        app.connectToLab(); app.buttons["Disconnect"].tap()
+        app.connectToLab(); app.disconnectFromLab()
         let input = app.startChat(with: peer)
         input.tap()
         let marker = "Queued encrypted \(UUID().uuidString.prefix(6))"
@@ -36,6 +36,6 @@ final class OutboxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Copy"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["Retry message"].exists)
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.25)).tap()
-        app.navigationBars.buttons["BackButton"].tap(); app.buttons["Settings"].tap(); app.buttons["Disconnect"].tap()
+        app.navigationBars.buttons["BackButton"].tap(); app.disconnectFromLab()
     }
 }

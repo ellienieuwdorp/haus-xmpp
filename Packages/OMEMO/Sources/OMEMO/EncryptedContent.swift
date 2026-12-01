@@ -52,7 +52,7 @@ struct EncryptedContent: Equatable {
                                          correction: correction, originID: originID, fileSharing: fileSharing)
             return try wrap(content, sender: sender, recipient: recipient)
         }
-        let quote = reply.map { "> \($0.senderID)\n" + $0.body.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map { "> \($0)\n" }.joined() + "\n" } ?? ""
+        let quote = reply.map { ReplyQuotation.text(author: $0.senderID, quoting: $0.body) } ?? ""
         if !modern {
             // Legacy OMEMO has no envelope: the file rides as an `aesgcm://` body (XEP-0454), so it
             // must be encrypted, and a caption becomes the lines above the link.
@@ -144,11 +144,8 @@ struct EncryptedContent: Equatable {
 
     // Strips only the exact quotation this adapter emits; a heuristic must never discard source text.
     private static func unquote(_ quote: String, author: String) -> String {
-        let prefix = "> \(author)\n"
-        guard quote.hasPrefix(prefix), quote.hasSuffix("\n\n") else { return quote }
-        let lines = quote.dropFirst(prefix.count).dropLast(2).split(separator: "\n", omittingEmptySubsequences: false)
-        guard lines.allSatisfy({ $0.hasPrefix("> ") }) else { return quote }
-        return lines.map { String($0.dropFirst(2)) }.joined(separator: "\n")
+        guard let parts = ReplyQuotation.split(quote), parts.author == author, parts.rest.isEmpty else { return quote }
+        return parts.quote
     }
     private static func parseTimestamp(_ value: String) -> Date? {
         let formatter = ISO8601DateFormatter()

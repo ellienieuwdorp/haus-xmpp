@@ -237,7 +237,7 @@ final class ShareExtensionLabUITests: XCTestCase {
     @MainActor func test8SuggestionsSwitch() throws {
         let (app, _) = try lab()
         app.launch()
-        app.buttons["Settings"].tap()
+        app.openSettingsPage("privacyRow")
         let toggle = app.switches["shareSuggestions"]
         for _ in 0..<6 where !toggle.isHittable { app.swipeUp() }
         XCTAssertTrue(toggle.waitForExistence(timeout: 5))
