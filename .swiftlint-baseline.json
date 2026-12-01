@@ -3375,7 +3375,7 @@
   "file_length": [
    [
     "",
-    2442
+    2441
    ]
   ],
   "force_unwrapping": [
@@ -3622,10 +3622,6 @@
     0
    ],
    [
-    "private static let archiveRejectionReasons: Set<String> = [\"unverifiableEncryptedGroup\", \"foreignSender\", \"unsupportedDirectContent\", \"malformedEncryptedContent\"]",
-    0
-   ],
-   [
     "public func enqueueReceipt(accountID: String, chatID: String, targetMessageID: String, kind: StoredUpdate.Kind, createdAt: Date = Date()) throws -> String? {",
     0
    ],
@@ -3833,7 +3829,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2165
+    2164
    ]
   ]
  },
@@ -4544,12 +4540,6 @@
   ]
  },
  "Packages/MessagingCore/Sources/MessagingCore/NotificationPlanner.swift": {
-  "function_body_length": [
-   [
-    "public static func plan(_ batch: MessageNotification, accountID: String? = nil, badge: Int? = nil, playsSound: Bool = true) -> NotificationPlan {",
-    62
-   ]
-  ],
   "function_parameter_count": [
    [
     "private static func communication(accountID: String, thread: String, chatName: String, chatAvatarHash: String?, isGroup: Bool,",
@@ -5189,7 +5179,7 @@
   "cyclomatic_complexity": [
    [
     "private func receiveLocked(account: String, message: XMPPEncryptedMessage, sentAt: Date?, transport: any OMEMOTransport) async throws -> Bool {",
-    37
+    36
    ],
    [
     "public func retryPendingIncoming(account: String, transport: any OMEMOTransport,",
@@ -5253,10 +5243,6 @@
    ],
    [
     "guard selected.profiles[update.chatID] == profile else { throw update.kind == .retraction || update.kind == .correction ? OMEMOError.unsupportedMessageUpdate : .unsupportedEncryptedReactions }",
-    0
-   ],
-   [
-    "guard try await recordDecryptFailure(account: account, message: message, sender: sender, digest: digest, sentAt: retained.sentAt) else { return false }",
     0
    ],
    [
@@ -5689,7 +5675,7 @@
   "file_length": [
    [
     "",
-    1495
+    1454
    ]
   ],
   "force_unwrapping": [
@@ -5741,10 +5727,6 @@
    ],
    [
     "do { _ = try await f.b.receive(account: f.bob, message: f.message(unknown, id: \"second\"), transport: OfflineTransport()); XCTFail(\"Device unknown\") } catch {}",
-    0
-   ],
-   [
-    "do { _ = try await f.b.receive(account: f.bob, message: message, transport: CountingTransport(base: f.bTransport, log: log)); XCTFail(\"A new identity decrypted under the old approval\") }",
     0
    ],
    [
@@ -5820,10 +5802,6 @@
     0
    ],
    [
-    "let xml = \"<envelope xmlns='urn:xmpp:sce:1'><content><body xmlns='jabber:client'>Not really Alice</body></content><rpad>padding</rpad><from jid='alice@localhost'/><to jid='bob@localhost'/></envelope>\"",
-    0
-   ],
-   [
     "private func expectNotEqual<T: Equatable>(_ a: T, _ b: T, file: StaticString = #filePath, line: UInt = #line) { XCTAssertNotEqual(a, b, file: file, line: line) }",
     0
    ]
@@ -5881,7 +5859,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1267
+    1226
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -6159,26 +6137,12 @@
   "cyclomatic_complexity": [
    [
     "mutating func receive(_ node: XMLNode) throws {",
-    17
-   ]
-  ],
-  "function_body_length": [
-   [
-    "mutating func receive(_ node: XMLNode) throws {",
-    64
+    13
    ]
   ],
   "line_length": [
    [
-    "guard !Self.containsWrapper(inner), !Carbons.containsWrapper(inner), inner.child(\"forwarded\", namespace: Carbons.forwarding) == nil else { throw XMPPGroupError.invalidMessage }",
-    0
-   ],
-   [
     "inner = XMLNode(name: inner.name, namespace: inner.namespace, attributes: attributes, text: inner.text, children: inner.children, attributePrefixes: inner.attributePrefixes)",
-    0
-   ],
-   [
-    "messages.append(.init(archiveID: id, timestamp: timestamp, message: nil, encryptedMessage: nil, rejectedContent: .unverifiableEncryptedGroup, rejectionArchive: archiveOwner))",
     0
    ],
    [
@@ -6445,27 +6409,13 @@
   "cyclomatic_complexity": [
    [
     "mutating func feed(_ data: Data) throws -> [XMLStreamFrame] {",
-    27
+    22
    ]
   ],
   "force_unwrapping": [
    [
     "guard token == \"</\\(streamQName!)>\" else { throw XMLStreamError.unexpectedStream }",
     0
-   ],
-   [
-    "let root = try NodeParser.parse(streamOpening! + xml + \"</\\(streamQName!)>\")",
-    0
-   ],
-   [
-    "let root = try NodeParser.parse(streamOpening! + xml + \"</\\(streamQName!)>\")",
-    0
-   ]
-  ],
-  "function_body_length": [
-   [
-    "mutating func feed(_ data: Data) throws -> [XMLStreamFrame] {",
-    63
    ]
   ]
  },
@@ -6487,7 +6437,7 @@
   "file_length": [
    [
     "",
-    1195
+    1192
    ]
   ],
   "force_unwrapping": [
@@ -6559,7 +6509,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1082
+    1079
    ]
   ]
  },
