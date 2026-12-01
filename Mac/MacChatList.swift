@@ -92,7 +92,7 @@ struct MacNewChatSheet: View {
     }
 
     private var suggestsNoteToSelf: Bool {
-        !model.isDemo && !model.accountID.isEmpty && NoteToSelf.matches(recipientTerm, accountID: model.accountID)
+        model.offersNoteToSelf && NoteToSelf.matches(recipientTerm, accountID: model.accountID)
     }
 
     private var offersNewAddress: Bool {

@@ -9,7 +9,13 @@ extension AppModel {
 
     func isNoteToSelf(_ chatID: String) -> Bool { NoteToSelf.isSelfChat(chatID, accountID: accountID) }
 
-    func openNoteToSelf() async -> String? { await createChat(accountID) }
+    // The sample account's address has no local part, so its Note to Self is offered only once a demo flag wrote it.
+    var offersNoteToSelf: Bool { !accountID.isEmpty && (!isDemo || chats.contains { $0.isNoteToSelf }) }
+
+    func openNoteToSelf() async -> String? {
+        if chats.contains(where: \.isNoteToSelf) { return accountID }
+        return await createChat(accountID)
+    }
 
     // Stored device trust decides, not the socket: queued messages are sealed for trusted devices while offline too. A
     // failed refresh never changes it.

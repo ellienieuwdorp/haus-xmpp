@@ -112,7 +112,8 @@ enum DemoSamples {
 }
 
 extension DemoSamples {
-    // The samples, then in Debug builds the pins `-demo-pins` and `-demo-many-pins` ask for.
+    // The samples, then in Debug builds Note to Self and the pins that `-demo-note-to-self`, `-demo-pins` and
+    // `-demo-many-pins` ask for.
     static func writeWithPins(to store: MessageStore, files: AttachmentFiles?, avatarRoot: URL?, morning: Date) async throws -> String? {
         let ownAvatar = try await write(to: store, files: files, avatarRoot: avatarRoot, morning: morning)
         #if DEBUG
@@ -122,15 +123,19 @@ extension DemoSamples {
     }
 
     #if DEBUG
-    // `-demo-pins` pins the samples (and the sample group with `-demo-group`); `-demo-many-pins` adds chats up to the
-    // pin limit, so the dock scrolls.
+    // `-demo-note-to-self` adds the account's own chat with a saved note and one kept on this device. `-demo-pins` adds
+    // it too and pins Maya, the sample group (with `-demo-group`) and Note to Self; `-demo-many-pins` adds chats up to
+    // the pin limit, so the dock scrolls.
     private static func pin(in store: MessageStore, morning: Date, arguments: [String]) async throws {
-        guard arguments.contains("-demo-pins") || arguments.contains("-demo-many-pins") else { return }
-        var pins = [maya, OwnDeviceReview.sampleRoom, notes, alex, DemoLinkSamples.chatID]
+        let pinsSamples = arguments.contains("-demo-pins") || arguments.contains("-demo-many-pins")
+        if pinsSamples || arguments.contains("-demo-note-to-self") { try await writeNoteToSelf(to: store, morning: morning) }
+        guard pinsSamples else { return }
+        var pins = [maya, OwnDeviceReview.sampleRoom, account]
         if arguments.contains("-demo-group") {
             try await store.createChatIfMissing(accountID: account, chatID: OwnDeviceReview.sampleRoom, title: "Trail crew")
         }
         if arguments.contains("-demo-many-pins") {
+            pins += [alex, DemoLinkSamples.chatID, notes]
             let extra = [("jonas", "Jonas", "Can you send the photos from Saturday?"), ("mum", "Mum", "Call me when you land"),
                          ("priya", "Priya", "Ha, that’s perfect"), ("lena", "Lena", "Lovely, thank you!")]
             for (index, (local, name, body)) in extra.enumerated() {
@@ -144,6 +149,17 @@ extension DemoSamples {
         let stored = try await store.chats(accountID: account)
         let chats = Set(stored.map(\.id))
         for chat in pins where chats.contains(chat) { _ = try await store.pin(accountID: account, chatID: chat) }
+    }
+
+    // The sample account's address is a bare domain, so Note to Self is the chat with that address.
+    private static func writeNoteToSelf(to store: MessageStore, morning: Date) async throws {
+        try await store.upsertChat(accountID: account, chatID: account, title: account)
+        let samples = [("sample-self-0", "Bike shed code is 4417", day(-1, 20, 4, from: morning), nil as String?),
+                     ("sample-self-1", "Passport renewal: book before March", day(0, 8, 15, from: morning), StoredMessage.keptOnThisDevice)]
+        for (id, body, sentAt, profile) in samples {
+            try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: account, senderID: account, body: body, sentAt: sentAt,
+                                                        isOutgoing: true, encryptionProfile: profile, wireID: profile == nil ? id : nil))
+        }
     }
     #endif
 }

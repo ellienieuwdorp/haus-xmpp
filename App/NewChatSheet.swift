@@ -21,7 +21,7 @@ struct NewChatSheet: View {
             && !NoteToSelf.isOwnAddress(recipientTerm, accountID: model.accountID)
     }
 
-    private var offersNoteToSelf: Bool { !model.isDemo && NoteToSelf.matches(recipientTerm, accountID: model.accountID) }
+    private var offersNoteToSelf: Bool { model.offersNoteToSelf && NoteToSelf.matches(recipientTerm, accountID: model.accountID) }
 
     var body: some View {
         NavigationStack {
