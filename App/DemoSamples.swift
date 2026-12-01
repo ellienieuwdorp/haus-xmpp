@@ -112,12 +112,15 @@ enum DemoSamples {
 }
 
 extension DemoSamples {
-    // The samples, then in Debug builds the chats and pins that `-demo-many-chats`, `-demo-note-to-self`, `-demo-pins`
-    // and `-demo-many-pins` ask for.
-    static func writeWithPins(to store: MessageStore, files: AttachmentFiles?, avatarRoot: URL?, morning: Date) async throws -> String? {
+    // The samples, then in Debug builds the chats, pins and tips that `-demo-many-chats`, `-demo-note-to-self`,
+    // `-demo-pins`, `-demo-many-pins` and `-demo-pin-suggestion` ask for.
+    @MainActor static func writeWithPins(to store: MessageStore, files: AttachmentFiles?, avatarRoot: URL?, morning: Date,
+                              tips: UserDefaults) async throws -> String? {
         let ownAvatar = try await write(to: store, files: files, avatarRoot: avatarRoot, morning: morning)
         #if DEBUG
-        try await pin(in: store, morning: morning, arguments: ProcessInfo.processInfo.arguments)
+        let arguments = ProcessInfo.processInfo.arguments
+        try await pin(in: store, morning: morning, arguments: arguments)
+        if arguments.contains("-demo-pin-suggestion") { suggestPin(alex, tips: tips, morning: morning) }
         #endif
         return ownAvatar
     }
@@ -152,6 +155,16 @@ extension DemoSamples {
         let stored = try await store.chats(accountID: account)
         let chats = Set(stored.map(\.id))
         for chat in pins where chats.contains(chat) { _ = try await store.pin(accountID: account, chatID: chat) }
+    }
+
+    // `-demo-pin-suggestion`: a fresh tip record with the chat opened on the last three days, so the card shows at zero pins.
+    @MainActor private static func suggestPin(_ chat: String, tips defaults: UserDefaults, morning: Date) {
+        defaults.removeObject(forKey: PinTipsStore.key(account))
+        var tips = PinTipsStore(account: account, defaults: defaults)
+        for days in -2...0 {
+            tips.now = { day(days, 9, 0, from: morning) }
+            tips.recordOpen(chat)
+        }
     }
 
     // `-demo-many-chats`: enough older chats that the list scrolls under the dock.
