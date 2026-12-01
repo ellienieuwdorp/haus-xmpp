@@ -3098,10 +3098,6 @@
   ],
   "implicitly_unwrapped_optional": [
    [
-    "private var content: MacContentController!",
-    0
-   ],
-   [
     "private var inspectorItem: NSSplitViewItem!",
     0
    ],
