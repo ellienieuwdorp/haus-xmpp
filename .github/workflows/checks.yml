@@ -57,14 +57,15 @@ jobs:
         id: base
         if: github.event_name == 'pull_request'
         run: echo "sha=$(git rev-parse HEAD^1)" >> "$GITHUB_OUTPUT"
+      # Release downloads from GitHub fail now and then, so curl retries them.
       - name: Install SwiftLint and gitleaks
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
-          curl -fsSL -o "$RUNNER_TEMP/swiftlint.zip" \
+          curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/swiftlint.zip" \
             "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/portable_swiftlint.zip"
           echo "$SWIFTLINT_SHA256  $RUNNER_TEMP/swiftlint.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/swiftlint.zip" swiftlint -d "$RUNNER_TEMP/bin"
-          curl -fsSL -o "$RUNNER_TEMP/gitleaks.tar.gz" \
+          curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/gitleaks.tar.gz" \
             "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz"
           echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | shasum -a 256 -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks
