@@ -981,17 +981,7 @@
   "file_length": [
    [
     "",
-    438
-   ]
-  ],
-  "line_length": [
-   [
-    "let groupHeight = Self.pillHeight + reasonHeight + recentsHeight + Self.gap + block.height * fitScale + Self.gap + (motion.choosingEmoji ? 0 : menuHeight)",
-    0
-   ],
-   [
-    "let screen = (note.object as? UIScreen) ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }",
-    0
+    424
    ]
   ]
  },
