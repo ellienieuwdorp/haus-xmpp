@@ -146,9 +146,16 @@ struct PinnedSectionHeader: View {
 @available(iOS 27.1, *)
 struct VerticalBarReader: View {
     @Binding var isVertical: Bool
+
+    // `toolbarVerticalEdge` is missing from SDKs before 27.1; the gate is the SwiftUICore of the 27.2 SDK, which carries
+    // it. Built with an older SDK the reader never reports a side bar.
+    #if canImport(SwiftUICore, _version: 8.1.13)
     @Environment(\.toolbarVerticalEdge) private var edge
 
     var body: some View {
         Color.clear.onChange(of: edge, initial: true) { isVertical = edge != nil }
     }
+    #else
+    var body: some View { Color.clear }
+    #endif
 }
