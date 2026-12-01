@@ -324,4 +324,44 @@ final class MacTimelineCellTests: XCTestCase {
         XCTAssertEqual(measurer.layout(bare, tableWidth: 1_000, previous: measurer.layout(bare, tableWidth: width)).key,
                        measurer.layout(bare, tableWidth: width).key)
     }
+
+    // A jump's highlight pads the message (author line, bubble and pills) by the same amount above and below, leaves the
+    // day header out and meets the neighbouring bubbles without covering them, wherever the message sits in its run.
+    func testTheJumpHighlightPadsTheMessageEquallyAndLeavesTheDayHeaderOut() throws {
+        func received(_ id: String, reactions: [TimelineReaction] = []) -> TimelineMessage {
+            var message = message(id, outgoing: false, reactions: reactions)
+            message.author = "alex@example.org"
+            return message
+        }
+        let rows = [
+            TimelineRow(message: received("first"), dateHeader: "Today", startsRun: true, endsRun: false),
+            TimelineRow(message: received("middle"), dateHeader: nil, startsRun: false, endsRun: false),
+            TimelineRow(message: received("reacted", reactions: [TimelineReaction(emoji: "👍", count: 2, isSelected: false)]),
+                        dateHeader: nil, startsRun: false, endsRun: true),
+            TimelineRow(message: message("own", outgoing: true), dateHeader: nil, startsRun: true, endsRun: false),
+            TimelineRow(message: message("own-last", outgoing: true), dateHeader: nil, startsRun: false, endsRun: true),
+        ]
+        var rowTop: CGFloat = 0
+        var placed: [(id: String, band: CGRect, bubble: CGRect)] = []
+        for row in rows {
+            let input = MacBubbleTextBuilder.input(row, revision: 0, isGroup: true, accent: context.accent, body: MacTimelineMetrics.shared.body)
+            let layout = measurer().layout(input, tableWidth: width)
+            let cell = MacTimelineMessageCell(drawsWhole: layout.drawsWhole, context: context)
+            cell.frame = CGRect(x: 0, y: 0, width: width, height: layout.height)
+            cell.configure(layout, message: row.message)
+            cell.layoutSubtreeIfNeeded()
+            let id = row.message.id
+            let band = try part(MacRowTintView.self, of: cell).frame
+            let content = cell.messageFrame
+            XCTAssertGreaterThan(content.minY - band.minY, 0, id)
+            XCTAssertEqual(content.minY - band.minY, band.maxY - content.maxY, accuracy: 0.01, "equal padding: \(id)")
+            if row.dateHeader != nil { XCTAssertGreaterThanOrEqual(band.minY, cell.headerFrame.maxY, "below the day header: \(id)") }
+            placed.append((id, band.offsetBy(dx: 0, dy: rowTop), cell.bubbleFrame.offsetBy(dx: 0, dy: rowTop)))
+            rowTop += layout.height
+        }
+        for (above, below) in zip(placed, placed.dropFirst()) {
+            XCTAssertLessThanOrEqual(above.band.maxY, below.bubble.minY + 0.01, "\(above.id) leaves \(below.id) uncovered")
+            XCTAssertGreaterThanOrEqual(below.band.minY, above.bubble.maxY - 0.01, "\(below.id) leaves \(above.id) uncovered")
+        }
+    }
 }

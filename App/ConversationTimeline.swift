@@ -1786,22 +1786,22 @@ extension MessageBubbleCell {
 
     @objc private func handleQuoteTap() { showQuote?() }
 
-    // The highlight sits behind the bubble and its pills, from the author line down; the bubble's swipe leaves it in
-    // place.
+    // Behind the author line, the bubble and any pills (whose foot is 6 pt above the cell's), never the day header; it
+    // reaches into the gaps between cells, so its padding is the same above and below. The bubble's swipe leaves it.
     private func buildQuoteJump() {
         quoteTap.addTarget(self, action: #selector(handleQuoteTap))
         quoteTap.delegate = self
         bubble.addGestureRecognizer(quoteTap)
         highlightBand.translatesAutoresizingMaskIntoConstraints = false
         contentView.insertSubview(highlightBand, at: 0)
-        let top = highlightBand.topAnchor.constraint(equalTo: author.topAnchor, constant: -4)
-        top.priority = .defaultHigh
+        let belowBubble = highlightBand.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: TimelineHighlight.padding)
+        belowBubble.priority = .defaultLow
         NSLayoutConstraint.activate([
-            top,
-            highlightBand.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor),
-            highlightBand.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-            highlightBand.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 8),
-            highlightBand.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -8),
+            highlightBand.topAnchor.constraint(equalTo: author.topAnchor, constant: -TimelineHighlight.padding),
+            belowBubble,
+            highlightBand.bottomAnchor.constraint(greaterThanOrEqualTo: contentView.bottomAnchor, constant: TimelineHighlight.padding - 6),
+            highlightBand.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: TimelineHighlight.inset),
+            highlightBand.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -TimelineHighlight.inset),
         ])
     }
 

@@ -321,6 +321,47 @@ final class TimelineCellSemanticsTests: XCTestCase {
         XCTAssertGreaterThan(after.minY, try bubble("arrived").maxY)
     }
 
+    // A jump's highlight pads the message (author line, bubble and pills) by the same amount above and below, leaves the
+    // day header out and meets the neighbouring bubbles without covering them, wherever the message sits in its run.
+    func testTheJumpHighlightPadsTheMessageEquallyAndLeavesTheDayHeaderOut() throws {
+        func received(_ id: String, reactions: [TimelineReaction] = []) -> TimelineMessage {
+            TimelineMessage(id: id, body: "Received \(id)", isOutgoing: false, isStarred: false, sentAt: sentAt, reactions: reactions, author: "Alex")
+        }
+        func own(_ id: String) -> TimelineMessage {
+            TimelineMessage(id: id, body: "Sent \(id)", isOutgoing: true, isStarred: false, sentAt: sentAt, status: .serverAccepted)
+        }
+        let ids = ["first", "middle", "reacted", "own", "own-last"]
+        show([received("first"), received("middle"), received("reacted", reactions: [TimelineReaction(emoji: "👍", count: 2, isSelected: false)]),
+              own("own"), own("own-last")])
+
+        var placed: [(id: String, band: CGRect, bubble: CGRect)] = []
+        for id in ids {
+            let content = try cell(at: XCTUnwrap(dataSource?.indexPath(for: id))).contentView
+            func frame(_ view: UIView) -> CGRect { view.convert(view.bounds, to: collectionView) }
+            let labels = content.subviews.compactMap { $0 as? UILabel }.filter { !$0.isHidden && !($0.text ?? "").isEmpty }
+            let band = frame(try XCTUnwrap(content.subviews.first { $0 is TimelineHighlightView }))
+            let bubble = try bubble(id)
+            var message = bubble
+            for author in labels where author.text == "Alex" { message = message.union(frame(author)) }
+            // The emoji sits in a stack inside the pill.
+            for emoji in descendants(of: content).compactMap({ $0 as? UILabel }) where emoji.text == "👍" {
+                message = message.union(frame(try XCTUnwrap(emoji.superview?.superview)))
+            }
+            XCTAssertGreaterThan(message.minY - band.minY, 0, id)
+            XCTAssertEqual(message.minY - band.minY, band.maxY - message.maxY, accuracy: 0.5, "equal padding: \(id)")
+            let headers = labels.filter { $0.accessibilityTraits.contains(.header) }
+            XCTAssertEqual(headers.isEmpty, id != "first", "only the first message is under the day header")
+            for header in headers {
+                XCTAssertGreaterThanOrEqual(band.minY, frame(header).maxY, "below the day header: \(id)")
+            }
+            placed.append((id, band, bubble))
+        }
+        for (above, below) in zip(placed, placed.dropFirst()) {
+            XCTAssertLessThanOrEqual(above.band.maxY, below.bubble.minY + 0.5, "\(above.id) leaves \(below.id) uncovered")
+            XCTAssertGreaterThanOrEqual(below.band.minY, above.bubble.maxY - 0.5, "\(below.id) leaves \(above.id) uncovered")
+        }
+    }
+
     // Only a quote with a message to show takes the tap, over at least 44 pt, and VoiceOver offers it as an action. The
     // jump lands on the quoted message with it in view and lit.
     func testATapOnAQuoteShowsTheQuotedMessage() async throws {
