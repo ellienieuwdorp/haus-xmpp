@@ -177,7 +177,7 @@ struct OwnDeviceReviewSheet: View {
             .navigationTitle("Your Devices")
             .inlineNavigationTitle()
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() }.closeButtonLabel() }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } }
             }
             .sheet(item: $comparing) { candidate in
                 // The comparison sheet names one record; a decision there applies to all of this device's records.
@@ -218,7 +218,7 @@ struct OwnDeviceReviewSheet: View {
                     // Not a Label: in a List row a Label pads its icon column to body metrics.
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "exclamationmark.shield")
-                        Text("Its identity changed since you last reviewed it")
+                        Text(ChatDeviceReview.identityChangeNote)
                     }
                     .font(.footnote.weight(.semibold)).foregroundStyle(.orange)
                 }

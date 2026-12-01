@@ -375,7 +375,9 @@ final class MacRowMeasurer: @unchecked Sendable {
         if input.hasText {
             let height = textHeight(input, width: contentWidth)
             textFrame = CGRect(x: bubbleX + M.bubblePaddingH, y: inner, width: contentWidth, height: height)
-            inner += height + M.partSpacing
+            // TextKit adds the font's leading below the last line; the footer moves up into it, so a font that carries
+            // leading sits as close to the time row as one that does not.
+            inner += height - max(0, metrics.body.leading) + M.partSpacing
         }
         let footerFrame = CGRect(x: bubbleX + M.bubblePaddingH, y: inner, width: contentWidth, height: footerHeight)
         let bubbleFrame = CGRect(x: bubbleX, y: bubbleTop, width: bubbleWidth, height: footerFrame.maxY + M.bubbleBottom - bubbleTop)

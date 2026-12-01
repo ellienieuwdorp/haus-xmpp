@@ -1,5 +1,4 @@
 import OSLog
-import SwiftUI
 import UIKit
 import XMPPProtocol
 
@@ -20,30 +19,71 @@ struct MessageActionsContext {
     let currentBubbleFrame: () -> CGRect?
 }
 
+// Every animation of the press, the menu and its dismissal goes through here. UIView animations run in the render
+// server at a rate Core Animation picks, which on ProMotion can stay below 120 Hz; a display link asking for 120 Hz
+// holds the display there until the longest animation's deadline, and its callback only ends the hold.
+@MainActor
+enum MenuMotion {
+    private static var link: CADisplayLink?
+    private static var deadline: CFTimeInterval = 0
+
+    // A spring settles in about twice its perceptual duration.
+    static func spring(_ duration: TimeInterval, bounce: CGFloat = 0, velocity: CGFloat = 0, _ changes: @escaping () -> Void,
+                       completion: ((Bool) -> Void)? = nil) {
+        hold(2 * duration)
+        UIView.animate(springDuration: duration, bounce: bounce, initialSpringVelocity: velocity, options: [.beginFromCurrentState, .allowUserInteraction],
+                       animations: changes, completion: completion)
+    }
+
+    static func curve(_ duration: TimeInterval, delay: TimeInterval = 0, _ options: UIView.AnimationOptions, _ changes: @escaping () -> Void,
+                      completion: ((Bool) -> Void)? = nil) {
+        hold(delay + duration)
+        UIView.animate(withDuration: duration, delay: delay, options: options.union([.beginFromCurrentState, .allowUserInteraction]),
+                       animations: changes, completion: completion)
+    }
+
+    static func hold(_ duration: TimeInterval) {
+        deadline = max(deadline, CACurrentMediaTime() + duration)
+        guard link == nil else { return }
+        let link = CADisplayLink(target: MenuMotionTick.shared, selector: #selector(MenuMotionTick.tick(_:)))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+    }
+
+    fileprivate static func tick(_ link: CADisplayLink) {
+        guard link.timestamp >= deadline else { return }
+        link.invalidate()
+        self.link = nil
+    }
+}
+
+@MainActor
+private final class MenuMotionTick: NSObject {
+    static let shared = MenuMotionTick()
+    @objc func tick(_ link: CADisplayLink) { MenuMotion.tick(link) }
+}
+
 // Replaces UIContextMenuInteraction, which cannot host a tappable accessory above its preview. Attached to the window,
 // not presented: a presentation resigns the composer at once, snapping the keyboard away without animation, and defers
 // the first render by a runloop turn.
 @MainActor
 enum MessageActionsOverlay {
     static let signposter = OSSignposter(subsystem: "haus.xmpp.ios", category: "MessageMenu")
-    private static var current: UIViewController?
-    // Built hidden while the press squeeze runs, so the squeeze's end only has to unhide it.
-    private static var prepared: (messageID: String, controller: UIHostingController<MessageActionsOverlayView>)?
+    private static var current: MessageActionsView?
+    // Built off the window while the press squeeze runs: none of it reaches the render server until the squeeze's end
+    // shows it.
+    private static var prepared: (messageID: String, window: ObjectIdentifier, view: MessageActionsView)?
 
     static func prepare(in window: UIWindow, context: MessageActionsContext) {
         guard current == nil else { return }
         let preparing = signposter.beginInterval("prepare")
         defer { signposter.endInterval("prepare", preparing) }
-        discardPrepared()
-        let controller = makeController(in: window, context: context)
-        controller.view.isHidden = true
-        window.addSubview(controller.view)
-        controller.view.layoutIfNeeded()
-        prepared = (context.message.id, controller)
+        let view = MessageActionsView(context: context, frame: window.bounds, safeArea: window.safeAreaInsets)
+        prepared = (context.message.id, ObjectIdentifier(window), view)
     }
 
     static func discardPrepared() {
-        prepared?.controller.view.removeFromSuperview()
         prepared = nil
     }
 
@@ -56,75 +96,38 @@ enum MessageActionsOverlay {
         guard current == nil, let window = presenter.view.window else { discardPrepared(); return false }
         let presenting = signposter.beginInterval("present")
         defer { signposter.endInterval("present", presenting) }
-        if prepared?.messageID != context.message.id || prepared?.controller.view.window !== window {
+        if prepared?.messageID != context.message.id || prepared?.window != ObjectIdentifier(window) {
             prepare(in: window, context: context)
         }
-        guard let controller = prepared?.controller else { return false }
+        guard let overlay = prepared?.view else { return false }
         prepared = nil
         // The snapshot takes the live bubble's place in the same frame, so the blur never holds a twin of it.
         context.setSourceHidden(true)
-        var view = controller.rootView
-        view.context = context
-        view.willDismiss = willDismiss
-        view.finish = { [weak controller] action in
-            controller?.view.removeFromSuperview()
+        overlay.willDismiss = willDismiss
+        overlay.presenter = presenter
+        overlay.finish = { [weak overlay] action in
+            overlay?.removeFromSuperview()
             current = nil
             UIAccessibility.post(notification: .screenChanged, argument: nil)
             onDismiss(action?.kind)
             action?.perform()
         }
-        controller.rootView = view
-        controller.view.isHidden = false
-        current = controller
-        // Committed in this pass, before the timeline puts the keyboard away: in the next pass it would run inside the
-        // keyboard's animation block and every snapshot would fly in from its initial frame. Not performWithoutAnimation:
-        // the blur's own fade starts in this pass.
-        view.enter()
-        controller.view.layoutIfNeeded()
-        UIAccessibility.post(notification: .screenChanged, argument: controller.view)
+        window.addSubview(overlay)
+        current = overlay
+        // Started in this pass, before the timeline puts the keyboard away: in the next pass every move would join the
+        // keyboard's animation block.
+        overlay.enter(sourceScale: context.sourceScale)
+        UIAccessibility.post(notification: .screenChanged, argument: overlay)
         return true
-    }
-
-    private static func makeController(in window: UIWindow, context: MessageActionsContext) -> UIHostingController<MessageActionsOverlayView> {
-        let view = MessageActionsOverlayView(context: context, safeArea: window.safeAreaInsets, windowSize: window.bounds.size)
-        let controller = UIHostingController(rootView: view)
-        controller.view.backgroundColor = .clear
-        controller.view.frame = window.bounds
-        controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        controller.view.accessibilityViewIsModal = true
-        return controller
     }
 }
 
-struct MessageActionsOverlayView: View {
-    var context: MessageActionsContext
-    let safeArea: UIEdgeInsets
-    let windowSize: CGSize
-    var willDismiss: (MessageAction.Kind?) -> Bool = { _ in false }
-    var finish: (MessageAction?) -> Void = { _ in }
-    // A reference, so `present` starts the entrance in the pass that shows the overlay; onAppear and onChange land later.
-    private let motion = OverlayMotion()
-    @AppStorage("recentReactions") private var recentReactions = ""
-    private var accent: String { AccentTheme.current.rawValue }
-    @Environment(\.colorScheme) private var colorScheme
-
-    private static let gap: CGFloat = 14
-    private static let pillHeight: CGFloat = 52
-    // Initial velocity 1, so the first frame after the squeeze already moves instead of easing out of rest.
-    private static let enter = Animation.interpolatingSpring(Spring(duration: 0.4, bounce: 0.25), initialVelocity: 1)
-    private static let liftScale: CGFloat = 1.03
-    private static let liftUp = Animation.spring(duration: 0.18, bounce: 0.35)
-    private static let liftDown = Animation.spring(duration: 0.32, bounce: 0.3)
-    // No overshoot: the snapshot must land exactly on the live bubble before it reappears.
-    private static let leave = Animation.interpolatingSpring(Spring(duration: 0.3, bounce: 0), initialVelocity: 1)
-    private static let menuFade = Animation.easeOut(duration: 0.25)
-    private static let menuStartScale: CGFloat = 0.2
-    private static let menuStartOpacity: Double = 0.3
-    private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
-    private var message: TimelineMessage { context.message }
-    private var tint: Color { Color(uiColor: (AccentTheme(rawValue: accent) ?? .indigo).tint) }
-    private var recents: [String] { recentReactions.split(separator: ",").map(String.init).filter { !$0.isEmpty } }
-    private var closing: Bool { if case .closing = motion.stage { true } else { false } }
+private final class MessageActionsView: UIView {
+    private enum Stage: Equatable {
+        case source
+        case open
+        case closing(CGSize?)
+    }
 
     private struct Layout {
         let block: CGRect
@@ -135,370 +138,329 @@ struct MessageActionsOverlayView: View {
         var shifts: Bool { abs(bubbleTop - block.minY) > 1 || fitScale < 1 }
     }
 
-    private func layout(in size: CGSize) -> Layout {
-        let rowHeight = max(44, ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight) + 22)
-        let menuHeight = CGFloat(context.actions.count) * rowHeight
-        let reasonHeight: CGFloat = message.reactionUnavailableReason == nil ? 0 : 22
-        let recentsHeight: CGFloat = motion.choosingEmoji && !recents.isEmpty ? 44 : 0
-        let block = context.reactions == nil ? context.bubbleFrame : context.bubbleFrame.union(context.reactionsFrame)
-        let top = safeArea.top + 8
-        let bottom = size.height - max(safeArea.bottom, motion.keyboardHeight) - 8
-        let fitScale = min(1, max(0.3, (bottom - top - Self.pillHeight - reasonHeight - recentsHeight - menuHeight - 2 * Self.gap) / block.height))
-        let groupHeight = Self.pillHeight + reasonHeight + recentsHeight + Self.gap + block.height * fitScale + Self.gap + (motion.choosingEmoji ? 0 : menuHeight)
-        let groupTop = min(max(top, block.minY - Self.pillHeight - reasonHeight - Self.gap), max(top, bottom - groupHeight))
-        let bubbleTop = groupTop + Self.pillHeight + reasonHeight + recentsHeight + Self.gap
-        return Layout(block: block, fitScale: fitScale, groupTop: groupTop, bubbleTop: bubbleTop, menuTop: bubbleTop + block.height * fitScale + Self.gap)
+    // The mover takes the stage's move and fit, the lift view the pop on top of it: neither retargets the other.
+    @MainActor private struct Snapshot {
+        let mover = UIView()
+        let lift = UIView()
+        let frame: CGRect
+        // The bubble's centre, from the snapshot's own centre: the squeeze and the pop scale both pictures around it.
+        let pivot: CGPoint
     }
 
-    var body: some View {
-        GeometryReader { geo in
-            let layout = layout(in: geo.size)
-            let alignment: Alignment = message.isOutgoing ? .trailing : .leading
-            let menuAnchor: UnitPoint = message.isOutgoing ? .topTrailing : .topLeading
+    private static let gap: CGFloat = 14
+    private static let pillHeight: CGFloat = 52
+    private static let liftScale: CGFloat = 1.03
+    private static let menuStartScale: CGFloat = 0.2
+    private static let menuStartOpacity: CGFloat = 0.3
+    private static var rowHeight: CGFloat { max(44, ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight) + 22) }
 
-            ZStack(alignment: .topLeading) {
-                LiveBlur(active: motion.shown)
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .allowsHitTesting(false)
-                Color.clear
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .contentShape(Rectangle())
-                    .onTapGesture { dismiss(nil) }
-                    .accessibilityAddTraits(.isButton).accessibilityLabel("Dismiss")
-                VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 6) {
-                    reactionPill
-                    if let reason = message.reactionUnavailableReason {
-                        Text(reason).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            .padding(.horizontal, 12).accessibilityIdentifier("reactionUnavailableReason")
-                    }
-                    if motion.choosingEmoji, !recents.isEmpty { recentsRow }
-                }
-                .opacity(motion.shown ? 1 : 0)
-                .animation(motion.shown ? .easeOut(duration: 0.15).delay(motion.pillDelay) : .easeOut(duration: 0.25), value: motion.shown)
-                .frame(width: geo.size.width - 32, alignment: alignment)
-                .offset(x: 16, y: layout.groupTop + ride(layout))
-                snapshot(context.bubble, frame: context.bubbleFrame, layout: layout, shadow: context.bubbleShape)
-                if let reactions = context.reactions {
-                    snapshot(reactions, frame: context.reactionsFrame, layout: layout, shadow: nil)
-                }
-                if !motion.choosingEmoji {
-                    // `.animation(_:value:)` sits right after the opacity, so it times the opacity alone; the scale and the
-                    // offset outside it take the entrance spring from the transaction that changes the stage.
-                    menu
-                        .opacity(motion.stage == .open ? 1 : closing ? 0 : Self.menuStartOpacity)
-                        .animation(Self.menuFade, value: motion.stage)
-                        .scaleEffect(motion.stage == .open ? 1 : Self.menuStartScale, anchor: menuAnchor)
-                        .frame(width: geo.size.width - 32, alignment: alignment)
-                        .offset(x: 16, y: menuTop(layout))
-                        .transition(.scale(scale: 0.9, anchor: menuAnchor).combined(with: .opacity))
-                }
-            }
-            .animation(reduceMotion ? nil : Self.enter, value: motion.choosingEmoji)
-            .gesture(DragGesture(minimumDistance: 30).onEnded { _ in dismiss(nil) })
-        }
-        .ignoresSafeArea()
-        // The bubble is a picture taken at the press; in a new appearance it would stay in the old one.
-        .onChange(of: colorScheme) { dismiss(nil) }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
-            guard let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue, !motion.dismissing,
-                  let screen = (note.object as? UIScreen) ?? UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
-            motion.keyboardHeight = max(0, screen.bounds.height - frame.minY)
-        }
-    }
-
-    private func ride(_ layout: Layout) -> CGFloat {
-        switch motion.stage {
-        case .source: layout.block.minY - layout.bubbleTop
-        case .open, .closing(.none): 0
-        case .closing(.some(let moved)): layout.block.minY + moved.height - layout.bubbleTop
-        }
-    }
-
-    private func menuTop(_ layout: Layout) -> CGFloat {
-        switch motion.stage {
-        case .source: layout.block.maxY + Self.gap
-        case .open, .closing(.none): layout.menuTop
-        case .closing(.some(let moved)): layout.block.maxY + moved.height + Self.gap
-        }
-    }
-
-    func enter() {
-        guard motion.stage == .source, !motion.shown else { return }
-        motion.pillIn = true
-        if reduceMotion { motion.stage = .open; motion.shown = true; return }
-        motion.pillDelay = layout(in: windowSize).shifts ? 0.1 : 0
-        withAnimation(Self.enter) { motion.stage = .open }
-        motion.shown = true
-        withAnimation(Self.liftUp) { motion.lifted = true } completion: {
-            guard !motion.dismissing else { return }
-            withAnimation(Self.liftDown) { motion.lifted = false }
-        }
-    }
-
-    private func dismiss(_ action: MessageAction?) {
-        // A prepared overlay that never entered is still hidden: nothing to close.
-        guard motion.pillIn, !motion.dismissing else { return }
-        motion.dismissing = true
-        let bounds = CGRect(origin: .zero, size: windowSize)
-        let returnsToPress = willDismiss(action?.kind)
-        let moved = returnsToPress ? CGSize.zero : context.currentBubbleFrame().flatMap { live -> CGSize? in
-            guard live.intersects(bounds) else { return nil }
-            return CGSize(width: live.minX - context.bubbleFrame.minX, height: live.minY - context.bubbleFrame.minY)
-        }
-        motion.shown = false
-        if motion.lifted { withAnimation(Self.leave) { motion.lifted = false } }
-        let done = {
-            context.setSourceHidden(false)
-            finish(action)
-        }
-        if reduceMotion {
-            motion.stage = .closing(moved)
-            done()
-            return
-        }
-        withAnimation(Self.leave, completionCriteria: .logicallyComplete) { motion.stage = .closing(moved) } completion: { done() }
-    }
-
-    // A fit scale (bubble taller than the screen) keeps the outer top corner fixed so the group stays against its side.
-    private func snapshot(_ view: UIView, frame: CGRect, layout: Layout, shadow: CGPath?) -> some View {
-        let outerTop: UnitPoint = message.isOutgoing ? .topTrailing : .topLeading
-        let centre = UnitPoint(x: (context.bubbleFrame.midX - frame.minX) / max(1, frame.width),
-                               y: (context.bubbleFrame.midY - frame.minY) / max(1, frame.height))
-        let squeeze = motion.stage == .source ? context.sourceScale : 1
-        let fit: CGFloat
-        let origin: CGPoint
-        switch motion.stage {
-        case .source:
-            fit = 1
-            origin = frame.origin
-        case .open, .closing(.none):
-            fit = layout.fitScale
-            origin = CGPoint(x: frame.minX, y: layout.bubbleTop + (frame.minY - layout.block.minY) * layout.fitScale)
-        case .closing(.some(let moved)):
-            fit = 1
-            origin = CGPoint(x: frame.minX + moved.width, y: frame.minY + moved.height)
-        }
-        return SnapshotHost(view: view, shadowPath: shadow, lifted: motion.stage == .open)
-            .frame(width: frame.width, height: frame.height)
-            .scaleEffect(squeeze, anchor: centre)
-            // Its own modifier: the pop runs on its own springs on top of the move, neither retargets the other.
-            .scaleEffect(motion.lifted ? Self.liftScale : 1, anchor: centre)
-            .scaleEffect(fit, anchor: outerTop)
-            .offset(x: origin.x, y: origin.y)
-            .opacity(motion.stage == .closing(nil) ? 0 : 1)
-    }
-
-    private var reactionPill: some View {
-        let selected = Set(message.reactions.filter(\.isSelected).map(\.emoji))
-        return HStack(spacing: 2) {
-            ForEach(Array(TimelineReaction.choices.enumerated()), id: \.element) { index, emoji in
-                reactionButton(emoji, selected: selected.contains(emoji))
-                    .modifier(SlideIn(index: index, delay: motion.pillDelay, active: motion.pillIn))
-            }
-            Button { motion.choosingEmoji.toggle() } label: {
-                Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.secondary)
-                    .frame(width: 36, height: 36).background(Color.primary.opacity(0.08), in: Circle())
-            }
-            .buttonStyle(.plain).frame(width: 44, height: 44)
-            .disabled(!message.canReact)
-            .accessibilityLabel("More reactions").accessibilityIdentifier("moreReactions")
-            .modifier(SlideIn(index: TimelineReaction.choices.count, delay: motion.pillDelay, active: motion.pillIn))
-        }
-        .padding(.horizontal, 6)
-        .frame(height: Self.pillHeight)
-        .clipShape(Capsule())
-        .glassEffect(.regular, in: Capsule())
-        .opacity(message.canReact ? 1 : 0.45)
-    }
-
-    private var recentsRow: some View {
-        HStack(spacing: 2) {
-            ForEach(recents, id: \.self) { emoji in reactionButton(emoji, selected: message.reactions.contains { $0.emoji == emoji && $0.isSelected }) }
-            EmojiKeyboardField { emoji in react(emoji) }.frame(width: 1, height: 1).opacity(0.02)
-        }
-        .padding(.horizontal, 6).frame(height: 44).glassEffect(.regular, in: Capsule())
-    }
-
-    private func reactionButton(_ emoji: String, selected: Bool) -> some View {
-        Button { react(emoji) } label: {
-            Text(emoji).font(.system(size: 26))
-                .frame(width: 44, height: 44)
-                .background(selected ? tint.opacity(0.2) : .clear, in: Circle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!message.canReact)
-        .accessibilityIdentifier(emoji)
-        .accessibilityLabel(MessageActionMenu.reactionTitle(emoji, selected: selected))
-    }
-
-    private var menu: some View {
-        VStack(spacing: 0) {
-            ForEach(context.actions) { action in
-                Button { dismiss(action) } label: {
-                    HStack {
-                        Text(action.title).font(.body).foregroundStyle(action.kind == .unsend ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-                        Spacer(minLength: 12)
-                        Image(systemName: action.symbol).font(.body).foregroundStyle(action.kind == .unsend ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-                    }
-                    .padding(.horizontal, 16).frame(minHeight: 44)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(action.title)
-                if action.id != context.actions.last?.id { Divider().padding(.leading, 16) }
-            }
-        }
-        .frame(width: 250)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    private func react(_ emoji: String) {
-        guard message.canReact, MessageContent.isEmoji(emoji) else { return }
-        if !TimelineReaction.choices.contains(emoji) {
-            recentReactions = ([emoji] + recents.filter { $0 != emoji }).prefix(6).joined(separator: ",")
-        }
-        context.react(emoji)
-        dismiss(nil)
-    }
-}
-
-@MainActor @Observable
-private final class OverlayMotion {
-    enum Stage: Equatable {
-        case source
-        case open
-        case closing(CGSize?)
-    }
-    var stage = Stage.source
-    var shown = false
-    var lifted = false
+    var willDismiss: (MessageAction.Kind?) -> Bool = { _ in false }
+    var finish: (MessageAction?) -> Void = { _ in }
+    weak var presenter: UIViewController?
+    private var context: MessageActionsContext
+    private let safeArea: UIEdgeInsets
+    private let blur = BlurScrimView()
+    private let dismissTarget = UIView()
+    private let group = PassThroughView()
+    private var pill: ReactionStrip?
+    private let reason = UILabel()
+    private var menu: MessageActionMenuView?
+    private var snapshots: [Snapshot] = []
+    private var stage = Stage.source
+    private var entered = false
     // Set before the keyboard can come back, so the layout stops following it.
-    var dismissing = false
-    // Never reset, so the reactions stay put while the pill fades out.
-    var pillIn = false
-    var pillDelay: Double = 0
-    var choosingEmoji = false
-    var keyboardHeight: CGFloat = 0
-}
+    private var dismissing = false
+    // While the emoji sheet is up, its search field moves the keyboard and its presentation changes traits.
+    private var picker: EmojiPickerSheet?
+    private var keyboardHeight: CGFloat = 0
+    private var style = UIUserInterfaceStyle.unspecified
+    private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+    private var message: TimelineMessage { context.message }
+    private var selected: Set<String> { Set(message.reactions.filter(\.isSelected).map(\.emoji)) }
 
-private struct SlideIn: ViewModifier {
-    let index: Int
-    let delay: Double
-    let active: Bool
-    func body(content: Content) -> some View {
-        content
-            .offset(y: active ? 0 : 24)
-            .opacity(active ? 1 : 0)
-            .animation(UIAccessibility.isReduceMotionEnabled ? nil : .easeIn(duration: 0.2).delay(delay + Double(index) * 0.01), value: active)
-    }
-}
-
-// Animates the effect, never its alpha (UIKit forbids that for effect views). The scrim is a sibling view: a background
-// colour on the effect view's content view is not animated when the effect changes in the same block.
-private struct LiveBlur: UIViewRepresentable {
-    let active: Bool
-
-    func makeUIView(context: Context) -> BlurScrimView { BlurScrimView() }
-
-    func updateUIView(_ view: BlurScrimView, context: Context) { view.setActive(active) }
-}
-
-private final class BlurScrimView: UIView {
-    private static let scrimColor = UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.2) : UIColor(white: 0, alpha: 0.2) }
-    private let blur = UIVisualEffectView(effect: nil)
-    private let scrim = UIView()
-    private var active = false
-
-    init() {
-        super.init(frame: .zero)
-        isUserInteractionEnabled = false
-        for view in [blur, scrim] as [UIView] {
+    init(context: MessageActionsContext, frame: CGRect, safeArea: UIEdgeInsets) {
+        self.context = context
+        self.safeArea = safeArea
+        super.init(frame: frame)
+        autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        accessibilityViewIsModal = true
+        for view in [blur, dismissTarget] {
             view.frame = bounds
             view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            view.isUserInteractionEnabled = false
             addSubview(view)
         }
-        scrim.backgroundColor = Self.scrimColor
-        scrim.alpha = 0
+        dismissTarget.isAccessibilityElement = true
+        dismissTarget.accessibilityLabel = "Dismiss"
+        dismissTarget.accessibilityTraits = .button
+        dismissTarget.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tappedOutside)))
+        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragged(_:))))
+        buildGroup()
+        snapshots.append(makeSnapshot(context.bubble, frame: context.bubbleFrame, shadow: context.bubbleShape))
+        if let reactions = context.reactions { snapshots.append(makeSnapshot(reactions, frame: context.reactionsFrame, shadow: nil)) }
+        let menu = MessageActionMenuView(context.actions, rowHeight: Self.rowHeight, width: 250) { [weak self] in self?.dismiss($0) }
+        menu.alpha = Self.menuStartOpacity
+        addSubview(menu)
+        self.menu = menu
+        NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChange(_:)),
+                                               name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(quickReactionsChanged),
+                                               name: ReactionEmojiMemory.quickReactionsChanged, object: nil)
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: MessageActionsView, _: UITraitCollection) in view.styleChanged() }
+        place()
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    func setActive(_ active: Bool) {
-        guard active != self.active else { return }
-        self.active = active
-        UIView.animate(withDuration: active ? 0.2 : 0.3, delay: 0, options: [.curveEaseOut, .beginFromCurrentState]) {
-            self.blur.effect = active ? UIBlurEffect(style: .regular) : nil
-            self.scrim.alpha = active ? 1 : 0
-        }
-    }
-}
-
-// A layer shadow on a fixed path, faded with Core Animation, so the spring moves a cached layer instead of re-rendering a
-// SwiftUI shadow every frame.
-private struct SnapshotHost: UIViewRepresentable {
-    let view: UIView
-    let shadowPath: CGPath?
-    let lifted: Bool
-
-    func makeUIView(context: Context) -> UIView {
-        let host = UIView(frame: view.bounds)
-        view.frame = host.bounds
-        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        host.addSubview(view)
-        if let shadowPath {
-            host.layer.shadowPath = shadowPath
-            host.layer.shadowColor = UIColor.black.cgColor
-            host.layer.shadowRadius = 14
-            host.layer.shadowOffset = CGSize(width: 0, height: 12)
-            host.layer.shadowOpacity = 0
-        }
-        return host
+    private func buildGroup() {
+        let pill = makePill()
+        group.alpha = 0
+        group.addSubview(pill)
+        self.pill = pill
+        addSubview(group)
+        guard let text = message.reactionUnavailableReason else { return }
+        reason.text = text
+        reason.font = .preferredFont(forTextStyle: .caption1)
+        reason.textColor = .secondaryLabel
+        reason.textAlignment = .center
+        reason.accessibilityIdentifier = "reactionUnavailableReason"
+        group.addSubview(reason)
     }
 
-    func updateUIView(_ host: UIView, context: Context) {
-        guard shadowPath != nil else { return }
-        let target: Float = lifted ? 0.18 : 0
-        guard host.layer.shadowOpacity != target else { return }
+    // Its buttons wait below the capsule until `enter` slides them in.
+    private func makePill() -> ReactionStrip {
+        let pill = ReactionStrip(TimelineReaction.choices, selected: selected, enabled: message.canReact, height: Self.pillHeight,
+                                 react: { [weak self] in self?.react($0) }, more: { [weak self] in self?.openPicker() })
+        pill.accessibilityIdentifier = "reactionStrip"
+        pill.alpha = message.canReact ? 1 : 0.45
+        for button in pill.buttons where !entered {
+            button.transform = CGAffineTransform(translationX: 0, y: 24)
+            button.alpha = 0
+        }
+        return pill
+    }
+
+    // The quick reactions editor saved over the sheet: the strip behind it takes the new set where it stands.
+    @objc private func quickReactionsChanged() {
+        guard let old = pill, !dismissing else { return }
+        let pill = makePill()
+        pill.frame = old.frame
+        group.insertSubview(pill, aboveSubview: old)
+        old.removeFromSuperview()
+        self.pill = pill
+    }
+
+    private func makeSnapshot(_ view: UIView, frame: CGRect, shadow: CGPath?) -> Snapshot {
+        let snapshot = Snapshot(frame: frame, pivot: CGPoint(x: context.bubbleFrame.midX - frame.midX, y: context.bubbleFrame.midY - frame.midY))
+        snapshot.mover.bounds = CGRect(origin: .zero, size: frame.size)
+        snapshot.mover.center = CGPoint(x: frame.midX, y: frame.midY)
+        snapshot.mover.isUserInteractionEnabled = false
+        snapshot.lift.frame = snapshot.mover.bounds
+        view.frame = snapshot.lift.bounds
+        snapshot.lift.addSubview(view)
+        snapshot.mover.addSubview(snapshot.lift)
+        if let shadow {
+            snapshot.lift.layer.shadowPath = shadow
+            snapshot.lift.layer.shadowColor = UIColor.black.cgColor
+            snapshot.lift.layer.shadowRadius = 14
+            snapshot.lift.layer.shadowOffset = CGSize(width: 0, height: 12)
+            snapshot.lift.layer.shadowOpacity = 0
+        }
+        addSubview(snapshot.mover)
+        return snapshot
+    }
+
+    private func layout() -> Layout {
+        let menuHeight = CGFloat(context.actions.count) * Self.rowHeight
+        let reasonHeight: CGFloat = message.reactionUnavailableReason == nil ? 0 : 22
+        let header = Self.pillHeight + reasonHeight
+        let block = context.reactions == nil ? context.bubbleFrame : context.bubbleFrame.union(context.reactionsFrame)
+        let top = safeArea.top + 8
+        let bottom = bounds.height - max(safeArea.bottom, keyboardHeight) - 8
+        let fitScale = min(1, max(0.3, (bottom - top - header - menuHeight - 2 * Self.gap) / block.height))
+        let groupHeight = header + Self.gap + block.height * fitScale + Self.gap + menuHeight
+        let groupTop = min(max(top, block.minY - Self.pillHeight - reasonHeight - Self.gap), max(top, bottom - groupHeight))
+        let bubbleTop = groupTop + header + Self.gap
+        return Layout(block: block, fitScale: fitScale, groupTop: groupTop, bubbleTop: bubbleTop, menuTop: bubbleTop + block.height * fitScale + Self.gap)
+    }
+
+    // Puts every moving part where the stage and the layout want it; inside an animation block, that moves them.
+    private func place() {
+        let layout = layout()
+        let width = bounds.width - 32
+        var groupHeight: CGFloat = 0
+        UIView.performWithoutAnimation { groupHeight = arrangeGroup(width: width) }
+        let ride: CGFloat = switch stage {
+        case .source: layout.block.minY - layout.bubbleTop
+        case .open, .closing(.none): 0
+        case .closing(.some(let moved)): layout.block.minY + moved.height - layout.bubbleTop
+        }
+        group.bounds = CGRect(x: 0, y: 0, width: width, height: groupHeight)
+        group.center = CGPoint(x: 16 + width / 2, y: layout.groupTop + groupHeight / 2)
+        group.transform = CGAffineTransform(translationX: 0, y: ride)
+        for snapshot in snapshots {
+            snapshot.mover.transform = transform(of: snapshot, layout: layout)
+            snapshot.mover.alpha = stage == .closing(nil) ? 0 : 1
+        }
+        guard let menu else { return }
+        let outgoing = message.isOutgoing
+        let size = menu.bounds.size
+        menu.center = CGPoint(x: outgoing ? bounds.width - 16 - size.width / 2 : 16 + size.width / 2, y: layout.menuTop + size.height / 2)
+        let corner = CGPoint(x: (outgoing ? 1 : -1) * size.width / 2, y: -size.height / 2)
+        let menuTop: CGFloat = switch stage {
+        case .source: layout.block.maxY + Self.gap
+        case .open, .closing(.none): layout.menuTop
+        case .closing(.some(let moved)): layout.block.maxY + moved.height + Self.gap
+        }
+        let scale = stage != .open ? Self.menuStartScale : 1
+        menu.transform = .scale(scale, about: corner).concatenating(CGAffineTransform(translationX: 0, y: menuTop - layout.menuTop))
+    }
+
+    // A fit scale (bubble taller than the screen) keeps the outer top corner fixed so the group stays against its side.
+    private func transform(of snapshot: Snapshot, layout: Layout) -> CGAffineTransform {
+        let frame = snapshot.frame
+        switch stage {
+        case .source:
+            return .scale(context.sourceScale, about: snapshot.pivot)
+        case .open, .closing(.none):
+            let corner = CGPoint(x: (message.isOutgoing ? 1 : -1) * frame.width / 2, y: -frame.height / 2)
+            let top = layout.bubbleTop + (frame.minY - layout.block.minY) * layout.fitScale
+            return .scale(layout.fitScale, about: corner).concatenating(CGAffineTransform(translationX: 0, y: top - frame.minY))
+        case .closing(.some(let moved)):
+            return CGAffineTransform(translationX: moved.width, y: moved.height)
+        }
+    }
+
+    // Stacks the pill and the reason 6 points apart against the bubble's side; returns the height.
+    private func arrangeGroup(width: CGFloat) -> CGFloat {
+        let views: [UIView?] = [pill, message.reactionUnavailableReason == nil ? nil : reason]
+        var y: CGFloat = 0
+        for view in views.compactMap({ $0 }) {
+            let fitted = CGSize(width: min(width, reason.intrinsicContentSize.width + 24), height: reason.intrinsicContentSize.height)
+            let size = view === reason ? fitted : view.bounds.size
+            view.frame = CGRect(x: message.isOutgoing ? width - size.width : 0, y: y, width: size.width, height: size.height)
+            y += size.height + 6
+        }
+        return y - 6
+    }
+
+    func enter(sourceScale: CGFloat) {
+        guard !entered else { return }
+        entered = true
+        style = window?.traitCollection.userInterfaceStyle ?? .unspecified
+        context.sourceScale = sourceScale
+        place()
+        stage = .open
+        let pillDelay = reduceMotion ? 0 : layout().shifts ? 0.1 : 0
+        blur.setActive(true)
+        MenuMotion.curve(0.15, delay: pillDelay, .curveEaseOut) { [self] in group.alpha = 1 }
+        MenuMotion.curve(0.25, .curveEaseOut) { [self] in menu?.alpha = 1 }
+        fadeShadow(to: 0.18)
+        let buttons = pill?.buttons ?? []
+        if reduceMotion {
+            place()
+            buttons.forEach { $0.transform = .identity; $0.alpha = 1 }
+            return
+        }
+        // Initial velocity 1, so the first frame after the squeeze already moves instead of easing out of rest.
+        MenuMotion.spring(0.4, bounce: 0.25, velocity: 1) { [self] in place() }
+        for (index, button) in buttons.enumerated() {
+            MenuMotion.curve(0.2, delay: pillDelay + Double(index) * 0.01, .curveEaseIn) { button.transform = .identity; button.alpha = 1 }
+        }
+        MenuMotion.spring(0.18, bounce: 0.35) { [self] in setLifted(true) }
+        // The pop turns back once its spring reaches the top, as a second spring from wherever the first one is.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            guard let self, !dismissing else { return }
+            MenuMotion.spring(0.32, bounce: 0.3) { self.setLifted(false) }
+        }
+    }
+
+    private func setLifted(_ lifted: Bool) {
+        for snapshot in snapshots { snapshot.lift.transform = lifted ? .scale(Self.liftScale, about: snapshot.pivot) : .identity }
+    }
+
+    private func dismiss(_ action: MessageAction?) {
+        // A prepared overlay that never entered is not on screen: nothing to close.
+        guard entered, !dismissing else { return }
+        dismissing = true
+        isUserInteractionEnabled = false
+        if let picker, picker.presentingViewController != nil, !picker.isBeingDismissed { picker.dismiss(animated: false) }
+        let returnsToPress = willDismiss(action?.kind)
+        let moved = returnsToPress ? CGSize.zero : context.currentBubbleFrame().flatMap { live -> CGSize? in
+            guard live.intersects(bounds) else { return nil }
+            return CGSize(width: live.minX - context.bubbleFrame.minX, height: live.minY - context.bubbleFrame.minY)
+        }
+        stage = .closing(moved)
+        let done = { [self] in
+            context.setSourceHidden(false)
+            finish(action)
+        }
+        if reduceMotion {
+            done()
+            return
+        }
+        blur.setActive(false)
+        MenuMotion.curve(0.25, .curveEaseOut) { [self] in group.alpha = 0; menu?.alpha = 0 }
+        fadeShadow(to: 0)
+        // No overshoot: the snapshot must land exactly on the live bubble before it reappears.
+        MenuMotion.spring(0.3, velocity: 1) { [self] in place(); setLifted(false) } completion: { _ in done() }
+    }
+
+    // A layer shadow on a fixed path, faded with Core Animation, so the spring moves a cached layer.
+    private func fadeShadow(to target: Float) {
+        guard let layer = snapshots.first?.lift.layer, layer.shadowPath != nil, layer.shadowOpacity != target else { return }
+        MenuMotion.hold(0.4)
         let fade = CABasicAnimation(keyPath: "shadowOpacity")
-        fade.fromValue = host.layer.presentation()?.shadowOpacity ?? host.layer.shadowOpacity
+        fade.fromValue = layer.presentation()?.shadowOpacity ?? layer.shadowOpacity
         fade.toValue = target
         fade.duration = 0.4
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        host.layer.shadowOpacity = target
-        host.layer.add(fade, forKey: "shadowOpacity")
+        layer.shadowOpacity = target
+        layer.add(fade, forKey: "shadowOpacity")
     }
-}
 
-private struct EmojiKeyboardField: UIViewRepresentable {
-    let onEmoji: (String) -> Void
-
-    func makeUIView(context: Context) -> EmojiTextField {
-        let field = EmojiTextField()
-        field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
-        field.autocorrectionType = .no
-        field.accessibilityLabel = "Emoji"
-        DispatchQueue.main.async { field.becomeFirstResponder() }
-        return field
+    // The window's topmost view controller presents the sheet over this overlay, which stays up behind it.
+    private func openPicker() {
+        guard message.canReact, picker == nil, !dismissing, var top = presenter ?? window?.rootViewController else { return }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        let reacted = message.reactions.map(\.emoji)
+        let sheet = EmojiPickerSheet(onMessage: reacted, selected: selected) { [weak self] in self?.react($0) }
+        sheet.cancel = { [weak self] in self?.dismiss(nil) }
+        picker = sheet
+        accessibilityViewIsModal = false
+        accessibilityElementsHidden = true
+        top.present(sheet, animated: true)
     }
-    func updateUIView(_ uiView: EmojiTextField, context: Context) {}
-    func makeCoordinator() -> Coordinator { Coordinator(onEmoji: onEmoji) }
 
-    @MainActor final class Coordinator: NSObject {
-        let onEmoji: (String) -> Void
-        init(onEmoji: @escaping (String) -> Void) { self.onEmoji = onEmoji }
-        @objc func changed(_ field: UITextField) {
-            guard let emoji = field.text?.map(String.init).first(where: MessageContent.isEmoji) else { field.text = ""; return }
-            field.text = ""
-            onEmoji(emoji)
-        }
+    private func react(_ emoji: String) {
+        guard message.canReact, MessageContent.isEmoji(emoji) else { return }
+        context.react(emoji)
+        dismiss(nil)
     }
-}
 
-private final class EmojiTextField: UITextField {
-    override var textInputContextIdentifier: String? { "" }
-    override var textInputMode: UITextInputMode? {
-        UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } ?? super.textInputMode
+    @objc private func tappedOutside() {
+        dismiss(nil)
+    }
+
+    @objc private func dragged(_ pan: UIPanGestureRecognizer) {
+        let moved = pan.translation(in: self)
+        if pan.state == .ended, hypot(moved.x, moved.y) >= 30 { dismiss(nil) }
+    }
+
+    // The bubble is a picture taken at the press; in a new appearance it would stay in the old one.
+    private func styleChanged() {
+        guard entered, picker == nil, let style = window?.traitCollection.userInterfaceStyle, style != self.style else { return }
+        dismiss(nil)
+    }
+
+    @objc private func keyboardWillChange(_ note: Notification) {
+        guard entered, !dismissing, picker == nil, let info = note.userInfo, let screen = window?.windowScene?.screen,
+              let frame = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
+        let height = max(0, screen.bounds.height - frame.minY)
+        guard height != keyboardHeight else { return }
+        keyboardHeight = height
+        let duration = info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
+        let curve = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? UInt(UIView.AnimationCurve.easeInOut.rawValue)
+        MenuMotion.curve(duration, UIView.AnimationOptions(rawValue: curve << 16)) { [self] in place() }
     }
 }

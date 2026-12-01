@@ -38,6 +38,8 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     var onOpenChat: (String) -> Void = { _ in }
     var onOpenGroup: (String) -> Bool = { _ in false }
     var attachmentKeyboard: AttachmentKeyboard? = nil
+    // A sheet over the chat: its messages are not being read meanwhile.
+    var covered = false
     // Observed so a stored accent change re-renders visible bubbles.
     private var accent: String { AccentTheme.current.rawValue }
 
@@ -57,6 +59,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
         controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
                           onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
+        controller.setCovered(covered)
         controller.onRestoreComposerFocus = onRestoreComposerFocus
         controller.onReachTop = onReachTop
         controller.attachmentKeyboard = attachmentKeyboard
@@ -97,8 +100,11 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var onDisplayed: (String) -> Void = { _ in }
     private var previousSize: CGSize = .zero
     private var revision = 0
-    private var followsBottom = true
+    private var followsBottom = true { didSet { updateJumpToNewest() } }
+    private let newestJump = JumpToNewestControl()
+    private var covered = false
     private let composerHost = UIHostingController(rootView: AnyView(EmptyView()))
+    private let composerDock = ComposerDock()
     var onRestoreComposerFocus: () -> Void = {}
     var onReachTop: () -> Void = {}
     var onAttachmentDisplayed: (String) -> Void = { _ in }
@@ -184,13 +190,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         composerHost.view.translatesAutoresizingMaskIntoConstraints = false
         composerHost.view.isHidden = true
         addChild(composerHost)
-        container.addSubview(composerHost.view)
-        NSLayoutConstraint.activate([
-            composerHost.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            composerHost.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            composerHost.view.bottomAnchor.constraint(equalTo: container.keyboardLayoutGuide.topAnchor),
-            composerHeight,
-        ])
+        composerDock.install(composerHost.view, height: composerHeight, in: container, under: collectionView)
         composerHost.didMove(toParent: self)
         view = container
         dataSource = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) { [weak self] collection, indexPath, id in
@@ -405,6 +405,11 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         reservedPopGesture = nil
     }
 
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        newestJump.install(in: self, container: view, riding: composerHost.view) { [weak self] in self?.jumpToNewest() }
+    }
+
     // After the push settles, so the first "+" finds the panel built.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -431,10 +436,11 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         loadViewIfNeeded()
         if composer == nil { attachmentKeyboard?.close() }
         composerHost.view.isHidden = composer == nil
+        newestJump.ridesComposer(composer != nil)
         // The composer reports the height it wants at this width; the host's intrinsic size is measured without a
         // width, where a long draft never wraps.
         if let composer {
-            composerHost.rootView = AnyView(composer.fixedSize(horizontal: false, vertical: true)
+            composerHost.rootView = AnyView(composerDock.sides(of: composer).fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in
                     guard let self, abs(composerHeight.constant - height) > 0.5 else { return }
                     composerHeight.constant = height
@@ -457,10 +463,14 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     // Runs inside the keyboard's animation, so the inset and offset move with it.
     private func updateBottomInset() {
-        let top = composerHost.view.isHidden ? view.keyboardLayoutGuide.layoutFrame.minY : composerHost.view.frame.minY
+        composerDock.followKeyboard(in: view)
+        newestJump.alignTrailing(composerDock.trailingMargin, in: view)
+        let keyboardTop = view.keyboardLayoutGuide.layoutFrame.minY
+        // The guide leaves out the home indicator, which still insets the messages when nothing sits above it.
+        let top = composerHost.view.isHidden ? min(keyboardTop, view.bounds.maxY - view.safeAreaInsets.bottom) : composerHost.view.frame.minY
         let inset = max(0, view.bounds.maxY - top)
         // An interactive dismiss starts at the composer's top edge rather than the keyboard's.
-        view.keyboardLayoutGuide.keyboardDismissPadding = composerHost.view.isHidden ? 0 : composerHost.view.bounds.height
+        view.keyboardLayoutGuide.keyboardDismissPadding = composerHost.view.isHidden ? 0 : max(0, keyboardTop - composerHost.view.frame.minY)
         // adjustedContentInset adds the safe area back, so the visible inset is exactly `inset`.
         // UIKit shifts the offset itself when the safe area changes under it, so that counts as an inset change too.
         let content = inset - collectionView.safeAreaInsets.bottom
@@ -484,6 +494,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
+        composerDock.safeAreaChanged(in: view)
         if followsBottom { followBottom() }
         view.setNeedsLayout()
     }
@@ -508,7 +519,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         guard let id = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[id] else { return }
         if row.message.wantsLinkPreview { onLinkPreviewDisplayed(id) }
         if let attachment = row.message.attachment, attachment.localURL == nil, !row.message.showsPlaceholder { onAttachmentDisplayed(id) }
-        guard !row.message.isOutgoing else { return }
+        guard !row.message.isOutgoing, !covered else { return }
         onDisplayed(id)
     }
 
@@ -525,6 +536,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         if abs(collectionView.safeAreaInsets.bottom - knownSafeBottom) < 0.5 { recordBottomEdge() }
         // Before the guard: page loads and inset changes move a chip that is already up, without ever raising it.
         updateDateChip()
+        updateJumpToNewest()
         // Deceleration crawls for a second or more below a point a frame; the chip's second starts when the eye sees rest.
         if scrollView.isDecelerating, abs(scrollView.contentOffset.y - dateChipMovingY) >= 0.5 {
             dateChipMovingY = scrollView.contentOffset.y
@@ -697,7 +709,9 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
     private func followBottom() { if !sliding { scrollToBottom() } }
+}
 
+extension ConversationTimelineController {
     private func scrollToBottom() {
         // scrollToItem sizes the final cells first; the clamp then lands on the real content height. A cell that
         // self-sizes as it comes on screen changes that height again, so settle until it holds (usually at once).
@@ -714,6 +728,35 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         recordBottomEdge()
     }
 
+    var showsJumpToNewest: Bool { newestJump.isShown }
+
+    // Every assignment to `followsBottom` comes after the view loaded.
+    private func updateJumpToNewest() {
+        newestJump.show(TimelineScrollPolicy.showsJumpToNewest(in: viewport, followsBottom: followsBottom))
+    }
+
+    // A jump, as on the Mac: a slide from up in history would cross cells that were never drawn.
+    func jumpToNewest() {
+        // A quote jump still sliding would otherwise re-centre the quoted message on the next update.
+        jump.search?.cancel()
+        jump.scrollTarget = nil
+        followsBottom = true
+        scrollToBottom()
+        // VoiceOver's focus was on the button, which goes; it lands on the newest message instead.
+        guard UIAccessibility.isVoiceOverRunning, let id = rows.last?.message.id, let path = dataSource.indexPath(for: id) else { return }
+        UIAccessibility.post(notification: .layoutChanged, argument: collectionView.cellForItem(at: path))
+    }
+
+    // Nothing counts as read while another screen covers the chat; what is on screen when it uncovers does.
+    func setCovered(_ covered: Bool) {
+        guard covered != self.covered else { return }
+        self.covered = covered
+        guard !covered, isViewLoaded else { return }
+        for path in collectionView.indexPathsForVisibleItems.sorted() {
+            guard let id = dataSource.itemIdentifier(for: path), rowsByID[id]?.message.isOutgoing == false else { continue }
+            onDisplayed(id)
+        }
+    }
 }
 
 // The long-press menu: while it is up the timeline holds still.
@@ -860,7 +903,7 @@ extension ConversationTimelineController {
 @MainActor
 private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private static let footerInset: CGFloat = 8
-    static let pillHeight: CGFloat = 24
+    static let pillHeight = ReactionPill.height
     // Reaches into the footer's bottom padding only, so the pill never covers the time row at any text size.
     private static let pillHang: CGFloat = 4
     private var row: TimelineRow?
@@ -1084,7 +1127,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         textView.backgroundColor = .clear
         textView.font = .preferredFont(forTextStyle: .body)
         textView.adjustsFontForContentSizeCategory = true
-        textView.textContainerInset = .init(top: 10, left: 12, bottom: 3, right: 12)
+        textView.textContainerInset = .init(top: 10, left: 12, bottom: Self.textBottomInset, right: 12)
         textView.textContainer.lineFragmentPadding = 0
         // Links are found once by LinkDetection (shared with the Mac and the preview rules) and drawn as attributes; the
         // view stays non-interactive and the bubble hit-tests them, so selection, the menu and the reply swipe keep working.
@@ -1208,6 +1251,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             linkCard.fit(width: width - 2 * LinkPreviewCardView.bubbleInset)
         }
         bubbleWidth.constant = width
+        fitFooterToLastLine()
         fitReactions(cellWidth: layoutAttributes.size.width)
         return super.preferredLayoutAttributesFitting(layoutAttributes)
     }
@@ -1438,14 +1482,14 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             // The prepared overlay draws its source at the squeeze's end scale, which it will have when it is shown.
             var context = actionsContext(link: link)
             context?.sourceScale = Self.squeezedScale
-            UIView.animate(withDuration: Self.squeezeDuration, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            MenuMotion.curve(Self.squeezeDuration, .curveEaseInOut) {
                 self.squeeze(Self.squeezedScale)
             } completion: { [weak self] _ in
                 guard let self, generation == pressGeneration, press.state == .began || press.state == .changed else { return }
                 presentMenu(context)
             }
-            // The overlay is built hidden on the next turn, once the squeeze is committed: the render server runs the
-            // squeeze while the main thread does the hosting setup, and the squeeze's end only has to unhide it.
+            // The overlay is built off the window on the next turn, once the squeeze is committed: the render server runs
+            // the squeeze while the main thread builds the views, and none of them reaches it before the squeeze's end.
             DispatchQueue.main.async { [weak self] in
                 guard let self, generation == pressGeneration, let context, let window else { return }
                 MessageActionsOverlay.prepare(in: window, context: context)
@@ -1467,7 +1511,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
 
     private func releaseSqueeze() {
         guard bubble.transform.a != 1 else { return }
-        UIView.animate(springDuration: 0.25, bounce: 0.2, options: [.beginFromCurrentState, .allowUserInteraction]) { self.squeeze(1) }
+        MenuMotion.spring(0.25, bounce: 0.2) { self.squeeze(1) }
     }
 
     private func unsqueezedFrame(_ view: UIView) -> CGRect {
@@ -1683,7 +1727,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         let text: UIColor = message.isOutgoing ? theme.bubbleText : .label
         let meta: UIColor = message.isOutgoing ? theme.bubbleText.withAlphaComponent(0.85) : .secondaryLabel
         bubble.backgroundColor = message.isOutgoing ? theme.bubble : .incomingBubble
-        textView.textColor = text
         quote.backgroundColor = theme.panelFill(outgoing: message.isOutgoing)
         quoteBar.backgroundColor = message.isOutgoing ? theme.bubbleText : theme.tint
         quoteAuthor.textColor = text
@@ -1845,64 +1888,16 @@ extension MessageBubbleCell {
     }
 }
 
-// The user's own reaction looks like anyone else's; the message's VoiceOver label says "including you".
-@MainActor
-private final class ReactionPill: UIView {
-    private let onTap: (() -> Void)?
-    let isOverflow: Bool
+extension MessageBubbleCell {
+    private static let textBottomInset: CGFloat = 3
 
-    convenience init(_ reaction: TimelineReaction, onTap: (() -> Void)?) {
-        self.init(emoji: reaction.emoji, count: reaction.count > 1 ? "\(reaction.count)" : nil, onTap: onTap)
-    }
-
-    convenience init(overflow hidden: Int) {
-        self.init(emoji: nil, count: "+\(hidden)", onTap: nil)
-    }
-
-    private init(emoji text: String?, count number: String?, onTap: (() -> Void)?) {
-        self.onTap = onTap
-        isOverflow = text == nil
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        isAccessibilityElement = false
-        if onTap != nil { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) }
-        // White in light mode; in dark mode a raised grey, so the pill still reads where it hangs over the black canvas.
-        // The border is the canvas colour, cutting the pill out of the bubble it overlaps.
-        backgroundColor = .tertiarySystemBackground
-        layer.cornerRadius = MessageBubbleCell.pillHeight / 2
-        layer.borderWidth = 1.5
-        layer.shadowOpacity = 0.14
-        layer.shadowRadius = 1.5
-        layer.shadowOffset = CGSize(width: 0, height: 1)
-        let emoji = UILabel()
-        emoji.font = .systemFont(ofSize: 14)
-        emoji.text = text
-        emoji.isHidden = text == nil
-        let count = UILabel()
-        count.font = .systemFont(ofSize: 12, weight: .semibold)
-        count.textColor = .label
-        count.text = number
-        count.isHidden = number == nil
-        let stack = UIStackView(arrangedSubviews: [emoji, count])
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        stack.spacing = 3
-        stack.alignment = .center
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
-        ])
-        applyColors()
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (pill: ReactionPill, _: UITraitCollection) in pill.applyColors() }
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    @objc private func tapped() { onTap?() }
-
-    private func applyColors() {
-        layer.borderColor = UIColor.systemBackground.cgColor
-        layer.shadowColor = UIColor.black.cgColor
+    // TextKit adds the font's leading below the last line, so it comes out of the gap to the footer: a font that
+    // carries leading sits as close to the time row as one that does not. Measured while sizing, after a Dynamic Type
+    // change has given the text view its new font.
+    private func fitFooterToLastLine() {
+        let leading = max(0, textView.font?.leading ?? 0)
+        let inset = max(0, Self.textBottomInset - leading)
+        if textView.textContainerInset.bottom != inset { textView.textContainerInset.bottom = inset }
+        footerAfterText.constant = textView.isHidden ? 0 : min(0, Self.textBottomInset - leading)
     }
 }

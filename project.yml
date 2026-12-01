@@ -150,9 +150,16 @@ targets:
           - ComposerIntake.swift
           - ConversationTimeline.swift
           - ConversationTimelineParts.swift
+          - ComposerDock.swift
+          - JumpToNewestButton.swift
           - ConversationSearchBar.swift
           - DateChipView.swift
           - MessageActionsOverlay.swift
+          - MessageActionsParts.swift
+          - EmojiPickerSheet.swift
+          - EmojiPickerParts.swift
+          - EmojiSkinTonePopover.swift
+          - QuickReactionsEditor.swift
           - AttachmentKeyboard.swift
           - RecentPhotosRail.swift
           - RecentPhotoTile.swift
