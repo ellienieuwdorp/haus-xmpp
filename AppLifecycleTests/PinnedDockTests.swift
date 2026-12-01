@@ -78,6 +78,18 @@ final class PinnedDockTests: XCTestCase {
         XCTAssertFalse(fold.isFolded)
     }
 
+    // Folding shrinks the bar; at the list's end the offset drops to fit, which is no scroll back up.
+    func testTheBarFoldingNeverStandsThePinsBackUp() {
+        var fold = DockFold()
+        fold.scrolled(to: -100, top: -100, bottomInset: 190, byPerson: true)
+        fold.scrolled(to: 200, top: -100, bottomInset: 190, byPerson: true)
+        XCTAssertTrue(fold.isFolded)
+        fold.scrolled(to: 146, top: -100, bottomInset: 86, byPerson: true)
+        XCTAssertTrue(fold.isFolded)
+        fold.scrolled(to: 130, top: -100, bottomInset: 86, byPerson: true)
+        XCTAssertFalse(fold.isFolded, "a real scroll back up still stands them up")
+    }
+
     func testVoiceOverValueNamesUnreadTypingMutedAndBlocked() {
         XCTAssertEqual(PinnedDockLayout.accessibilityValue(unread: 3, isMuted: true, isTyping: false, isBlocked: false), "3 unread, Muted")
         XCTAssertEqual(PinnedDockLayout.accessibilityValue(unread: 0, isMuted: false, isTyping: true, isBlocked: false), "Typing")

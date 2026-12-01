@@ -106,7 +106,7 @@ struct ChatListView: View {
             .sheet(isPresented: $showingRestore) { RestoreTransferView(model: model).themedRoot() }
             .sheet(isPresented: $reviewingOwnDevices) { OwnDeviceReviewSheet(model: model) }
             .sheet(item: $choosingMuteEnd) { request in MuteUntilSheet(model: model, request: request).themedRoot() }
-            .sheet(isPresented: $addingPin) { PinChatPicker(model: model) }
+            .sheet(isPresented: $addingPin) { PinChatPicker(model: model).themedRoot() }
             .pinLimitAlert(isPresented: $model.pinLimitReached, model: model)
             .background { if #available(iOS 27.1, *) { VerticalBarReader(isVertical: $barIsVertical) } }
             .onChange(of: path) { old, new in pathChanged(from: old, to: new) }
@@ -145,7 +145,9 @@ struct ChatListView: View {
             scroll.phase = phase
             if phase == .interacting { holdTipShowing = false }
         }
-        .onScrollGeometryChange(for: ListOffset.self) { ListOffset(y: $0.contentOffset.y, top: -$0.contentInsets.top) } action: { _, offset in
+        .onScrollGeometryChange(for: ListOffset.self) {
+            ListOffset(y: $0.contentOffset.y, top: -$0.contentInsets.top, bottomInset: $0.contentInsets.bottom)
+        } action: { _, offset in
             scrolled(offset)
         }
     }
@@ -207,9 +209,13 @@ struct ChatListView: View {
             PinnedDock(model: model, pins: pins, isEditing: $editingPins, listIsMoving: { [scroll] in scroll.isMoving },
                        open: { chatID in endEditing(); path.append(.chat(chatID)) },
                        add: { addingPin = true }, touched: { holdTipShowing = false })
+                // Hung from a zero-height line on the dock's top edge, so the tip stands above the pins at any text size.
                 .overlay(alignment: .top) {
-                    if holdTipShowing {
-                        PinHoldTip { holdTipShowing = false }.alignmentGuide(.top) { $0[.bottom] + 4 }.transition(.opacity)
+                    Color.clear.frame(height: 0).overlay(alignment: .bottom) {
+                        if holdTipShowing {
+                            PinHoldTip { holdTipShowing = false }.fixedSize(horizontal: false, vertical: true).padding(.bottom, 4)
+                                .transition(.opacity)
+                        }
                     }
                 }
                 .background(alignment: .top) { DockBand() }
@@ -288,7 +294,7 @@ struct ChatListView: View {
     }
 
     private func scrolled(_ offset: ListOffset) {
-        scroll.fold.scrolled(to: offset.y, top: offset.top, byPerson: scroll.isPersonal)
+        scroll.fold.scrolled(to: offset.y, top: offset.top, bottomInset: offset.bottomInset, byPerson: scroll.isPersonal)
         guard scroll.fold.isFolded != pinsFolded, !editingPins else { return }
         withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .snappy) { pinsFolded = scroll.fold.isFolded }
     }
@@ -328,6 +334,7 @@ struct ChatListView: View {
 private struct ListOffset: Equatable {
     let y: CGFloat
     let top: CGFloat
+    let bottomInset: CGFloat
 }
 
 // Read when a pin is tapped and as the list scrolls; never observed.

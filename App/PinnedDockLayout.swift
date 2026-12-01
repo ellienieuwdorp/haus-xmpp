@@ -82,18 +82,20 @@ struct DockFold: Equatable {
     private var anchor: CGFloat = 0
     private var last: CGFloat = 0
     private var goingDown = true
+    private var bottomInset: CGFloat?
 
-    // `offset` and `top` are the list's vertical content offset and its offset at rest at the top. Moves the person
-    // didn't make (rows arriving, a programmatic scroll) only move the reference point.
-    mutating func scrolled(to offset: CGFloat, top: CGFloat, byPerson: Bool) {
-        defer { last = offset }
+    // `offset` and `top`: the list's content offset now and at rest at the top. Moves the person didn't make, and any
+    // move while the bar's folding changes the bottom inset (the list's end shifts to fit), only move the anchor.
+    mutating func scrolled(to offset: CGFloat, top: CGFloat, bottomInset: CGFloat = 0, byPerson: Bool) {
+        defer { last = offset; self.bottomInset = bottomInset }
+        let barMoved = self.bottomInset.map { $0 != bottomInset } ?? false
         if offset <= top + 1 {
             isFolded = false
             anchor = offset
             goingDown = true
             return
         }
-        guard byPerson else { anchor = offset; return }
+        guard byPerson, !barMoved else { anchor = offset; return }
         let down = offset > last
         if offset != last, down != goingDown {
             goingDown = down
