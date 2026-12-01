@@ -114,18 +114,6 @@ jobs:
           persist-credentials: false
       - name: Show the toolchain
         run: xcodebuild -version
-      - name: Start sampling load
-        run: |
-          cat > "$RUNNER_TEMP/sample.sh" <<'SCRIPT'
-          while :; do
-            printf '%s load %s disk %s procs %s\n' "$(date -u +%T)" "$(sysctl -n vm.loadavg)" \
-              "$(iostat -d -c 2 -w 1 disk0 | tail -1)" "$(ps -A | wc -l)"
-            ps -Ao pcpu=,comm= -r | head -4 | awk '{ cpu = $1; $1 = ""; n = split($0, a, "/"); printf "  cpu %s %s\n", cpu, a[n] }'
-            ps -Ao comm= | awk -F/ '{ print $NF }' | sort | uniq -c | sort -rn | head -3 | awk '{ printf "  count %s %s\n", $1, $2 }'
-            sleep 15
-          done
-          SCRIPT
-          nohup sh "$RUNNER_TEMP/sample.sh" > "$RUNNER_TEMP/load.log" 2>&1 &
       - name: Pick a simulator
         id: simulator
         # The first iPhone on the newest iOS runtime the pinned Xcode supports: none newer than its simulator SDK.
@@ -147,6 +135,7 @@ jobs:
           test -n "$udid"
           echo "Simulator SDK $sdk: $udid"
           echo "udid=${udid%% *}" >> "$GITHUB_OUTPUT"
+          echo "runtime=${udid#* }" >> "$GITHUB_OUTPUT"
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
       - name: Build for testing
@@ -155,20 +144,26 @@ jobs:
         run: |
           xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
-      # A first boot migrates data for about a minute. Tests started before it ends ran several times slower, and
-      # xcodebuild doesn't wait for it. The simulator's Siri, Apple Intelligence, media analysis, News and Fitness
-      # services, which the app doesn't use, keep the three-core runner saturated after boot (intelligencetasksd crashes
-      # and restarts throughout), so they are stopped and disabled for the run.
+      # A first boot migrates data for about a minute, and xcodebuild doesn't wait for it: tests started before it ended
+      # ran several times slower. Once booted, the simulator's Siri, Apple Intelligence, media analysis, News, Fitness
+      # and App Store engagement services, which the app doesn't use, held the three-core runner's load average in the
+      # hundreds, and xcodebuild then took minutes to start the test run and minutes to end it. One launchctl call
+      # unloads them by their job files for this boot.
       - name: Boot the simulator
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
+          RUNTIME: ${{ steps.simulator.outputs.runtime }}
         run: |
           xcrun simctl bootstatus "$UDID" -b
-          # Each simctl call mostly waits on CoreSimulator, so several run at once.
-          xcrun simctl spawn "$UDID" launchctl list | awk 'NR > 1 { print $3 }' |
-            grep -E 'intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd' |
-            xargs -P 6 -n 1 sh -c 'xcrun simctl spawn "$UDID" launchctl disable "system/$1" 2> /dev/null
-              xcrun simctl spawn "$UDID" launchctl bootout "system/$1" 2> /dev/null; echo "Stopped $1"' sh
+          root=$(xcrun simctl list runtimes --json | python3 -I -c '
+          import json, os, sys
+          print(next(r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == os.environ["RUNTIME"]))
+          ')
+          jobs=()
+          while IFS= read -r job; do jobs+=("$job"); done < <(find "$root/System/Library/LaunchDaemons" -name '*.plist' |
+            grep -E '/com\.apple\.[^/]*(intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd)[^/]*$')
+          xcrun simctl spawn "$UDID" launchctl bootout system "${jobs[@]}" 2> /dev/null || echo "launchctl bootout exited $?"
+          printf 'Stopped %s\n' "${jobs[@]##*/}"
       # The .xctestrun file carries the scheme's test settings, so the test run skips loading the project and resolving
       # its packages.
       - name: Test
@@ -185,14 +180,6 @@ jobs:
           bundle="$RUNNER_TEMP/lifecycle.xcresult"
           test -d "$bundle" || exit 0
           xcrun xcresulttool get test-results summary --path "$bundle" --format json > "$RUNNER_TEMP/summary.json"
-          python3 -I -c 'import datetime, json, sys; s = json.load(open(sys.argv[1])); print("Test action", *(datetime.datetime.fromtimestamp(s[k], datetime.timezone.utc) for k in ("startTime", "finishTime")))' \
-            "$RUNNER_TEMP/summary.json"
-          xcrun xcresulttool export diagnostics --path "$bundle" --output-path "$RUNNER_TEMP/diagnostics" > /dev/null
-          find "$RUNNER_TEMP/diagnostics" -name scheduling.log -exec cat {} +
-          find "$RUNNER_TEMP/diagnostics" -name testmanagerd.log -exec cut -c1-160 {} +
-          find "$RUNNER_TEMP/diagnostics" -maxdepth 2 | cut -c1-160
-          cat "$RUNNER_TEMP/load.log"
-          ls ~/Library/Logs/DiagnosticReports | sed -E 's/[-_][0-9]{4}-.*//' | sort | uniq -c | sort -rn | head -15
           xcrun xcresulttool get test-results tests --path "$bundle" --format json > "$RUNNER_TEMP/tests.json"
           python3 -I -c '
           import collections, json, sys
