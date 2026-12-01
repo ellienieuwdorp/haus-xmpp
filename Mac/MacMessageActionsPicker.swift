@@ -5,15 +5,16 @@ import SwiftUI
 struct MacEmojiPicker: View {
     let message: TimelineMessage
     let react: (String) -> Void
-    @AppStorage("recentReactions") private var recentReactions = ""
     @Environment(\.appearance) private var appearance
     @State private var query = ""
     @FocusState private var searchFocused: Bool
 
-    private var recents: [String] { recentReactions.split(separator: ",").map(String.init).filter { !$0.isEmpty } }
+    private var recents: [String] { Array(ReactionEmojiMemory.recents().prefix(Self.recentRows * Self.columnCount)) }
     private var selected: Set<String> { Set(message.reactions.filter(\.isSelected).map(\.emoji)) }
     private var results: [EmojiCatalog.Entry] { EmojiCatalog.search(query) }
-    private static let columns = [GridItem(.adaptive(minimum: 32, maximum: 32), spacing: 2)]
+    private static let columnCount = 8
+    private static let recentRows = 3
+    private static let columns = Array(repeating: GridItem(.fixed(32), spacing: 2), count: columnCount)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -29,15 +30,20 @@ struct MacEmojiPicker: View {
                 .onSubmit { if let first = results.first { choose(first.emoji) } }
             ScrollView {
                 LazyVGrid(columns: Self.columns, alignment: .leading, spacing: 2) {
-                    let showsRecents = query.isEmpty && !recents.isEmpty
-                    if showsRecents {
-                        Section {
-                            ForEach(recents, id: \.self) { button($0, size: 20) }
-                        } header: { header("Recent") }
-                    }
-                    Section {
+                    if query.isEmpty {
+                        if !recents.isEmpty {
+                            Section {
+                                ForEach(recents, id: \.self) { button($0, size: 20) }
+                            } header: { header("Recent") }
+                        }
+                        ForEach(EmojiCatalog.Category.allCases, id: \.self) { category in
+                            Section {
+                                ForEach(EmojiCatalog.entries(in: category), id: \.emoji) { entry in button(entry.emoji, size: 20, name: entry.name) }
+                            } header: { header(category.title) }
+                        }
+                    } else {
                         ForEach(results, id: \.emoji) { entry in button(entry.emoji, size: 20, name: entry.name) }
-                    } header: { if showsRecents { header("All") } }
+                    }
                 }
                 .padding(.vertical, 2)
             }
@@ -73,9 +79,7 @@ struct MacEmojiPicker: View {
 
     private func choose(_ emoji: String) {
         guard message.canReact else { return }
-        if !TimelineReaction.choices.contains(emoji) {
-            recentReactions = ([emoji] + recents.filter { $0 != emoji }).prefix(6).joined(separator: ",")
-        }
+        if !TimelineReaction.choices.contains(emoji) { ReactionEmojiMemory.record(emoji) }
         react(emoji)
     }
 }

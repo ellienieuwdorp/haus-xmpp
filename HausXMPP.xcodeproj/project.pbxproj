@@ -146,6 +146,7 @@
 		38007AB9C7A5BDF2716F7FAD /* ConversationSearchBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7867D06A08D4C485E2B463D5 /* ConversationSearchBar.swift */; };
 		383E009D9BE267ABCBD26B9C /* DeliveredNotificationCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0947D89080553653EC6040CF /* DeliveredNotificationCleaner.swift */; };
 		38AAC9D61D67FE99CB07E512 /* ChatRowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55CBB5E28F88ED9AC75D853C /* ChatRowUITests.swift */; };
+		38C7F0B763636C16E1733D05 /* ReactionEmojiMemoryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA96580C15F12C924365CCDD /* ReactionEmojiMemoryTests.swift */; };
 		38E9C4033B1CA83D9FBD9127 /* LinkOpening.swift in Sources */ = {isa = PBXBuildFile; fileRef = D91703893D572016132C7E6D /* LinkOpening.swift */; };
 		39129A3B043165D197092B0E /* GroupMailbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EF221C2ABB51FAA3FC260E0 /* GroupMailbox.swift */; };
 		395FD9B648CBF281E5648F9D /* AttachmentPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0BE083EF4352BC0F1C7E1C2 /* AttachmentPreparation.swift */; };
@@ -185,6 +186,7 @@
 		4A5356525D8C703155480E40 /* ComposerLinkPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ACC875416BD53381417321D /* ComposerLinkPreview.swift */; };
 		4AFD18FF078C33AD827D4A9A /* Typing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA646B2D3BEC5BEF134632A /* Typing.swift */; };
 		4B08F198A8B72DB6D4E99E7F /* MacTimelineCellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 488F162EE2057C5649335EEE /* MacTimelineCellTests.swift */; };
+		4B482A660E0E06CE7333ED79 /* EmojiCatalog.txt in Resources */ = {isa = PBXBuildFile; fileRef = 061157B1D17B20DC438DCEA0 /* EmojiCatalog.txt */; };
 		4BC45A96C471D73C719C628B /* EncryptionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1B16B2BDD3A5B351589430FC /* EncryptionUITests.swift */; };
 		4BD23D12BDA49F7C1D0F86BA /* BackgroundUploads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1650698D8EAE20757FDA3B13 /* BackgroundUploads.swift */; };
 		4BFC0FE167BA82F43480F1E3 /* XMPPProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = 67FA64D3B73799DEEC911F37 /* XMPPProtocol */; };
@@ -543,6 +545,7 @@
 		E8D16DA60856E9194206AA13 /* SharedItemIntake.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FFCB3D8FD152957C8B28EB7 /* SharedItemIntake.swift */; };
 		E9DA0D5CAED33615A09E0C24 /* BlockedAddresses.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7BD0CDB24630A5C7CD70BF3 /* BlockedAddresses.swift */; };
 		E9E73D75E9164FF97F9763AB /* LICENSE.libomemo-c in Resources */ = {isa = PBXBuildFile; fileRef = DFAC8704EDE56A39688E356B /* LICENSE.libomemo-c */; };
+		EAEA9E5C8C3642C292C67CA0 /* EmojiCatalog.txt in Resources */ = {isa = PBXBuildFile; fileRef = 061157B1D17B20DC438DCEA0 /* EmojiCatalog.txt */; };
 		EB50CFA363BE24995D968BB5 /* NotificationAccessGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FBE70E902253A52534F4CA /* NotificationAccessGate.swift */; };
 		EB613D6722F9E7464DDE8CA5 /* GroupChatState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67D7013E95CC964D45D58A1B /* GroupChatState.swift */; };
 		EB93233E2ADAE2C289C66E6A /* AccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0344FF2618C4B55317EC1CAA /* AccountView.swift */; };
@@ -687,6 +690,7 @@
 		03474B6E9D0B48EE5C4FC942 /* TimelineScrollPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineScrollPolicy.swift; sourceTree = "<group>"; };
 		0554E0B736A32101FBE1D193 /* NotificationNavigationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationNavigationTests.swift; sourceTree = "<group>"; };
 		05E2E3244C71D59528D07679 /* ChatListSwipeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListSwipeUITests.swift; sourceTree = "<group>"; };
+		061157B1D17B20DC438DCEA0 /* EmojiCatalog.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = EmojiCatalog.txt; sourceTree = "<group>"; };
 		07698C55DB964708DC796FF2 /* ContactLinkCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactLinkCenter.swift; sourceTree = "<group>"; };
 		08A54D67178B7D4A0E4267AB /* ThisDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThisDevice.swift; sourceTree = "<group>"; };
 		08AB25F55ECA4190D03927E7 /* MessageActionsOverlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageActionsOverlay.swift; sourceTree = "<group>"; };
@@ -955,6 +959,7 @@
 		D9EDC3A128204C0F84AFFFE4 /* MessageActionsParts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessageActionsParts.swift; sourceTree = "<group>"; };
 		DA5E39D1304108242CD5C4E3 /* PushTokenCallbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushTokenCallbackTests.swift; sourceTree = "<group>"; };
 		DA93764A4DF52154E7E4EE99 /* KeychainQuery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainQuery.swift; sourceTree = "<group>"; };
+		DA96580C15F12C924365CCDD /* ReactionEmojiMemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionEmojiMemoryTests.swift; sourceTree = "<group>"; };
 		DBBB905D505AB060F64A8D32 /* ChatMuteSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMuteSummaryTests.swift; sourceTree = "<group>"; };
 		DDD5C61578047DA45BA42704 /* ShareRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareRules.swift; sourceTree = "<group>"; };
 		DDF1C555339229DDA6A615AA /* EncryptionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptionLifecycleTests.swift; sourceTree = "<group>"; };
@@ -1290,6 +1295,7 @@
 				5A1FA755E6CFB05C173C4A4C /* PreUpgradeSnapshotTests.swift */,
 				2232019E106C6E1BF8B39092 /* PushSetupTests.swift */,
 				DA5E39D1304108242CD5C4E3 /* PushTokenCallbackTests.swift */,
+				DA96580C15F12C924365CCDD /* ReactionEmojiMemoryTests.swift */,
 				FA7A448E9D7C66724DCB4084 /* README.md */,
 				D00A966972E8A9159E318351 /* SessionStateTests.swift */,
 				0E3E88F1465023725C99969B /* SharedStorageTests.swift */,
@@ -1405,6 +1411,7 @@
 				2993C1C3A89DD5D6B2EABA75 /* ComposerPlan.swift */,
 				54188CA656DDDED16D876198 /* ConversationPresenter.swift */,
 				A1CB468485582E56EB551F30 /* EmojiCatalog.swift */,
+				061157B1D17B20DC438DCEA0 /* EmojiCatalog.txt */,
 				02074F192C97A041BF61815C /* LastMessageTargets.swift */,
 				D91703893D572016132C7E6D /* LinkOpening.swift */,
 				4B9874217D52661F7EE6E746 /* LinkPreviewModels.swift */,
@@ -1879,6 +1886,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A4DB873C61416049C83C54BA /* Assets.xcassets in Resources */,
+				4B482A660E0E06CE7333ED79 /* EmojiCatalog.txt in Resources */,
 				1A6C51E1B53648D2DF495CC6 /* LICENSE in Resources */,
 				D295F17F04826B30C92F090B /* LICENSE-ADDITIONAL-PERMISSION in Resources */,
 				E9E73D75E9164FF97F9763AB /* LICENSE.libomemo-c in Resources */,
@@ -1934,6 +1942,7 @@
 			files = (
 				EEBD3F0727057E9AED58E3B7 /* AppIcon.png in Resources */,
 				E621B760BCE40831EF4E02F9 /* Assets.xcassets in Resources */,
+				EAEA9E5C8C3642C292C67CA0 /* EmojiCatalog.txt in Resources */,
 				CC0811553F25FBD96C75271D /* LICENSE in Resources */,
 				8CFC925CAE0288489AB8D78B /* LICENSE-ADDITIONAL-PERMISSION in Resources */,
 				F5D40FD4DE6FFB67A31C2622 /* LICENSE.libomemo-c in Resources */,
@@ -2337,6 +2346,7 @@
 				71D6CE56E84802CEAF1665BF /* PreUpgradeSnapshotTests.swift in Sources */,
 				65E05ACD7F3C3A37B23D0921 /* PushSetupTests.swift in Sources */,
 				98522509C03F0A2E2EC5DDC8 /* PushTokenCallbackTests.swift in Sources */,
+				38C7F0B763636C16E1733D05 /* ReactionEmojiMemoryTests.swift in Sources */,
 				B21729FE4DB8DE48D1890762 /* SessionStateTests.swift in Sources */,
 				46FE3C087CDFFD53492C8664 /* ShareExtensionTests.swift in Sources */,
 				F3A085675FE13BA662D8DDAC /* ShareParkingTests.swift in Sources */,
