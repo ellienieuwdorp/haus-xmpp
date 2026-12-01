@@ -3,14 +3,26 @@ import XCTest
 
 // The iPhone list, the Mac sidebar and the Mac's Go to Chat (⌘1 to ⌘9) share this order.
 final class ChatListOrderTests: XCTestCase {
-    private func chat(_ id: String, pinned: Bool = false, at minutes: Double?) -> ChatSummary {
-        ChatSummary(id: id, title: id, preview: "", isPinned: pinned, lastMessageAt: minutes.map { Date(timeIntervalSince1970: $0 * 60) })
+    private func chat(_ id: String, pin: Int? = nil, at minutes: Double?) -> ChatSummary {
+        ChatSummary(id: id, title: id, preview: "", pinOrder: pin, lastMessageAt: minutes.map { Date(timeIntervalSince1970: $0 * 60) })
     }
 
-    func testPinnedFirstThenNewestWithTiesInStoreOrder() {
-        let chats = [chat("old", at: 1), chat("quiet", at: nil), chat("pinnedOld", pinned: true, at: 2), chat("new", at: 9),
-                     chat("tieA", at: 5), chat("pinnedNew", pinned: true, at: 8), chat("tieB", at: 5)]
-        XCTAssertEqual(ChatListOrder.sorted(chats).map(\.id), ["pinnedNew", "pinnedOld", "new", "tieA", "tieB", "old", "quiet"])
+    // Pins in pin order whatever their recency, then the rest newest first, ties in store order, silent chats last.
+    func testPinsInPinOrderThenNewestWithTiesInStoreOrder() {
+        let chats = [chat("old", at: 1), chat("quiet", at: nil), chat("pinnedOld", pin: 0, at: 2), chat("new", at: 9),
+                     chat("tieA", at: 5), chat("pinnedNew", pin: 2, at: 8), chat("tieB", at: 5), chat("pinnedQuiet", pin: 1, at: nil)]
+        XCTAssertEqual(ChatListOrder.pinned(chats).map(\.id), ["pinnedOld", "pinnedQuiet", "pinnedNew"])
+        XCTAssertEqual(ChatListOrder.unpinned(chats).map(\.id), ["new", "tieA", "tieB", "old", "quiet"])
+        XCTAssertEqual(ChatListOrder.sorted(chats).map(\.id), ["pinnedOld", "pinnedQuiet", "pinnedNew", "new", "tieA", "tieB", "old", "quiet"])
+    }
+
+    func testMovingAPinStopsAtTheEnds() {
+        let pins = ["a", "b", "c"]
+        XCTAssertEqual(ChatListOrder.moving("b", by: -1, in: pins), ["b", "a", "c"])
+        XCTAssertEqual(ChatListOrder.moving("b", by: 1, in: pins), ["a", "c", "b"])
+        XCTAssertEqual(ChatListOrder.moving("a", by: -1, in: pins), pins)
+        XCTAssertEqual(ChatListOrder.moving("c", by: 5, in: pins), pins)
+        XCTAssertEqual(ChatListOrder.moving("gone", by: 1, in: pins), pins)
     }
 
     func testNeighbourWrapsAroundAndStartsAtAnEnd() {

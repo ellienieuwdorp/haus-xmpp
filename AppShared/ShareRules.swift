@@ -11,18 +11,19 @@ enum ShareRules {
         let id: String
         let title: String
         let isGroup: Bool
-        let isPinned: Bool
+        let pinOrder: Int?
         let avatarHash: String?
         let lastActivity: Date?
         let encryption: ChatCapabilities.Encryption
         var displayTitle: String { ContactName.display(for: id, title: title) }
+        var isPinned: Bool { pinOrder != nil }
     }
 
     // A linked contact's name and photo come first (`ContactLink`); rooms are never linked.
-    static func chat(id: String, storedTitle: String, isGroup: Bool, isPinned: Bool, verifiedAvatarHash: String?, lastActivity: Date?,
-                     link: ContactLink?) -> Chat {
+    static func chat(id: String, storedTitle: String, isGroup: Bool, pinOrder: Int? = nil, verifiedAvatarHash: String?,
+                     lastActivity: Date? = nil, link: ContactLink?) -> Chat {
         let link = isGroup ? nil : link
-        return Chat(id: id, title: link?.name ?? storedTitle, isGroup: isGroup, isPinned: isPinned,
+        return Chat(id: id, title: link?.name ?? storedTitle, isGroup: isGroup, pinOrder: pinOrder,
                     avatarHash: ContactLink.avatarHash(verified: verifiedAvatarHash, link: link), lastActivity: lastActivity, encryption: .pending)
     }
 
@@ -39,11 +40,16 @@ enum ShareRules {
         }
     }
 
-    // Without a search only pinned and the most recent chats show; a search lists every chat.
+    // Pinned chats first in pin order, then by recency. Without a search only the pins and the most recent chats show;
+    // a search lists every chat.
     static func listed(_ chats: [Chat], search: String) -> [Chat] {
         let ordered = chats.sorted {
-            if $0.isPinned != $1.isPinned { return $0.isPinned }
-            return ($0.lastActivity ?? .distantPast, $1.id) > ($1.lastActivity ?? .distantPast, $0.id)
+            switch ($0.pinOrder, $1.pinOrder) {
+            case let (left?, right?) where left != right: return left < right
+            case (.some, nil): return true
+            case (nil, .some): return false
+            default: return ($0.lastActivity ?? .distantPast, $1.id) > ($1.lastActivity ?? .distantPast, $0.id)
+            }
         }
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.isEmpty else {

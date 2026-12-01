@@ -141,7 +141,7 @@ import AppKit
             let links = (try? await store.contactLinks(accountID: accountID)) ?? []
             contactLinks = Dictionary(links.map { ($0.jid, $0) }, uniquingKeysWith: { first, _ in first })
             chats = stored.map { chat in
-                ShareRules.chat(id: chat.id, storedTitle: chat.title, isGroup: roomMembers[chat.id] != nil, isPinned: chat.isPinned,
+                ShareRules.chat(id: chat.id, storedTitle: chat.title, isGroup: roomMembers[chat.id] != nil, pinOrder: chat.pinOrder,
                                 verifiedAvatarHash: chat.avatarHash, lastActivity: chat.lastMessage?.sentAt, link: contactLinks[chat.id])
             }
         } catch {
@@ -197,7 +197,7 @@ import AppKit
             }
             let state = ChatCapabilities.derive(isDemo: false, isGroup: chat.isGroup, knowledge: knowledge, reviewPending: false,
                                                 groupJoined: true, uploadAvailable: uploadService != nil, sessionReady: false).encryption
-            chats[index] = ShareRules.Chat(id: chat.id, title: chat.title, isGroup: chat.isGroup, isPinned: chat.isPinned,
+            chats[index] = ShareRules.Chat(id: chat.id, title: chat.title, isGroup: chat.isGroup, pinOrder: chat.pinOrder,
                                            avatarHash: chat.avatarHash, lastActivity: chat.lastActivity, encryption: state)
         }
         // A chat whose state turned out unavailable cannot stay selected.

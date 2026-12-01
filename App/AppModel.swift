@@ -16,7 +16,7 @@ struct ChatSummary: Identifiable {
     let id: String
     let title: String
     let preview: String
-    let isPinned: Bool
+    var pinOrder: Int? = nil
     var avatarHash: String? = nil
     var lastMessageAt: Date? = nil
     var lastMessageIsOutgoing = false
@@ -26,6 +26,7 @@ struct ChatSummary: Identifiable {
     var unreadCount = 0
     var contactName: String? = nil
     var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
+    var isPinned: Bool { pinOrder != nil }
 }
 
 @MainActor @Observable
@@ -3364,12 +3365,12 @@ final class AppModel {
         } catch { self.error = "Could not update starred message." }
     }
 
-    func togglePin(_ chat: ChatSummary) async {
-        guard let store else { return }
-        do {
-            try await store.setPinned(accountID: accountID, chatID: chat.id, pinned: !chat.isPinned)
-            await refresh(.chats)
-        } catch { self.error = "Could not update pinned conversation." }
+    // Set when a pin from a swipe or menu meets `PinLimit.max`; the alert showing it clears it.
+    var pinLimitReached = false
+
+    // Shown before the store write, so a moved or removed pin never springs back while it saves.
+    func showPins(_ ordered: [String]) {
+        chats = chats.map { chat in var chat = chat; chat.pinOrder = ordered.firstIndex(of: chat.id); return chat }
     }
 
     func notificationSetting(for chatID: String) -> ChatNotificationSetting {
@@ -3695,12 +3696,12 @@ final class AppModel {
                 last.isRetracted ? "Message unsent"
                     : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
                         : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
-            isPinned: $0.isPinned, avatarHash: $0.avatarHash,
+            pinOrder: $0.pinOrder, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
             contactName: contactLinks.links[$0.id]?.name) }
         summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
-            ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
+            ChatSummary(id: $0, title: $0, preview: reviewPreview)
         }
         // A pointer moved (here, elsewhere, or before this launch) or retained ciphertext was resolved: its chat's
         // notifications, or its review notification, may go.
