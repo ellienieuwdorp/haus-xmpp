@@ -50,6 +50,8 @@ struct ChatCapabilities: Equatable {
         case needsReview
         // A device published only in the other OMEMO version is a Devices-screen notice, never a reason to hold the chat.
         case unavailable(String)
+        // Note to Self with no other own device to read it: notes stay here and nothing is sent.
+        case thisDeviceOnly
     }
 
     var encryption: Encryption
@@ -58,7 +60,8 @@ struct ChatCapabilities: Equatable {
     var deviceCount: Int?
 
     static func derive(isDemo: Bool, isGroup: Bool, knowledge: EncryptionKnowledge, reviewPending: Bool,
-                       groupJoined: Bool = false, groupIssue: String? = nil, uploadAvailable: Bool, sessionReady: Bool) -> ChatCapabilities {
+                       groupJoined: Bool = false, groupIssue: String? = nil, uploadAvailable: Bool, sessionReady: Bool,
+                       isNoteToSelf: Bool = false) -> ChatCapabilities {
         let canAttach = !isGroup && (isDemo || uploadAvailable)
         if isDemo { return ChatCapabilities(encryption: .encrypted(verified: false), canAttach: canAttach, canSend: true, deviceCount: nil) }
         // A 1:1 message is queued and sealed later, so it is always accepted; a group send needs our own room presence.
@@ -70,8 +73,8 @@ struct ChatCapabilities: Equatable {
         else if let facts {
             if facts.peerTrust.contains(where: \.permitsEncryption) {
                 encryption = .encrypted(verified: facts.everyPeerHasDevice && facts.peerTrust.allSatisfy { $0 == .verified })
-            } else if case .refreshed = knowledge { encryption = .unavailable(Self.noDevices(isGroup)) }
-            else if facts.peerKnown { encryption = .unavailable(Self.noDevices(isGroup)) }
+            } else if case .refreshed = knowledge { encryption = isNoteToSelf ? .thisDeviceOnly : .unavailable(Self.noDevices(isGroup)) }
+            else if facts.peerKnown { encryption = isNoteToSelf ? .thisDeviceOnly : .unavailable(Self.noDevices(isGroup)) }
             else { encryption = .pending }
         } else { encryption = .pending }
         return ChatCapabilities(encryption: encryption, canAttach: canAttach, canSend: canSend, deviceCount: facts?.peerTrust.count)

@@ -11,7 +11,7 @@ public struct OutgoingConversation: Sendable, Equatable, CustomStringConvertible
     /// `NotificationIdentity.thread`, so the share sheet and the notifications name one conversation and its
     /// donations delete together.
     public let conversationIdentifier: String
-    /// Never the account itself.
+    /// The account itself only in its own chat (Note to Self).
     public let recipients: [NotificationCommunication.Person]
     /// Nil for a direct chat.
     public let groupName: String?

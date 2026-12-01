@@ -12,6 +12,8 @@ struct MacChatActions {
 
     let chat: ChatSummary
     let isGroup: Bool
+    // Note to Self has no one to mute, block or report.
+    let isNoteToSelf: Bool
     let isBlocked: Bool
     let canLink: Bool
     let isLinked: Bool
@@ -22,8 +24,9 @@ struct MacChatActions {
     @MainActor init(chat: ChatSummary, model: AppModel, window: MacWindowState) {
         self.chat = chat
         isGroup = model.isGroup(chat.id)
+        isNoteToSelf = model.isNoteToSelf(chat.id)
         isBlocked = model.isBlocked(chat.id)
-        canLink = !isGroup && chat.id != model.accountID
+        canLink = !isGroup && !isNoteToSelf
         isLinked = model.contactLinks.links[chat.id] != nil
         canBlock = model.blockingAvailability.isAvailable
         perform = { action in
@@ -74,9 +77,10 @@ struct MacChatActionsMenu: View {
         }
         Button(chat?.isPinned == true ? "Unpin" : "Pin", systemImage: chat?.isPinned == true ? "pin.slash" : "pin") { actions?.perform(.togglePin) }
             .disabled(actions == nil)
+        let noteToSelf = actions?.isNoteToSelf == true
         if chat?.notification.isMuted() == true {
             Button("Unmute", systemImage: "bell") { actions?.perform(.unmute) }
-        } else {
+        } else if menuBar || !noteToSelf {
             // The durations the iPhone offers in its dialog; nothing changes until one is picked.
             Menu("Mute", systemImage: "bell.slash") {
                 ForEach(MuteDuration.allCases) { duration in
@@ -84,13 +88,13 @@ struct MacChatActionsMenu: View {
                 }
                 Button("Until…") { actions?.perform(.muteUntil) }
             }
-            .disabled(actions == nil)
+            .disabled(actions == nil || noteToSelf)
         }
         if menuBar || actions?.canLink == true {
             Divider()
             contactItems
         }
-        if menuBar || actions?.isGroup == false {
+        if menuBar || (actions?.isGroup == false && !noteToSelf) {
             Divider()
             blockItems
         }
@@ -114,7 +118,7 @@ struct MacChatActionsMenu: View {
     }
 
     @ViewBuilder private var blockItems: some View {
-        let available = actions.map { $0.canBlock && !$0.isGroup } ?? false
+        let available = actions.map { $0.canBlock && !$0.isGroup && !$0.isNoteToSelf } ?? false
         if actions?.isBlocked == true {
             Button("Unblock", systemImage: "hand.raised.slash") { actions?.perform(.unblock) }
                 .disabled(!available)

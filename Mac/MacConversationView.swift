@@ -315,6 +315,8 @@ private struct MacEmptyNotice: View {
 // between the two.
 @MainActor enum MacChatSubtitle {
     static func text(model: AppModel, chatID: String, now: Date) -> String {
+        // Only the account's own devices write to Note to Self: nobody types or was last seen there.
+        if model.isNoteToSelf(chatID) { return "" }
         let isGroup = model.isGroup(chatID), isBlocked = model.isBlocked(chatID)
         if !isBlocked, let typing = model.typing[chatID], !typing.isEmpty { return TypingTracker.description(typing, isGroup: isGroup) }
         return LastSeen.headerLabel(model.openChatLastSeen, isGroup: isGroup, isBlocked: isBlocked, now: now, calendar: .autoupdatingCurrent) ?? ""

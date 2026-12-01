@@ -169,6 +169,8 @@ public struct EncryptionPreparation: Sendable {
     /// Messages and corrections sealed without their queued link preview after a legacy fallback. The stored
     /// preview is dropped too, so the sender's bubble shows what the peer got.
     public var droppedLinkPreviews: Set<String> = []
+    /// Notes to self kept on this device because no other own device could read them; never sent.
+    public var keptOnThisDevice: Set<String> = []
 }
 
 /// What the transport must write for one claimed update, re-validated against current trust.

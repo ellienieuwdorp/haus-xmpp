@@ -49,6 +49,7 @@ public struct OutboxDrain: Sendable {
         let preparation = try await encryption.prepareAvailableMessages(account: account, transport: client)
         var heldForTrust = await hooks.hold(preparation.blockedChats)
         if !preparation.droppedReplies.isEmpty { await hooks.repliesDropped(preparation.droppedReplies) }
+        if !preparation.keptOnThisDevice.isEmpty { await hooks.didChange() }
         var preparedIDs = preparation.messageIDs
         let requestAcknowledgement: @Sendable () async -> Void = {
             // A request that cannot be written leaves the stanzas unacknowledged, for a resume or the archive to settle.
@@ -78,9 +79,11 @@ public struct OutboxDrain: Sendable {
                     do { envelope = try await encryption.outgoingEnvelope(account: account, messageID: message.id) }
                     catch { throw OutboxSendFailure.notAttempted }
                     await messagesWritten.note()
-                    // Always requested; the receipt settings only gate what we send back.
+                    // Always requested from a peer; the receipt settings only gate what we send back. A note to self
+                    // has nobody to confirm it.
+                    let peer = message.chatID != account
                     _ = try await client.sendEncryptedMessage(to: message.chatID, envelope: envelope, id: message.id,
-                                                              requestReceipt: true, markable: true)
+                                                              requestReceipt: peer, markable: peer)
                 }
             }, didChange: hooks.didChange)
         }

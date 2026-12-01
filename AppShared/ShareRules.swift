@@ -15,16 +15,20 @@ enum ShareRules {
         let avatarHash: String?
         let lastActivity: Date?
         let encryption: ChatCapabilities.Encryption
-        var displayTitle: String { ContactName.display(for: id, title: title) }
+        var isNoteToSelf = false
+        var displayTitle: String { isNoteToSelf ? NoteToSelf.title : ContactName.display(for: id, title: title) }
         var isPinned: Bool { pinOrder != nil }
     }
 
-    // A linked contact's name and photo come first (`ContactLink`); rooms are never linked.
+    // A linked contact's name and photo come first (`ContactLink`); rooms and Note to Self are never linked, and Note to
+    // Self shows its own picture rather than the account's.
     static func chat(id: String, storedTitle: String, isGroup: Bool, pinOrder: Int? = nil, verifiedAvatarHash: String?,
-                     lastActivity: Date? = nil, link: ContactLink?) -> Chat {
-        let link = isGroup ? nil : link
+                     lastActivity: Date? = nil, link: ContactLink?, accountID: String = "") -> Chat {
+        let noteToSelf = !isGroup && NoteToSelf.isSelfChat(id, accountID: accountID)
+        let link = isGroup || noteToSelf ? nil : link
         return Chat(id: id, title: link?.name ?? storedTitle, isGroup: isGroup, pinOrder: pinOrder,
-                    avatarHash: ContactLink.avatarHash(verified: verifiedAvatarHash, link: link), lastActivity: lastActivity, encryption: .pending)
+                    avatarHash: noteToSelf ? nil : ContactLink.avatarHash(verified: verifiedAvatarHash, link: link), lastActivity: lastActivity,
+                    encryption: .pending, isNoteToSelf: noteToSelf)
     }
 
     static func unavailableReason(_ chat: Chat, hasFiles: Bool, filesAccepted: Bool?, isBlocked: Bool) -> String? {
@@ -53,7 +57,10 @@ enum ShareRules {
         }
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.isEmpty else {
-            return ordered.filter { $0.displayTitle.localizedStandardContains(query) || $0.id.localizedStandardContains(query) }
+            return ordered.filter {
+                $0.displayTitle.localizedStandardContains(query) || $0.id.localizedStandardContains(query)
+                    || ($0.isNoteToSelf && NoteToSelf.matches(query, accountID: $0.id))
+            }
         }
         let pinned = ordered.filter(\.isPinned)
         return pinned + ordered.filter { !$0.isPinned }.prefix(recentChats)
