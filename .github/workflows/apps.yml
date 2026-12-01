@@ -148,7 +148,8 @@ jobs:
       # ran several times slower. Once booted, the simulator's Siri, Apple Intelligence, media analysis, News, Fitness
       # and App Store engagement services, which the app doesn't use, held the three-core runner's load average in the
       # hundreds, and xcodebuild then took minutes to start the test run and minutes to end it. One launchctl call
-      # unloads them by their job files for this boot.
+      # unloads them by their job files for this boot. It waits for each service to exit, which took three minutes on
+      # the runner, so it finishes in the background while the test run starts; the runner ends it with the job.
       - name: Boot the simulator
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
@@ -162,8 +163,8 @@ jobs:
           jobs=()
           while IFS= read -r job; do jobs+=("$job"); done < <(find "$root/System/Library/LaunchDaemons" -name '*.plist' |
             grep -E '/com\.apple\.[^/]*(intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd)[^/]*$')
-          xcrun simctl spawn "$UDID" launchctl bootout system "${jobs[@]}" 2> /dev/null || echo "launchctl bootout exited $?"
-          printf 'Stopped %s\n' "${jobs[@]##*/}"
+          nohup xcrun simctl spawn "$UDID" launchctl bootout system "${jobs[@]}" > /dev/null 2>&1 &
+          printf 'Stopping %s\n' "${jobs[@]##*/}"
       # The .xctestrun file carries the scheme's test settings, so the test run skips loading the project and resolving
       # its packages.
       - name: Test
