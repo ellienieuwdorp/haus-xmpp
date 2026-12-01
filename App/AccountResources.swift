@@ -6,7 +6,7 @@ import MessagingCore
 // registrations. AccountResourceTests checks the preferences and folders against the code that handles them.
 enum AccountResource: CaseIterable {
     case lastAccount, signOutRowsOwed, pushOff, ownAvatar, groupNickname, serverFeatures, carbonsStream, streamProfile, uploadService
-    case uploadServiceCheckedAt
+    case uploadServiceCheckedAt, pinTips
     case blocklist, blockDates, shareSuggestions, xmppResource, xmppClientID
     case accountRecord, fastToken, pushRegistration, wrappingKey
     case attachmentFolder, avatarFolder
@@ -58,6 +58,9 @@ enum AccountResource: CaseIterable {
         case .streamProfile: Policy(location: .preference([.group], key: { "streamProfile." + $0 }), signOut: .delete, transfer: .copy)
         case .uploadService: Policy(location: .preference([.app, .group], key: { "uploadService." + $0 }), signOut: .delete, transfer: .copy)
         case .uploadServiceCheckedAt: Policy(location: .preference([.app], key: { "uploadServiceCheckedAt." + $0 }), signOut: .delete, transfer: .copy)
+        case .pinTips:
+            Policy(location: .preference([.app], key: { PinTipsStore.key($0) }), signOut: .keep(reason: "each tip shows once, also after signing in again"),
+                   transfer: .copy)
         case .blocklist: Policy(location: .preference([.group], key: { "blocklist." + $0 }), signOut: .delete, transfer: .copy)
         case .blockDates: Policy(location: .preference([.group], key: { "blockedAt." + $0 }), signOut: .delete, transfer: .copy)
         case .shareSuggestions: Policy(location: .preference([.group], key: { "shareSuggestions." + $0 }), signOut: .delete, transfer: .copy)
