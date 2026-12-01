@@ -31,7 +31,7 @@ final class ChatListOrderTests: XCTestCase {
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Amsterdam"))
         let locale = Locale(identifier: "en_GB"), now = Date(timeIntervalSince1970: 1_790_582_400) // Monday 28 September 2026, 10:00
         let cases: [(seconds: TimeInterval, visible: String, spoken: String, line: UInt)] = [
-            (1_790_577_000, "08:30", "08:30", #line),
+            (1_790_577_000, "8:30", "8:30", #line),
             (1_790_510_700, "Yesterday", "Yesterday at 14:05", #line),
             (1_790_330_400, "Fri", "Friday", #line),
             (1_789_984_800, "21/09", "21 September", #line),
