@@ -144,25 +144,25 @@ jobs:
         run: |
           xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
+      # A first boot migrates data for about a minute. Tests started before it ends ran several times slower, and
+      # xcodebuild doesn't wait for it.
       - name: Boot the simulator
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
-        run: |
-          sysctl -n hw.ncpu hw.memsize
-          xcrun simctl bootstatus "$UDID" -b
-          top -l 2 -s 5 -o cpu -n 15 -stats pid,command,cpu,time | tail -17
+        run: xcrun simctl bootstatus "$UDID" -b
+      # The .xctestrun file carries the scheme's test settings, so the test run skips loading the project and resolving
+      # its packages.
       - name: Test
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          xcodebuild test-without-building -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
-            -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" -parallel-testing-enabled NO -quiet
+          xcodebuild test-without-building -xctestrun build/DerivedData/Build/Products/HausXMPPLifecycle_*.xctestrun \
+            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" \
+            -parallel-testing-enabled NO -quiet
       # The time the test action took beyond the tests themselves is install, launch and teardown.
       - name: Summarise test timings
         if: ${{ !cancelled() }}
         run: |
-          top -l 1 -o time -n 25 -stats pid,command,cpu,time | tail -26
           bundle="$RUNNER_TEMP/lifecycle.xcresult"
           test -d "$bundle" || exit 0
           xcrun xcresulttool get test-results summary --path "$bundle" --format json > "$RUNNER_TEMP/summary.json"
