@@ -5,6 +5,24 @@ import XMPPProtocol
 
 typealias ChatMessage = StoredMessage
 
+// Corners of what sits inset in a bubble or card, on the iPhone and the Mac. One in the outer shape's curve shares its
+// centre, so the gap stays even round it; one beside a straight side, the footer, a caption or a quote has no curve
+// to follow and keeps a slight rounding.
+enum BubbleInsetCorners {
+    // The bubble-coloured frame around a photo or video.
+    static let mediaFrame: CGFloat = 3
+    static let besideStraightEdge: CGFloat = 4
+
+    static func concentric(outerRadius: CGFloat, inset: CGFloat) -> CGFloat {
+        max(besideStraightEdge, outerRadius - inset)
+    }
+
+    // The footer or a caption always follows a photo or video; a quote above it takes the bubble's top curves.
+    static func media(bubbleRadius: CGFloat, belowQuote: Bool) -> (top: CGFloat, bottom: CGFloat) {
+        (belowQuote ? besideStraightEdge : concentric(outerRadius: bubbleRadius, inset: mediaFrame), besideStraightEdge)
+    }
+}
+
 struct TimelineReply: Sendable, Equatable {
     let author: String
     let body: String
