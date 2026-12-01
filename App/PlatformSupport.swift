@@ -17,6 +17,17 @@ typealias PlatformKeyboard = UIKeyboardType
 enum PlatformKeyboard { case emailAddress, URL, numberPad }
 #endif
 
+extension SearchFieldPlacement {
+    // A sheet's search field under its title, shown from the start.
+    static var underTitle: SearchFieldPlacement {
+        #if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+        #else
+        .automatic
+        #endif
+    }
+}
+
 extension View {
     func inlineNavigationTitle() -> some View {
         #if os(iOS)

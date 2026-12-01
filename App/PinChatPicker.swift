@@ -35,7 +35,7 @@ struct PinChatPicker: View {
                     }
                 }
             }
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
+            .searchable(text: $query, placement: .underTitle, prompt: "Search")
             .navigationTitle("Pin a Chat")
             .navigationSubtitle(PinnedChatsPage.countLabel(model.pinnedChats.count))
             .inlineNavigationTitle()
