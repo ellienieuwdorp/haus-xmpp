@@ -150,6 +150,8 @@ targets:
           - ComposerIntake.swift
           - ConversationTimeline.swift
           - ConversationTimelineParts.swift
+          - ComposerDock.swift
+          - JumpToNewestButton.swift
           - ConversationSearchBar.swift
           - DateChipView.swift
           - MessageActionsOverlay.swift

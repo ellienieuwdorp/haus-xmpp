@@ -332,3 +332,67 @@ extension UICornerConfiguration {
                         bottomLeftRadius: .fixed(radii.bottom), bottomRightRadius: .fixed(radii.bottom))
     }
 }
+
+// The user's own reaction looks like anyone else's; the message's VoiceOver label says "including you".
+@MainActor
+final class ReactionPill: UIView {
+    static let height: CGFloat = 24
+
+    private let onTap: (() -> Void)?
+    let isOverflow: Bool
+
+    convenience init(_ reaction: TimelineReaction, onTap: (() -> Void)?) {
+        self.init(emoji: reaction.emoji, count: reaction.count > 1 ? "\(reaction.count)" : nil, onTap: onTap)
+    }
+
+    convenience init(overflow hidden: Int) {
+        self.init(emoji: nil, count: "+\(hidden)", onTap: nil)
+    }
+
+    private init(emoji text: String?, count number: String?, onTap: (() -> Void)?) {
+        self.onTap = onTap
+        isOverflow = text == nil
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isAccessibilityElement = false
+        if onTap != nil { addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped))) }
+        // White in light mode; in dark mode a raised grey, so the pill still reads where it hangs over the black canvas.
+        // The border is the canvas colour, cutting the pill out of the bubble it overlaps.
+        backgroundColor = .tertiarySystemBackground
+        layer.cornerRadius = Self.height / 2
+        layer.borderWidth = 1.5
+        layer.shadowOpacity = 0.14
+        layer.shadowRadius = 1.5
+        layer.shadowOffset = CGSize(width: 0, height: 1)
+        let emoji = UILabel()
+        emoji.font = .systemFont(ofSize: 14)
+        emoji.text = text
+        emoji.isHidden = text == nil
+        let count = UILabel()
+        count.font = .systemFont(ofSize: 12, weight: .semibold)
+        count.textColor = .label
+        count.text = number
+        count.isHidden = number == nil
+        let stack = UIStackView(arrangedSubviews: [emoji, count])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.spacing = 3
+        stack.alignment = .center
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -7),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor)
+        ])
+        applyColors()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (pill: ReactionPill, _: UITraitCollection) in pill.applyColors() }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func tapped() { onTap?() }
+
+    private func applyColors() {
+        layer.borderColor = UIColor.systemBackground.cgColor
+        layer.shadowColor = UIColor.black.cgColor
+    }
+}
