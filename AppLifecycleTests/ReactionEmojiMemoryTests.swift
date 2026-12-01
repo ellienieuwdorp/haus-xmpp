@@ -43,4 +43,22 @@ final class ReactionEmojiMemoryTests: XCTestCase {
         XCTAssertNil(ReactionEmojiMemory.preferredTone(for: "👍", defaults))
         XCTAssertEqual(ReactionEmojiMemory.preferredTone(for: "👋", defaults), "👋🏻")
     }
+
+    func testQuickReactionsKeepSixSlotsAndFallBackPerSlot() {
+        XCTAssertEqual(ReactionEmojiMemory.quickReactions(defaults), ReactionEmojiMemory.quickDefaults)
+        ReactionEmojiMemory.setQuickReactions(["🔥", "👍", "🎉"], defaults)
+        XCTAssertEqual(ReactionEmojiMemory.quickReactions(defaults), ["🔥", "👍", "🎉", "😮", "😢", "🙏"])
+        defaults.set("🔥,,abc,🫶", forKey: ReactionEmojiMemory.quickKey)
+        XCTAssertEqual(ReactionEmojiMemory.quickReactions(defaults), ["🔥", "👍", "😂", "🫶", "😢", "🙏"], "a bad slot takes its default")
+    }
+
+    func testSavingTheDefaultsClearsTheSettingAndAnnouncesIt() {
+        let changed = expectation(forNotification: ReactionEmojiMemory.quickReactionsChanged, object: nil)
+        changed.expectedFulfillmentCount = 2
+        ReactionEmojiMemory.setQuickReactions(["🔥"], defaults)
+        XCTAssertNotNil(defaults.string(forKey: ReactionEmojiMemory.quickKey))
+        ReactionEmojiMemory.setQuickReactions(ReactionEmojiMemory.quickDefaults, defaults)
+        XCTAssertNil(defaults.string(forKey: ReactionEmojiMemory.quickKey))
+        wait(for: [changed], timeout: 0)
+    }
 }

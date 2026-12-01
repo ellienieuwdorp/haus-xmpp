@@ -37,7 +37,8 @@ struct TimelineReaction: Sendable, Equatable {
     let count: Int
     let isSelected: Bool
 
-    static let choices = ["❤️", "👍", "😂", "😮", "😢", "🙏"]
+    // The quick set the user configured; reaction pills keep the default order so they never reorder under a change.
+    static var choices: [String] { ReactionEmojiMemory.quickReactions() }
     static func name(for emoji: String) -> String {
         switch emoji {
         case "❤️": "heart"
@@ -46,7 +47,7 @@ struct TimelineReaction: Sendable, Equatable {
         case "😮": "surprised"
         case "😢": "sad"
         case "🙏": "folded hands"
-        default: emoji
+        default: EmojiCatalog.name(of: emoji) ?? emoji
         }
     }
     var accessibilityDescription: String {

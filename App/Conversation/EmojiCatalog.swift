@@ -95,6 +95,11 @@ enum EmojiCatalog {
         return exact + wordStarts + contains
     }
 
+    // The catalogue's name for an emoji or one of its toned forms; nil for anything it does not list.
+    static func name(of emoji: String) -> String? {
+        names[emoji]
+    }
+
     // Base forms only, in the order the picker shows them.
     static func entries(in category: Category) -> [Entry] {
         byCategory[category] ?? []
