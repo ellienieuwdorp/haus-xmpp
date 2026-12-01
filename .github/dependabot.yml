@@ -1,0 +1,15 @@
+# Keeps the actions the workflows pin by commit SHA on their current releases. One grouped pull request a month, and
+# only for releases at least a week old. It changes checks.yml too, so it needs the baseline-growth-approved label.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: ci
