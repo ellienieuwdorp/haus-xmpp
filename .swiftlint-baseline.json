@@ -953,14 +953,6 @@
    ]
   ]
  },
- "App/MessageActionsOverlay.swift": {
-  "file_length": [
-   [
-    "",
-    424
-   ]
-  ]
- },
  "App/NotificationActions.swift": {
   "line_length": [
    [
@@ -2921,14 +2913,6 @@
   "line_length": [
    [
     "palette.addItem(ActionItem(MacMessageMenu.moreReactionsTitle, image: NSImage(systemSymbolName: \"plus\", accessibilityDescription: nil), action: moreReactions))",
-    0
-   ]
-  ]
- },
- "Mac/MacMessageActionsPicker.swift": {
-  "line_length": [
-   [
-    ".background(isSelected ? Color(platform: appearance.accent.tint).opacity(0.2) : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))",
     0
    ]
   ]

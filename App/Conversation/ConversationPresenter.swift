@@ -184,8 +184,8 @@ struct ConversationPresenter {
             }
         }
         let emoji = counts.keys.sorted {
-            let left = TimelineReaction.choices.firstIndex(of: $0) ?? Int.max
-            let right = TimelineReaction.choices.firstIndex(of: $1) ?? Int.max
+            let left = ReactionEmojiMemory.quickDefaults.firstIndex(of: $0) ?? Int.max
+            let right = ReactionEmojiMemory.quickDefaults.firstIndex(of: $1) ?? Int.max
             return left == right ? $0 < $1 : left < right
         }
         let reply = message.reply ?? quotation?.reply

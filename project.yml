@@ -161,6 +161,10 @@ targets:
           - DateChipView.swift
           - MessageActionsOverlay.swift
           - MessageActionsParts.swift
+          - EmojiPickerSheet.swift
+          - EmojiPickerParts.swift
+          - EmojiSkinTonePopover.swift
+          - QuickReactionsEditor.swift
           - AttachmentKeyboard.swift
           - RecentPhotosRail.swift
           - RecentPhotoTile.swift

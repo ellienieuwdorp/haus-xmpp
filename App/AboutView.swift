@@ -176,7 +176,8 @@ struct LicenceEntry: Identifiable, Hashable {
         LicenceEntry(name: "ed25519 ref10 and nacl_sha512", sources: [.thirdPartySection("ed25519 ref10 and nacl_sha512")]),
         LicenceEntry(name: "uthash, utlist and utarray", sources: [.thirdPartySection("uthash, utlist, utarray")]),
         LicenceEntry(name: "vpool", sources: [.thirdPartySection("vpool")]),
-        LicenceEntry(name: "protobuf-c", sources: [.file("LICENSE.protobuf-c", title: "Licence")])
+        LicenceEntry(name: "protobuf-c", sources: [.file("LICENSE.protobuf-c", title: "Licence")]),
+        LicenceEntry(name: "Unicode emoji data", sources: [.thirdPartySection("Unicode emoji data")])
     ]
 
     struct Document {

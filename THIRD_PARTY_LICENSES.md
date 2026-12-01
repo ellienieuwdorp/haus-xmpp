@@ -17,6 +17,7 @@ are not redistributed by this project.
 | uthash, utlist, utarray (in libomemo-c) | 2016 | BSD-1-Clause style (Troy D. Hanson) | `upstream/ut*.h` |
 | vpool (in libomemo-c) | 2008 | ISC style (Alexey Vatchenko) | `upstream/vpool.c`, `vpool.h` |
 | protobuf-c runtime | 1.5.2, `4719fdd7760624388c2c5b9d6759eb6a47490626` | BSD-2-Clause | `Packages/OMEMOCrypto/Sources/CLibOMEMO/protobuf-c` |
+| Unicode emoji data (emoji-test.txt) | Emoji 18.0, file dated 2026-04-30 | Unicode-3.0 | `App/Conversation/EmojiCatalog.txt` (derived) |
 
 ---
 
@@ -145,3 +146,48 @@ Public domain code by Daniel J. Bernstein, Niels Duif, Tanja Lange, Peter Schwab
     generating it. This code is not standalone and requires a support
     library to be linked with it. This support library is covered by the
     above license.
+
+## Unicode emoji data
+
+`App/Conversation/EmojiCatalog.txt` lists the emoji, groups and CLDR short names of
+https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt.
+
+    UNICODE LICENSE V3
+    
+    COPYRIGHT AND PERMISSION NOTICE
+    
+    Copyright © 1991-2026 Unicode, Inc.
+    
+    NOTICE TO USER: Carefully read the following legal agreement. BY
+    DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+    SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+    TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+    DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+    
+    Permission is hereby granted, free of charge, to any person obtaining a
+    copy of data files and any associated documentation (the "Data Files") or
+    software and any associated documentation (the "Software") to deal in the
+    Data Files or Software without restriction, including without limitation
+    the rights to use, copy, modify, merge, publish, distribute, and/or sell
+    copies of the Data Files or Software, and to permit persons to whom the
+    Data Files or Software are furnished to do so, provided that either (a)
+    this copyright and permission notice appear with all copies of the Data
+    Files or Software, or (b) this copyright and permission notice appear in
+    associated Documentation.
+    
+    THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+    KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+    MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+    THIRD PARTY RIGHTS.
+    
+    IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+    BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+    OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+    WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+    ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+    FILES OR SOFTWARE.
+    
+    Except as contained in this notice, the name of a copyright holder shall
+    not be used in advertising or otherwise to promote the sale, use or other
+    dealings in these Data Files or Software without prior written
+    authorization of the copyright holder.
