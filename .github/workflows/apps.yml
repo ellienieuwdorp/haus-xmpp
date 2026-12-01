@@ -136,15 +136,65 @@ jobs:
           test -n "$udid"
           echo "Simulator SDK $sdk: $udid"
           echo "udid=${udid%% *}" >> "$GITHUB_OUTPUT"
+      # The simulator boots in the background while the app builds. The runner stops leftover processes when the job
+      # ends.
+      - name: Start booting the simulator
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: nohup xcrun simctl bootstatus "$UDID" -b > "$RUNNER_TEMP/boot.log" 2>&1 &
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
+      - name: Build for testing
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
+      - name: Wait for the simulator
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          cat "$RUNNER_TEMP/boot.log"
       - name: Test
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
+          xcodebuild test-without-building -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
-            -parallel-testing-enabled NO -quiet
+            -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" -parallel-testing-enabled NO -quiet
+      # The time the test action took beyond the tests themselves is install, launch and teardown.
+      - name: Summarise test timings
+        if: ${{ !cancelled() && hashFiles(format('{0}/lifecycle.xcresult/Info.plist', runner.temp)) != '' }}
+        run: |
+          bundle="$RUNNER_TEMP/lifecycle.xcresult"
+          xcrun xcresulttool get test-results summary --path "$bundle" --format json > "$RUNNER_TEMP/summary.json"
+          xcrun xcresulttool get test-results tests --path "$bundle" --format json > "$RUNNER_TEMP/tests.json"
+          python3 -I -c '
+          import collections, json, sys
+          summary, tests = (json.load(open(path)) for path in sys.argv[1:3])
+          cases = []
+          def walk(node):
+              if node.get("nodeType") == "Test Case":
+                  cases.append((node.get("durationInSeconds", 0.0), node["nodeIdentifier"]))
+              for child in node.get("children", []):
+                  walk(child)
+          for node in tests["testNodes"]:
+              walk(node)
+          classes = collections.Counter()
+          for seconds, identifier in cases:
+              classes[identifier.split("/")[0]] += seconds
+          action = summary["finishTime"] - summary["startTime"]
+          tested = sum(seconds for seconds, _ in cases)
+          print("### Lifecycle test timings\n")
+          print(f"Test action {action:.0f} s: tests {tested:.0f} s, install, launch and teardown {action - tested:.0f} s.\n")
+          print("| Slowest classes | s |\n|---|---|")
+          for name, seconds in classes.most_common(10):
+              print(f"| {name} | {seconds:.1f} |")
+          print("\n| Slowest tests | s |\n|---|---|")
+          for seconds, identifier in sorted(cases, reverse=True)[:15]:
+              print(f"| {identifier} | {seconds:.1f} |")
+          ' "$RUNNER_TEMP/summary.json" "$RUNNER_TEMP/tests.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
   mac-tests:
     name: Mac tests
