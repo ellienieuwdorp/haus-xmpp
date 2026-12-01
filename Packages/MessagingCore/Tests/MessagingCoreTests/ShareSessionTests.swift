@@ -93,5 +93,9 @@ struct ShareSessionTests {
         #expect(ShareItemState(message(.serverAccepted)) == .sent)
         #expect(ShareItemState(message(.failed)) == .failed)
         #expect(ShareItemState(nil) == .queued)
+        // A note to self kept on this device is finished, not waiting to be sent.
+        var kept = StoredMessage(id: "n", accountID: "a", chatID: "a", senderID: "a", body: "x", isOutgoing: true)
+        kept.encryptionProfile = StoredMessage.keptOnThisDevice
+        #expect(ShareItemState(kept) == .sent)
     }
 }

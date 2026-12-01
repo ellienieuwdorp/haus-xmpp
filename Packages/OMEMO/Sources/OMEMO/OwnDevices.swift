@@ -53,7 +53,7 @@ extension OMEMOService {
         return retired.union([try localDeviceID(state, profile)])
     }
 
-    private func ownDevices(_ state: AccountEncryptionState, account: String) throws -> [EncryptionDevice] {
+    func ownDevices(_ state: AccountEncryptionState, account: String) throws -> [EncryptionDevice] {
         var local: [XMPPOMEMOProfile: UInt32] = [:]
         for profile in [XMPPOMEMOProfile.legacy, .modern] { local[profile] = try localDeviceID(state, profile) }
         return state.devices.filter { $0.jid == account && $0.deviceID != local[$0.profile] }

@@ -60,7 +60,7 @@ extension OMEMOService {
                                                  targetWireID: update.targetWireID, reactions: update.reactions, updatedAt: date)
             }
             // A receipt only confirms one of our messages, and only from the peer; our other device's copy is ignored.
-            if let receipt = content.receipt, profile == .modern, sender == peer, stored == nil, reaction == nil, event == nil,
+            if let receipt = content.receipt, profile == .modern, sender == peer, peer != account, stored == nil, reaction == nil, event == nil,
                try await store.reactionTarget(accountID: account, chatID: peer, wireID: receipt.targetID)?.isOutgoing != false {
                 event = MessageEvent(id: content.originID ?? digest, chatID: peer, actorID: sender, targetWireID: receipt.targetID,
                                      kind: receipt.kind == .displayed ? .displayed : .delivered, payload: "{}",
@@ -78,7 +78,8 @@ extension OMEMOService {
     }
 
     func queuesReceipt(_ decrypted: DecryptedIncoming, message: XMPPEncryptedMessage, sender: String, peer: String, state: AccountEncryptionState) -> Bool {
-        decrypted.stored != nil && sender == peer && message.requestsReceipt && state.groupRooms[peer] == nil && state.profiles[peer] != nil
+        decrypted.stored?.isOutgoing == false && sender == peer && message.requestsReceipt && state.groupRooms[peer] == nil
+            && state.profiles[peer] != nil
     }
 
     // The empty message that answers a prekey message, so the sender's session stops sending prekeys.

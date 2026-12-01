@@ -30,6 +30,11 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     public var isRetracted = false
     public var isEdited = false
 
+    /// `encryptionProfile` of a note to self that no other own device could read: never sent, never encrypted on the
+    /// wire (`MessageStore.keepQueuedNoteOnThisDevice`).
+    public static let keptOnThisDevice = "local"
+    public var isKeptOnThisDevice: Bool { encryptionProfile == Self.keptOnThisDevice }
+
     /// The message as its sender now asserts it: unsent, or carrying the latest correction body.
     /// `events` must come from `events`/`eventsForChat`, which already enforce who may say what.
     public func applying(_ events: [MessageEvent]) -> StoredMessage {
