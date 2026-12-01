@@ -136,6 +136,21 @@ jobs:
           echo "Simulator SDK $sdk: $udid"
           echo "udid=${udid%% *}" >> "$GITHUB_OUTPUT"
           echo "runtime=${udid#* }" >> "$GITHUB_OUTPUT"
+      # The simulator's Siri, Apple Intelligence, media analysis, News, Fitness and App Store engagement services, which
+      # the app doesn't use, held the three-core runner's load average in the hundreds once it booted, and xcodebuild
+      # then took minutes to start the test run and minutes to end it. Their job files are listed while the runner is
+      # still idle: after boot, the lookup alone took two minutes.
+      - name: List the simulator services the tests don't use
+        env:
+          RUNTIME: ${{ steps.simulator.outputs.runtime }}
+        run: |
+          root=$(xcrun simctl list runtimes --json | python3 -I -c '
+          import json, os, sys
+          print(next(r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == os.environ["RUNTIME"]))
+          ')
+          find "$root/System/Library/LaunchDaemons" -name '*.plist' |
+            grep -E '/com\.apple\.[^/]*(intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd)[^/]*$' |
+            tee "$RUNNER_TEMP/unused-services"
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
       - name: Build for testing
@@ -145,26 +160,17 @@ jobs:
           xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
       # A first boot migrates data for about a minute, and xcodebuild doesn't wait for it: tests started before it ended
-      # ran several times slower. Once booted, the simulator's Siri, Apple Intelligence, media analysis, News, Fitness
-      # and App Store engagement services, which the app doesn't use, held the three-core runner's load average in the
-      # hundreds, and xcodebuild then took minutes to start the test run and minutes to end it. One launchctl call
-      # unloads them by their job files for this boot. It waits for each service to exit, which took three minutes on
-      # the runner, so it finishes in the background while the test run starts; the runner ends it with the job.
+      # ran several times slower. One launchctl call then unloads the listed services for this boot. It waits for each
+      # to exit, which took three minutes on the runner, so it finishes in the background while the test run starts;
+      # the runner ends it with the job.
       - name: Boot the simulator
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
-          RUNTIME: ${{ steps.simulator.outputs.runtime }}
         run: |
           xcrun simctl bootstatus "$UDID" -b
-          root=$(xcrun simctl list runtimes --json | python3 -I -c '
-          import json, os, sys
-          print(next(r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == os.environ["RUNTIME"]))
-          ')
           jobs=()
-          while IFS= read -r job; do jobs+=("$job"); done < <(find "$root/System/Library/LaunchDaemons" -name '*.plist' |
-            grep -E '/com\.apple\.[^/]*(intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd)[^/]*$')
+          while IFS= read -r job; do jobs+=("$job"); done < "$RUNNER_TEMP/unused-services"
           nohup xcrun simctl spawn "$UDID" launchctl bootout system "${jobs[@]}" > /dev/null 2>&1 &
-          printf 'Stopping %s\n' "${jobs[@]##*/}"
       # The .xctestrun file carries the scheme's test settings, so the test run skips loading the project and resolving
       # its packages.
       - name: Test
