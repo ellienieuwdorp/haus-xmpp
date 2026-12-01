@@ -49,6 +49,8 @@ struct PinChatPicker: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        // Solid at every detent, so the dock never shows through a half-height sheet.
+        .presentationBackground(Color.groupedBackground)
     }
 
     private func pin(_ chatID: String) {
