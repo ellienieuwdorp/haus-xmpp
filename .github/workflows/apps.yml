@@ -149,10 +149,7 @@ jobs:
       - name: Boot the simulator
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
-        run: |
-          xcrun simctl bootstatus "$UDID" -b
-          sysctl vm.swapusage; memory_pressure -Q | tail -1; vm_stat | grep -E "Pageouts|Swapouts|Compressions"
-          ps -Ao rss=,comm= | sort -rn | head -12 | awk '{printf "%6d MB %s\n", $1 / 1024, $2}'
+        run: xcrun simctl bootstatus "$UDID" -b
       # The .xctestrun file carries the scheme's test settings, so the test run skips loading the project and resolving
       # its packages.
       - name: Test
@@ -166,11 +163,14 @@ jobs:
       - name: Summarise test timings
         if: ${{ !cancelled() }}
         run: |
-          sysctl vm.swapusage; memory_pressure -Q | tail -1; vm_stat | grep -E "Pageouts|Swapouts|Compressions"
-          ps -Ao rss=,comm= | sort -rn | head -12 | awk '{printf "%6d MB %s\n", $1 / 1024, $2}'
           bundle="$RUNNER_TEMP/lifecycle.xcresult"
           test -d "$bundle" || exit 0
           xcrun xcresulttool get test-results summary --path "$bundle" --format json > "$RUNNER_TEMP/summary.json"
+          python3 -I -c 'import datetime, json, sys; s = json.load(open(sys.argv[1])); print("Test action", *(datetime.datetime.fromtimestamp(s[k], datetime.timezone.utc) for k in ("startTime", "finishTime")))' \
+            "$RUNNER_TEMP/summary.json"
+          xcrun xcresulttool export diagnostics --path "$bundle" --output-path "$RUNNER_TEMP/diagnostics" > /dev/null
+          find "$RUNNER_TEMP/diagnostics" -name scheduling.log -exec cat {} +
+          find "$RUNNER_TEMP/diagnostics" -name testmanagerd.log -exec grep -E "^[0-9:.]+ xcodebuild" {} + | cut -c1-140
           xcrun xcresulttool get test-results tests --path "$bundle" --format json > "$RUNNER_TEMP/tests.json"
           python3 -I -c '
           import collections, json, sys
