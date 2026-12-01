@@ -60,6 +60,15 @@ final class AppearanceStoreTests: XCTestCase {
         shared.accent = .graphite
         XCTAssertTrue(changed.value, "UIKit and SwiftUI call sites of AccentTheme.current are observed")
     }
+
+    // A group without a photo shows two letters, so it never reads as a person.
+    func testAGroupMonogramIsTwoLetters() {
+        XCTAssertEqual(ChatAvatar.monogram("Book club"), "BC")
+        XCTAssertEqual(ChatAvatar.monogram("trail-crew"), "TC")
+        XCTAssertEqual(ChatAvatar.monogram("Climbers"), "CL")
+        XCTAssertEqual(ChatAvatar.monogram("The big family chat"), "TB")
+        XCTAssertEqual(ChatAvatar.monogram("😀"), "😀")
+    }
 }
 
 // `withObservationTracking` calls back synchronously on the mutating thread (main, here).

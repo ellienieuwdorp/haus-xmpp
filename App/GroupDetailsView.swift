@@ -12,7 +12,7 @@ struct GroupDetailsView: View {
         GroupedList {
             Section {
                 VStack(spacing: 6) {
-                    ChatAvatar(key: room, name: room, isGroup: true, size: DetailsHeroMetrics.avatar)
+                    ChatAvatar(key: room, name: model.chatName(for: room), isGroup: true, size: DetailsHeroMetrics.avatar)
                     Text(String(room.prefix { $0 != "@" })).font(.title2.bold()).padding(.top, 6).accessibilityAddTraits(.isHeader)
                     Text(room).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
                     let needsReview = state.needsReview(account: model.accountID)
