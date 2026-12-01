@@ -18,7 +18,7 @@ Run `UISmoke`, plus `-only-testing` for the suites of the screens you touched. R
 | `AttachmentPanelUITests` | The panel swapping with the keyboard at the same height; the rail, tray, drag, rotation, leaving, a second chat's panel and the system picker |
 | `MessageActionsUITests` | Compose and send controls, edit and unsend, the bubble-only overlay, star, the starred filter, text selection, an unreadable placeholder |
 | `ChatListSwipeUITests` | The typing row, Pin and Mute swipes, the mute dialog, the details row and Until… |
-| `AppearanceUITests` | Accent and scheme changes repainting the open Settings sheet |
+| `AppearanceUITests` | Accent and scheme changes repainting the open Settings sheet and its pages |
 
 Each test runs in named steps (`XCTContext.runActivity`), and every class stops at its first failure, so a red result names the step that broke.
 

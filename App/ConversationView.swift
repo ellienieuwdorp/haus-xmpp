@@ -220,7 +220,7 @@ struct ConversationView: View {
     var body: some View {
         // One layer: the timeline runs under the navigation bar and the banners; UIKit insets it by that safe area.
         ZStack {
-            ConversationTimeline(messages: presenter.timelineMessages, typing: presenter.typing,
+            ConversationTimeline(messages: presenter.timelineMessages, typing: presenter.typing, history: model, chatID: chatID,
                                  loadingEarlier: presenter.loadingEarlier, topBannerHeight: bannerHeight, composer: showingSearch ? nil : AnyView(composer), onToggleStar: { id in Task { await model.toggleStar(id) } }, onRetryMessage: { retryMessageID = $0 }, onReply: { id in
                 guard let message = model.messages.first(where: { $0.id == id }) else { return }
                 cancelEditing()
@@ -241,7 +241,7 @@ struct ConversationView: View {
                 Task { await model.markDisplayed(id) }
             }, onRestoreComposerFocus: { composerState.showKeyboard() }, onReachTop: { Task { await model.loadOlderMessages() } },
             onAttachmentDisplayed: { model.attachmentDisplayed($0) }, onDownloadAttachment: { model.downloadAttachment($0) },
-            onLinkPreviewDisplayed: { model.linkPreviewDisplayed($0) },
+            onLinkPreviewDisplayed: { model.linkPreviewDisplayed($0) }, onShowQuote: { showingSearch = false; query = ""; starredOnly = false },
             onOpenChat: { address in
                 guard address != chatID else { return }
                 if model.isGroup(address) { model.requestRoute(.chat(address)); return }
@@ -254,8 +254,7 @@ struct ConversationView: View {
             // Without "+" (a group, or a server with no upload service) there is no panel to warm up.
             attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard)
             // The controller pins the composer to the keyboard itself and insets the messages to match.
-            .ignoresSafeArea(.keyboard)
-            .ignoresSafeArea(.container, edges: [.top, .bottom])
+            .ignoresSafeArea([.container, .keyboard], edges: [.top, .bottom])
             .overlay {
                 if let notice = presenter.emptyNotice {
                     ContentUnavailableView(LocalizedStringKey(notice.title), systemImage: notice.systemImage)
@@ -605,7 +604,8 @@ struct ConversationComposer: View {
                         }
                         if showsTray { AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } }
                         HStack(alignment: .bottom, spacing: 4) {
-                            TextField(placeholder, text: $state.draft, axis: .vertical)
+                            // The default placeholder is too faint to read on glass.
+                            TextField(placeholder, text: $state.draft, prompt: Text(placeholder).foregroundStyle(Color.secondary), axis: .vertical)
                                 .lineLimit(1...5)
                                 .padding(.leading, 16).padding(.vertical, 11)
                                 .focused($focused)
@@ -794,20 +794,6 @@ struct AttachmentTray: View {
             .accessibilityLabel("Remove \(label)").accessibilityIdentifier("removeAttachment")
         }
     }
-}
-
-// Lets UIKit code find what SwiftUI built around a control.
-struct FieldAnchor: UIViewRepresentable {
-    let onPlaced: (UIView) -> Void
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        onPlaced(view)
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) { onPlaced(view) }
 }
 
 // Watches the window and never takes part in the touch, so the button on top of it behaves normally.

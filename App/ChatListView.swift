@@ -4,8 +4,8 @@ import SwiftUI
 struct ChatListView: View {
     @Bindable var model: AppModel
     @Binding var path: [ChatRoute]
-    @Binding var showingConnection: Bool
-    @Binding var showingSettings: Bool
+    // The sheet belongs to the root, which closes it for a notification's route and the blocking screens.
+    let openSettings: (SettingsPage?) -> Void
     @State private var search = ""
     @State private var recipient = ""
     @State private var showingNewChat = false
@@ -45,9 +45,9 @@ struct ChatListView: View {
 
     private var signedOutHint: String {
         #if DEBUG
-        "Connect to the local lab in Settings, or explore sample conversations."
+        "Sign in to the local lab, or explore sample conversations."
         #else
-        "Sign in to your XMPP account in Settings, or explore sample conversations."
+        "Sign in to your XMPP account, or explore sample conversations."
         #endif
     }
 
@@ -59,7 +59,7 @@ struct ChatListView: View {
                 Text(listCaption)
                     .font(.footnote).foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 4, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
             }
             if showsOwnDeviceReview {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,
@@ -69,13 +69,15 @@ struct ChatListView: View {
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
             }
+            let chats = visibleChats
             // Identity includes the pin state, so List animates a pin as delete + insert (a fade in place); a real move
             // slides the row from below the last cell under its siblings (iOS 26.5, 27).
-            ForEach(visibleChats, id: \.listIdentity) { chat in
+            ForEach(chats, id: \.listIdentity) { chat in
                 Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }
                     .buttonStyle(.plain)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
-                    .listRowInsets(EdgeInsets(top: 9, leading: 16, bottom: 9, trailing: 16))
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowSeparator(chat.id == chats.last?.id ? .hidden : .automatic, edges: .bottom)
                     .accessibilityValue([chat.isPinned ? "Pinned" : nil, chat.notification.isMuted() ? "Muted" : nil].compactMap { $0 }.joined(separator: ", "))
                     .accessibilityIdentifier("chat.\(chat.id)")
                     .modifier(MuteDialog(model: model, chat: chat, muting: $muting, choosingEnd: $choosingMuteEnd))
@@ -107,6 +109,8 @@ struct ChatListView: View {
             }
         }
         .listStyle(.plain)
+        // The caption row is shorter than the default 44 pt minimum; the chat rows are taller than any minimum.
+        .environment(\.defaultMinListRowHeight, 0)
         .overlay {
             if model.chats.isEmpty {
                 // Quiet until storage is read: a signed-in cold start must not flash "no conversations".
@@ -117,8 +121,10 @@ struct ChatListView: View {
                         Text(model.accountID.isEmpty ? signedOutHint : "Tap the compose button to start a conversation.")
                     } actions: {
                         if model.accountID.isEmpty {
-                            Button("Explore sample conversations") { Task { await model.loadDemo() } }
+                            Button("Sign In") { model.signInRequested = true }
                                 .buttonStyle(.borderedProminent)
+                                .accessibilityIdentifier("emptySignIn")
+                            Button("Explore sample conversations") { Task { await model.loadDemo() } }
                             if model.canRestoreTransfer {
                                 Button("Restore from a transfer…") { showingRestore = true }
                                     .accessibilityIdentifier("emptyRestoreTransfer")
@@ -135,11 +141,22 @@ struct ChatListView: View {
         .searchable(text: $search, prompt: "Search")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                Button { showingConnection = true } label: {
-                    ChatAvatar(key: model.accountID, name: accountInitial ?? "", image: model.avatars[model.accountID], size: 30)
+                // The bar's own backing is a capsule around a custom label; the style draws the bar's 44 pt circle.
+                Button { openSettings(nil) } label: {
+                    ChatAvatar(key: model.accountID, name: accountInitial ?? "", image: model.avatars[model.accountID], size: 36)
+                        .overlay(alignment: .topTrailing) {
+                            if !model.ownDeviceReview.isEmpty {
+                                Circle().fill(.orange).frame(width: 10, height: 10)
+                                    .overlay { Circle().strokeBorder(.background, lineWidth: 1.5) }
+                            }
+                        }
                 }
-                .accessibilityLabel("Account")
+                .buttonStyle(CircularGlassButtonStyle(diameter: 44, tinted: false))
+                .accessibilityLabel("Settings")
+                .accessibilityValue(model.ownDeviceReview.isEmpty ? "" : "Devices need review")
+                .accessibilityIdentifier("Settings")
             }
+            .sharedBackgroundVisibility(.hidden)
             if model.isSettlingConnection || model.isCatchingUp {
                 ToolbarItem(placement: .topBarTrailing) {
                     ProgressView().controlSize(.small).accessibilityLabel(model.isCatchingUp ? "Catching up" : "Connecting")
@@ -148,14 +165,10 @@ struct ChatListView: View {
                 .keptInBar()
             } else if model.connectionNeedsAttention {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingSettings = true } label: { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
+                    Button { openSettings(.account) } label: { Image(systemName: "exclamationmark.circle").foregroundStyle(.orange) }
                         .accessibilityLabel("Encryption setup needs attention")
                 }
                 .keptInBar()
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { showingSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-                    .accessibilityIdentifier("Settings")
             }
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.flexible, placement: .bottomBar)

@@ -37,13 +37,18 @@ extension Connection {
     }
 }
 
-// Which file a connection opened, compared again once the lease is held.
+// Which file a connection or the transport lock opened, compared again on every later open of the same path.
 struct FileIdentity: Equatable, Sendable {
     let device: UInt64
     let inode: UInt64
     init?(path: String) {
         var info = stat()
         guard stat(path, &info) == 0 else { return nil }
+        device = UInt64(info.st_dev); inode = UInt64(info.st_ino)
+    }
+    init?(descriptor: Int32) {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { return nil }
         device = UInt64(info.st_dev); inode = UInt64(info.st_ino)
     }
 }

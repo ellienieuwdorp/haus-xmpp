@@ -24,7 +24,7 @@ enum MacTimelineKey: Equatable {
         items.forEach(menu.addItem)
     }
 
-    static let showQuoteTitle = "Show Quoted Message"
+    static let showQuoteTitle = MessageActionMenu.showQuoteTitle
 
     #if DEBUG
     static func titles(of menu: NSMenu) -> String {

@@ -1,0 +1,328 @@
+import QuickLook
+import SwiftUI
+import UIKit
+import UIKit.UIGestureRecognizerSubclass
+
+@MainActor
+final class PreviewSource: NSObject, QLPreviewControllerDataSource, @preconcurrency QLPreviewControllerDelegate {
+    // Immutable so Quick Look may read it from any thread.
+    final class Item: NSObject, QLPreviewItem, Sendable {
+        let previewItemURL: URL?
+        let previewItemTitle: String?
+        init(url: URL, title: String?) { previewItemURL = url; previewItemTitle = title }
+    }
+    var item: Item?
+    // A delivered file is not a draft: no Markup.
+    func previewController(_ controller: QLPreviewController, editingModeFor previewItem: any QLPreviewItem) -> QLPreviewItemEditingMode { .disabled }
+    func numberOfPreviewItems(in controller: QLPreviewController) -> Int { item == nil ? 0 : 1 }
+    func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
+        item ?? Item(url: URL(fileURLWithPath: "/"), title: nil)
+    }
+}
+
+final class LoadingEarlierCell: UICollectionViewCell {
+    static let label = "Loading earlier messages"
+    private let spinner = UIActivityIndicatorView(style: .medium)
+    private let text = UILabel()
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        spinner.hidesWhenStopped = false
+        spinner.color = .secondaryLabel
+        text.text = Self.label + "…"
+        text.font = .preferredFont(forTextStyle: .footnote)
+        text.adjustsFontForContentSizeCategory = true
+        text.textColor = .secondaryLabel
+        text.numberOfLines = 0
+        text.textAlignment = .center
+        let row = UIStackView(arrangedSubviews: [spinner, text])
+        row.axis = .horizontal
+        row.alignment = .center
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(row)
+        let height = contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        NSLayoutConstraint.activate([
+            height,
+            row.centerXAnchor.constraint(equalTo: contentView.centerXAnchor),
+            row.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            row.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 16),
+            row.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 8),
+        ])
+        isAccessibilityElement = true
+        accessibilityLabel = Self.label
+        accessibilityTraits = [.updatesFrequently]
+        accessibilityIdentifier = "timeline.loadingEarlier"
+        spinner.startAnimating()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    func startAnimating() { spinner.startAnimating() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { spinner.startAnimating() }
+    }
+}
+
+@MainActor
+final class MessageTextView: UITextView {
+    var rotorLink: (() -> Void)?
+
+    override func accessibilityActivate() -> Bool {
+        guard let rotorLink else { return super.accessibilityActivate() }
+        rotorLink()
+        return true
+    }
+
+    override func accessibilityElementDidLoseFocus() {
+        super.accessibilityElementDidLoseFocus()
+        rotorLink = nil
+    }
+
+    private lazy var selectionMenu: UIEditMenuInteraction = {
+        let interaction = UIEditMenuInteraction(delegate: nil)
+        addInteraction(interaction)
+        return interaction
+    }()
+
+    func presentSelectionMenu() {
+        guard let selectedTextRange else { return }
+        let rect = firstRect(for: selectedTextRange)
+        selectionMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY)))
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            selectionMenu.dismissMenu()
+            selectedRange = NSRange(location: 0, length: 0)
+            isSelectable = false
+            isUserInteractionEnabled = false
+        }
+        return resigned
+    }
+}
+
+// It never recognizes, so it blocks nothing.
+final class TouchGate: UIGestureRecognizer {
+    private let down: (CGPoint) -> Void
+    private let up: () -> Void
+
+    init(down: @escaping (CGPoint) -> Void, up: @escaping () -> Void) {
+        self.down = down
+        self.up = up
+        super.init(target: nil, action: nil)
+        cancelsTouchesInView = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let touch = touches.first, let view { down(touch.location(in: view)) }
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { state = .failed }
+    // Also reached when another recognizer wins and UIKit fails this one: the touch is spoken for either way.
+    override func reset() { up() }
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+
+// A horizontal message action must not start vertical scrolling or keyboard dismissal.
+@MainActor
+final class ConversationCollectionView: UICollectionView {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        if gestureRecognizer === panGestureRecognizer {
+            let velocity = panGestureRecognizer.velocity(in: self)
+            if abs(velocity.x) > abs(velocity.y) * 1.5 { return false }
+        }
+        return super.gestureRecognizerShouldBegin(gestureRecognizer)
+    }
+}
+
+// The band behind a message a jump lands on, which fades as the Mac's row tint does; the bubble keeps its colours.
+@MainActor
+final class TimelineHighlightView: UIView {
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        isAccessibilityElement = false
+        alpha = 0
+        layer.cornerRadius = 12
+        layer.cornerCurve = .continuous
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(_ shown: Bool, animated: Bool) {
+        layer.removeAllAnimations()
+        backgroundColor = AccentTheme.current.tint.withAlphaComponent(0.15)
+        guard !shown, animated, alpha > 0, !UIAccessibility.isReduceMotionEnabled else {
+            alpha = shown ? 1 : 0
+            return
+        }
+        UIView.animate(withDuration: 0.6, delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.alpha = 0 }
+    }
+}
+
+// A tap on a quote looks for its message in `history`, and only while the timeline still shows that chat and account.
+@MainActor
+struct TimelineQuoteJump {
+    weak var history: (any TimelineHistory)?
+    var chatID = ""
+    var accountID: String?
+    var onStart: () -> Void = {}
+    var search: Task<Void, Never>?
+    // Set while the scroll to the message animates.
+    var scrollTarget: String?
+    var highlightedID: String?
+    var highlightEnd: Task<Void, Never>?
+}
+
+extension UILabel {
+    // A quote without an author drops the line; inside a stack view a hidden label takes no space.
+    func showText(_ text: String?) {
+        self.text = text
+        isHidden = text?.isEmpty ?? true
+    }
+}
+
+extension UIColor {
+    static var incomingBubble: UIColor {
+        UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.149, green: 0.149, blue: 0.165, alpha: 1) : .secondarySystemBackground }
+    }
+}
+
+@MainActor
+final class TypingIndicatorCell: UICollectionViewCell {
+    private let author = UILabel()
+    private let bubble = UIView()
+    private let dots = (0..<3).map { _ in UIView() }
+    private lazy var authorHeight = author.heightAnchor.constraint(equalToConstant: 0)
+    private lazy var bubbleTop = bubble.topAnchor.constraint(equalTo: author.bottomAnchor)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        author.translatesAutoresizingMaskIntoConstraints = false
+        author.font = UIFontMetrics(forTextStyle: .footnote).scaledFont(for: .systemFont(ofSize: 13, weight: .semibold))
+        author.adjustsFontForContentSizeCategory = true
+        author.lineBreakMode = .byTruncatingTail
+        author.isAccessibilityElement = false
+        contentView.addSubview(author)
+        bubble.translatesAutoresizingMaskIntoConstraints = false
+        bubble.backgroundColor = .incomingBubble
+        bubble.cornerConfiguration = .corners(topLeftRadius: .fixed(20), topRightRadius: .fixed(20), bottomLeftRadius: .fixed(6), bottomRightRadius: .fixed(20))
+        bubble.isAccessibilityElement = true
+        bubble.accessibilityIdentifier = "typingIndicator"
+        contentView.addSubview(bubble)
+        let row = UIStackView(arrangedSubviews: dots)
+        row.translatesAutoresizingMaskIntoConstraints = false
+        row.spacing = 5
+        for dot in dots {
+            dot.backgroundColor = .secondaryLabel
+            dot.layer.cornerRadius = 4
+            dot.widthAnchor.constraint(equalToConstant: 8).isActive = true
+            dot.heightAnchor.constraint(equalToConstant: 8).isActive = true
+        }
+        bubble.addSubview(row)
+        NSLayoutConstraint.activate([
+            author.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 6),
+            author.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 13),
+            author.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -16),
+            bubbleTop,
+            bubble.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 16),
+            bubble.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+            bubble.heightAnchor.constraint(equalToConstant: 40),
+            row.leadingAnchor.constraint(equalTo: bubble.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -16),
+            row.centerYAnchor.constraint(equalTo: bubble.centerYAnchor)
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(_ typing: TimelineTyping) {
+        author.text = typing.author
+        author.textColor = AvatarPalette.color(for: typing.colorKey)
+        author.isHidden = typing.author == nil
+        authorHeight.isActive = typing.author == nil
+        bubbleTop.constant = typing.author == nil ? 0 : 3
+        bubble.accessibilityLabel = typing.accessibilityLabel
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { startDots() }
+    }
+
+    func startDots() {
+        let now = CACurrentMediaTime()
+        for (index, dot) in dots.enumerated() {
+            let fade = CAKeyframeAnimation(keyPath: "opacity")
+            fade.values = [0.35, 1, 0.35, 0.35]
+            let group = CAAnimationGroup()
+            group.animations = [fade]
+            if !UIAccessibility.isReduceMotionEnabled {
+                let lift = CAKeyframeAnimation(keyPath: "transform.translation.y")
+                lift.values = [0, -3, 0, 0]
+                group.animations?.append(lift)
+            }
+            for case let animation as CAKeyframeAnimation in group.animations ?? [] {
+                animation.keyTimes = [0, 0.22, 0.44, 1]
+                animation.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 3)
+            }
+            group.duration = 1.2
+            group.repeatCount = .infinity
+            group.beginTime = now + Double(index) * 0.16
+            group.fillMode = .backwards
+            // Kept across a trip to the background, which otherwise strips running animations.
+            group.isRemovedOnCompletion = false
+            dot.layer.add(group, forKey: "typing")
+        }
+    }
+
+    func animateIn() {
+        let views = [bubble, author]
+        views.forEach { $0.alpha = 0 }
+        let grows = !UIAccessibility.isReduceMotionEnabled
+        if grows { bubble.transform = CGAffineTransform(translationX: -8, y: 5).scaledBy(x: 0.7, y: 0.7) }
+        UIView.animate(withDuration: 0.35, delay: 0, usingSpringWithDamping: 0.75, initialSpringVelocity: 0, options: [.allowUserInteraction]) {
+            views.forEach { $0.alpha = 1 }
+            self.bubble.transform = .identity
+        }
+    }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        bubble.layer.removeAllAnimations()
+        bubble.transform = .identity
+        bubble.alpha = 1
+        author.alpha = 1
+    }
+}
+
+// Lets UIKit code find what SwiftUI built around a control. The anchor reports itself when it joins a window, never on
+// an update: an `.id` rebuild makes the new anchor and then updates the departing one, which would otherwise report
+// last and leave nothing once it is freed.
+struct FieldAnchor: UIViewRepresentable {
+    let onPlaced: (UIView) -> Void
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        view.onPlaced = onPlaced
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) { view.onPlaced = onPlaced }
+
+    final class AnchorView: UIView {
+        var onPlaced: (UIView) -> Void = { _ in }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { onPlaced(self) }
+        }
+    }
+}
