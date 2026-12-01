@@ -145,4 +145,77 @@ final class MessageActionsUITests: XCTestCase {
             capture(app, "Explicit native text selection")
         }
     }
+
+    // `-demo-reactions` records reactions on sample messages locally, so the sheet's pick reaches a bubble.
+    @MainActor func testEmojiSheetReactsAndClosesTheMenu() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-demo-reactions"]
+        app.isolateMessageStorage()
+        app.launch()
+        let chat = app.buttons["chat.alex@preview.local"]
+        XCTAssertTrue(chat.waitForExistence(timeout: 15))
+        chat.tap()
+        let message = app.textViews.containing(NSPredicate(format: "value == %@", "See you there!")).firstMatch
+        XCTAssertTrue(message.waitForExistence(timeout: 10))
+        let sheet = app.otherElements["emojiPickerSheet"]
+
+        XCTContext.runActivity(named: "More opens the sheet over the menu; a searched emoji reacts and closes both") { _ in
+            openEmojiSheet(app, on: message)
+            XCTAssertTrue(sheet.buttons["Smileys & People"].exists, "The category toolbar")
+            let search = app.searchFields["emojiPickerSearch"]
+            XCTAssertTrue(search.exists)
+            search.tap()
+            search.typeText("rocket")
+            let rocket = sheet.cells["🚀"]
+            XCTAssertTrue(rocket.waitForExistence(timeout: 5))
+            XCTAssertEqual(rocket.label, "rocket")
+            capture(app, "Emoji sheet search")
+            rocket.tap()
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Star message"].waitForNonExistence(timeout: 5), "The message menu closes with the sheet")
+            let reacted = NSPredicate(format: "label CONTAINS %@", "1 🚀 reaction, including you")
+            wait(for: [XCTNSPredicateExpectation(predicate: reacted, object: message)], timeout: 10)
+        }
+
+        XCTContext.runActivity(named: "Swiping the sheet away closes the menu without reacting") { _ in
+            openEmojiSheet(app, on: message)
+            XCTAssertTrue(sheet.staticTexts["On this message"].exists)
+            XCTAssertTrue(sheet.staticTexts["Recently used"].exists)
+            XCTAssertEqual(sheet.cells["🚀"].firstMatch.label, "Remove 🚀 reaction", "A tap would take the reaction back")
+            capture(app, "Emoji sheet sections")
+            let grabber = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8))
+            grabber.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)))
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["Star message"].waitForNonExistence(timeout: 5))
+            XCTAssertTrue(message.label.contains("1 🚀 reaction, including you"))
+        }
+
+        XCTContext.runActivity(named: "Holding an emoji opens its skin tones; dragging onto one and letting go reacts with it") { _ in
+            openEmojiSheet(app, on: message)
+            let search = app.searchFields["emojiPickerSearch"]
+            XCTAssertTrue(search.waitForExistence(timeout: 5))
+            search.tap()
+            search.typeText("👋")
+            let wave = sheet.cells["👋"]
+            XCTAssertTrue(wave.waitForExistence(timeout: 5))
+            // The tones open in a capsule of 44-point options above the cell, held 8 points inside the sheet's edge.
+            let frame = wave.frame
+            let left = min(max(frame.midX - (8 + 6 * 44) / 2, 8), app.frame.width - 8 - (8 + 6 * 44))
+            let target = CGVector(dx: left + 4 + 4.5 * 44 - frame.midX, dy: -(frame.height / 2 + 34))
+            let start = wave.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            start.press(forDuration: 0.8, thenDragTo: start.withOffset(target))
+            XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+            let toned = NSPredicate(format: "label CONTAINS %@", "1 👋🏾 reaction, including you")
+            wait(for: [XCTNSPredicateExpectation(predicate: toned, object: message)], timeout: 10)
+        }
+    }
+
+    @MainActor private func openEmojiSheet(_ app: XCUIApplication, on message: XCUIElement) {
+        message.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
+        let more = app.buttons["moreReactions"]
+        XCTAssertTrue(more.waitForExistence(timeout: 5))
+        more.tap()
+        XCTAssertTrue(app.otherElements["emojiPickerSheet"].waitForExistence(timeout: 5))
+    }
 }

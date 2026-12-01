@@ -104,6 +104,7 @@ enum MessageActionsOverlay {
         // The snapshot takes the live bubble's place in the same frame, so the blur never holds a twin of it.
         context.setSourceHidden(true)
         overlay.willDismiss = willDismiss
+        overlay.presenter = presenter
         overlay.finish = { [weak overlay] action in
             overlay?.removeFromSuperview()
             current = nil
@@ -151,11 +152,11 @@ private final class MessageActionsView: UIView {
     private static let liftScale: CGFloat = 1.03
     private static let menuStartScale: CGFloat = 0.2
     private static let menuStartOpacity: CGFloat = 0.3
-    private static let recentsKey = "recentReactions"
     private static var rowHeight: CGFloat { max(44, ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight) + 22) }
 
     var willDismiss: (MessageAction.Kind?) -> Bool = { _ in false }
     var finish: (MessageAction?) -> Void = { _ in }
+    weak var presenter: UIViewController?
     private var context: MessageActionsContext
     private let safeArea: UIEdgeInsets
     private let blur = BlurScrimView()
@@ -163,23 +164,19 @@ private final class MessageActionsView: UIView {
     private let group = PassThroughView()
     private var pill: ReactionStrip?
     private let reason = UILabel()
-    private var recentsRow: ReactionStrip?
-    private var emojiField: EmojiTextField?
     private var menu: MessageActionMenuView?
     private var snapshots: [Snapshot] = []
     private var stage = Stage.source
     private var entered = false
     // Set before the keyboard can come back, so the layout stops following it.
     private var dismissing = false
-    private var choosingEmoji = false
+    // While the emoji sheet is up, its search field moves the keyboard and its presentation changes traits.
+    private var picker: EmojiPickerSheet?
     private var keyboardHeight: CGFloat = 0
     private var style = UIUserInterfaceStyle.unspecified
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
     private var message: TimelineMessage { context.message }
     private var selected: Set<String> { Set(message.reactions.filter(\.isSelected).map(\.emoji)) }
-    private var recents: [String] {
-        (UserDefaults.standard.string(forKey: Self.recentsKey) ?? "").split(separator: ",").map(String.init).filter { !$0.isEmpty }
-    }
 
     init(context: MessageActionsContext, frame: CGRect, safeArea: UIEdgeInsets) {
         self.context = context
@@ -215,7 +212,7 @@ private final class MessageActionsView: UIView {
 
     private func buildGroup() {
         let pill = ReactionStrip(TimelineReaction.choices, selected: selected, enabled: message.canReact, height: Self.pillHeight,
-                                 react: { [weak self] in self?.react($0) }, more: { [weak self] in self?.toggleEmoji() })
+                                 react: { [weak self] in self?.react($0) }, more: { [weak self] in self?.openPicker() })
         for button in pill.buttons {
             button.transform = CGAffineTransform(translationX: 0, y: 24)
             button.alpha = 0
@@ -255,10 +252,9 @@ private final class MessageActionsView: UIView {
     }
 
     private func layout() -> Layout {
-        // While More is on, the menu is gone and the emoji keyboard takes its room.
-        let menuHeight = choosingEmoji ? 0 : CGFloat(context.actions.count) * Self.rowHeight
+        let menuHeight = CGFloat(context.actions.count) * Self.rowHeight
         let reasonHeight: CGFloat = message.reactionUnavailableReason == nil ? 0 : 22
-        let header = Self.pillHeight + reasonHeight + (recentsRow == nil ? 0 : 44)
+        let header = Self.pillHeight + reasonHeight
         let block = context.reactions == nil ? context.bubbleFrame : context.bubbleFrame.union(context.reactionsFrame)
         let top = safeArea.top + 8
         let bottom = bounds.height - max(safeArea.bottom, keyboardHeight) - 8
@@ -297,7 +293,7 @@ private final class MessageActionsView: UIView {
         case .open, .closing(.none): layout.menuTop
         case .closing(.some(let moved)): layout.block.maxY + moved.height + Self.gap
         }
-        let scale = stage != .open ? Self.menuStartScale : choosingEmoji ? 0.9 : 1
+        let scale = stage != .open ? Self.menuStartScale : 1
         menu.transform = .scale(scale, about: corner).concatenating(CGAffineTransform(translationX: 0, y: menuTop - layout.menuTop))
     }
 
@@ -316,9 +312,9 @@ private final class MessageActionsView: UIView {
         }
     }
 
-    // Stacks the pill, the reason and the recents 6 points apart against the bubble's side; returns the height.
+    // Stacks the pill and the reason 6 points apart against the bubble's side; returns the height.
     private func arrangeGroup(width: CGFloat) -> CGFloat {
-        let views: [UIView?] = [pill, message.reactionUnavailableReason == nil ? nil : reason, recentsRow]
+        let views: [UIView?] = [pill, message.reactionUnavailableReason == nil ? nil : reason]
         var y: CGFloat = 0
         for view in views.compactMap({ $0 }) {
             let fitted = CGSize(width: min(width, reason.intrinsicContentSize.width + 24), height: reason.intrinsicContentSize.height)
@@ -369,6 +365,7 @@ private final class MessageActionsView: UIView {
         guard entered, !dismissing else { return }
         dismissing = true
         isUserInteractionEnabled = false
+        if let picker, picker.presentingViewController != nil, !picker.isBeingDismissed { picker.dismiss(animated: false) }
         let returnsToPress = willDismiss(action?.kind)
         let moved = returnsToPress ? CGSize.zero : context.currentBubbleFrame().flatMap { live -> CGSize? in
             guard live.intersects(bounds) else { return nil }
@@ -403,56 +400,21 @@ private final class MessageActionsView: UIView {
         layer.add(fade, forKey: "shadowOpacity")
     }
 
-    // The emoji field is there whenever More is on, so the emoji keyboard opens with or without recent reactions.
-    private func toggleEmoji() {
-        choosingEmoji.toggle()
-        let leaving = recentsRow
-        emojiField?.removeFromSuperview()
-        emojiField = nil
-        recentsRow = nil
-        if choosingEmoji {
-            let field = EmojiTextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
-            field.alpha = 0.02
-            field.autocorrectionType = .no
-            field.accessibilityLabel = "Emoji"
-            field.addTarget(self, action: #selector(emojiTyped(_:)), for: .editingChanged)
-            group.addSubview(field)
-            emojiField = field
-            if !recents.isEmpty {
-                let row = ReactionStrip(recents, selected: selected, enabled: message.canReact, height: 44, react: { [weak self] in self?.react($0) })
-                row.alpha = 0
-                group.addSubview(row)
-                recentsRow = row
-            }
-            field.becomeFirstResponder()
-        }
-        menu?.isUserInteractionEnabled = !choosingEmoji
-        menu?.accessibilityElementsHidden = choosingEmoji
-        let changes = {
-            self.place()
-            self.menu?.alpha = self.choosingEmoji ? 0 : 1
-            self.recentsRow?.alpha = 1
-            leaving?.alpha = 0
-        }
-        if reduceMotion {
-            changes()
-            leaving?.removeFromSuperview()
-            return
-        }
-        MenuMotion.spring(0.4, bounce: 0.25, velocity: 1, changes) { _ in leaving?.removeFromSuperview() }
-    }
-
-    @objc private func emojiTyped(_ field: UITextField) {
-        guard let emoji = field.text?.map(String.init).first(where: MessageContent.isEmoji) else { field.text = ""; return }
-        field.text = ""
-        react(emoji)
+    // The window's topmost view controller presents the sheet over this overlay, which stays up behind it.
+    private func openPicker() {
+        guard message.canReact, picker == nil, !dismissing, var top = presenter ?? window?.rootViewController else { return }
+        while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+        let reacted = message.reactions.map(\.emoji)
+        let sheet = EmojiPickerSheet(onMessage: reacted, selected: selected) { [weak self] in self?.react($0) }
+        sheet.cancel = { [weak self] in self?.dismiss(nil) }
+        picker = sheet
+        accessibilityViewIsModal = false
+        accessibilityElementsHidden = true
+        top.present(sheet, animated: true)
     }
 
     private func react(_ emoji: String) {
         guard message.canReact, MessageContent.isEmoji(emoji) else { return }
-        if !TimelineReaction.choices.contains(emoji) {
-            UserDefaults.standard.set(([emoji] + recents.filter { $0 != emoji }).prefix(6).joined(separator: ","), forKey: Self.recentsKey)
-        }
         context.react(emoji)
         dismiss(nil)
     }
@@ -468,12 +430,12 @@ private final class MessageActionsView: UIView {
 
     // The bubble is a picture taken at the press; in a new appearance it would stay in the old one.
     private func styleChanged() {
-        guard entered, let style = window?.traitCollection.userInterfaceStyle, style != self.style else { return }
+        guard entered, picker == nil, let style = window?.traitCollection.userInterfaceStyle, style != self.style else { return }
         dismiss(nil)
     }
 
     @objc private func keyboardWillChange(_ note: Notification) {
-        guard entered, !dismissing, let info = note.userInfo, let screen = window?.windowScene?.screen,
+        guard entered, !dismissing, picker == nil, let info = note.userInfo, let screen = window?.windowScene?.screen,
               let frame = (info[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue else { return }
         let height = max(0, screen.bounds.height - frame.minY)
         guard height != keyboardHeight else { return }

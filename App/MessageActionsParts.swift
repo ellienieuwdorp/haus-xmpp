@@ -3,7 +3,7 @@ import UIKit
 // The message menu's static pieces. MessageActionsOverlay moves them; nothing here animates on its own except the blur,
 // which goes through MenuMotion like the rest.
 
-// A glass capsule of reaction buttons: the quick reactions and More above the bubble, or the recent ones.
+// A glass capsule of reaction buttons: the quick reactions and More above the bubble.
 final class ReactionStrip: UIVisualEffectView {
     private(set) var buttons: [UIButton] = []
 
@@ -157,12 +157,5 @@ final class PassThroughView: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         let hit = super.hitTest(point, with: event)
         return hit === self ? nil : hit
-    }
-}
-
-final class EmojiTextField: UITextField {
-    override var textInputContextIdentifier: String? { "" }
-    override var textInputMode: UITextInputMode? {
-        UITextInputMode.activeInputModes.first { $0.primaryLanguage == "emoji" } ?? super.textInputMode
     }
 }
