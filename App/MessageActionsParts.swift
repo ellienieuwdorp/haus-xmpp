@@ -159,3 +159,10 @@ final class PassThroughView: UIView {
         return hit === self ? nil : hit
     }
 }
+
+extension CGAffineTransform {
+    // Scales around `point`, given from the view's centre.
+    static func scale(_ scale: CGFloat, about point: CGPoint) -> CGAffineTransform {
+        CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: point.x * (1 - scale), ty: point.y * (1 - scale))
+    }
+}

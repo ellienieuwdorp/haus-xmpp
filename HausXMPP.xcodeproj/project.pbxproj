@@ -248,6 +248,7 @@
 		651E706AB36D19A556A20EC2 /* NotificationNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879BC5B4DD701F8AEF61EC4F /* NotificationNavigation.swift */; };
 		658DBFA69EBDFC4C303E4C0E /* MacSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E370F3025375AED97F4C8529 /* MacSettingsView.swift */; };
 		65E05ACD7F3C3A37B23D0921 /* PushSetupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2232019E106C6E1BF8B39092 /* PushSetupTests.swift */; };
+		65F74971DEFCEE29896F8962 /* QuickReactionsEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE361E533334528B383350F4 /* QuickReactionsEditor.swift */; };
 		665D74A957E5EB6DFCE4AA05 /* THIRD_PARTY_LICENSES.md in Resources */ = {isa = PBXBuildFile; fileRef = C41C26F1452BF40ADB2AB3B2 /* THIRD_PARTY_LICENSES.md */; };
 		668A1EDD7A2B543C84CE0915 /* ContactLinkingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F947440D0DD333E25A0FE6E6 /* ContactLinkingTests.swift */; };
 		66C1A6B81A7DC8737214373C /* BackgroundUploads.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1650698D8EAE20757FDA3B13 /* BackgroundUploads.swift */; };
@@ -1014,6 +1015,7 @@
 		FCEBA3C742AE37C79EB4D6E0 /* ConversationTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationTimeline.swift; sourceTree = "<group>"; };
 		FD46841CB3F00F5A791CDFEF /* UITestStorage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UITestStorage.swift; sourceTree = "<group>"; };
 		FD6825CFD10709370F6BDF5F /* AvatarNotificationImageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AvatarNotificationImageTests.swift; sourceTree = "<group>"; };
+		FE361E533334528B383350F4 /* QuickReactionsEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickReactionsEditor.swift; sourceTree = "<group>"; };
 		FE539C21285B8CB24D6A1F13 /* MacAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacAppDelegate.swift; sourceTree = "<group>"; };
 		FFCF48ABDE1B7D75DFCDDE88 /* TimelineMessageFocusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelineMessageFocusTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -1513,6 +1515,7 @@
 				0A914444E91915979427FE0C /* PrivacySettingsView.swift */,
 				15074E4EC097CD346A8BE93B /* PushRegistration.swift */,
 				676414A9C32CD62D47B379B7 /* PushService.swift */,
+				FE361E533334528B383350F4 /* QuickReactionsEditor.swift */,
 				C8611C408A4308CE2E3D6CD6 /* RecentPhotosRail.swift */,
 				625BAB05088D269D84607755 /* RecentPhotoTile.swift */,
 				721516AB2DE102AB78AB3630 /* RootView.swift */,
@@ -2093,6 +2096,7 @@
 				3BD066C2E602834E25133D16 /* PushRegistration.swift in Sources */,
 				A0920557A279DC90E4FEB750 /* PushRegistrationState.swift in Sources */,
 				2851A08BBCAE4361516AB371 /* PushService.swift in Sources */,
+				65F74971DEFCEE29896F8962 /* QuickReactionsEditor.swift in Sources */,
 				5D74AE0374EAF03D805D0778 /* ReactionEmojiMemory.swift in Sources */,
 				53B23841538F9EB8901F96F9 /* RecentPhotoTile.swift in Sources */,
 				E6378EED33E5250F8E780AF3 /* RecentPhotosRail.swift in Sources */,

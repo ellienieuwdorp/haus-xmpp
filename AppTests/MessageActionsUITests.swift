@@ -174,21 +174,23 @@ final class MessageActionsUITests: XCTestCase {
             rocket.tap()
             XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Star message"].waitForNonExistence(timeout: 5), "The message menu closes with the sheet")
-            let reacted = NSPredicate(format: "label CONTAINS %@", "1 🚀 reaction, including you")
+            let reacted = NSPredicate(format: "label CONTAINS %@", "1 rocket reaction, including you")
             wait(for: [XCTNSPredicateExpectation(predicate: reacted, object: message)], timeout: 10)
         }
+
+        editQuickReactions(app, on: message)
 
         XCTContext.runActivity(named: "Swiping the sheet away closes the menu without reacting") { _ in
             openEmojiSheet(app, on: message)
             XCTAssertTrue(sheet.staticTexts["On this message"].exists)
             XCTAssertTrue(sheet.staticTexts["Recently used"].exists)
-            XCTAssertEqual(sheet.cells["🚀"].firstMatch.label, "Remove 🚀 reaction", "A tap would take the reaction back")
+            XCTAssertEqual(sheet.cells["🚀"].firstMatch.label, "Remove rocket reaction", "A tap would take the reaction back")
             capture(app, "Emoji sheet sections")
             let grabber = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8))
             grabber.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)))
             XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.buttons["Star message"].waitForNonExistence(timeout: 5))
-            XCTAssertTrue(message.label.contains("1 🚀 reaction, including you"))
+            XCTAssertTrue(message.label.contains("1 rocket reaction, including you"))
         }
 
         XCTContext.runActivity(named: "Holding an emoji opens its skin tones; dragging onto one and letting go reacts with it") { _ in
@@ -206,9 +208,79 @@ final class MessageActionsUITests: XCTestCase {
             let start = wave.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             start.press(forDuration: 0.8, thenDragTo: start.withOffset(target))
             XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
-            let toned = NSPredicate(format: "label CONTAINS %@", "1 👋🏾 reaction, including you")
+            let toned = NSPredicate(format: "label CONTAINS %@", "1 waving hand: medium-dark skin tone reaction, including you")
             wait(for: [XCTNSPredicateExpectation(predicate: toned, object: message)], timeout: 10)
         }
+    }
+
+    // Ends on the default set, which the other tests' strips assume.
+    @MainActor private func editQuickReactions(_ app: XCUIApplication, on message: XCUIElement) {
+        XCTContext.runActivity(named: "The cog edits the quick reactions; Done saves them for the next menu") { _ in
+            openEmojiSheet(app, on: message)
+            let editor = openQuickReactionsEditor(app)
+            // A run that stopped before restoring the defaults cannot leave its set to this one.
+            app.navigationBars["Quick reactions"].buttons["Reset"].tap()
+            replaceFirstQuickReaction(app, in: editor, searching: "rocket", with: "🚀")
+            app.navigationBars["Quick reactions"].buttons["Done"].tap()
+            XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+            closeEmojiSheet(app)
+            message.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
+            let strip = app.otherElements["reactionStrip"]
+            XCTAssertTrue(strip.waitForExistence(timeout: 5))
+            XCTAssertEqual(strip.buttons.element(boundBy: 0).identifier, "🚀")
+            XCTAssertEqual(strip.buttons.element(boundBy: 1).identifier, "👍")
+            capture(app, "Edited quick reactions")
+        }
+
+        XCTContext.runActivity(named: "Reset and Done put the default quick reactions back") { _ in
+            app.buttons["moreReactions"].tap()
+            let editor = openQuickReactionsEditor(app)
+            XCTAssertEqual(editor.buttons.element(boundBy: 0).identifier, "🚀", "The editor starts from the saved set")
+            app.navigationBars["Quick reactions"].buttons["Reset"].tap()
+            XCTAssertTrue(editor.buttons["❤️"].waitForExistence(timeout: 2))
+            app.navigationBars["Quick reactions"].buttons["Done"].tap()
+            XCTAssertTrue(editor.waitForNonExistence(timeout: 5))
+            closeEmojiSheet(app)
+        }
+    }
+
+    @MainActor private func openQuickReactionsEditor(_ app: XCUIApplication) -> XCUIElement {
+        let cog = app.buttons["editQuickReactions"]
+        XCTAssertTrue(cog.waitForExistence(timeout: 5))
+        XCTAssertEqual(cog.label, "Edit quick reactions")
+        cog.tap()
+        let editor = app.otherElements["quickReactionsEditor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        XCTAssertTrue(editor.staticTexts["Tap an emoji to replace it."].exists)
+        return editor
+    }
+
+    @MainActor private func replaceFirstQuickReaction(_ app: XCUIApplication, in editor: XCUIElement, searching query: String, with emoji: String) {
+        let first = editor.buttons["❤️"]
+        XCTAssertTrue(first.waitForExistence(timeout: 2))
+        XCTAssertEqual(first.label, "Replace heart")
+        first.tap()
+        let search = app.searchFields["emojiPickerSearch"]
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["editQuickReactions"].exists, "The editor's picker cannot open another editor")
+        XCTAssertFalse(app.staticTexts["On this message"].exists)
+        search.tap()
+        search.typeText(query)
+        let pick = app.cells[emoji].firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        pick.tap()
+        XCTAssertTrue(editor.buttons[emoji].waitForExistence(timeout: 5))
+        XCTAssertEqual(editor.buttons.element(boundBy: 0).identifier, emoji)
+        XCTAssertFalse(editor.buttons["❤️"].exists)
+        capture(app, "Quick reactions editor")
+    }
+
+    @MainActor private func closeEmojiSheet(_ app: XCUIApplication) {
+        let sheet = app.otherElements["emojiPickerSheet"]
+        let grabber = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8))
+        grabber.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1)))
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Star message"].waitForNonExistence(timeout: 5))
     }
 
     @MainActor private func openEmojiSheet(_ app: XCUIApplication, on message: XCUIElement) {
