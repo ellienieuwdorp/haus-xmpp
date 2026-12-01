@@ -145,7 +145,7 @@ final class BlurScrimView: UIView {
     func setActive(_ active: Bool) {
         guard active != self.active else { return }
         self.active = active
-        MenuMotion.curve(active ? 0.2 : 0.3, .curveEaseOut) {
+        MenuMotion.curve(active ? 0.2 : 0.3, .curveEaseOut) { [self] in
             blur.effect = active ? UIBlurEffect(style: .regular) : nil
             scrim.alpha = active ? 1 : 0
         }

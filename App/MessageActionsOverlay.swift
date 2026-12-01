@@ -28,14 +28,14 @@ enum MenuMotion {
     private static var deadline: CFTimeInterval = 0
 
     // A spring settles in about twice its perceptual duration.
-    static func spring(_ duration: TimeInterval, bounce: CGFloat = 0, velocity: CGFloat = 0, _ changes: () -> Void,
+    static func spring(_ duration: TimeInterval, bounce: CGFloat = 0, velocity: CGFloat = 0, _ changes: @escaping () -> Void,
                        completion: ((Bool) -> Void)? = nil) {
         hold(2 * duration)
         UIView.animate(springDuration: duration, bounce: bounce, initialSpringVelocity: velocity, options: [.beginFromCurrentState, .allowUserInteraction],
                        animations: changes, completion: completion)
     }
 
-    static func curve(_ duration: TimeInterval, delay: TimeInterval = 0, _ options: UIView.AnimationOptions, _ changes: () -> Void,
+    static func curve(_ duration: TimeInterval, delay: TimeInterval = 0, _ options: UIView.AnimationOptions, _ changes: @escaping () -> Void,
                       completion: ((Bool) -> Void)? = nil) {
         hold(delay + duration)
         UIView.animate(withDuration: duration, delay: delay, options: options.union([.beginFromCurrentState, .allowUserInteraction]),
@@ -338,8 +338,8 @@ private final class MessageActionsView: UIView {
         stage = .open
         let pillDelay = reduceMotion ? 0 : layout().shifts ? 0.1 : 0
         blur.setActive(true)
-        MenuMotion.curve(0.15, delay: pillDelay, .curveEaseOut) { group.alpha = 1 }
-        MenuMotion.curve(0.25, .curveEaseOut) { menu?.alpha = 1 }
+        MenuMotion.curve(0.15, delay: pillDelay, .curveEaseOut) { [self] in group.alpha = 1 }
+        MenuMotion.curve(0.25, .curveEaseOut) { [self] in menu?.alpha = 1 }
         fadeShadow(to: 0.18)
         let buttons = pill?.buttons ?? []
         if reduceMotion {
@@ -348,11 +348,11 @@ private final class MessageActionsView: UIView {
             return
         }
         // Initial velocity 1, so the first frame after the squeeze already moves instead of easing out of rest.
-        MenuMotion.spring(0.4, bounce: 0.25, velocity: 1) { place() }
+        MenuMotion.spring(0.4, bounce: 0.25, velocity: 1) { [self] in place() }
         for (index, button) in buttons.enumerated() {
             MenuMotion.curve(0.2, delay: pillDelay + Double(index) * 0.01, .curveEaseIn) { button.transform = .identity; button.alpha = 1 }
         }
-        MenuMotion.spring(0.18, bounce: 0.35) { setLifted(true) }
+        MenuMotion.spring(0.18, bounce: 0.35) { [self] in setLifted(true) }
         // The pop turns back once its spring reaches the top, as a second spring from wherever the first one is.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
             guard let self, !dismissing else { return }
@@ -384,10 +384,10 @@ private final class MessageActionsView: UIView {
             return
         }
         blur.setActive(false)
-        MenuMotion.curve(0.25, .curveEaseOut) { group.alpha = 0; menu?.alpha = 0 }
+        MenuMotion.curve(0.25, .curveEaseOut) { [self] in group.alpha = 0; menu?.alpha = 0 }
         fadeShadow(to: 0)
         // No overshoot: the snapshot must land exactly on the live bubble before it reappears.
-        MenuMotion.spring(0.3, velocity: 1) { place(); setLifted(false) } completion: { _ in done() }
+        MenuMotion.spring(0.3, velocity: 1) { [self] in place(); setLifted(false) } completion: { _ in done() }
     }
 
     // A layer shadow on a fixed path, faded with Core Animation, so the spring moves a cached layer.
@@ -480,7 +480,7 @@ private final class MessageActionsView: UIView {
         keyboardHeight = height
         let duration = info[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double ?? 0.25
         let curve = info[UIResponder.keyboardAnimationCurveUserInfoKey] as? UInt ?? UInt(UIView.AnimationCurve.easeInOut.rawValue)
-        MenuMotion.curve(duration, UIView.AnimationOptions(rawValue: curve << 16)) { place() }
+        MenuMotion.curve(duration, UIView.AnimationOptions(rawValue: curve << 16)) { [self] in place() }
     }
 }
 
