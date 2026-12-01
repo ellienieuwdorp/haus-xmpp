@@ -35,7 +35,7 @@ struct PinChatPicker: View {
                     }
                 }
             }
-            .searchable(text: $query, prompt: "Search")
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search")
             .navigationTitle("Pin a Chat")
             .navigationSubtitle(PinnedChatsPage.countLabel(model.pinnedChats.count))
             .inlineNavigationTitle()
@@ -47,6 +47,8 @@ struct PinChatPicker: View {
             }
             .pinLimitAlert(isPresented: $showingLimit, model: model) { dismiss() }
         }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     private func pin(_ chatID: String) {
