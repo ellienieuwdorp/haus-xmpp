@@ -97,7 +97,8 @@ final class LinkPreviewCardView: UIView {
         title.textColor = textColor
         summary.textColor = textColor.withAlphaComponent(0.9)
         host.textColor = metaColor
-        image.layer.cornerRadius = preview.variant == .small ? 8 : 0
+        // The small thumbnail sits in the card's top trailing corner; the large image is clipped by the card itself.
+        image.layer.cornerRadius = preview.variant == .small ? BubbleInsetCorners.concentric(outerRadius: Self.cornerRadius, inset: 8) : 0
         image.layer.cornerCurve = .continuous
         image.isHidden = preview.variant == .text
         NSLayoutConstraint.deactivate(large + small + text)

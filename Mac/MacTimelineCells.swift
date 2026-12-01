@@ -245,8 +245,6 @@ final class MacRowTintView: NSView {
 
     override func updateLayer() {
         guard let layer else { return }
-        layer.cornerRadius = 10
-        layer.cornerCurve = .continuous
         effectiveAppearance.performAsCurrentDrawingAppearance {
             switch tint {
             case .hover: layer.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.6 * NSColor.quaternaryLabelColor.alphaComponent).cgColor
@@ -426,7 +424,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         if let frame = layout.reactionsFrame { reactions.frame = travelled(place(frame)) }
         if let frame = layout.extrasFrame, let extras { extras.frame = travelled(place(frame)) }
         placeReplyIndicator(bubble: bubbleFrame)
-        tint.frame = CGRect(x: MacTimelineMetrics.sidePadding - 8, y: 0, width: bounds.width - 2 * (MacTimelineMetrics.sidePadding - 8), height: bounds.height)
+        tint.frame = TimelineHighlight.band(around: messageFrame, rowWidth: bounds.width)
         placeToolbar()
     }
 
