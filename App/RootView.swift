@@ -12,6 +12,8 @@ struct RootView: View {
     // Sign-in over the Settings sheet, which a sheet on the chats cannot cover.
     @State private var settingsSignIn = false
     @State private var accountBeforeSignIn = ""
+    // Settings waits for a chat's details sheet to leave: one sheet cannot present while another is going.
+    @State private var settingsAfterDetails = false
 
     var body: some View {
         if model.transferState == .none, model.upgradeState == .none, model.keyRecovery == nil {
@@ -39,10 +41,7 @@ struct RootView: View {
 
     private var chats: some View {
         NavigationStack(path: $chatPath) {
-            ChatListView(model: model, path: $chatPath) { page in
-                settingsPath = page.map { [$0] } ?? []
-                showingSettings = true
-            }
+            ChatListView(model: model, path: $chatPath) { page in openSettings(page) }
         }
         .environment(\.chatBehindDetails, chatBehindDetails)
         .id(model.accountID)
@@ -67,13 +66,21 @@ struct RootView: View {
                 chatPath.append(route)
             }
         }
+        .onChange(of: model.settingsRequest) { _, page in
+            guard let page else { return }
+            model.settingsRequest = nil
+            openSettings(page)
+        }
         .onChange(of: model.signInRequested) { _, requested in
             guard requested else { return }
             model.signInRequested = false
             chatDetails = nil
             if showingSettings { settingsSignIn = true } else { showingConnection = true }
         }
-        .sheet(item: $chatDetails, onDismiss: { chatBehindDetails = chatDetails?.chatID }) { details in
+        .sheet(item: $chatDetails, onDismiss: {
+            chatBehindDetails = chatDetails?.chatID
+            if settingsAfterDetails { settingsAfterDetails = false; showingSettings = true }
+        }) { details in
             ChatDetailsSheet(model: model, request: details).themedRoot()
         }
         .sheet(isPresented: $showingConnection) { SignInView(model: model).themedRoot() }
@@ -102,7 +109,20 @@ struct RootView: View {
         } message: { Text(model.error ?? "") }
     }
 
+    // Over Settings already open, the page replaces whatever was pushed.
+    private func openSettings(_ page: SettingsPage?) {
+        settingsPath = page.map { [$0] } ?? []
+        showingConnection = false
+        if chatDetails != nil {
+            settingsAfterDetails = true
+            chatDetails = nil
+        } else {
+            showingSettings = true
+        }
+    }
+
     private func closeSheets() {
+        settingsAfterDetails = false
         chatDetails = nil
         showingConnection = false
         settingsSignIn = false
