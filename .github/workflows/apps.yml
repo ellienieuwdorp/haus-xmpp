@@ -117,8 +117,16 @@ jobs:
         run: xcodebuild -version
       - name: Start sampling load
         run: |
-          nohup sh -c 'while :; do printf "%s load %s disk %s\n" "$(date -u +%T)" "$(sysctl -n vm.loadavg)" "$(iostat -d -c 2 -w 1 disk0 | tail -1)"; sleep 15; done' \
-            > "$RUNNER_TEMP/load.log" 2>&1 &
+          cat > "$RUNNER_TEMP/sample.sh" <<'SCRIPT'
+          while :; do
+            printf '%s load %s disk %s procs %s\n' "$(date -u +%T)" "$(sysctl -n vm.loadavg)" \
+              "$(iostat -d -c 2 -w 1 disk0 | tail -1)" "$(ps -A | wc -l)"
+            ps -Ao pcpu=,comm= -r | head -4 | awk '{ n = split($2, a, "/"); printf "  cpu %s %s\n", $1, a[n] }'
+            ps -Ao comm= | awk -F/ '{ print $NF }' | sort | uniq -c | sort -rn | head -3 | awk '{ printf "  count %s %s\n", $1, $2 }'
+            sleep 15
+          done
+          SCRIPT
+          nohup sh "$RUNNER_TEMP/sample.sh" > "$RUNNER_TEMP/load.log" 2>&1 &
       - name: Pick a simulator
         id: simulator
         # The first iPhone on the newest iOS runtime the pinned Xcode supports: none newer than its simulator SDK.
@@ -177,6 +185,7 @@ jobs:
           find "$RUNNER_TEMP/diagnostics" -name testmanagerd.log -exec cut -c1-160 {} +
           find "$RUNNER_TEMP/diagnostics" -maxdepth 2 | cut -c1-160
           cat "$RUNNER_TEMP/load.log"
+          ls ~/Library/Logs/DiagnosticReports | sed -E 's/[-_][0-9]{4}-.*//' | sort | uniq -c | sort -rn | head -15
           xcrun xcresulttool get test-results tests --path "$bundle" --format json > "$RUNNER_TEMP/tests.json"
           python3 -I -c '
           import collections, json, sys
