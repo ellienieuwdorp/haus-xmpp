@@ -91,3 +91,52 @@ enum EmojiCatalog {
         return Entry(emoji: emoji, name: name.lowercased())
     }
 }
+
+extension EmojiCatalog {
+    enum Category: CaseIterable, Sendable {
+        case smileysAndPeople, animalsAndNature, foodAndDrink, activities, travelAndPlaces, objects, symbols, flags
+
+        var title: String {
+            switch self {
+            case .smileysAndPeople: "Smileys & People"
+            case .animalsAndNature: "Animals & Nature"
+            case .foodAndDrink: "Food & Drink"
+            case .activities: "Activities"
+            case .travelAndPlaces: "Travel & Places"
+            case .objects: "Objects"
+            case .symbols: "Symbols"
+            case .flags: "Flags"
+            }
+        }
+
+        var symbol: String {
+            switch self {
+            case .smileysAndPeople: "face.smiling"
+            case .animalsAndNature: "pawprint"
+            case .foodAndDrink: "fork.knife"
+            case .activities: "soccerball"
+            case .travelAndPlaces: "car"
+            case .objects: "lightbulb"
+            case .symbols: "heart"
+            case .flags: "flag"
+            }
+        }
+    }
+
+    // Base forms only, in the order the picker shows them.
+    static func entries(in category: Category) -> [Entry] {
+        category == .smileysAndPeople ? all : []
+    }
+
+    // The five toned forms of a modifiable emoji, light to dark; empty when it takes no tone.
+    static func skinTones(of emoji: String) -> [Entry] {
+        let base = base(of: emoji)
+        return withTones.filter { $0.emoji != base && self.base(of: $0.emoji) == base }
+    }
+
+    static func base(of emoji: String) -> String {
+        let scalars = emoji.unicodeScalars.filter { !$0.properties.isEmojiModifier }
+        let stripped = String(String.UnicodeScalarView(scalars))
+        return all.contains { $0.emoji == stripped } ? stripped : stripped + (stripped.unicodeScalars.last == "\u{FE0F}" ? "" : "\u{FE0F}")
+    }
+}
