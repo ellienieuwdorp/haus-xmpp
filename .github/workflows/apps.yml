@@ -165,14 +165,11 @@ jobs:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           xcrun simctl bootstatus "$UDID" -b
-          labels=$(xcrun simctl spawn "$UDID" launchctl list | awk 'NR > 1 { print $3 }' |
-            grep -E 'intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd' ||
-            true)
-          for label in $labels; do
-            xcrun simctl spawn "$UDID" launchctl disable "system/$label" 2> /dev/null
-            xcrun simctl spawn "$UDID" launchctl bootout "system/$label" 2> /dev/null || true
-          done
-          echo "Stopped:" $labels
+          # Each simctl call mostly waits on CoreSimulator, so several run at once.
+          xcrun simctl spawn "$UDID" launchctl list | awk 'NR > 1 { print $3 }' |
+            grep -E 'intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd' |
+            xargs -P 6 -n 1 sh -c 'xcrun simctl spawn "$UDID" launchctl disable "system/$1" 2> /dev/null
+              xcrun simctl spawn "$UDID" launchctl bootout "system/$1" 2> /dev/null; echo "Stopped $1"' sh
       # The .xctestrun file carries the scheme's test settings, so the test run skips loading the project and resolving
       # its packages.
       - name: Test
