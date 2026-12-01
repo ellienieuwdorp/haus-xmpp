@@ -157,6 +157,7 @@ targets:
           - EmojiPickerSheet.swift
           - EmojiPickerParts.swift
           - EmojiSkinTonePopover.swift
+          - QuickReactionsEditor.swift
           - AttachmentKeyboard.swift
           - RecentPhotosRail.swift
           - RecentPhotoTile.swift
