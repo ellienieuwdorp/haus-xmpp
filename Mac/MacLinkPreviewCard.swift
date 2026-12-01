@@ -12,6 +12,9 @@ struct MacLinkPreviewCard: View {
 
     // Past the bubble's content edge on each side.
     nonisolated static let overhang: CGFloat = 4
+    // The card sits 8 pt inside the bubble's sides and top, so its corners follow the bubble's at that distance.
+    static let cornerRadius = BubbleInsetCorners.concentric(outerRadius: MacTimelineMetrics.cornerRadius,
+                                                            inset: MacTimelineMetrics.bubblePaddingH - overhang)
     // The bubble's fixed preview width sizes the card; an unbounded proposal gets that width.
     nonisolated static let shownWidth = MacTimelineMetrics.previewContentWidth + 2 * overhang
     static let thumbnailSide: CGFloat = 56
@@ -24,8 +27,8 @@ struct MacLinkPreviewCard: View {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(fill)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         // Not a stop of its own in the window's keyboard focus: the keyboard opens the link from the message's menu.
@@ -46,7 +49,8 @@ struct MacLinkPreviewCard: View {
                 labels.frame(maxWidth: .infinity, alignment: .leading)
                 picture
                     .frame(width: Self.thumbnailSide, height: Self.thumbnailSide)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: BubbleInsetCorners.concentric(outerRadius: Self.cornerRadius, inset: 8),
+                                                style: .continuous))
             }
             .padding(.leading, 10).padding([.vertical, .trailing], 8)
         case .text:

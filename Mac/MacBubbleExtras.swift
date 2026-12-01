@@ -51,7 +51,8 @@ struct MacBubbleExtrasContent: View {
             if let attachment = message.attachment {
                 Button(action: openAttachment) {
                     if attachment.showsPreview {
-                        MacMediaPreview(attachment: attachment, tint: metaColor, width: contentWidth + 2 * MacMediaPreview.edge)
+                        MacMediaPreview(attachment: attachment, tint: metaColor, width: contentWidth + 2 * MacMediaPreview.edge,
+                                        belowQuote: message.reply != nil)
                             // Framed by the bubble colour, as on the iPhone: 3 pt to the bubble's edges.
                             .padding(.horizontal, -MacMediaPreview.edge)
                             .padding(.top, message.reply == nil ? -MacMediaPreview.top : 0)
@@ -222,22 +223,24 @@ struct MacMediaPreview: View {
     let attachment: TimelineAttachment
     let tint: Color
     let width: CGFloat
+    let belowQuote: Bool
     @State private var image: NSImage?
 
-    // Inside the 280 pt bubble's 3 pt frame.
-    nonisolated static let widest: CGFloat = 274
-    // From the bubble's content edge to its outer edge, less the 3 pt frame.
-    nonisolated static let edge: CGFloat = 9
-    nonisolated static let top: CGFloat = 5
+    // Inside the 280 pt bubble's frame.
+    nonisolated static let widest: CGFloat = 280 - 2 * BubbleInsetCorners.mediaFrame
+    // From the bubble's content edge to its outer edge, less the frame.
+    nonisolated static let edge = MacTimelineMetrics.bubblePaddingH - BubbleInsetCorners.mediaFrame
+    nonisolated static let top = MacTimelineMetrics.bubbleTop - BubbleInsetCorners.mediaFrame
 
     nonisolated static func height(for attachment: TimelineAttachment, width: CGFloat) -> CGFloat {
         min(334, max(114, (width / attachment.aspectRatio).rounded()))
     }
 
-    init(attachment: TimelineAttachment, tint: Color, width: CGFloat) {
+    init(attachment: TimelineAttachment, tint: Color, width: CGFloat, belowQuote: Bool) {
         self.attachment = attachment
         self.tint = tint
         self.width = width
+        self.belowQuote = belowQuote
         // A still decoded before shows in the first frame, so a row that comes back never blinks.
         _image = State(initialValue: attachment.localURL.flatMap(AttachmentThumbnails.cached(for:)))
     }
@@ -266,13 +269,19 @@ struct MacMediaPreview: View {
             }
         }
         .frame(width: width, height: Self.height(for: attachment, width: width))
-        .clipShape(RoundedRectangle(cornerRadius: 16 - 3, style: .continuous))
+        .clipShape(shape)
         .contentShape(Rectangle())
         .task(id: attachment.localURL) {
             guard image == nil, let url = attachment.localURL else { return }
             let decoded = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
             if !Task.isCancelled { image = decoded }
         }
+    }
+
+    private var shape: UnevenRoundedRectangle {
+        let radii = BubbleInsetCorners.media(bubbleRadius: MacTimelineMetrics.cornerRadius, belowQuote: belowQuote)
+        return UnevenRoundedRectangle(topLeadingRadius: radii.top, bottomLeadingRadius: radii.bottom, bottomTrailingRadius: radii.bottom,
+                                      topTrailingRadius: radii.top, style: .continuous)
     }
 }
 
