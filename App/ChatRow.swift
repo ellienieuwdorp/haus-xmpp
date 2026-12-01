@@ -12,16 +12,23 @@ struct ChatRow: View {
     var avatarSize: CGFloat = 52
     var isBlocked = false
 
-    private var timeLabel: String? {
-        guard let date = chat.lastMessageAt else { return nil }
-        let cal = Calendar.current
+    // Short on screen; VoiceOver says the long form ("Monday" for "Mon", "21 November" for "21/11").
+    static func timeLabel(_ date: Date, now: Date, calendar: Calendar, locale: Locale = .autoupdatingCurrent, spoken: Bool = false) -> String {
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
         // The bubbles' time format, so a time reads the same in the list and the chat.
-        if cal.isDateInToday(date) { return date.formatted(date: .omitted, time: .shortened) }
-        if cal.isDateInYesterday(date) { return "Yesterday" }
-        if let weekAgo = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: .now)), date >= weekAgo {
-            return date.formatted(.dateTime.weekday(.abbreviated))
+        let time = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, calendar: calendar, timeZone: calendar.timeZone)
+        if calendar.isDate(date, inSameDayAs: now) { return date.formatted(time) }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return spoken ? "Yesterday at \(date.formatted(time))" : "Yesterday"
         }
-        return date.formatted(.dateTime.day().month(.defaultDigits))
+        if let weekAgo = calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)), date >= weekAgo {
+            return date.formatted(style.weekday(spoken ? .wide : .abbreviated))
+        }
+        guard spoken else {
+            return date.formatted(style.day().month(.defaultDigits))
+        }
+        if calendar.isDate(date, equalTo: now, toGranularity: .year) { return date.formatted(style.day().month(.wide)) }
+        return date.formatted(style.day().month(.wide).year())
     }
 
     private var lastStatus: TimelineMessage.Status? {
@@ -76,8 +83,10 @@ struct ChatRow: View {
                         Text(Image(systemName: "bell.slash.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
                     }
                     Spacer(minLength: 8)
-                    if let timeLabel {
-                        Text(timeLabel).font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                    if let date = chat.lastMessageAt {
+                        Text(Self.timeLabel(date, now: .now, calendar: .current))
+                            .font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
+                            .accessibilityLabel(Self.timeLabel(date, now: .now, calendar: .current, spoken: true))
                     }
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
