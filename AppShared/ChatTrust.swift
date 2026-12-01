@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ConversationTrust {
     // No pill is drawn for `pending` (its height is kept), so "not known yet" never reads as "off".
-    enum Level { case verified, encrypted, review, pending, other }
+    enum Level { case verified, encrypted, review, pending, thisDevice, other }
     let level: Level
     let subtitle: String
 
@@ -10,6 +10,7 @@ struct ConversationTrust {
     var icon: String {
         switch level {
         case .verified, .encrypted, .pending: "lock"
+        case .thisDevice: NoteToSelf.thisDeviceSymbol
         case .review: "exclamationmark.shield"
         case .other: "lock.open"
         }
@@ -19,7 +20,7 @@ struct ConversationTrust {
         case .verified: .green
         case .encrypted: .secondary
         case .review: .orange
-        case .pending, .other: .secondary
+        case .pending, .thisDevice, .other: .secondary
         }
     }
     var pill: String {
@@ -27,7 +28,7 @@ struct ConversationTrust {
         case .verified: "Encrypted · Verified"
         case .encrypted: "Encrypted"
         case .review: "Needs review"
-        case .pending, .other: subtitle
+        case .pending, .thisDevice, .other: subtitle
         }
     }
 }
@@ -41,6 +42,8 @@ extension ConversationTrust {
             self.init(level: .review, subtitle: isGroup ? "Devices need review" : "New device needs review")
         case .unavailable(let reason):
             self.init(level: .other, subtitle: reason)
+        case .thisDeviceOnly:
+            self.init(level: .thisDevice, subtitle: NoteToSelf.thisDeviceOnly)
         case .encrypted(let verified):
             if isGroup { self.init(level: verified ? .verified : .encrypted, subtitle: "\(members) members · Encrypted") }
             else { self.init(level: verified ? .verified : .encrypted, subtitle: verified ? "Encrypted · Verified" : "Encrypted") }

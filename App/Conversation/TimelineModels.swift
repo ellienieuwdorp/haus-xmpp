@@ -155,8 +155,10 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
         return descriptions.joined(separator: ", ")
     }
 
+    // `saved` and `keptOnThisDevice` are Note to Self only: the server holds the note, or no other own device could
+    // read it and it was never sent.
     enum Status: String, Sendable, Equatable {
-        case queued, submitting, unconfirmed, failed, serverAccepted, delivered, displayed
+        case queued, submitting, unconfirmed, failed, serverAccepted, delivered, displayed, saved, keptOnThisDevice
 
         var accessibilityDescription: String {
             switch self {
@@ -167,6 +169,8 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
             case .serverAccepted: "Sent"
             case .delivered: "Delivered"
             case .displayed: "Read"
+            case .saved: "Saved"
+            case .keptOnThisDevice: NoteToSelf.keptStatus
             }
         }
 
@@ -184,9 +188,9 @@ enum MessageStatusGlyph: Equatable, Sendable {
         case .queued, .submitting: .sending(spinning: true)
         case .unconfirmed: .sending(spinning: false)
         case .failed: .failed
-        case .serverAccepted: .sent
+        case .serverAccepted, .keptOnThisDevice: .sent
         case .delivered: .delivered
-        case .displayed: .read
+        case .displayed, .saved: .read
         }
     }
 }

@@ -10,6 +10,10 @@ enum SuggestedConversation {
     static func outgoing(accountID: String, chatID: String, title: String?, avatarHash: String?, roomMembers: [String]?,
                          titles: [String: String], links: [String: ContactLink]) -> OutgoingConversation {
         guard let roomMembers else {
+            // Note to Self is named as its chat is; no contact or photo of the account goes with it.
+            if NoteToSelf.isSelfChat(chatID, accountID: accountID) {
+                return .direct(accountID: accountID, chatID: chatID, displayName: NoteToSelf.title, avatarHash: nil)
+            }
             let link = links[chatID]
             let name = String(ContactName.display(for: chatID, title: ContactLink.title(title, link: link)).prefix(nameLimit))
             return .direct(accountID: accountID, chatID: chatID, displayName: name, avatarHash: ContactLink.avatarHash(verified: avatarHash, link: link),

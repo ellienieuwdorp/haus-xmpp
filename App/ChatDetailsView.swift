@@ -6,6 +6,10 @@ extension AppModel {
         ContactName.display(for: chatID, title: title)
     }
 
+    func isNoteToSelf(_ chatID: String) -> Bool { NoteToSelf.isSelfChat(chatID, accountID: accountID) }
+
+    func openNoteToSelf() async -> String? { await createChat(accountID) }
+
     // Stored device trust decides, not the socket: queued messages are sealed for trusted devices while offline too. A
     // failed refresh never changes it.
     func trustSummary(for chatID: String) -> ConversationTrust {
@@ -46,6 +50,7 @@ struct ChatDetailsView: View {
 
     private var title: String { model.chatName(for: chatID) }
     private var isGroup: Bool { model.isGroup(chatID) }
+    private var isNoteToSelf: Bool { model.isNoteToSelf(chatID) }
 
     var body: some View {
         GroupedList {
@@ -55,7 +60,7 @@ struct ChatDetailsView: View {
                 NavigationLink(value: isGroup ? ChatRoute.groupDetails(chatID) : .encryption(chatID)) {
                     HStack {
                         Label {
-                            Text(isGroup ? "Group details" : "Devices & Encryption").foregroundStyle(.primary)
+                            Text(isGroup ? "Group details" : isNoteToSelf ? NoteToSelf.devicesTitle : "Devices & Encryption").foregroundStyle(.primary)
                         } icon: {
                             DetailsIconTile(systemName: isGroup ? "person.2" : "key")
                         }
@@ -64,9 +69,12 @@ struct ChatDetailsView: View {
                     }
                 }
                 .accessibilityIdentifier("encryptionDetails")
-                ChatNotificationRow(model: model, chatID: chatID)
+                // Note to Self only holds the account's own messages, which never alert.
+                if !isNoteToSelf {
+                    ChatNotificationRow(model: model, chatID: chatID)
+                }
                 // Rooms and the account itself are never linked to a contact.
-                if !isGroup, chatID != model.accountID {
+                if !isGroup, !isNoteToSelf {
                     ChatContactRow(model: model, chatID: chatID)
                 }
             } header: {
@@ -89,7 +97,7 @@ struct ChatDetailsView: View {
                 .padding(.top, DetailsHeroMetrics.top)
                 .padding(.bottom, DetailsHeroMetrics.bottom)
             }
-            if !isGroup, chatID != model.accountID {
+            if !isGroup, !isNoteToSelf {
                 ChatBlockingSection(model: model, chatID: chatID, name: title)
             }
         }
@@ -101,7 +109,8 @@ struct ChatDetailsView: View {
 
     private var hero: some View {
         VStack(spacing: 6) {
-            ChatAvatar(key: chatID, name: title, image: model.avatar(for: chatID), isGroup: isGroup, size: DetailsHeroMetrics.avatar)
+            ChatAvatar(key: chatID, name: title, image: model.avatar(for: chatID), isGroup: isGroup, isNoteToSelf: isNoteToSelf,
+                       size: DetailsHeroMetrics.avatar)
                 .task(id: "\(chatID)|\(model.session.isReady)") { await model.loadAvatar(for: chatID) }
             Text(title).font(DetailsHeroMetrics.title).padding(.top, 6)
                 .accessibilityAddTraits(.isHeader)
@@ -161,6 +170,7 @@ extension AppModel {
         return ChatCapabilities.derive(isDemo: isDemo, isGroup: group != nil, knowledge: encryptionKnowledge(for: chatID),
                                        reviewPending: encryptionAttention.heldForTrust.contains(chatID),
                                        groupJoined: group?.joined == true,
-                                       groupIssue: group?.issue, uploadAvailable: canSendAttachments, sessionReady: session.isReady)
+                                       groupIssue: group?.issue, uploadAvailable: canSendAttachments, sessionReady: session.isReady,
+                                       isNoteToSelf: isNoteToSelf(chatID))
     }
 }

@@ -153,7 +153,7 @@ import SwiftUI
             || chatPicture?.isGroup != picture.isGroup {
             chatPicture = picture
             chatHeader.avatar = Self.render(ChatAvatar(key: chatID, name: name, image: picture.image, isGroup: picture.isGroup,
-                                                       size: MacChatHeaderButton.avatarSize), label: name)
+                                                       isNoteToSelf: model.isNoteToSelf(chatID), size: MacChatHeaderButton.avatarSize), label: name)
         }
         let request = "\(chatID)|\(model.session.isReady)"
         if avatarRequest != request {

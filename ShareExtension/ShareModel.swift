@@ -137,12 +137,13 @@ import AppKit
             uploadService = uploads.load(account: accountID)
             filesAccepted = uploads.hasAnswer(account: accountID) ? uploadService != nil : nil
             roomMembers = (try? await encryption.knownGroupRooms(account: accountID)) ?? [:]
-            let stored = try await store.chats(accountID: accountID).filter { $0.id != accountID }
+            let stored = try await store.chats(accountID: accountID)
             let links = (try? await store.contactLinks(accountID: accountID)) ?? []
             contactLinks = Dictionary(links.map { ($0.jid, $0) }, uniquingKeysWith: { first, _ in first })
             chats = stored.map { chat in
                 ShareRules.chat(id: chat.id, storedTitle: chat.title, isGroup: roomMembers[chat.id] != nil, isPinned: chat.isPinned,
-                                verifiedAvatarHash: chat.avatarHash, lastActivity: chat.lastMessage?.sentAt, link: contactLinks[chat.id])
+                                verifiedAvatarHash: chat.avatarHash, lastActivity: chat.lastMessage?.sentAt, link: contactLinks[chat.id],
+                                accountID: accountID)
             }
         } catch {
             Self.log.error("share could not open storage: \(String(describing: type(of: error)), privacy: .public)")
@@ -196,9 +197,11 @@ import AppKit
                 knowledge = overview.map { .stored(DeviceTrustFacts($0, peer: chat.id)) } ?? .pending
             }
             let state = ChatCapabilities.derive(isDemo: false, isGroup: chat.isGroup, knowledge: knowledge, reviewPending: false,
-                                                groupJoined: true, uploadAvailable: uploadService != nil, sessionReady: false).encryption
+                                                groupJoined: true, uploadAvailable: uploadService != nil, sessionReady: false,
+                                                isNoteToSelf: chat.isNoteToSelf).encryption
             chats[index] = ShareRules.Chat(id: chat.id, title: chat.title, isGroup: chat.isGroup, isPinned: chat.isPinned,
-                                           avatarHash: chat.avatarHash, lastActivity: chat.lastActivity, encryption: state)
+                                           avatarHash: chat.avatarHash, lastActivity: chat.lastActivity, encryption: state,
+                                           isNoteToSelf: chat.isNoteToSelf)
         }
         // A chat whose state turned out unavailable cannot stay selected.
         selection.removeAll { id in chats.first { $0.id == id }.map { unavailableReason($0) != nil } ?? true }

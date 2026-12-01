@@ -103,17 +103,22 @@ enum AccentTheme: String, CaseIterable, Identifiable {
 }
 
 // Initials take a hue keyed by address, so a chat looks the same on every screen. A group without a photo shows two
-// letters and a people badge, so it never reads as a person.
+// letters and a people badge, so it never reads as a person; Note to Self is the accent disc with a note.
 struct ChatAvatar: View {
     let key: String
     let name: String
     var image: PlatformImage? = nil
     var isGroup = false
+    var isNoteToSelf = false
     let size: CGFloat
 
     var body: some View {
         ZStack {
-            if let image {
+            if isNoteToSelf {
+                Circle().fill(Color(platform: AccentTheme.current.tint))
+                // `text.page` is a portrait page: its height, not its width, sets the visual size.
+                Image(systemName: "text.page").font(.system(size: size * 0.38, weight: .semibold))
+            } else if let image {
                 Image(platformImage: image).resizable().scaledToFill()
             } else {
                 Circle().fill(key.isEmpty ? Color.placeholderGray : Color(platform: AvatarPalette.color(for: key)))
@@ -132,7 +137,7 @@ struct ChatAvatar: View {
         .frame(width: size, height: size)
         .clipShape(Circle())
         .overlay(alignment: .bottomLeading) {
-            if isGroup, image == nil {
+            if isGroup, image == nil, !isNoteToSelf {
                 GroupBadge(hue: key.isEmpty ? Color.placeholderGray : Color(platform: AvatarPalette.color(for: key)), size: size * 0.34)
                     .offset(x: -size * 0.04, y: size * 0.04)
             }

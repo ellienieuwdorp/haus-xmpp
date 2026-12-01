@@ -19,13 +19,14 @@ struct ChatSummary: Identifiable {
     let isPinned: Bool
     var avatarHash: String? = nil
     var lastMessageAt: Date? = nil
-    var lastMessageIsOutgoing = false
+    // `lastMessageKeptOnThisDevice`: its newest message is a note no other own device could read.
+    var lastMessageIsOutgoing = false, lastMessageKeptOnThisDevice = false
     var lastMessageState: OutgoingTransportState? = nil
     var lastMessageReceipt: MessageEventKind? = nil
     var notification = ChatNotificationSetting()
     var unreadCount = 0
-    var contactName: String? = nil
-    var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
+    var contactName: String? = nil, isNoteToSelf = false
+    var displayTitle: String { isNoteToSelf ? NoteToSelf.title : AppModel.displayName(for: id, title: contactName ?? title) }
 }
 
 @MainActor @Observable
@@ -3698,9 +3699,9 @@ final class AppModel {
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            contactName: contactLinks.links[$0.id]?.name) }
+            contactName: contactLinks.links[$0.id]?.name).notingSelf(accountID: account, lastMessage: $0.lastMessage) }
         summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
-            ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
+            ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false).notingSelf(accountID: account, lastMessage: nil)
         }
         // A pointer moved (here, elsewhere, or before this launch) or retained ciphertext was resolved: its chat's
         // notifications, or its review notification, may go.

@@ -83,6 +83,34 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertNil(try shown("in").status, "a received message shows no status")
     }
 
+    // Note to Self is saved once the server holds a note, from this device or another, whatever receipts say; a note no
+    // other own device could read says it stayed here.
+    func testANoteToSelfIsSavedOnceTheServerHoldsItOrKeptOnThisDevice() throws {
+        let notes = presenter(chatID: Self.account)
+        let cases: [(transport: OutgoingTransportState?, receipt: MessageEventKind?, status: TimelineMessage.Status, line: UInt)] = [
+            (.queued, nil, .queued, #line),
+            (.unconfirmed, nil, .unconfirmed, #line),
+            (.serverAccepted, nil, .saved, #line),
+            (.serverAccepted, .displayed, .saved, #line),
+            (nil, .delivered, .saved, #line),
+        ]
+        for (index, entry) in cases.enumerated() {
+            let id = "note\(index)"
+            source.messages = [message(id, from: Self.account, chat: Self.account, transport: entry.transport)]
+            source.messageReceipts = entry.receipt.map { [id: $0] } ?? [:]
+            XCTAssertEqual(try shown(id, in: notes).status, entry.status, line: entry.line)
+        }
+        var kept = message("kept", from: Self.account, chat: Self.account)
+        kept.encryptionProfile = StoredMessage.keptOnThisDevice
+        source.messages = [kept]
+        source.messageReceipts = [:]
+        let shownKept = try shown("kept", in: notes)
+        XCTAssertEqual(shownKept.status, .keptOnThisDevice)
+        XCTAssertNil(shownKept.securityNotice)
+        XCTAssertTrue(shownKept.accessibilityDescription.contains(NoteToSelf.keptStatus))
+        XCTAssertEqual(TimelineMessage.Status.saved.accessibilityDescription, "Saved")
+    }
+
     // Quick choices in menu order first, others after them by emoji. An unsent message keeps none.
     func testReactionsSummariseEveryActorInMenuOrder() throws {
         source.reactable = true

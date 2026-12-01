@@ -55,7 +55,7 @@ struct EncryptionDetailsView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         // Stored devices at once; the server is asked at most once per connection unless Refresh is tapped.
         .task { await model.loadEncryptionDetails(for: chatID) }
-        .navigationTitle("Devices & Encryption")
+        .navigationTitle(model.isNoteToSelf(chatID) ? NoteToSelf.devicesTitle : "Devices & Encryption")
         .inlineNavigationTitle()
         .toolbar {
             ToolbarItem(placement: .barTrailing) {

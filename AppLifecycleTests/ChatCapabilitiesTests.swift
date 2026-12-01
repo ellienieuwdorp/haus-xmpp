@@ -50,6 +50,26 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertEqual(group(.stored(verified), joined: true, issue: "Old failure", ready: true).encryption, .encrypted(verified: true))
     }
 
+    // Note to Self with no other own device keeps notes here rather than reading as broken; an undecided own device still
+    // asks for review, and a trusted one encrypts as any chat does.
+    func testNoteToSelfWithoutAnotherOwnDeviceIsThisDeviceOnly() {
+        func note(_ facts: DeviceTrustFacts, refreshed: Bool = false) -> ChatCapabilities.Encryption {
+            ChatCapabilities.derive(isDemo: false, isGroup: false, knowledge: refreshed ? .refreshed(facts) : .stored(facts), reviewPending: false,
+                                    uploadAvailable: true, sessionReady: true, isNoteToSelf: true).encryption
+        }
+        let alone = DeviceTrustFacts(peerTrust: [], needsReview: false, peerKnown: true)
+        XCTAssertEqual(note(alone), .thisDeviceOnly)
+        XCTAssertEqual(note(alone, refreshed: true), .thisDeviceOnly)
+        XCTAssertEqual(note(DeviceTrustFacts(peerTrust: [.rejected], needsReview: false, peerKnown: true)), .thisDeviceOnly)
+        XCTAssertEqual(note(DeviceTrustFacts(peerTrust: [], needsReview: false, peerKnown: false)), .pending)
+        XCTAssertEqual(note(DeviceTrustFacts(peerTrust: [.undecided], needsReview: true, peerKnown: true)), .needsReview)
+        XCTAssertEqual(note(DeviceTrustFacts(peerTrust: [.accepted], needsReview: false, peerKnown: true)), .encrypted(verified: false))
+        XCTAssertEqual(direct(.stored(alone), ready: true).encryption, .unavailable("No compatible encryption devices"))
+        let trust = ConversationTrust(.thisDeviceOnly, isGroup: false, members: 0)
+        XCTAssertEqual(trust.pill, NoteToSelf.thisDeviceOnly)
+        XCTAssertFalse(trust.needsReview)
+    }
+
     // A removal holds across disconnects until the room admits us again; only a kick, or a membership read that lists
     // us again, offers a rejoin.
     func testARemovalHoldsUntilAJoinAndOnlyAKeptMembershipOffersRejoin() {

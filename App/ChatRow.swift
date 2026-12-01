@@ -33,6 +33,7 @@ struct ChatRow: View {
 
     private var lastStatus: TimelineMessage.Status? {
         guard chat.lastMessageIsOutgoing else { return nil }
+        if chat.lastMessageKeptOnThisDevice { return .keptOnThisDevice }
         switch chat.lastMessageState {
         case .queued?: return .queued
         case .submitting?: return .submitting
@@ -40,6 +41,7 @@ struct ChatRow: View {
         case .failed?: return .failed
         // Archive and carbon copies have no outbox row: the server already holds them.
         case .serverAccepted?, nil:
+            if chat.isNoteToSelf { return .saved }
             return chat.lastMessageReceipt == .displayed ? .displayed : chat.lastMessageReceipt == .delivered ? .delivered : .serverAccepted
         }
     }
@@ -72,7 +74,7 @@ struct ChatRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ChatAvatar(key: chat.id, name: chat.displayTitle, image: avatar, isGroup: isGroup, size: avatarSize)
+            ChatAvatar(key: chat.id, name: chat.displayTitle, image: avatar, isGroup: isGroup, isNoteToSelf: chat.isNoteToSelf, size: avatarSize)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(chat.displayTitle).font(.headline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
@@ -132,5 +134,43 @@ struct UnreadPill: View {
             .background(Color(platform: AccentTheme.current.bubble), in: Capsule())
             .fixedSize()
             .accessibilityLabel("\(count) unread")
+    }
+}
+
+extension ChatSummary {
+    // The stored title and address, as search always matched, plus the shown name and Note to Self's own words.
+    func matches(_ query: String, accountID: String) -> Bool {
+        title.localizedCaseInsensitiveContains(query) || id.localizedCaseInsensitiveContains(query)
+            || displayTitle.localizedStandardContains(query) || (isNoteToSelf && NoteToSelf.matches(query, accountID: accountID))
+    }
+
+    func notingSelf(accountID: String, lastMessage: StoredMessage?) -> ChatSummary {
+        guard NoteToSelf.isSelfChat(id, accountID: accountID) else { return self }
+        var chat = self
+        chat.isNoteToSelf = true
+        chat.lastMessageKeptOnThisDevice = lastMessage?.isKeptOnThisDevice == true
+        return chat
+    }
+}
+
+// New Chat's first Suggested row on iPhone and Mac; typing the account's own address shows it too.
+struct NoteToSelfSuggestion: View {
+    let avatarSize: CGFloat
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: avatarSize >= 40 ? 12 : 10) {
+                ChatAvatar(key: "", name: NoteToSelf.title, isNoteToSelf: true, size: avatarSize)
+                VStack(alignment: .leading) {
+                    Text(NoteToSelf.title).foregroundStyle(.primary)
+                    Text(NoteToSelf.subtitle).font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("newChat.noteToSelf")
     }
 }

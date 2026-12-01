@@ -247,17 +247,20 @@ struct ConversationPresenter {
     }
 
     var typing: TimelineTyping? {
-        guard !showingSearch, !starredOnly, let names = source.openChatTyping, let first = names.first else { return nil }
+        guard !showingSearch, !starredOnly, !NoteToSelf.isSelfChat(chatID, accountID: source.accountID),
+              let names = source.openChatTyping, let first = names.first else { return nil }
         return TimelineTyping(author: isGroup ? names.map { ContactName.display(for: $0, title: nil) }.joined(separator: ", ") : nil, colorKey: first,
                               accessibilityLabel: TypingTracker.description(isGroup ? names : [title]))
     }
 
     // Own messages from the archive or a carbon have no outbox row: the server already holds them, so they start at
-    // the single check.
+    // the single check. A note to self never climbs past it: once the server holds it, it is saved.
     private func status(_ message: ChatMessage) -> TimelineMessage.Status? {
         guard message.isOutgoing else { return nil }
+        if message.isKeptOnThisDevice { return .keptOnThisDevice }
         let transport = message.transportState ?? .serverAccepted
         guard transport == .serverAccepted else { return TimelineMessage.Status(rawValue: transport.rawValue) }
+        if NoteToSelf.isSelfChat(chatID, accountID: source.accountID) { return .saved }
         switch source.messageReceipts[message.id] {
         case .displayed?: return .displayed
         case .delivered?: return .delivered
@@ -268,6 +271,7 @@ struct ConversationPresenter {
     private func reactionUnavailableReason(_ message: ChatMessage) -> String? {
         guard !source.canReact(to: message) else { return nil }
         if source.isDemo { return "Sample messages can't be reacted to" }
+        if message.isKeptOnThisDevice { return "This note is only on this \(ThisDevice.noun)" }
         guard message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return "This message isn't encrypted" }
         if isGroup { return source.canSend(to: chatID) ? "This message has no group identity yet" : "Join the group to react" }
         guard let overview = source.encryptionOverview else { return "Checking \(title)'s encryption version…" }
