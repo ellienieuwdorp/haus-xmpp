@@ -136,7 +136,7 @@ extension DemoSamples {
             try await store.createChatIfMissing(accountID: account, chatID: OwnDeviceReview.sampleRoom, title: "Trail crew")
         }
         if arguments.contains("-demo-many-pins") {
-            pins += [alex, DemoLinkSamples.chatID, notes]
+            pins += [DemoLinkSamples.chatID, notes]
             let extra = [("jonas", "Jonas", "Can you send the photos from Saturday?"), ("mum", "Mum", "Call me when you land"),
                          ("priya", "Priya", "Ha, that’s perfect"), ("lena", "Lena", "Lovely, thank you!")]
             for (index, (local, name, body)) in extra.enumerated() {
@@ -146,6 +146,8 @@ extension DemoSamples {
                                                             sentAt: day(-4 - index, 12, 0, from: morning), isOutgoing: false))
                 pins.append(chat)
             }
+            // Alex, unread with `-demo-unread`, stands past the carousel's edge, so the edge marker counts it.
+            pins.insert(alex, at: pins.count - 1)
         }
         let stored = try await store.chats(accountID: account)
         let chats = Set(stored.map(\.id))
