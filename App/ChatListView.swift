@@ -192,6 +192,7 @@ struct ChatListView: View {
             case .details(let chatID): ChatDetailsView(model: model, chatID: chatID)
             case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID)
             case .groupDetails(let room): GroupDetailsView(model: model, room: room)
+            case .media(let chatID): ChatMediaOverview(model: model, chatID: chatID)
             }
         }
         .sheet(isPresented: $showingNewChat) { newChatSheet }

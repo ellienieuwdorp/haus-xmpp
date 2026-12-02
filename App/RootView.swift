@@ -121,7 +121,7 @@ struct ChatDetailsRequest: Identifiable {
     init?(_ route: ChatRoute) {
         switch route {
         case .chat: return nil
-        case .details(let chatID), .encryption(let chatID), .groupDetails(let chatID): self.chatID = chatID
+        case .details(let chatID), .encryption(let chatID), .groupDetails(let chatID), .media(let chatID): self.chatID = chatID
         }
         path = route == .details(chatID) ? [] : [route]
     }
@@ -153,6 +153,7 @@ struct ChatDetailsSheet: View {
                     switch route {
                     case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID)
                     case .groupDetails(let room): GroupDetailsView(model: model, room: room)
+                    case .media(let chatID): ChatMediaOverview(model: model, chatID: chatID)
                     // The chat is under the sheet; its details never link back to it.
                     case .chat, .details: EmptyView()
                     }

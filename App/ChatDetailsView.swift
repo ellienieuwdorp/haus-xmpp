@@ -64,6 +64,14 @@ struct ChatDetailsView: View {
                     }
                 }
                 .accessibilityIdentifier("encryptionDetails")
+                NavigationLink(value: ChatRoute.media(chatID)) {
+                    Label {
+                        Text("Media, Links and Docs").foregroundStyle(.primary)
+                    } icon: {
+                        DetailsIconTile(systemName: "photo.on.rectangle")
+                    }
+                }
+                .accessibilityIdentifier("chatMedia")
                 ChatNotificationRow(model: model, chatID: chatID)
                 // Rooms and the account itself are never linked to a contact.
                 if !isGroup, chatID != model.accountID {
