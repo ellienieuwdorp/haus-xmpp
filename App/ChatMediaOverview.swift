@@ -176,7 +176,9 @@ struct ChatMediaGrid: View {
     #if os(iOS)
     private static let minimumSide: CGFloat = 110, headerInset: CGFloat = 16
     #else
-    private static let minimumSide: CGFloat = 96, headerInset: CGFloat = 12
+    // The inspector's column runs a few points past its rounded glass card on each side, and a scroll view's content
+    // fills the column; the margin keeps the grid inside the card.
+    private static let minimumSide: CGFloat = 96, headerInset: CGFloat = 2, margin: CGFloat = 10
     #endif
 
     // Three across a phone in portrait and the Mac's inspector; more as the width allows.
@@ -201,6 +203,7 @@ struct ChatMediaGrid: View {
                 }
             }
             #if os(macOS)
+            .contentMargins(.horizontal, Self.margin, for: .scrollContent)
             .onMoveCommand { direction in
                 let ids = months.flatMap { $0.items.map(\.id) }
                 let move: ChatMediaGridFocus.Move = switch direction {
