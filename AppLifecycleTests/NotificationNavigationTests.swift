@@ -17,27 +17,34 @@ import MessagingCore
         XCTAssertEqual(buffered, latest)
     }
 
-    // A chat is pushed; its details, and the pages under them, open in a sheet over it with that page already pushed.
-    // The media page is a full screen pushed over the chat instead, never a page in the sheet.
-    func testARouteToAChatsPageOpensItsDetailsWithThatPageOnTop() throws {
-        XCTAssertNil(ChatDetailsRequest(.chat("alex@example.org")))
-        XCTAssertNil(ChatDetailsRequest(.media("alex@example.org")))
-        let details = try XCTUnwrap(ChatDetailsRequest(.details("alex@example.org")))
-        XCTAssertEqual(details.chatID, "alex@example.org")
-        XCTAssertEqual(details.path, [])
-        for page in [ChatRoute.encryption("alex@example.org"), .groupDetails("trail@rooms.example.org")] {
-            let request = try XCTUnwrap(ChatDetailsRequest(page))
-            XCTAssertEqual(request.path, [page])
-        }
-        XCTAssertEqual(ChatDetailsRequest(.groupDetails("trail@rooms.example.org"))?.chatID, "trail@rooms.example.org")
+    // A chat is pushed, and a chat's pages are pushed over its details, so Back leads to the details and then the chat.
+    // A shortcut from the chat to one of its pages pushes the details first; the details sheet this replaces opened with
+    // the page already on top for the same Back order.
+    func testARouteToAChatsPagePushesItOverTheChatsDetails() {
+        let alex = "alex@example.org", sam = "sam@example.org", trail = "trail@rooms.example.org"
+        XCTAssertEqual(ChatRoute.path([], opening: .chat(alex)), [.chat(alex)])
+        XCTAssertEqual(ChatRoute.path([.chat(alex)], opening: .chat(alex)), [.chat(alex)], "the top chat is not pushed twice")
+        XCTAssertEqual(ChatRoute.path([.chat(alex)], opening: .details(alex)), [.chat(alex), .details(alex)])
+        XCTAssertEqual(ChatRoute.path([.chat(alex)], opening: .encryption(alex)), [.chat(alex), .details(alex), .encryption(alex)])
+        XCTAssertEqual(ChatRoute.path([.chat(trail)], opening: .groupDetails(trail)), [.chat(trail), .details(trail), .groupDetails(trail)])
+        XCTAssertEqual(ChatRoute.path([.chat(alex), .details(alex), .encryption(alex)], opening: .media(alex)),
+                       [.chat(alex), .details(alex), .media(alex)], "the pages already over the chat give way")
+        XCTAssertEqual(ChatRoute.path([.chat(sam)], opening: .encryption(alex)), [.chat(sam), .chat(alex), .details(alex), .encryption(alex)],
+                       "another chat's page opens over that chat, pushed first")
+        XCTAssertEqual(ChatRoute.path([], opening: .media(alex)), [.chat(alex), .details(alex), .media(alex)])
     }
 
-    // The chat stays open under its own media page only; anything else on top, or the page over another chat, leaves it.
-    func testOnlyAChatsOwnMediaPageKeepsItOpenUnderneath() {
-        XCTAssertEqual(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org"), .media("alex@example.org")]), "alex@example.org")
-        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org")]))
-        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org"), .media("sam@example.org")]))
-        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.media("alex@example.org")]))
-        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org"), .media("alex@example.org"), .chat("sam@example.org")]))
+    // The chat stays open under its own pages only; anything else on top, or a page over another chat, leaves it. The
+    // blocking screens drop the pages and keep the chat.
+    func testOnlyAChatsOwnPagesKeepItOpenUnderneath() {
+        let alex = "alex@example.org", sam = "sam@example.org"
+        XCTAssertEqual(ChatRoute.chatUnderPages(in: [.chat(alex), .details(alex)]), alex)
+        XCTAssertEqual(ChatRoute.chatUnderPages(in: [.chat(sam), .chat(alex), .details(alex), .media(alex)]), alex)
+        XCTAssertNil(ChatRoute.chatUnderPages(in: [.chat(alex)]))
+        XCTAssertNil(ChatRoute.chatUnderPages(in: [.chat(alex), .media(sam)]))
+        XCTAssertNil(ChatRoute.chatUnderPages(in: [.media(alex)]))
+        XCTAssertNil(ChatRoute.chatUnderPages(in: [.chat(alex), .details(alex), .chat(sam)]))
+        XCTAssertEqual(ChatRoute.withoutPages([.chat(sam), .chat(alex), .details(alex), .encryption(alex)]), [.chat(sam), .chat(alex)])
+        XCTAssertEqual(ChatRoute.withoutPages([.chat(alex)]), [.chat(alex)])
     }
 }

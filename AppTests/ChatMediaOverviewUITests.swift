@@ -7,7 +7,7 @@ final class ChatMediaOverviewUITests: XCTestCase {
         chat.tap()
     }
 
-    // From the chat: its details sheet, then the row, which closes the sheet and pushes the page over the chat.
+    // From the chat: its details page, then the row, which pushes the page over the details.
     @MainActor private func openOverview(in app: XCUIApplication) {
         let details = app.buttons["chatDetails"]
         XCTAssertTrue(details.waitForExistence(timeout: 10))
@@ -17,9 +17,22 @@ final class ChatMediaOverviewUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(row.frame.height, 44)
         row.tap()
         XCTAssertTrue(tab("Media", in: app).waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["closeChatDetails"].waitForNonExistence(timeout: 5), "the details sheet closes")
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), "the page covers the details")
         XCTAssertTrue(app.navigationBars.buttons["BackButton"].firstMatch.isHittable, "the page is pushed, with Back")
         XCTAssertFalse(details.isHittable, "the page covers the chat")
+    }
+
+    // Back from the page to the details, then to the chat.
+    @MainActor private func backToTheChat(in app: XCUIApplication) {
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        back.tap()
+        XCTAssertTrue(tab("Media", in: app).waitForNonExistence(timeout: 5))
+        let row = app.buttons["chatMedia"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "Back leads to the details")
+        back.tap()
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["chatDetails"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["chatDetails"].isHittable, "then to the chat")
     }
 
     @MainActor private func tab(_ title: String, in app: XCUIApplication) -> XCUIElement {
@@ -91,11 +104,8 @@ final class ChatMediaOverviewUITests: XCTestCase {
             XCTAssertTrue(timetable.waitForExistence(timeout: 5))
         }
 
-        XCTContext.runActivity(named: "Back leads to the chat, and the last tab comes back when the overview opens again") { _ in
-            app.navigationBars.buttons["BackButton"].firstMatch.tap()
-            XCTAssertTrue(tab("Docs", in: app).waitForNonExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["chatDetails"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.buttons["chatDetails"].isHittable, "the chat is on top again")
+        XCTContext.runActivity(named: "Back leads to the details, then the chat, and the last tab comes back when the overview opens again") { _ in
+            backToTheChat(in: app)
             openOverview(in: app)
             XCTAssertTrue(tab("Docs", in: app).isSelected)
             XCTAssertTrue(element("chatMedia.doc.sample-alex-timetable", in: app).waitForExistence(timeout: 10))
@@ -130,10 +140,14 @@ final class ChatMediaOverviewUITests: XCTestCase {
         }
         capture(app, "Group, empty")
 
-        XCTContext.runActivity(named: "A swipe from the leading edge goes back to the chat") { _ in
+        XCTContext.runActivity(named: "Swipes from the leading edge go back to the details, then the chat") { _ in
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
             start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
             XCTAssertTrue(tab("Media", in: app).waitForNonExistence(timeout: 5))
+            let row = app.buttons["chatMedia"]
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            XCTAssertTrue(row.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.buttons["chatDetails"].isHittable)
         }
     }

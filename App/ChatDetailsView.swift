@@ -125,36 +125,18 @@ struct ChatDetailsView: View {
         .padding(.vertical, 10)
     }
 
-    private var mediaLabel: some View {
-        Label {
-            // A button's own label takes its tint; a colour keeps the row reading as the links beside it.
-            Text("Media, Links and Docs").foregroundStyle(Color.primary)
-        } icon: {
-            DetailsIconTile(systemName: "photo.on.rectangle")
-        }
-    }
-
-    // On iPhone the page is a full screen pushed over the chat, not a page in this sheet: the root's route closes the
-    // sheet and pushes it.
-    @ViewBuilder private var mediaRow: some View {
-        #if os(iOS)
-        Button { model.requestRoute(.media(chatID)) } label: {
-            HStack {
-                mediaLabel
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
-                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
-                    .accessibilityHidden(true)
+    private var mediaRow: some View {
+        NavigationLink(value: ChatRoute.media(chatID)) {
+            Label {
+                Text("Media, Links and Docs").foregroundStyle(.primary)
+            } icon: {
+                DetailsIconTile(systemName: "photo.on.rectangle")
             }
-            .contentShape(Rectangle())
         }
         .accessibilityIdentifier("chatMedia")
-        #else
-        NavigationLink(value: ChatRoute.media(chatID)) { mediaLabel }
-            .accessibilityIdentifier("chatMedia")
-        #endif
     }
 
+    // On iPhone the details pop back to the chat, which acts on the intent once it is on top.
     private func leave(with intent: ConversationIntent) {
         model.conversationIntent = intent
         dismiss()

@@ -352,7 +352,7 @@ struct ConversationView: View {
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { joiningGroup = nil } } }
             }
         }
-        // Search focuses its field, which it can only do once the details sheet has gone.
+        // Search focuses its field, which it can only do once the chat is on top again.
         .onChange(of: underDetails ? nil : model.conversationIntent) { _, intent in
             switch intent {
             case .search(let id) where id == chatID: model.conversationIntent = nil; composerState.focused = false; showingSearch = true
@@ -388,7 +388,7 @@ struct ConversationView: View {
         .onAppear { composerState.seedDemoTray(model: model, chatID: chatID) }
         #endif
         // Leaving the chat drops its composer, so a video still converting for it would only be thrown away. Under its own
-        // media page the chat stays open, as under its details; the root closes it if the page leads anywhere else.
+        // pages (details, and the pages they lead to) the chat stays open; the root closes it if they lead anywhere else.
         .onDisappear { if !underDetails { model.closeChat(chatID) }; if !routed() { composerState.intake.reset(); composerState.tray = [] } }
     }
 
@@ -412,7 +412,7 @@ struct ConversationView: View {
         }
     }
 
-    // The details sheet leaves the chat on screen, so nothing puts the keyboard or the attachment panel away for it.
+    // The chat stays open under its details, so nothing puts the keyboard or the attachment panel away for the push.
     private func showDetails(_ route: ChatRoute) {
         composerState.closeAttachments()
         composerState.focused = false
