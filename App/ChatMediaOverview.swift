@@ -26,13 +26,88 @@ extension EnvironmentValues {
     @Entry var openChatMedia: ChatMediaOpenAction?
     // Shows an item's message in its chat; without one the menus offer no Show in Chat.
     @Entry var showInChat: ShowInChatAction?
+    // False inside an overview tab kept behind the chosen one, whose items count as not on screen.
+    @Entry var chatMediaTabShown = true
+}
+
+extension View {
+    // As `onAppear` for an overview tab's item, which comes on screen only while its tab is chosen: one that appears in
+    // a hidden tab runs the action once that tab is chosen.
+    func onAppearInShownTab(perform action: @escaping () -> Void) -> some View {
+        modifier(ShownTabAppearance(action: action))
+    }
+}
+
+private struct ShownTabAppearance: ViewModifier {
+    let action: () -> Void
+    @Environment(\.chatMediaTabShown) private var shown
+    @State private var missed = false
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { if shown { action() } else { missed = true } }
+            .onChange(of: shown) { _, shown in
+                guard shown, missed else { return }
+                missed = false
+                action()
+            }
+    }
 }
 
 // A chat's photos and videos, links and documents, newest first by month. Each tab pages its own library.
 struct ChatMediaOverview: View {
     let model: AppModel
     let chatID: String
-    @State private var tab: ChatMediaTab
+    @State private var selection: ChatMediaTabSelection
+
+    init(model: AppModel, chatID: String) {
+        self.model = model
+        self.chatID = chatID
+        _selection = State(initialValue: ChatMediaTabSelection(ChatMediaTabMemory.tab(account: model.accountID, chat: chatID)))
+    }
+
+    var body: some View {
+        ChatMediaTabs(model: model, chatID: chatID, selection: selection)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle("Media, Links and Docs")
+            #if os(iOS)
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .principal) { ChatMediaTabPicker(selection: selection).frame(maxWidth: 300) } }
+            .background(Color(uiColor: .systemGroupedBackground))
+            #else
+            .safeAreaInset(edge: .top, spacing: 0) {
+                ChatMediaTabPicker(selection: selection).padding(.horizontal, 16).padding(.vertical, 8).background(.bar)
+            }
+            #endif
+    }
+}
+
+// An object rather than the overview's own state, so that a choice updates only the views that read it, the picker and
+// the tabs, and leaves the toolbar holding the picker as it is.
+@MainActor @Observable final class ChatMediaTabSelection {
+    var tab: ChatMediaTab
+
+    init(_ tab: ChatMediaTab) { self.tab = tab }
+}
+
+private struct ChatMediaTabPicker: View {
+    @Bindable var selection: ChatMediaTabSelection
+
+    var body: some View {
+        Picker("Category", selection: $selection.tab) {
+            ForEach(ChatMediaTab.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .accessibilityLabel("Category")
+        .accessibilityIdentifier("chatMedia.tabs")
+    }
+}
+
+private struct ChatMediaTabs: View {
+    let model: AppModel
+    let chatID: String
+    let selection: ChatMediaTabSelection
     @State private var libraries: [ChatMediaTab: ChatMediaLibrary] = [:]
     @State private var started: Set<ChatMediaTab> = []
     @State private var anchors = ChatMediaAnchors()
@@ -43,81 +118,52 @@ struct ChatMediaOverview: View {
     @State private var quickLook: URL?
     #endif
 
-    init(model: AppModel, chatID: String) {
-        self.model = model
-        self.chatID = chatID
-        _tab = State(initialValue: ChatMediaTabMemory.tab(account: model.accountID, chat: chatID))
-    }
-
     var body: some View {
-        tabs
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle("Media, Links and Docs")
-            #if os(iOS)
-            .toolbarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .principal) { picker.frame(maxWidth: 300) } }
-            .background(Color(uiColor: .systemGroupedBackground))
-            #else
-            .safeAreaInset(edge: .top, spacing: 0) {
-                picker.padding(.horizontal, 16).padding(.vertical, 8).background(.bar)
-            }
+        let tab = selection.tab
+        pages(tab)
+            #if os(macOS)
             .quickLookPreview($quickLook)
             #endif
             .task(id: "\(tab.rawValue)|\(model.accountID)") { await load(tab) }
             .onChange(of: tab) { _, tab in ChatMediaTabMemory.remember(tab, account: model.accountID, chat: chatID) }
     }
 
-    // On iPhone the picker is the navigation bar's title view. The bar sets it up again, cutting its selection's slide
-    // short, whenever the scroll view it follows leaves, as a tab's list does when another tab replaces it; an empty
-    // scroll view that stays behind the tabs is the one it follows. Each tab's own list still draws the bar's edge.
-    @ViewBuilder private var tabs: some View {
-        #if os(iOS)
+    // A tab once opened stays in the hierarchy, hidden while another is chosen, so a switch builds nothing and each tab
+    // keeps its scroll position. On iPhone the navigation bar sets the picker up again, cutting its selection's slide
+    // short, whenever the scroll view the bar follows leaves; a kept tab's list never does.
+    private func pages(_ tab: ChatMediaTab) -> some View {
         ZStack {
-            ScrollView { Color.clear.frame(width: 1, height: 1) }
-                .frame(width: 0, height: 0)
-                .scrollDisabled(true)
-                .hidden()
-                .accessibilityHidden(true)
-            content.animation(.easeInOut(duration: 0.2), value: tab)
-        }
-        #else
-        content
-        #endif
-    }
-
-    private var picker: some View {
-        Picker("Category", selection: $tab) {
-            ForEach(ChatMediaTab.allCases) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .accessibilityLabel("Category")
-        .accessibilityIdentifier("chatMedia.tabs")
-    }
-
-    @ViewBuilder private var content: some View {
-        // Another account's library is never shown, even for the moment before the view goes.
-        if let library = libraries[tab], library.accountID == model.accountID, !model.accountID.isEmpty {
-            let state = ChatMediaListState(library: library, started: started.contains(tab), tab: tab)
-            // An empty list draws its own plain background, so an empty tab is the line alone.
-            if library.items.isEmpty {
-                if let line = state.emptyLine { ChatMediaEmptyLine(text: line) } else { ProgressView() }
-            } else {
-                tabContent(state, library: library)
+            ForEach(ChatMediaTab.allCases) { page in
+                // Another account's library is never shown, even for the moment before the view goes.
+                if let library = libraries[page], library.accountID == model.accountID, !model.accountID.isEmpty {
+                    let shown = page == tab
+                    let state = ChatMediaListState(library: library, started: started.contains(page), tab: page)
+                    self.page(state, library: library)
+                        .opacity(shown ? 1 : 0)
+                        .allowsHitTesting(shown)
+                        .accessibilityHidden(!shown)
+                        .disabled(!shown)
+                        .environment(\.chatMediaTabShown, shown)
+                } else if page == tab {
+                    ProgressView()
+                }
             }
-        } else {
-            ProgressView()
         }
     }
 
-    @ViewBuilder private func tabContent(_ state: ChatMediaListState, library: ChatMediaLibrary) -> some View {
-        switch tab {
-        case .media:
-            ChatMediaGrid(model: model, chatID: chatID, state: state, anchors: anchors) { activate($0, in: library) }
-        case .links:
-            ChatLinkList(model: model, chatID: chatID, state: state)
-        case .docs:
-            ChatDocumentList(model: model, chatID: chatID, state: state) { activate($0, in: library) }
+    @ViewBuilder private func page(_ state: ChatMediaListState, library: ChatMediaLibrary) -> some View {
+        // An empty list draws its own plain background, so an empty tab is the line alone.
+        if library.items.isEmpty {
+            if let line = state.emptyLine { ChatMediaEmptyLine(text: line) } else { ProgressView() }
+        } else {
+            switch state.tab {
+            case .media:
+                ChatMediaGrid(model: model, chatID: chatID, state: state, anchors: anchors) { activate($0, in: library) }
+            case .links:
+                ChatLinkList(model: model, chatID: chatID, state: state)
+            case .docs:
+                ChatDocumentList(model: model, chatID: chatID, state: state) { activate($0, in: library) }
+            }
         }
     }
 
@@ -251,7 +297,7 @@ struct ChatMediaGrid: View {
             #if os(macOS)
             .focused($focused, equals: item.id)
             #endif
-            .onAppear { model.libraryItemsShown([item], in: chatID) }
+            .onAppearInShownTab { model.libraryItemsShown([item], in: chatID) }
     }
 }
 
@@ -305,7 +351,7 @@ struct ChatDocumentList: View {
                                         sender: ChatMediaFormat.sender(item.senderID, isOutgoing: item.isOutgoing, isGroup: isGroup, chatTitle: title)) {
                             activate(item)
                         }
-                        .onAppear { model.libraryItemsShown([item], in: chatID) }
+                        .onAppearInShownTab { model.libraryItemsShown([item], in: chatID) }
                     }
                 } header: {
                     ChatMediaMonthHeader(title: month.title)

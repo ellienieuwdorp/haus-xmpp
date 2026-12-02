@@ -308,12 +308,13 @@ struct ChatMediaMonthHeader: View {
 
 struct ChatMediaProgressRow: View {
     let state: ChatMediaListState
+    @Environment(\.chatMediaTabShown) private var shown
 
     var body: some View {
         ProgressView()
             .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityLabel("Loading")
-            .task(id: state.library.items.count) { await state.loadOlder() }
+            .task(id: shown ? state.library.items.count : -1) { if shown { await state.loadOlder() } }
     }
 }
 
