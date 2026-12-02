@@ -1,0 +1,166 @@
+import UIKit
+
+// What lies over a photo or video in a bubble: the footer's scrim when no caption follows it, and a video's play mark
+// and length. It owns the constraint that takes captionless media down to the bubble's bottom edge, in place of the one
+// that puts the footer after the text.
+@MainActor
+final class BubbleMediaOverlay {
+    let footerScrim = MediaScrimView()
+    let playGlyph = MediaPlayGlyph()
+    let durationBadge = MediaDurationBadge()
+    // Read from the video's file; nil until then and for anything else.
+    private(set) var duration: TimeInterval?
+    private var reachesBottom: NSLayoutConstraint?
+    private var besideFooter: NSLayoutConstraint?
+    private var aboveCaption: NSLayoutConstraint?
+    private var shown: (id: String?, video: URL?)
+    private weak var media: UIView?
+    private var radius: CGFloat = 0
+
+    // Inside the media's area, so all of it is clipped with the media; the footer stays the bubble's.
+    func install(in area: UIView, media: UIView, bubble: UIView, footer: UIView, radius: CGFloat) {
+        self.media = media
+        self.radius = radius
+        for view in [playGlyph, durationBadge, footerScrim] as [UIView] {
+            view.isHidden = true
+            area.addSubview(view)
+        }
+        let padding = MediaOverlay.padding
+        reachesBottom = area.bottomAnchor.constraint(equalTo: bubble.bottomAnchor)
+        besideFooter = durationBadge.centerYAnchor.constraint(equalTo: footer.centerYAnchor)
+        aboveCaption = durationBadge.bottomAnchor.constraint(equalTo: media.bottomAnchor, constant: padding.height - MediaOverlay.bottomInset)
+        NSLayoutConstraint.activate([
+            playGlyph.centerXAnchor.constraint(equalTo: media.centerXAnchor), playGlyph.centerYAnchor.constraint(equalTo: media.centerYAnchor),
+            durationBadge.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 12 - padding.width),
+            durationBadge.trailingAnchor.constraint(lessThanOrEqualTo: area.trailingAnchor, constant: -12),
+            footerScrim.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: -padding.width),
+            footerScrim.trailingAnchor.constraint(equalTo: footer.trailingAnchor, constant: padding.width),
+            footerScrim.topAnchor.constraint(equalTo: footer.topAnchor, constant: -padding.height),
+            footerScrim.bottomAnchor.constraint(equalTo: footer.bottomAnchor, constant: padding.height),
+        ])
+    }
+
+    // Captionless media reaches the bubble's bottom with the footer over it; otherwise the footer follows the text. The
+    // media takes the bubble's corners where it reaches them.
+    func place(reachingBottom: Bool, footerAfterText: NSLayoutConstraint, bubbleBottom: (bottomLeft: CGFloat, bottomRight: CGFloat), belowQuote: Bool) {
+        let corners = BubbleMediaCorners(top: radius, bottomLeading: bubbleBottom.bottomLeft, bottomTrailing: bubbleBottom.bottomRight,
+                                         belowQuote: belowQuote, reachesBottom: reachingBottom)
+        media?.cornerConfiguration = .bubbleMedia(corners)
+        NSLayoutConstraint.deactivate([footerAfterText, reachesBottom, besideFooter, aboveCaption].compactMap { $0 })
+        NSLayoutConstraint.activate([reachingBottom ? reachesBottom : footerAfterText, reachingBottom ? besideFooter : aboveCaption].compactMap { $0 })
+        footerScrim.isHidden = !reachingBottom
+    }
+
+    // `read` gets a length read after the call, only while the overlay still shows that message's video.
+    func show(video: URL?, of id: String?, read: @escaping (TimeInterval) -> Void) {
+        shown = (id, video)
+        playGlyph.isHidden = video == nil
+        showDuration(video.flatMap(AttachmentThumbnails.cachedDuration(for:)))
+        guard let video, duration == nil else { return }
+        Task { [weak self] in
+            let seconds = await AttachmentThumbnails.duration(for: video)
+            guard let self, let seconds, shown.id == id, shown.video == video else { return }
+            showDuration(seconds)
+            read(seconds)
+        }
+    }
+
+    private func showDuration(_ seconds: TimeInterval?) {
+        duration = seconds
+        durationBadge.isHidden = seconds == nil
+        durationBadge.text = seconds.map(MediaDuration.label)
+    }
+}
+
+// The dark translucent backing under white ink drawn over a photo or video: a capsule, or a circle when square.
+@MainActor
+final class MediaScrimView: UIView {
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        cornerConfiguration = .capsule()
+        applyOpacity()
+        registerForTraitChanges([UITraitAccessibilityContrast.self]) { (view: MediaScrimView, _: UITraitCollection) in view.applyOpacity() }
+        NotificationCenter.default.addObserver(self, selector: #selector(applyOpacity),
+                                               name: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func applyOpacity() {
+        let strong = traitCollection.accessibilityContrast == .high || UIAccessibility.isReduceTransparencyEnabled
+        backgroundColor = UIColor.black.withAlphaComponent(MediaOverlay.opacity(strong: strong))
+    }
+}
+
+// A video's play glyph: a mark only, since a tap anywhere on the video opens it.
+@MainActor
+final class MediaPlayGlyph: UIView {
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        let circle = MediaScrimView()
+        addSubview(circle)
+        let glyph = UIImageView(image: UIImage(systemName: "play.fill", withConfiguration: UIImage.SymbolConfiguration(pointSize: 22, weight: .semibold)))
+        glyph.translatesAutoresizingMaskIntoConstraints = false
+        glyph.tintColor = .white
+        addSubview(glyph)
+        let side = MediaOverlay.playDiameter
+        NSLayoutConstraint.activate([
+            widthAnchor.constraint(equalToConstant: side), heightAnchor.constraint(equalToConstant: side),
+            circle.leadingAnchor.constraint(equalTo: leadingAnchor), circle.trailingAnchor.constraint(equalTo: trailingAnchor),
+            circle.topAnchor.constraint(equalTo: topAnchor), circle.bottomAnchor.constraint(equalTo: bottomAnchor),
+            // The triangle's visual centre sits right of its bounds' centre.
+            glyph.centerXAnchor.constraint(equalTo: centerXAnchor, constant: 2), glyph.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+// A video's length over its bottom-leading corner, set in the footer's type so the two share a line.
+@MainActor
+final class MediaDurationBadge: UIView {
+    private let label = UILabel()
+
+    init() {
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        let scrim = MediaScrimView()
+        addSubview(scrim)
+        let glyph = UIImageView(image: UIImage(systemName: "video.fill"))
+        glyph.preferredSymbolConfiguration = .init(textStyle: .caption2, scale: .small)
+        glyph.tintColor = .white
+        glyph.contentMode = .scaleAspectFit
+        label.font = .preferredFont(forTextStyle: .caption2)
+        label.adjustsFontForContentSizeCategory = true
+        label.textColor = .white
+        let stack = UIStackView(arrangedSubviews: [glyph, label])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.alignment = .center
+        stack.spacing = 4
+        addSubview(stack)
+        let padding = MediaOverlay.padding
+        NSLayoutConstraint.activate([
+            scrim.leadingAnchor.constraint(equalTo: leadingAnchor), scrim.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scrim.topAnchor.constraint(equalTo: topAnchor), scrim.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: padding.width),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -padding.width),
+            stack.topAnchor.constraint(equalTo: topAnchor, constant: padding.height),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -padding.height),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    var text: String? {
+        get { label.text }
+        set { label.text = newValue }
+    }
+}

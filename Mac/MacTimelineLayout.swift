@@ -49,6 +49,8 @@ struct MacTimelineMetrics: @unchecked Sendable {
     static let pillPaddingH: CGFloat = 7
     // The emoji's line with 2.5 pt clear above and below it: 20 pt for the 12 pt emoji.
     var pillHeight: CGFloat { pillEmojiLine + 5 }
+    // The time, star and receipt row.
+    var footerHeight: CGFloat { max(caption2Line, Self.statusSlot.height, starSize.height) }
     static let statusScale = MessageStatusArt.bubbleHeight / MessageStatusArt.designHeight
     static let statusSlot = CGSize(width: MessageStatusArt.slotWidth * statusScale, height: MessageStatusArt.bubbleHeight)
     // Photos, videos and link cards share one 280 pt bubble, as on the iPhone, so a card never follows its caption.
@@ -117,6 +119,7 @@ struct MacRowLayout: @unchecked Sendable {
     // Spans from the bubble's top edge, so a photo can reach into the bubble's padding.
     let extrasFrame: CGRect?
     let textFrame: CGRect?
+    // Over a captionless photo or video it takes in the scrim's padding round the time row.
     let footerFrame: CGRect
     let reactionsFrame: CGRect?
     let pills: [MacReactionPill]
@@ -343,7 +346,7 @@ final class MacRowMeasurer: @unchecked Sendable {
             }
         }
         let bubbleWidth = contentWidth + 2 * M.bubblePaddingH
-        let footerHeight = max(metrics.caption2Line, M.statusSlot.height, metrics.starSize.height)
+        let footerHeight = metrics.footerHeight
 
         var y: CGFloat = input.startsRun && input.header == nil ? 10 : 2
         var header: (width: CGFloat, y: CGFloat, height: CGFloat)?
@@ -369,7 +372,8 @@ final class MacRowMeasurer: @unchecked Sendable {
             if measured == nil { provisional = true }
             let height = measured ?? extras.estimate(contentWidth: contentWidth)
             extrasFrame = CGRect(x: bubbleX, y: bubbleTop, width: bubbleWidth, height: M.bubbleTop + height)
-            inner += height + M.partSpacing
+            // A caption under edge-to-edge media keeps the bubble's top padding from it.
+            inner += height + (extras.endsWithMedia ? M.bubbleTop : M.partSpacing)
         }
         var textFrame: CGRect?
         if input.hasText {
@@ -379,8 +383,8 @@ final class MacRowMeasurer: @unchecked Sendable {
             // leading sits as close to the time row as one that does not.
             inner += height - max(0, metrics.body.leading) + M.partSpacing
         }
-        let footerFrame = CGRect(x: bubbleX + M.bubblePaddingH, y: inner, width: contentWidth, height: footerHeight)
-        let bubbleFrame = CGRect(x: bubbleX, y: bubbleTop, width: bubbleWidth, height: footerFrame.maxY + M.bubbleBottom - bubbleTop)
+        let (bubbleFrame, footerFrame) = MacFooterView.frames(input, bubble: CGRect(x: bubbleX, y: bubbleTop, width: bubbleWidth, height: 0),
+                                                              extras: extrasFrame, footerTop: inner, footerHeight: footerHeight)
         y = bubbleFrame.maxY
         var reactionsFrame: CGRect?
         var pills: [MacReactionPill] = []
@@ -388,8 +392,8 @@ final class MacRowMeasurer: @unchecked Sendable {
             pills = self.pills(input, shown: key.shownPills)
             let width = rowWidth(pills)
             let height = metrics.pillHeight
-            // Into the bubble's 6 pt bottom padding only, clear of the footer, with 6 pt kept below so the pills stay
-            // clear of the next message.
+            // Into the bubble's 6 pt bottom padding only, clear of the footer (and over media, of its scrim), with 6 pt
+            // kept below so the pills stay clear of the next message.
             y -= 3
             reactionsFrame = CGRect(x: M.sidePadding + 10, y: y, width: width, height: height)
             y += height + 6
@@ -464,7 +468,9 @@ enum MacBubbleTextBuilder {
         let textWidth = min(extras?.fixedWidth ?? capWidth, capWidth)
         let lines = max(1, ceil(CGFloat(row.message.body.count) * 7 / textWidth)) + CGFloat(row.message.body.filter(\.isNewline).count)
         let extrasHeight = extras?.estimate(contentWidth: textWidth) ?? 0
-        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 8 : 0) + 8 + extrasHeight + lines * 16 + 4 + 13 + 6
+        // Over a captionless photo or video, the footer takes no room of its own.
+        let belowExtras = MacRowInput.Extras.footerOverMedia(row.message) ? 0 : lines * 16 + 4 + 13 + 6 + (extras?.endsWithMedia == true ? 4 : 0)
+        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 8 : 0) + 8 + extrasHeight + belowExtras
             + (row.message.reactions.isEmpty ? 0 : 23)
     }
 

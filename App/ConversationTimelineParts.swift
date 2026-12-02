@@ -326,10 +326,9 @@ struct FieldAnchor: UIViewRepresentable {
 }
 
 extension UICornerConfiguration {
-    static func bubbleMedia(bubbleRadius: CGFloat, belowQuote: Bool) -> UICornerConfiguration {
-        let radii = BubbleInsetCorners.media(bubbleRadius: bubbleRadius, belowQuote: belowQuote)
-        return .corners(topLeftRadius: .fixed(radii.top), topRightRadius: .fixed(radii.top),
-                        bottomLeftRadius: .fixed(radii.bottom), bottomRightRadius: .fixed(radii.bottom))
+    static func bubbleMedia(_ corners: BubbleMediaCorners) -> UICornerConfiguration {
+        .corners(topLeftRadius: .fixed(corners.topLeading), topRightRadius: .fixed(corners.topTrailing),
+                 bottomLeftRadius: .fixed(corners.bottomLeading), bottomRightRadius: .fixed(corners.bottomTrailing))
     }
 }
 

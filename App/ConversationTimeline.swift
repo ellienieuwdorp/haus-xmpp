@@ -903,7 +903,7 @@ extension ConversationTimelineController {
 
 @MainActor
 private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {
-    private static let footerInset: CGFloat = 8
+    private static let footerInset: CGFloat = MediaOverlay.bottomInset
     static let pillHeight = ReactionPill.height
     // Reaches into the footer's bottom padding only, so the pill never covers the time row at any text size.
     private static let pillHang: CGFloat = 4
@@ -928,14 +928,13 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let fileIcon = UIImageView(image: UIImage(systemName: "doc.fill"))
     private let fileName = UILabel()
     private let fileDetail = UILabel()
+    private let mediaOverlay = BubbleMediaOverlay()
     private var attachmentHeight: NSLayoutConstraint!
     private var plainAttachmentTop: NSLayoutConstraint!
     private var replyAttachmentTop: NSLayoutConstraint!
     private var textHeight: NSLayoutConstraint!
     private var footerAfterText: NSLayoutConstraint!
-    private var footerAfterMedia: NSLayoutConstraint!
     private static let cornerRadius: CGFloat = 20
-    private static let mediaFooterGap: CGFloat = 2
     private var toggleStar: () -> Void = {}
     private var retry: () -> Void = {}
     private var replyAction: () -> Void = {}
@@ -1071,7 +1070,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         media.translatesAutoresizingMaskIntoConstraints = false
         media.contentMode = .scaleAspectFill
         media.clipsToBounds = true
-        // Framed by the bubble colour so a white photo keeps an edge on a white canvas; `configureAttachment` rounds it.
+        // Edge to edge: the bubble clips it, and `configureAttachment` gives it the same corners for its own shape.
         media.backgroundColor = .quaternarySystemFill
         media.accessibilityIgnoresInvertColors = true
         attachmentArea.addSubview(media)
@@ -1105,10 +1104,10 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         fileLabels.spacing = 1
         attachmentArea.addSubview(fileLabels)
         NSLayoutConstraint.activate([
-            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor, constant: BubbleInsetCorners.mediaFrame),
-            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor, constant: -BubbleInsetCorners.mediaFrame),
-            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor, constant: BubbleInsetCorners.mediaFrame),
-            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: -BubbleInsetCorners.mediaFrame),
+            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor),
+            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor),
+            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor),
+            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor),
             mediaSpinner.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaSpinner.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaStatus.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.leadingAnchor.constraint(greaterThanOrEqualTo: attachmentArea.leadingAnchor, constant: 12),
@@ -1173,8 +1172,8 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         plainTextTop.isActive = true
         textHeight = textView.heightAnchor.constraint(equalToConstant: 0)
         footerAfterText = footer.topAnchor.constraint(equalTo: textView.bottomAnchor)
-        footerAfterMedia = footer.topAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: Self.mediaFooterGap)
         footerAfterText.isActive = true
+        mediaOverlay.install(in: attachmentArea, media: media, bubble: bubble, footer: footer, radius: Self.cornerRadius)
         NSLayoutConstraint.activate([
             bubbleWidth, attachmentHeight,
             attachmentArea.leadingAnchor.constraint(equalTo: bubble.leadingAnchor),
@@ -1237,10 +1236,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         var width = min(maximumTextWidth + 24, max(quoteWidth, max(metadataWidth, max(44, ceil(measured.width) + 25))))
         if let attachment = message?.attachment {
             if attachment.showsPreview {
-                // A fixed preview width per chat; height follows the photo, bounded so one tall shot never fills the screen.
+                // A fixed preview width per chat, edge to edge; height follows the photo.
                 width = min(maximumTextWidth + 24, 280)
-                let frame = 2 * BubbleInsetCorners.mediaFrame
-                attachmentHeight.constant = frame + min(340 - frame, max(120 - frame, ((width - frame) / attachment.aspectRatio).rounded()))
+                attachmentHeight.constant = MediaOverlay.height(width: width, aspectRatio: attachment.aspectRatio)
             } else {
                 width = max(width, min(maximumTextWidth + 24, 240))
                 attachmentHeight.constant = 62
@@ -1311,10 +1309,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         if let url = attachment.localURL { openAttachment(url) } else if attachment.download.canRequest { download() }
     }
 
-    private func configureAttachment(_ attachment: TimelineAttachment?, isOutgoing: Bool, textColor: UIColor) {
+    private func configureAttachment(_ attachment: TimelineAttachment?, textColor: UIColor) {
         attachmentArea.isHidden = attachment == nil
         media.isHidden = attachment?.showsPreview != true
-        media.cornerConfiguration = .bubbleMedia(bubbleRadius: Self.cornerRadius, belowQuote: message?.reply != nil)
         let showsCard = attachment != nil && attachment?.showsPreview != true
         fileIcon.isHidden = !showsCard
         fileName.isHidden = !showsCard
@@ -1322,6 +1319,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         media.image = nil
         mediaSpinner.stopAnimating()
         mediaStatus.isHidden = true
+        mediaOverlay.show(video: attachment?.isVideo == true ? attachment?.localURL : nil, of: messageID) { [weak self] seconds in
+            if let self, let message { speakingElement.accessibilityLabel = message.accessibilityDescription(sender: nil, videoDuration: seconds) }
+        }
         guard let attachment else { return }
         if showsCard {
             fileIcon.tintColor = textColor
@@ -1716,11 +1716,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         (message.reply == nil || message.attachment != nil || card != nil ? plainTextTop : replyTextTop)?.isActive = true
         textHeight.isActive = message.body.isEmpty && message.attachment != nil
         textView.isHidden = textHeight.isActive
-        // A caption keeps its usual 10pt inset from the photo itself, not from the frame below it.
         let showsPreview = !message.showsPlaceholder && message.attachment?.showsPreview == true
-        plainTextTop.constant = showsPreview ? -BubbleInsetCorners.mediaFrame : 0
-        NSLayoutConstraint.deactivate([footerAfterText, footerAfterMedia])
-        (showsPreview && textHeight.isActive ? footerAfterMedia : footerAfterText)?.isActive = true
+        let mediaReachesBottom = showsPreview && textHeight.isActive
+        mediaOverlay.place(reachingBottom: mediaReachesBottom, footerAfterText: footerAfterText, bubbleBottom: corners, belowQuote: message.reply != nil)
         leading.isActive = !message.isOutgoing
         trailing.isActive = message.isOutgoing
         reactionLeading.isActive = !message.isOutgoing
@@ -1734,15 +1732,17 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         quoteBody.textColor = text
         quoteThumbnail.tintColor = meta
         quoteThumbnail.backgroundColor = quote.backgroundColor
-        time.textColor = meta
-        star.tintColor = meta
+        // White over a photo or video, on the scrim behind the footer.
+        let footerInk: UIColor = mediaReachesBottom ? .white : meta
+        time.textColor = footerInk
+        star.tintColor = footerInk
         replyIndicator.tintColor = theme.tint
         let shown = message.displayedText
         if textView.text != shown { textView.text = shown }
         let bodyDescriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
         textView.font = message.showsPlaceholder ? UIFont(descriptor: bodyDescriptor.withSymbolicTraits(.traitItalic) ?? bodyDescriptor, size: 0) : .preferredFont(forTextStyle: .body)
         textView.textColor = message.showsPlaceholder ? meta : text
-        configureAttachment(message.showsPlaceholder ? nil : message.attachment, isOutgoing: message.isOutgoing, textColor: text)
+        configureAttachment(message.showsPlaceholder ? nil : message.attachment, textColor: text)
         configureLinkCard(card, belowQuote: message.reply != nil, fill: quote.backgroundColor ?? .clear, textColor: text, metaColor: meta)
         links = message.links
         drawLinks(base: message.showsPlaceholder ? meta : text, link: message.isOutgoing ? text : theme.tint)
@@ -1756,7 +1756,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         time.isHidden = !message.showsFooterText
         status.isHidden = message.statusGlyph == nil
         // Neutral like the time: read is told by the filled rings and failure by the filled exclamation, never by colour.
-        status.tintColor = meta
+        status.tintColor = footerInk
         status.show(message.statusGlyph)
         setNeedsLayout()
     }
@@ -1882,7 +1882,7 @@ extension MessageBubbleCell {
         attachmentArea.isAccessibilityElement = textView.isHidden
         attachmentArea.accessibilityTraits = textView.isHidden && showsPreview ? .image : .none
         for view in [textView, attachmentArea] as [UIView] {
-            view.accessibilityLabel = view === speaksForMessage ? message.accessibilityDescription : nil
+            view.accessibilityLabel = view === speaksForMessage ? message.accessibilityDescription(sender: nil, videoDuration: mediaOverlay.duration) : nil
             view.accessibilityCustomActions = view === speaksForMessage ? customActions : nil
         }
         textView.accessibilityCustomRotors = textView === speaksForMessage && !links.isEmpty ? [linkRotor()] : nil

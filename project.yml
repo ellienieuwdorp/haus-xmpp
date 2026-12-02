@@ -150,6 +150,7 @@ targets:
           - ComposerIntake.swift
           - ConversationTimeline.swift
           - ConversationTimelineParts.swift
+          - BubbleMediaOverlay.swift
           - ComposerDock.swift
           - JumpToNewestButton.swift
           - ConversationSearchBar.swift

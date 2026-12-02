@@ -362,7 +362,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         #if DEBUG
         textView.debugMessageID = id
         #endif
-        footer.content = .init(isOutgoing: input.isOutgoing, accent: accent, isStarred: message.isStarred, text: input.footer, glyph: message.statusGlyph)
+        footer.content = .init(input, message: message, accent: accent)
         reactions.isHidden = layout.reactionsFrame == nil
         reactions.pills = layout.pills
         reactions.reactions = message.reactions
@@ -648,7 +648,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
 
     private func updateAccessibility(_ layout: MacRowLayout, message: TimelineMessage) {
         let sender = message.senderName(contactName: context.contactName)
-        element.setAccessibilityLabel(message.accessibilityDescription(sender: sender))
+        labelElement(message, sender: sender)
         element.message = message
         if let text = layout.input.header {
             headerElement.setAccessibilityLabel(text)
