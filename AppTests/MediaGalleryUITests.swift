@@ -48,6 +48,26 @@ final class MediaGalleryUITests: XCTestCase {
         XCTAssertEqual(result, .completed, "\(kind), \(position); shown: \(shownPage(in: app)?.label ?? "none")", file: file, line: line)
     }
 
+    // The current item's tile sits at the strip's centre, with the others on a 44-point pitch beside it.
+    @MainActor private func tapTile(_ offset: Int, in app: XCUIApplication) {
+        let strip = app.descendants(matching: .any)["mediaGallery.strip"]
+        let widened: CGFloat = offset == 0 ? 0 : (offset > 0 ? 7 : -7)
+        strip.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: CGFloat(offset) * 44 + widened, dy: 0)).tap()
+    }
+
+    // From the first item to the third and back, as the strip's value follows.
+    @MainActor private func pageByStrip(in app: XCUIApplication) {
+        let strip = app.descendants(matching: .any)["mediaGallery.strip"]
+        XCTAssertTrue(strip.waitForExistence(timeout: 5), "the strip of the chat's media")
+        XCTAssertEqual(strip.value as? String, "1 of 4")
+        tapTile(2, in: app)
+        expectPage("Video", "3 of 4", in: app)
+        XCTAssertEqual(strip.value as? String, "3 of 4", "the strip follows the page")
+        capture(app, "gallery-strip-light", settle: 1)
+        tapTile(-2, in: app)
+        expectPage("Photo", "1 of 4", in: app)
+    }
+
     @MainActor private func drag(_ app: XCUIApplication, by distance: CGFloat, velocity: XCUIGestureVelocity, hold: TimeInterval) {
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
         start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: distance)), withVelocity: velocity, thenHoldForDuration: hold)
@@ -73,10 +93,14 @@ final class MediaGalleryUITests: XCTestCase {
             expectPage("Photo", "1 of 4", in: app)
         }
 
+        XCTContext.runActivity(named: "A tap on a strip thumbnail pages to its item") { _ in pageByStrip(in: app) }
+
         XCTContext.runActivity(named: "A tap hides the controls and another brings them back") { _ in
             shownPage(in: app)?.tap()
             let close = app.buttons["mediaGallery.close"]
             XCTAssertTrue(close.waitForNonExistence(timeout: 3) || !close.isHittable, "a tap hides the controls")
+            let strip = app.descendants(matching: .any)["mediaGallery.strip"]
+            XCTAssertFalse(strip.exists && strip.isHittable, "the strip hides with them")
             shownPage(in: app)?.tap()
             XCTAssertTrue(close.waitForExistence(timeout: 3))
         }
@@ -124,5 +148,9 @@ final class MediaGalleryUITests: XCTestCase {
         capture(app, "gallery-dark-video", settle: 1)
         shownPage(in: app)?.tap()
         capture(app, "gallery-dark-bare", settle: 1)
+        shownPage(in: app)?.tap()
+        tapTile(1, in: app)
+        expectPage("Video", "3 of 4", in: app)
+        capture(app, "gallery-dark-strip", settle: 1)
     }
 }
