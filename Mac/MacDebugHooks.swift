@@ -216,7 +216,7 @@ import XMPPProtocol
 
     private static func showInspectorPage(_ page: String, window: MacWindowState, model: AppModel) {
         guard let chatID = window.selection else { return }
-        window.inspectorPath = page == "encryption" ? [model.isGroup(chatID) ? .groupDetails(chatID) : .encryption(chatID)] : []
+        window.inspectorPath = ChatRoute.inspectorPage(page, chatID: chatID, isGroup: model.isGroup(chatID))
     }
 
     // Toggles faster than the inspector animates, in a window too narrow for it, so opening widens the window and an
