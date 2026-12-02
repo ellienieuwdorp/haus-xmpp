@@ -107,8 +107,9 @@ extension MacFooterView.Content {
 
 extension MacFooterView {
     // The bubble ends below the footer, or with a captionless photo or video, which the footer then lies over with the
-    // scrim's padding round it. `bubble` gives the bubble's origin and width.
-    static func frames(_ input: MacRowInput, bubble: CGRect, extras: CGRect?, footerTop: CGFloat, footerHeight: CGFloat) -> (bubble: CGRect, footer: CGRect) {
+    // scrim's padding round it. `bubble` gives the bubble's origin and width. Nonisolated for the queue's row layout.
+    nonisolated static func frames(_ input: MacRowInput, bubble: CGRect, extras: CGRect?, footerTop: CGFloat,
+                                   footerHeight: CGFloat) -> (bubble: CGRect, footer: CGRect) {
         let inset = MacTimelineMetrics.bubblePaddingH
         guard input.footerOverMedia, let extras else {
             let footer = CGRect(x: bubble.minX + inset, y: footerTop, width: bubble.width - 2 * inset, height: footerHeight)
