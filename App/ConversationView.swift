@@ -387,8 +387,9 @@ struct ConversationView: View {
         #if DEBUG
         .onAppear { composerState.seedDemoTray(model: model, chatID: chatID) }
         #endif
-        // Leaving the chat drops its composer, so a video still converting for it would only be thrown away.
-        .onDisappear { model.closeChat(chatID); if !routed() { composerState.intake.reset(); composerState.tray = [] } }
+        // Leaving the chat drops its composer, so a video still converting for it would only be thrown away. Under its own
+        // media page the chat stays open, as under its details; the root closes it if the page leads anywhere else.
+        .onDisappear { if !underDetails { model.closeChat(chatID) }; if !routed() { composerState.intake.reset(); composerState.tray = [] } }
     }
 
     // Hosted inside the timeline controller, outside this view's environment, so the accent travels with it.

@@ -23,7 +23,11 @@ struct RootView: View {
             }
             // The transfer started from Settings: when the chats come back (a fresh install after Delete Data, or the
             // data taken back), they come back without that sheet, or a chat's details.
-            .onAppear { closeSheets(); chatBehindDetails = nil }
+            .onAppear {
+                closeSheets()
+                chatBehindDetails = nil
+                if let chatID = ChatRoute.chatUnderMedia(in: chatPath) { model.closeChat(chatID) }
+            }
             .alert("Something needs attention", isPresented: Binding(
                 get: { model.error != nil }, set: { if !$0 { model.error = nil } }
             )) {
@@ -44,10 +48,14 @@ struct RootView: View {
                 showingSettings = true
             }
         }
-        .environment(\.chatBehindDetails, chatBehindDetails)
+        .environment(\.chatBehindDetails, ChatRoute.chatUnderMedia(in: chatPath) ?? chatBehindDetails)
         .id(model.accountID)
         // An Account page left open would show the account that just went.
         .onChange(of: model.accountID) { _, _ in chatPath.removeAll(); settingsPath.removeAll(); chatDetails = nil }
+        // The chat under its media page stays open; a jump past both closes it, as leaving the chat itself would.
+        .onChange(of: chatPath) { old, new in
+            if let chatID = ChatRoute.chatUnderMedia(in: old), !new.contains(.chat(chatID)) { model.closeChat(chatID) }
+        }
         .onChange(of: model.notificationRoute, initial: true) { _, route in
             guard let route else { return }
             model.consumeNotificationRoute(route.id)
@@ -55,7 +63,7 @@ struct RootView: View {
             closeSheets()
             chatPath = [.chat(route.chatID)]
         }
-        // A chat's details and the pages under them open in a sheet over the chat; a chat is pushed.
+        // A chat's details and the pages under them open in a sheet over the chat; a chat, and its media page, are pushed.
         .onChange(of: model.requestedRoute) { _, route in
             guard let route else { return }
             model.requestedRoute = nil
@@ -63,8 +71,10 @@ struct RootView: View {
                 chatBehindDetails = details.chatID
                 chatDetails = details
             } else {
+                // The chat under the sheet is no longer behind it once something is pushed over it.
                 chatDetails = nil
-                chatPath.append(route)
+                chatBehindDetails = nil
+                if chatPath.last != route { chatPath.append(route) }
             }
         }
         .onChange(of: model.signInRequested) { _, requested in
@@ -112,7 +122,7 @@ struct RootView: View {
 }
 
 // A shortcut to encryption or group details opens the chat's details with that page already pushed, so Back leads to
-// the details and the close button to the chat.
+// the details and the close button to the chat. The media page is a full screen over the chat instead.
 struct ChatDetailsRequest: Identifiable {
     let id = UUID()
     let chatID: String
@@ -120,8 +130,8 @@ struct ChatDetailsRequest: Identifiable {
 
     init?(_ route: ChatRoute) {
         switch route {
-        case .chat: return nil
-        case .details(let chatID), .encryption(let chatID), .groupDetails(let chatID), .media(let chatID): self.chatID = chatID
+        case .chat, .media: return nil
+        case .details(let chatID), .encryption(let chatID), .groupDetails(let chatID): self.chatID = chatID
         }
         path = route == .details(chatID) ? [] : [route]
     }
@@ -153,15 +163,8 @@ struct ChatDetailsSheet: View {
                     switch route {
                     case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID)
                     case .groupDetails(let room): GroupDetailsView(model: model, room: room)
-                    case .media(let chatID):
-                        ChatMediaOverview(model: model, chatID: chatID)
-                            .environment(\.openChatMedia, ChatMediaOpenAction { [model] request in
-                                MediaGallery.present(model: model, chatID: request.library.chatID, messageID: request.item.id, item: request.item) {
-                                    request.anchors.view(for: $0)
-                                }
-                            })
-                    // The chat is under the sheet; its details never link back to it.
-                    case .chat, .details: EmptyView()
+                    // The chat is under the sheet; its details never link back to it, and its media page goes over it.
+                    case .chat, .details, .media: EmptyView()
                     }
                 }
         }
@@ -170,6 +173,8 @@ struct ChatDetailsSheet: View {
 }
 
 extension EnvironmentValues {
-    // The chat under a details sheet, so it reads nothing meanwhile and opens search only once the sheet has gone.
+    // The chat under a details sheet, or under its own media page, so it reads nothing meanwhile and opens search only
+    // once the sheet has gone. It stays open there, so the media page's downloads and gallery keep the chat's
+    // attachment state.
     @Entry var chatBehindDetails: String?
 }

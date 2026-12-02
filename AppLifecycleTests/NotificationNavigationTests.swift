@@ -18,8 +18,10 @@ import MessagingCore
     }
 
     // A chat is pushed; its details, and the pages under them, open in a sheet over it with that page already pushed.
+    // The media page is a full screen pushed over the chat instead, never a page in the sheet.
     func testARouteToAChatsPageOpensItsDetailsWithThatPageOnTop() throws {
         XCTAssertNil(ChatDetailsRequest(.chat("alex@example.org")))
+        XCTAssertNil(ChatDetailsRequest(.media("alex@example.org")))
         let details = try XCTUnwrap(ChatDetailsRequest(.details("alex@example.org")))
         XCTAssertEqual(details.chatID, "alex@example.org")
         XCTAssertEqual(details.path, [])
@@ -28,5 +30,14 @@ import MessagingCore
             XCTAssertEqual(request.path, [page])
         }
         XCTAssertEqual(ChatDetailsRequest(.groupDetails("trail@rooms.example.org"))?.chatID, "trail@rooms.example.org")
+    }
+
+    // The chat stays open under its own media page only; anything else on top, or the page over another chat, leaves it.
+    func testOnlyAChatsOwnMediaPageKeepsItOpenUnderneath() {
+        XCTAssertEqual(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org"), .media("alex@example.org")]), "alex@example.org")
+        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org")]))
+        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org"), .media("sam@example.org")]))
+        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.media("alex@example.org")]))
+        XCTAssertNil(ChatRoute.chatUnderMedia(in: [.chat("alex@example.org"), .media("alex@example.org"), .chat("sam@example.org")]))
     }
 }

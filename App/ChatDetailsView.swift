@@ -64,14 +64,7 @@ struct ChatDetailsView: View {
                     }
                 }
                 .accessibilityIdentifier("encryptionDetails")
-                NavigationLink(value: ChatRoute.media(chatID)) {
-                    Label {
-                        Text("Media, Links and Docs").foregroundStyle(.primary)
-                    } icon: {
-                        DetailsIconTile(systemName: "photo.on.rectangle")
-                    }
-                }
-                .accessibilityIdentifier("chatMedia")
+                mediaRow
                 ChatNotificationRow(model: model, chatID: chatID)
                 // Rooms and the account itself are never linked to a contact.
                 if !isGroup, chatID != model.accountID {
@@ -130,6 +123,36 @@ struct ChatDetailsView: View {
         .multilineTextAlignment(.center)
         #endif
         .padding(.vertical, 10)
+    }
+
+    private var mediaLabel: some View {
+        Label {
+            // A button's own label takes its tint; a colour keeps the row reading as the links beside it.
+            Text("Media, Links and Docs").foregroundStyle(Color.primary)
+        } icon: {
+            DetailsIconTile(systemName: "photo.on.rectangle")
+        }
+    }
+
+    // On iPhone the page is a full screen pushed over the chat, not a page in this sheet: the root's route closes the
+    // sheet and pushes it.
+    @ViewBuilder private var mediaRow: some View {
+        #if os(iOS)
+        Button { model.requestRoute(.media(chatID)) } label: {
+            HStack {
+                mediaLabel
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(uiColor: .tertiaryLabel))
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("chatMedia")
+        #else
+        NavigationLink(value: ChatRoute.media(chatID)) { mediaLabel }
+            .accessibilityIdentifier("chatMedia")
+        #endif
     }
 
     private func leave(with intent: ConversationIntent) {
