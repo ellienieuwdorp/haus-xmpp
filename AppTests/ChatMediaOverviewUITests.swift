@@ -1,10 +1,14 @@
 import XCTest
 
 final class ChatMediaOverviewUITests: XCTestCase {
-    @MainActor private func openOverview(of chatID: String, in app: XCUIApplication) {
+    @MainActor private func openChat(_ chatID: String, in app: XCUIApplication) {
         let chat = app.buttons["chat.\(chatID)"]
         XCTAssertTrue(chat.waitForExistence(timeout: 15))
         chat.tap()
+    }
+
+    // From the chat: its details sheet, then the row, which closes the sheet and pushes the page over the chat.
+    @MainActor private func openOverview(in app: XCUIApplication) {
         let details = app.buttons["chatDetails"]
         XCTAssertTrue(details.waitForExistence(timeout: 10))
         details.tap()
@@ -13,6 +17,9 @@ final class ChatMediaOverviewUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(row.frame.height, 44)
         row.tap()
         XCTAssertTrue(tab("Media", in: app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["closeChatDetails"].waitForNonExistence(timeout: 5), "the details sheet closes")
+        XCTAssertTrue(app.navigationBars.buttons["BackButton"].firstMatch.isHittable, "the page is pushed, with Back")
+        XCTAssertFalse(details.isHittable, "the page covers the chat")
     }
 
     @MainActor private func tab(_ title: String, in app: XCUIApplication) -> XCUIElement {
@@ -36,7 +43,8 @@ final class ChatMediaOverviewUITests: XCTestCase {
         app.launchArguments = ["-demo"]
         app.isolateMessageStorage()
         app.launch()
-        openOverview(of: "alex@preview.local", in: app)
+        openChat("alex@preview.local", in: app)
+        openOverview(in: app)
 
         XCTContext.runActivity(named: "Media holds the chat's photos and videos, a video with its length") { _ in
             for id in ["sample-alex-photo", "sample-alex-pier", "sample-alex-sunset", "sample-alex-ferry"] {
@@ -48,6 +56,15 @@ final class ChatMediaOverviewUITests: XCTestCase {
             waitForExpectations(timeout: 10)
             XCTAssertTrue(element("chatMedia.item.sample-alex-ferry", in: app).label.contains("from You"))
             XCTAssertEqual(sunset.frame.width, sunset.frame.height, accuracy: 1, "cells are square")
+        }
+
+        XCTContext.runActivity(named: "A photo opens in the gallery over the page, which is there again once it closes") { _ in
+            element("chatMedia.item.sample-alex-photo", in: app).tap()
+            let close = app.buttons["mediaGallery.close"]
+            XCTAssertTrue(close.waitForExistence(timeout: 5), "the gallery opened")
+            close.tap()
+            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(tab("Media", in: app).isHittable)
         }
 
         XCTContext.runActivity(named: "Links lists both links, the café by its preview's title") { _ in
@@ -74,19 +91,27 @@ final class ChatMediaOverviewUITests: XCTestCase {
             XCTAssertTrue(timetable.waitForExistence(timeout: 5))
         }
 
-        XCTContext.runActivity(named: "The last tab comes back when the overview opens again") { _ in
+        XCTContext.runActivity(named: "Back leads to the chat, and the last tab comes back when the overview opens again") { _ in
             app.navigationBars.buttons["BackButton"].firstMatch.tap()
-            app.buttons["chatMedia"].tap()
-            XCTAssertTrue(tab("Docs", in: app).waitForExistence(timeout: 5))
+            XCTAssertTrue(tab("Docs", in: app).waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["chatDetails"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["chatDetails"].isHittable, "the chat is on top again")
+            openOverview(in: app)
             XCTAssertTrue(tab("Docs", in: app).isSelected)
+            XCTAssertTrue(element("chatMedia.doc.sample-alex-timetable", in: app).waitForExistence(timeout: 10))
         }
 
         captureEachTab(app, "light")
+        captureEachTabInDark(app)
+    }
+
+    @MainActor private func captureEachTabInDark(_ app: XCUIApplication) {
         guard ProcessInfo.processInfo.environment["HAUS_UI_CAPTURES"] == "1" else { return }
         app.terminate()
         app.launchArguments = ["-demo", "-appearanceMode", "dark"]
         app.launch()
-        openOverview(of: "alex@preview.local", in: app)
+        openChat("alex@preview.local", in: app)
+        openOverview(in: app)
         XCTAssertTrue(element("chatMedia.item.sample-alex-sunset", in: app).waitForExistence(timeout: 10))
         captureEachTab(app, "dark")
     }
@@ -97,11 +122,19 @@ final class ChatMediaOverviewUITests: XCTestCase {
         app.launchArguments = ["-demo", "-demo-group"]
         app.isolateMessageStorage()
         app.launch()
-        openOverview(of: "trail@rooms.preview.local", in: app)
+        openChat("trail@rooms.preview.local", in: app)
+        openOverview(in: app)
         for (title, line) in [("Media", "No media"), ("Links", "No links"), ("Docs", "No documents")] {
             tab(title, in: app).tap()
             XCTAssertTrue(app.staticTexts[line].waitForExistence(timeout: 10), title)
         }
         capture(app, "Group, empty")
+
+        XCTContext.runActivity(named: "A swipe from the leading edge goes back to the chat") { _ in
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            XCTAssertTrue(tab("Media", in: app).waitForNonExistence(timeout: 5))
+            XCTAssertTrue(app.buttons["chatDetails"].isHittable)
+        }
     }
 }
