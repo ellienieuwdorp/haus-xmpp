@@ -167,6 +167,8 @@ extension ComposerState {
         host.modalPresentationStyle = .overFullScreen
         // A black stage in either appearance, as in the photo viewer.
         host.overrideUserInterfaceStyle = .dark
+        // Over the full screen the editor's hidden status bar holds only while it captures the status bar from the chat.
+        host.modalPresentationCapturesStatusBarAppearance = true
         host.view.backgroundColor = .black
         self.editor = host
         top.present(host, animated: true)
