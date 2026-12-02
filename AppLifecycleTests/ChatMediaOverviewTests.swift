@@ -1,0 +1,110 @@
+import MessageStore
+import XCTest
+@testable import HausXMPP
+
+@MainActor
+final class ChatMediaOverviewTests: XCTestCase {
+    private static let locale = Locale(identifier: "en_US")
+    private static let calendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Amsterdam") ?? .gmt
+        return calendar
+    }()
+
+    private static func date(_ iso: String) -> Date { (try? Date(iso, strategy: .iso8601)) ?? .distantPast }
+
+    func testMonthsComeNewestFirstAndSplitAtLocalMidnight() {
+        // Oldest first, as a library holds them. Amsterdam is UTC+1 in winter.
+        let items = [
+            ("a", Self.date("2026-10-31T22:30:00Z")), // 31 October, 23:30
+            ("b", Self.date("2026-10-31T23:10:00Z")), // 1 November, 00:10
+            ("c", Self.date("2026-11-30T22:59:00Z")), // 30 November, 23:59
+            ("d", Self.date("2026-11-30T23:30:00Z")), // 1 December, 00:30
+        ]
+        let months = ChatMediaFormat.months(items, date: \.1, calendar: Self.calendar, locale: Self.locale)
+        XCTAssertEqual(months.map(\.title), ["December 2026", "November 2026", "October 2026"])
+        XCTAssertEqual(months.map { $0.items.map(\.0) }, [["d"], ["c", "b"], ["a"]])
+        XCTAssertTrue(ChatMediaFormat.months([(String, Date)](), date: \.1, calendar: Self.calendar, locale: Self.locale).isEmpty)
+    }
+
+    func testDocumentDetailLeavesOutAnUnknownSize() {
+        let date = Self.date("2026-11-30T23:30:00Z")
+        XCTAssertNil(ChatMediaFormat.size(0), "legacy media can arrive without a size")
+        XCTAssertEqual(ChatMediaFormat.documentDetail(size: 0, sender: "Alex", date: date, calendar: Self.calendar, locale: Self.locale),
+                       "Alex · Dec 1, 2026")
+        let sized = ChatMediaFormat.documentDetail(size: 2_500_000, sender: "You", date: date, calendar: Self.calendar, locale: Self.locale)
+        XCTAssertEqual(sized, "\(ChatMediaFormat.size(2_500_000) ?? "") · You · Dec 1, 2026")
+    }
+
+    func testSendersReadAsTheChatShowsThem() {
+        XCTAssertEqual(ChatMediaFormat.sender("me@example.org", isOutgoing: true, isGroup: false, chatTitle: "Alex"), "You")
+        XCTAssertEqual(ChatMediaFormat.sender("alex@example.org", isOutgoing: false, isGroup: false, chatTitle: "Alex"), "Alex")
+        XCTAssertEqual(ChatMediaFormat.sender("trail@rooms.example.org/Maya", isOutgoing: false, isGroup: true, chatTitle: "Trail crew"), "Maya")
+        XCTAssertEqual(ChatMediaFormat.sender("trail@rooms.example.org", isOutgoing: false, isGroup: true, chatTitle: "Trail crew"), "trail")
+    }
+
+    func testGridItemsReadAsKindLengthSenderAndDay() {
+        let day = ChatMediaFormat.day(Self.date("2026-11-30T23:30:00Z"), calendar: Self.calendar, locale: Self.locale, style: .long)
+        XCTAssertEqual(day, "December 1, 2026")
+        XCTAssertEqual(ChatMediaFormat.mediaLabel(isVideo: false, seconds: nil, sender: "Alex", day: day),
+                       "Photo, from Alex, December 1, 2026")
+        XCTAssertEqual(ChatMediaFormat.mediaLabel(isVideo: true, seconds: 7.6, sender: "You", day: day),
+                       "Video, \(MediaDuration.spokenLabel(7.6)), from You, December 1, 2026")
+        XCTAssertEqual(ChatMediaFormat.mediaLabel(isVideo: true, seconds: nil, sender: "Alex", day: day),
+                       "Video, from Alex, December 1, 2026", "a video not yet downloaded has no known length")
+    }
+
+    func testLinksShowThePreviewTitleOverTheHostOrTheAddressAlone() {
+        let url = URL(string: "https://www.example.org/ferry/timetable")!
+        XCTAssertEqual(ChatMediaFormat.linkLines(url, previewTitle: "Ferry timetable").title, "Ferry timetable")
+        XCTAssertEqual(ChatMediaFormat.linkLines(url, previewTitle: "Ferry timetable").detail, "example.org")
+        XCTAssertEqual(ChatMediaFormat.linkLines(url, previewTitle: "  ").title, url.absoluteString)
+        XCTAssertNil(ChatMediaFormat.linkLines(url, previewTitle: nil).detail)
+    }
+
+    func testATapOpensADownloadedFileDownloadsAMissingOneAndWaitsForARunningOne() {
+        let file = URL(fileURLWithPath: "/tmp/x.jpg")
+        let received = StoredAttachment(name: "x.jpg", mediaType: "image/jpeg", size: 0, hash: "", secret: Data([1]), url: "https://example.org/x")
+        var pending = received
+        pending.uploadState = .pending
+        var addressless = received
+        addressless.url = nil
+
+        XCTAssertEqual(ChatMediaAction.decide(localFile: file, attachment: received, download: .loading), .open(file))
+        XCTAssertEqual(ChatMediaAction.decide(localFile: file, attachment: pending, download: nil), .open(file))
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: received, download: nil), .download)
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: received, download: .tapToDownload(.size)), .download)
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: received, download: .failed), .download)
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: received, download: .loading), .wait)
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: received, download: .tooLarge), .unavailable)
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: received, download: .mismatch), .unavailable)
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: pending, download: nil), .unavailable, "an own upload is not fetched back")
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: addressless, download: nil), .unavailable)
+        XCTAssertEqual(ChatMediaAction.decide(localFile: nil, attachment: nil, download: nil), .unavailable)
+    }
+
+    // Two months of 5 and 2 items in rows of 3:
+    //   0 1 2      5 6
+    //   3 4
+    func testArrowKeysFollowTheRowsOfEachMonth() {
+        func step(_ index: Int?, _ move: ChatMediaGridFocus.Move) -> Int? {
+            ChatMediaGridFocus.step(from: index, move, columns: 3, sections: [5, 2])
+        }
+        XCTAssertEqual(step(nil, .down), 0, "the first arrow focuses the newest item")
+        XCTAssertEqual(step(0, .right), 1)
+        XCTAssertEqual(step(2, .right), 3, "reading order wraps")
+        XCTAssertNil(step(0, .left))
+        XCTAssertNil(step(6, .right))
+        XCTAssertEqual(step(1, .down), 4)
+        XCTAssertEqual(step(2, .down), 4, "a short last row takes its last item")
+        XCTAssertEqual(step(4, .down), 6, "into the next month, same column")
+        XCTAssertEqual(step(3, .down), 5)
+        XCTAssertNil(step(6, .down))
+        XCTAssertEqual(step(4, .up), 1)
+        XCTAssertEqual(step(6, .up), 4, "back to the month above, same column")
+        XCTAssertEqual(step(5, .up), 3)
+        XCTAssertNil(step(1, .up))
+        XCTAssertNil(ChatMediaGridFocus.step(from: nil, .down, columns: 3, sections: []))
+        XCTAssertEqual(ChatMediaGridFocus.step(from: 1, .down, columns: 3, sections: [2, 0, 1]), 2, "an empty month is skipped")
+    }
+}

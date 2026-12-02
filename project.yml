@@ -402,6 +402,7 @@ targets:
     sources:
       - MacTests
       - AppLifecycleTests/ChatMediaLibraryTests.swift
+      - AppLifecycleTests/ChatMediaOverviewTests.swift
       - AppLifecycleTests/ExtensionGiveWayTests.swift
       - AppLifecycleTests/MediaEditTests.swift
       - AppLifecycleTests/MediaDurationTests.swift
