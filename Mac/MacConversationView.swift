@@ -164,8 +164,6 @@ struct MacConversationView: View {
             Text("It disappears here. \(title) may still see it if their app doesn't support unsending.")
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .navigationTitle(title)
-        .background { MacConversationSubtitle(model: model, chatID: chatID) }
         .quickLookPreview($quickLook)
         #if DEBUG
         .onChange(of: MacDebugHooks.tour.messageRequest) { _, request in
@@ -318,29 +316,6 @@ private struct MacEmptyNotice: View {
         let isGroup = model.isGroup(chatID), isBlocked = model.isBlocked(chatID)
         if !isBlocked, let typing = model.typing[chatID], !typing.isEmpty { return TypingTracker.description(typing, isGroup: isGroup) }
         return LastSeen.headerLabel(model.openChatLastSeen, isGroup: isGroup, isBlocked: isBlocked, now: now, calendar: .autoupdatingCurrent) ?? ""
-    }
-}
-
-// The window's own subtitle, which the toolbar's chat header hides along with the title. Its own view: typing and
-// presence change often and must not rerun the conversation's body.
-private struct MacConversationSubtitle: View {
-    let model: AppModel
-    let chatID: String
-    // Ticks so a relative "Last seen" rolls over on its own.
-    @State private var clock = Date.now
-
-    var body: some View {
-        Color.clear
-            .accessibilityHidden(true)
-            .navigationSubtitle(MacChatSubtitle.text(model: model, chatID: chatID, now: clock))
-            .task(id: model.openChatLastSeen) {
-                clock = .now
-                guard case .lastSeen = model.openChatLastSeen else { return }
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .seconds(30))
-                    clock = .now
-                }
-            }
     }
 }
 

@@ -13,6 +13,8 @@ import SwiftUI
         return "Main Window"
     }()
     static let defaultContentSize = NSSize(width: 1080, height: 720)
+    // The HIG keeps the app's name out of window titles.
+    static let title = "Chats"
     private let model: AppModel
     private let state: MacWindowState
     private let closed: () -> Void
@@ -25,7 +27,7 @@ import SwiftUI
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: true)
         window.identifier = NSUserInterfaceItemIdentifier(MacAppDelegate.mainWindowID)
-        window.title = "Chats"
+        window.title = Self.title
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         // Tab goes from the sidebar's search field to the chats, the timeline and the composer, as the panes are

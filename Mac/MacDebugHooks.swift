@@ -406,7 +406,7 @@ import XMPPProtocol
                 await MacTimelineDebug.step(words[0], argument, window: mainWindow)
             case "menus": logMenuBar(model: model, window: window)
             case "command": performMenuItem(argument)
-            case "header": log("header: \(mainWindow.map { "'\($0.title)' / '\($0.subtitle)'" } ?? "no main window")")
+            case "header": log("header: \(mainWindow.map { "'\($0.title)'/'\($0.subtitle)' \($0.titleVisibility == .hidden ? "hidden" : "shown")" } ?? "none")")
             case "badge": log("Dock badge \(NSApp.dockTile.badgeLabel ?? "none"), \(model.debugBadgeReport)")
             case "block" where model.isDemo: await model.block(argument)
             case "unblock" where model.isDemo: for entry in model.blockEntries(for: argument) { await model.unblock(entry) }

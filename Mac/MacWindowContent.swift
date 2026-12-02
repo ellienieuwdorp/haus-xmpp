@@ -158,8 +158,6 @@ struct MacDetailPane: View {
                     if model.canRestoreTransfer { Button("Restore from a Transfer…") { window.showingRestore = true } }
                 }
             }
-            // The HIG keeps the app's name out of window titles.
-            .navigationTitle("Chats")
         }
     }
 }
