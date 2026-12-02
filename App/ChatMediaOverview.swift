@@ -50,7 +50,7 @@ struct ChatMediaOverview: View {
     }
 
     var body: some View {
-        content
+        tabs
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .navigationTitle("Media, Links and Docs")
             #if os(iOS)
@@ -65,6 +65,24 @@ struct ChatMediaOverview: View {
             #endif
             .task(id: "\(tab.rawValue)|\(model.accountID)") { await load(tab) }
             .onChange(of: tab) { _, tab in ChatMediaTabMemory.remember(tab, account: model.accountID, chat: chatID) }
+    }
+
+    // On iPhone the picker is the navigation bar's title view. The bar sets it up again, cutting its selection's slide
+    // short, whenever the scroll view it follows leaves, as a tab's list does when another tab replaces it; an empty
+    // scroll view that stays behind the tabs is the one it follows. Each tab's own list still draws the bar's edge.
+    @ViewBuilder private var tabs: some View {
+        #if os(iOS)
+        ZStack {
+            ScrollView { Color.clear.frame(width: 1, height: 1) }
+                .frame(width: 0, height: 0)
+                .scrollDisabled(true)
+                .hidden()
+                .accessibilityHidden(true)
+            content.animation(.easeInOut(duration: 0.2), value: tab)
+        }
+        #else
+        content
+        #endif
     }
 
     private var picker: some View {
