@@ -38,6 +38,8 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     var onOpenChat: (String) -> Void = { _ in }
     var onOpenGroup: (String) -> Bool = { _ in false }
     var attachmentKeyboard: AttachmentKeyboard? = nil
+    // Opens photos and videos in the chat's media gallery; without it they open in Quick Look.
+    var media: AppModel? = nil
     // A sheet over the chat: its messages are not being read meanwhile.
     var covered = false
     // Observed so a stored accent change re-renders visible bubbles.
@@ -57,6 +59,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.onOpenChat = onOpenChat
         controller.onOpenGroup = onOpenGroup
         controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
+        controller.media = media
         controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
                           onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
         controller.setCovered(covered)
@@ -112,6 +115,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     var onLinkPreviewDisplayed: (String) -> Void = { _ in }
     var onOpenChat: (String) -> Void = { _ in }
     var onOpenGroup: (String) -> Bool = { _ in false }
+    var media: AppModel?
     // While the long-press menu is up the timeline holds still: the snapshot sits at the bubble's captured frame.
     private var actionsVisible = false
     private var heldUpdate: (() -> Void)?
@@ -213,7 +217,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
                            edit: { [weak self] in self?.onEdit(id) }, unsend: { [weak self] in self?.onUnsend(id) }, report: { [weak self] in self?.onReport(id) },
                            openEncryption: { [weak self] in self?.onOpenEncryption() },
                            presentActions: { [weak self] context in self?.presentActions(context) ?? false
-                           }, openAttachment: { [weak self] url in self?.preview(url, title: row.message.attachment?.name, isImage: row.message.attachment?.isImage == true) },
+                           }, openAttachment: { [weak self] url in self?.open(url, of: row.message) },
                            download: { [weak self] in self?.onDownloadAttachment(id) },
                            handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) },
                            showQuote: row.message.reply?.messageID.map { reference in { [weak self] in self?.showQuotedMessage(reference) } })
@@ -223,17 +227,16 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     }
 
     private let previewSource = PreviewSource()
-    private func preview(_ url: URL, title: String?, isImage: Bool) {
+    // Photos and videos open in the chat's media gallery, other files in Quick Look.
+    private func open(_ url: URL, of message: TimelineMessage) {
         guard presentedViewController == nil else { return }
-        if isImage, let image = UIImage(contentsOfFile: url.path) {
-            present(ImageViewer(image: image, url: url), animated: true)
-            return
-        }
-        previewSource.item = .init(url: url, title: title)
-        let viewer = QLPreviewController()
-        viewer.dataSource = previewSource
-        viewer.delegate = previewSource
-        present(viewer, animated: true)
+        guard let media, message.attachment?.showsPreview == true else { return previewSource.present(url, title: message.attachment?.name, from: self) }
+        MediaGallery.present(model: media, chatID: jump.chatID, messageID: message.id, from: self) { [weak self] id in self?.galleryZoomSource(for: id) }
+    }
+
+    // The media of the message's bubble while it is on screen; the gallery zooms back into it.
+    private func galleryZoomSource(for messageID: String) -> UIView? {
+        collectionView.shown(dataSource.indexPath(for: messageID).flatMap { (collectionView.cellForItem(at: $0) as? MessageBubbleCell)?.galleryZoomSource })
     }
 
     // A tap on a phone number asks first (Call, Send Message, Copy); the menu's Call calls directly.
@@ -1902,3 +1905,6 @@ extension MessageBubbleCell {
         footerAfterText.constant = textView.isHidden ? 0 : min(0, Self.textBottomInset - leading)
     }
 }
+
+// The photo or video in the bubble, which the media gallery zooms from and back into.
+extension MessageBubbleCell { var galleryZoomSource: UIView? { media.isHidden || attachmentArea.isHidden ? nil : media } }

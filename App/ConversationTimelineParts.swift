@@ -18,6 +18,22 @@ final class PreviewSource: NSObject, QLPreviewControllerDataSource, @preconcurre
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
         item ?? Item(url: URL(fileURLWithPath: "/"), title: nil)
     }
+
+    func present(_ url: URL, title: String?, from presenter: UIViewController) {
+        item = Item(url: url, title: title)
+        let viewer = QLPreviewController()
+        viewer.dataSource = self
+        viewer.delegate = self
+        presenter.present(viewer, animated: true)
+    }
+}
+
+extension UICollectionView {
+    // The view when any of it shows inside the area not covered by bars, banners or the composer.
+    func shown(_ view: UIView?) -> UIView? {
+        guard let view, view.window != nil, view.convert(view.bounds, to: self).intersects(bounds.inset(by: adjustedContentInset)) else { return nil }
+        return view
+    }
 }
 
 final class LoadingEarlierCell: UICollectionViewCell {

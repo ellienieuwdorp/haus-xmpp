@@ -254,7 +254,7 @@ struct ConversationView: View {
                 return true
             },
             // Without "+" (a group, or a server with no upload service) there is no panel to warm up.
-            attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard, covered: underDetails)
+            attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard, media: model, covered: underDetails)
             // The controller pins the composer to the keyboard itself and insets the messages to match.
             .ignoresSafeArea([.container, .keyboard], edges: [.top, .bottom])
             .overlay {
