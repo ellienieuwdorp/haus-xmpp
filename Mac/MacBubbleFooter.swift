@@ -1,7 +1,8 @@
 import AppKit
 
-// The star's slot is always there, so starring never moves anything. Over a captionless photo or video the ink is
-// white on a scrim that spans the star's slot too, so the scrim never changes size either.
+// Laid out from the trailing edge, so a star appears leading the time and moves nothing. Below text the bubble keeps
+// the star's slot, so starring never widens it; over a captionless photo or video the ink is white on a scrim that
+// hugs it and grows leftward for a star.
 final class MacFooterView: MacTimelineDrawnView {
     struct Content: Equatable {
         var isOutgoing = false
@@ -31,32 +32,38 @@ final class MacFooterView: MacTimelineDrawnView {
         var scrim: CGRect?
     }
 
-    // Laid out from the trailing edge: the receipt, the time, then the star, so the star appears without moving the rest.
-    // Over media the ink sits inside the scrim's padding.
+    // Laid out from the trailing edge: the receipt's slot, the time, then the star, so the star appears without moving
+    // the rest. Over media the ink sits inside the scrim's padding and the scrim starts at the leading ink.
     static func placement(_ content: Content, in bounds: CGRect, metrics: MacTimelineMetrics) -> Placement {
         var placement = Placement()
         let padding = content.overMedia ? MediaOverlay.padding : .zero
         let line = CGRect(x: padding.width, y: padding.height, width: bounds.width - 2 * padding.width, height: bounds.height - 2 * padding.height)
         let slot = MacTimelineMetrics.statusSlot
         var x = line.maxX
+        var inkStart: CGFloat?
         if let glyph = content.glyph {
             x -= slot.width
             let width = MessageStatusArt.designWidth(glyph) * MacTimelineMetrics.statusScale
             placement.glyph = CGRect(x: x + slot.width - width, y: line.minY + (line.height - slot.height) / 2, width: width, height: slot.height)
+            inkStart = x
             x -= 4
         }
         if let text = content.text {
             let width = MacTimelineMetrics.lineWidth(text, metrics.caption2)
             x -= width
             placement.text = CGRect(x: x, y: line.minY + (line.height - metrics.caption2Line) / 2, width: width, height: metrics.caption2Line)
+            inkStart = x
             x -= 4
         }
-        x -= metrics.starSize.width
         if content.isStarred {
+            x -= metrics.starSize.width
             placement.star = CGRect(x: x, y: line.minY + (line.height - metrics.starSize.height) / 2, width: metrics.starSize.width,
                                     height: metrics.starSize.height)
+            inkStart = x
         }
-        if content.overMedia { placement.scrim = CGRect(x: x - padding.width, y: 0, width: bounds.width - x + padding.width, height: bounds.height) }
+        if content.overMedia, let inkStart {
+            placement.scrim = CGRect(x: inkStart - padding.width, y: 0, width: line.maxX - inkStart + 2 * padding.width, height: bounds.height)
+        }
         return placement
     }
 

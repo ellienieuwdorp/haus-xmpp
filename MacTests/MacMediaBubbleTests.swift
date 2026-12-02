@@ -47,6 +47,29 @@ final class MacMediaBubbleTests: XCTestCase {
 
     private func label(_ outgoing: Bool) -> String { outgoing ? "own" : "received" }
 
+    // The ink's own width: the star when starred, the time and the receipt's slot, 4 pt apart.
+    private func inkWidth(_ message: TimelineMessage) -> CGFloat {
+        let metrics = MacTimelineMetrics.shared
+        var parts = [MacTimelineMetrics.lineWidth(message.footerText, metrics.caption2)]
+        if message.statusGlyph != nil { parts.append(MacTimelineMetrics.statusSlot.width) }
+        if message.isStarred { parts.append(metrics.starSize.width) }
+        return parts.reduce(0, +) + CGFloat(parts.count - 1) * 4
+    }
+
+    // The scrim hugs its ink with the overlay's padding on every side.
+    private func assertHugs(_ placement: MacFooterView.Placement, bounds: CGRect, inkWidth: CGFloat, _ name: String,
+                            line: UInt = #line) throws {
+        let padding = MediaOverlay.padding
+        let scrim = try XCTUnwrap(placement.scrim, name, line: line)
+        let ink = [placement.star, placement.text, placement.glyph].compactMap { $0 }.reduce(CGRect.null) { $0.union($1) }
+        XCTAssertEqual(scrim.width, inkWidth + 2 * padding.width, accuracy: 0.5, "the scrim hugs its ink: \(name)", line: line)
+        XCTAssertEqual(ink.minX - scrim.minX, padding.width, accuracy: 0.5, "leading padding: \(name)", line: line)
+        XCTAssertEqual(scrim.maxX - ink.maxX, padding.width, accuracy: 0.5, "trailing padding: \(name)", line: line)
+        XCTAssertEqual(scrim.height, MacTimelineMetrics.shared.footerHeight + 2 * padding.height, accuracy: 0.5, name, line: line)
+        XCTAssertEqual(scrim.midY, ink.midY, accuracy: 0.5, "the ink sits mid-scrim: \(name)", line: line)
+        XCTAssertTrue(bounds.contains(scrim), name, line: line)
+    }
+
     private func photo(_ id: String = "p", body: String = "", outgoing: Bool, starred: Bool = false, reactions: [TimelineReaction] = [],
                        file: URL? = nil, mediaType: String = "image/jpeg") -> TimelineMessage {
         var photo = message(id, body: body, outgoing: outgoing, starred: starred, reactions: reactions)
@@ -55,9 +78,9 @@ final class MacMediaBubbleTests: XCTestCase {
         return photo
     }
 
-    // As on the iPhone: a photo with no caption fills its bubble, and the time row lies over its bottom-trailing corner on
-    // a scrim with the bubble's usual 12 pt side inset. The scrim spans the star's slot, so starring moves nothing, and
-    // reaction pills overlap only the photo's bottom edge, clear of the footer and its scrim.
+    // As on the iPhone: a captionless photo fills its bubble, the time row over its bottom-trailing corner at the 12 pt
+    // inset on a scrim that hugs the time, star and receipt. A star grows the scrim leftward, moving neither time,
+    // receipt nor bubble, and reaction pills overlap only the photo's bottom edge, clear of the footer and its scrim.
     func testACaptionlessPhotoFillsItsBubbleUnderTheFooter() throws {
         for outgoing in [true, false] {
             let name = label(outgoing)
@@ -78,16 +101,25 @@ final class MacMediaBubbleTests: XCTestCase {
                 XCTAssertTrue(try inCell(placement.scrim).contains(part), "on the scrim: \(name)")
             }
             XCTAssertEqual(try XCTUnwrap(ink.max { $0.maxX < $1.maxX }).maxX, bubble.maxX - MacTimelineMetrics.bubblePaddingH, accuracy: 0.5, name)
+            XCTAssertNil(placement.star, name)
+            try assertHugs(placement, bounds: footer.bounds, inkWidth: inkWidth(photo(outgoing: outgoing)), name)
 
-            let starred = cell(photo(outgoing: outgoing, starred: true))
+            let starredPhoto = photo(outgoing: outgoing, starred: true)
+            let starred = cell(starredPhoto)
+            let starredFooter = try part(MacFooterView.self, of: starred)
             let after = try footerPlacement(starred)
             XCTAssertEqual(starred.bubble.frame, bubble, "starring keeps the bubble: \(name)")
-            XCTAssertEqual(try part(MacFooterView.self, of: starred).frame, footer.frame, name)
+            XCTAssertEqual(starredFooter.frame, footer.frame, name)
             XCTAssertNotNil(after.star, name)
-            XCTAssertEqual(after.scrim, placement.scrim, "and the scrim: \(name)")
             XCTAssertEqual(after.text, placement.text, "and the time: \(name)")
             XCTAssertEqual(after.glyph, placement.glyph, "and the receipt: \(name)")
-            XCTAssertTrue(try XCTUnwrap(after.scrim).contains(try XCTUnwrap(after.star)), name)
+            let scrim = try XCTUnwrap(placement.scrim), starredScrim = try XCTUnwrap(after.scrim)
+            XCTAssertEqual(starredScrim.maxX, scrim.maxX, accuracy: 0.5, "the scrim keeps its trailing edge: \(name)")
+            XCTAssertLessThan(starredScrim.minX, scrim.minX, "and grows leftward for the star: \(name)")
+            XCTAssertTrue(starredScrim.contains(try XCTUnwrap(after.star)), name)
+            try assertHugs(after, bounds: starredFooter.bounds, inkWidth: inkWidth(starredPhoto), "starred \(name)")
+            XCTAssertTrue(bubble.insetBy(dx: MacTimelineMetrics.bubblePaddingH - MediaOverlay.padding.width, dy: 0)
+                .contains(starredScrim.offsetBy(dx: starredFooter.frame.minX, dy: starredFooter.frame.minY)), "inside the bubble: \(name)")
 
             let reacted = cell(photo(outgoing: outgoing, reactions: [TimelineReaction(emoji: "👍", count: 2, isSelected: false)]))
             let pills = try part(MacReactionsView.self, of: reacted).frame
