@@ -87,11 +87,6 @@
       "try? await store.releaseTransportOwnership()"
     ]
   },
-  "App/Attachments.swift" : {
-    "unsafe.discarded-try" : [
-      "try? await Task.sleep(for: .seconds(2))"
-    ]
-  },
   "App/ChatListView.swift" : {
     "unsafe.discarded-try" : [
       "Task { try? await Task.sleep(for: pinCommitDelay); await model.markChatRead(chat.id) }",
