@@ -14,7 +14,7 @@ struct MacConversationView: View {
     @State private var phoneLink: PhoneLink?
     @State private var copiedReason: String?
     @State private var joiningGroup: String?
-    @State private var quickLook: URL?
+    @State private var quickLook: MacQuickLookRequest?
     @State private var composerIntent = MacComposerIntent()
     @State private var dropTargeted = false
     @State private var findRequests = 0
@@ -164,7 +164,7 @@ struct MacConversationView: View {
             Text("It disappears here. \(title) may still see it if their app doesn't support unsending.")
         }
         .background(Color(nsColor: .textBackgroundColor))
-        .quickLookPreview($quickLook)
+        .macQuickLook(model: model, request: $quickLook)
         #if DEBUG
         .onChange(of: MacDebugHooks.tour.messageRequest) { _, request in
             guard let request, let message = presenter.timelineMessages.first(where: { $0.id == request.messageID }) else { return }
@@ -255,7 +255,12 @@ struct MacConversationView: View {
 
     private func openAttachment(of message: TimelineMessage) {
         guard let attachment = message.attachment, !message.showsPlaceholder else { return }
-        if let url = attachment.localURL { quickLook = url } else if attachment.download.canRequest { model.downloadAttachment(message.id) }
+        guard let url = attachment.localURL else {
+            if attachment.download.canRequest { model.downloadAttachment(message.id) }
+            return
+        }
+        // Photos and videos open among the chat's others, which the arrow keys page through.
+        quickLook = attachment.showsPreview ? .media(chatID: chatID, messageID: message.id) : .file(url)
     }
 
     private func find() {
