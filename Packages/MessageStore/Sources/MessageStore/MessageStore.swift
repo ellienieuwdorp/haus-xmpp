@@ -2637,7 +2637,7 @@ public actor MessageStore {
                             targetMessageID: text(row[5]), targetWireID: text(row[6]), payload: text(row[7]))
     }
 
-    private static let columns = """
+    static let columns = """
         account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,
         (SELECT state FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id),reply_json,encryption_profile,wire_id,wire_id_authenticated,
         unreadable_reason,
@@ -2650,7 +2650,7 @@ public actor MessageStore {
               reply.wireID.map({ !$0.isEmpty && $0.utf8.count <= 1_024 }) ?? true else { throw MessageStoreError.invalidValue }
     }
 
-    private func decodeRow(_ row: [Value]) throws -> StoredMessage {
+    func decodeRow(_ row: [Value]) throws -> StoredMessage {
         var message = try Self.decode(row)
         if let attachment = try connection.query("SELECT name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id,sealed_account FROM attachments WHERE account_id=? AND message_id=?",
                                                  [.text(message.accountID), .text(message.id)]).first {
