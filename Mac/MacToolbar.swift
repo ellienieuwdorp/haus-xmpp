@@ -134,19 +134,21 @@ import SwiftUI
         items[Self.refresh]?.isEnabled = model.session.isReady
     }
 
-    // The pill carries the chat's name and subtitle, so the window keeps its title for the Window menu, Mission Control
-    // and VoiceOver but draws none in the toolbar while a chat is open.
+    // The pill carries the chat's name and subtitle, so the window keeps the name as its title for the Window menu,
+    // Mission Control and VoiceOver but draws none in the toolbar while a chat is open.
     private func updateChatHeader() {
         let selection = state.selection
         let visibility: NSWindow.TitleVisibility = selection == nil ? .visible : .hidden
         if window?.titleVisibility != visibility { window?.titleVisibility = visibility }
         items[Self.chatHeaderItem]?.isHidden = selection == nil
         guard let chatID = selection else {
+            setTitle(MacMainWindowController.title)
             lastSeenTicks?.cancel()
             lastSeenTicks = nil
             return
         }
         let name = model.chatName(for: chatID)
+        setTitle(name)
         chatHeader.show(name: name, subtitle: MacChatSubtitle.text(model: model, chatID: chatID, now: .now), detailsShown: state.inspectorShown)
         let picture = (chatID: chatID, initial: name.first, image: model.avatar(for: chatID), isGroup: model.isGroup(chatID))
         if chatPicture?.chatID != picture.chatID || chatPicture?.initial != picture.initial || chatPicture?.image !== picture.image
@@ -174,6 +176,10 @@ import SwiftUI
             lastSeenTicks?.cancel()
             lastSeenTicks = nil
         }
+    }
+
+    private func setTitle(_ title: String) {
+        if window?.title != title { window?.title = title }
     }
 
     private func refreshRoute(_ page: ChatRoute?) -> ChatRoute? {

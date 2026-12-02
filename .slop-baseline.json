@@ -204,11 +204,6 @@
       "try? FileManager.default.removeItem(at: folder)"
     ]
   },
-  "Mac/MacConversationView.swift" : {
-    "unsafe.discarded-try" : [
-      "try? await Task.sleep(for: .seconds(30))"
-    ]
-  },
   "Mac/MacDebugHooks.swift" : {
     "unsafe.discarded-try" : [
       "case \"wait\": try? await Task.sleep(for: .seconds(Double(argument) ?? 1))",

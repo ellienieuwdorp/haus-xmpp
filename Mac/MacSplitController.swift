@@ -34,7 +34,7 @@ import SwiftUI
         let model = model, state = state
         let sidebar = Self.host(MacPane { MacChatList(model: model, window: state).id(model.accountID) })
         sidebar.view.frame.size.width = Self.sidebarWidth.ideal
-        let content = Self.host(MacPane { MacDetailPane(model: model, window: state) }, bridging: [.title])
+        let content = Self.host(MacPane { MacDetailPane(model: model, window: state) })
         let inspector = MacInspectorController(model: model, state: state)
 
         sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebar)
@@ -99,10 +99,12 @@ import SwiftUI
         splitView.layoutSubtreeIfNeeded()
     }
 
-    private static func host<Content: View>(_ view: Content, bridging: NSHostingSceneBridgingOptions = []) -> NSHostingController<Content> {
+    // No pane bridges to the window: SwiftUI's title bridge shows the window's title again on each title or subtitle
+    // change, beside the toolbar's chat header, so `MacToolbar` alone sets the title.
+    private static func host<Content: View>(_ view: Content) -> NSHostingController<Content> {
         let host = NSHostingController(rootView: view)
         host.sizingOptions = []
-        host.sceneBridgingOptions = bridging
+        host.sceneBridgingOptions = []
         return host
     }
 
@@ -166,6 +168,7 @@ import SwiftUI
         let model = model, state = state, presence = presence
         let host = NSHostingView(rootView: MacPane { MacInspectorPane(model: model, window: state, presence: presence) })
         host.sizingOptions = []
+        host.sceneBridgingOptions = []
         view.addSubview(host)
         view.host = host
         self.view = view
