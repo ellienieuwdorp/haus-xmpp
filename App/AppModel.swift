@@ -560,8 +560,7 @@ final class AppModel {
             if ProcessInfo.processInfo.arguments.contains("-demo-group") {
                 let room = OwnDeviceReview.sampleRoom
                 try await store.upsertChat(accountID: account, chatID: room, title: "Trail crew")
-                try await store.insertMessage(StoredMessage(id: "sample-group-1", accountID: account, chatID: room, senderID: room + "/Alex",
-                                                            body: "Who’s bringing the map?", sentAt: morning.addingTimeInterval(-600), isOutgoing: false))
+                try await DemoSamples.writeGroupMessages(to: store, files: files, room: room, morning: morning)
                 try await store.markChatRead(accountID: account, chatID: room)
                 guard generation == token else { return }
                 var group = GroupChatState(members: [account, DemoSamples.alex, DemoSamples.maya], devices: OwnDeviceReview.sampleGroupDevices(account: account))
