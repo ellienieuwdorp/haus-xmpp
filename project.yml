@@ -148,6 +148,9 @@ targets:
           - ConversationView.swift
           - ConversationHeader.swift
           - ComposerIntake.swift
+          - ComposerTray.swift
+          # The iPhone's photo and video editor (PencilKit, a UIKit player); the Mac's is in Mac/MacMediaEditor*.swift.
+          - MediaEditor/**
           - ConversationTimeline.swift
           - ConversationTimelineParts.swift
           - BubbleMediaOverlay.swift
@@ -400,6 +403,7 @@ targets:
       - MacTests
       - AppLifecycleTests/ChatMediaLibraryTests.swift
       - AppLifecycleTests/ExtensionGiveWayTests.swift
+      - AppLifecycleTests/MediaEditTests.swift
       - AppLifecycleTests/MediaDurationTests.swift
       - AppLifecycleTests/MessageActionMenuTests.swift
       - AppLifecycleTests/TimelineMessageFocusTests.swift

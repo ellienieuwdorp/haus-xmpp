@@ -13,8 +13,16 @@ import XMPPProtocol
     var focused = false
     var attachmentsOpen = false
     @ObservationIgnored let attachmentKeyboard = AttachmentKeyboard()
-    var tray: [PendingAttachment] = []
+    var tray: [PendingAttachment] = [] {
+        didSet {
+            PendingAttachment.discardSources(of: oldValue, keeping: tray)
+            if let editingAttachment, !tray.contains(where: { $0.id == editingAttachment }) { closeEditor() }
+        }
+    }
     let intake = ComposerIntake()
+    // The attachment editor over the chat; it closes when its item leaves the tray.
+    @ObservationIgnored var editingAttachment: UUID?
+    @ObservationIgnored weak var editor: UIViewController?
     var dispatching = false
     @ObservationIgnored let linkPreview = ComposerLinkPreview()
     // A rail pick still preparing when Send took the tray stays out of the next message.
@@ -88,13 +96,6 @@ import XMPPProtocol
         guard !word.isEmpty, !word.contains(where: \.isWhitespace) else { return nil }
         return typed
     }
-}
-
-struct PendingAttachment: Identifiable {
-    let id = UUID()
-    let prepared: PreparedAttachment
-    let preview: UIImage?
-    var assetIdentifier: String? = nil
 }
 
 struct ConversationView: View {
@@ -206,17 +207,16 @@ struct ConversationView: View {
     }
 
     private func attach(capture: CameraCapture) {
-        let limit = model.attachmentLimit, camera = CameraJob(capture)
-        composerState.intake.add([{ try await camera.prepare(limit: limit, keepingFirst: $0) }], to: composerState, model: model)
+        let limit = model.attachmentLimit
+        guard let source = try? MediaSourceStore.shared.keep(capture: capture) else { model.error = "This file could not be attached."; return }
+        let original = PickedOriginal(source)
+        composerState.intake.add([{ try await original.prepare(keepingFirst: $0, limit: limit) }], to: composerState, model: model)
     }
 
     private func attach(files result: Result<[URL], any Error>) {
         guard case .success(let urls) = result else { return }
         let limit = model.attachmentLimit
-        composerState.intake.add(urls.map { url in { first in
-            try await AttachmentPreparer.prepare(fileURL: url, name: url.lastPathComponent, type: UTType(filenameExtension: url.pathExtension),
-                                                 limit: limit, keepingFirst: first)
-        } }, to: composerState, model: model)
+        composerState.intake.add(urls.map { PickedOriginal.job(file: $0, limit: limit, store: .shared) }, to: composerState, model: model)
     }
 
     var body: some View {
@@ -372,7 +372,10 @@ struct ConversationView: View {
             guard !items.isEmpty else { return }
             photoItems = []
             let limit = model.attachmentLimit
-            let jobs: [ComposerIntake.Job] = items.map { item in { try await AttachmentPreparer.prepare(photo: item, limit: limit, keepingFirst: $0) } }
+            let jobs: [ComposerIntake.Job] = items.map { item in
+                let original = PickedOriginal { try await MediaSourceStore.shared.keep(photo: item) }
+                return { try await original.prepare(keepingFirst: $0, limit: limit) }
+            }
             composerState.intake.add(jobs, to: composerState, model: model)
         }
         .onChange(of: [chatID, model.accountID]) { composerState.closeAttachments(); composerState.tray = []; composerState.intake.reset() }
@@ -381,8 +384,11 @@ struct ConversationView: View {
         // Before the first frame: a cached page puts the newest messages on screen as the push starts.
         .onAppear { model.prepareChat(chatID) }
         .task(id: [chatID, model.accountID]) { await model.openChat(chatID) }
+        #if DEBUG
+        .onAppear { composerState.seedDemoTray(model: model, chatID: chatID) }
+        #endif
         // Leaving the chat drops its composer, so a video still converting for it would only be thrown away.
-        .onDisappear { model.closeChat(chatID); if !routed() { composerState.intake.reset() } }
+        .onDisappear { model.closeChat(chatID); if !routed() { composerState.intake.reset(); composerState.tray = [] } }
     }
 
     // Hosted inside the timeline controller, outside this view's environment, so the accent travels with it.
@@ -520,6 +526,8 @@ struct ConversationComposer: View {
 
     private var canSend: Bool {
         guard !model.isSending, !state.dispatching, model.canSend(to: chatID) else { return false }
+        // An edited file still preparing again goes out only once it is ready.
+        if showsTray, state.tray.contains(where: \.reworking) { return false }
         return ComposerPlan.hasContent(draft: state.draft, editing: editing, hasFiles: showsTray)
     }
 
@@ -606,7 +614,11 @@ struct ConversationComposer: View {
                         if state.linkPreview.state != .none {
                             ComposerLinkPreviewCard(state: state.linkPreview.state) { state.linkPreview.remove() }
                         }
-                        if showsTray { AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } }
+                        if showsTray {
+                            AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } onEdit: { id in
+                                state.openEditor(id, model: model)
+                            }
+                        }
                         HStack(alignment: .bottom, spacing: 4) {
                             // The default placeholder is too faint to read on glass.
                             TextField(placeholder, text: $state.draft, prompt: Text(placeholder).foregroundStyle(Color.secondary), axis: .vertical)
@@ -729,74 +741,6 @@ struct QuoteStill: View {
                 guard let url else { image = nil; return }
                 if let hit = AttachmentThumbnails.cached(for: url) { image = hit } else { image = nil; image = await AttachmentThumbnails.image(for: url, mediaType: mediaType) }
             }
-    }
-}
-
-struct AttachmentTray: View {
-    let items: [PendingAttachment]
-    // While Send works through the tray, removing an item could no longer stop it going out.
-    let frozen: Bool
-    let onRemove: (UUID) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if items.count > 1 {
-                Text("\(items.count) attachments").font(.caption).foregroundStyle(.secondary).padding(.leading, 14)
-            }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
-                }
-                .padding(.horizontal, 10)
-            }
-            .scrollIndicators(.hidden)
-        }
-        .padding(.top, 10)
-        .accessibilityIdentifier("attachmentTray")
-    }
-
-    private func tile(_ item: PendingAttachment, index: Int) -> some View {
-        let attachment = item.prepared
-        let kind = attachment.mediaType.hasPrefix("image/") ? "Photo" : attachment.mediaType.hasPrefix("video/") ? "Video" : attachment.name
-        // Photos all share one name, so the position tells VoiceOver users which one a control means.
-        let label = items.count > 1 ? "\(kind), \(index + 1) of \(items.count)" : kind
-        return Group {
-            if let preview = item.preview {
-                // Fill a fixed square rather than framing the image, so its accessibility frame is the tile's.
-                Color.clear.frame(width: 64, height: 64)
-                    .overlay { Image(uiImage: preview).resizable().scaledToFill() }
-                    .clipped()
-                    .overlay(alignment: .bottomLeading) {
-                        if attachment.mediaType.hasPrefix("video/") {
-                            Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).shadow(radius: 2).padding(6)
-                        }
-                    }
-            } else {
-                HStack(spacing: 8) {
-                    Image(systemName: "doc.fill").font(.title3).foregroundStyle(.tint)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(attachment.name).font(.footnote.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                        Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.data.count), countStyle: .file)).font(.caption2).foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.leading, 10).padding(.trailing, 30)
-                .frame(width: 168, height: 64, alignment: .leading)
-                .background(Color(uiColor: .tertiarySystemFill))
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(label)
-        .overlay(alignment: .topTrailing) {
-            Button { onRemove(item.id) } label: {
-                Image(systemName: "xmark.circle.fill").font(.system(size: 20))
-                    .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.55))
-                    .padding(4)
-                    .frame(width: 44, height: 44, alignment: .topTrailing).contentShape(Rectangle())
-            }
-            .disabled(frozen)
-            .accessibilityLabel("Remove \(label)").accessibilityIdentifier("removeAttachment")
-        }
     }
 }
 

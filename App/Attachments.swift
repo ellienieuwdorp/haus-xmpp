@@ -13,70 +13,56 @@ import UIKit
 import UniformTypeIdentifiers
 import XMPPProtocol
 
-extension AttachmentPreparer {
-    static func prepare(photo item: PhotosPickerItem, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
+extension MediaSourceStore {
+    // A picker item's original as a file of the tray's own: a movie as a file, so a large clip never sits in memory twice.
+    func keep(photo item: PhotosPickerItem) async throws -> MediaSource {
         if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-            guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw Failure.unreadable }
-            defer { try? FileManager.default.removeItem(at: movie.url) }
-            return try await prepareVideo(movie.url, name: "video", limit: limit, keepingFirst: first)
-        }
-        guard let data = try await item.loadTransferable(type: Data.self) else { throw Failure.unreadable }
-        return try prepareImage(data, name: "photo", limit: limit)
-    }
-
-    // Originals kept only in iCloud download on demand.
-    static func prepare(asset: PHAsset, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
-        if asset.mediaType == .video {
-            let options = PHVideoRequestOptions()
-            options.isNetworkAccessAllowed = true
-            options.deliveryMode = .highQualityFormat
-            options.version = .current
-            let video: LibraryVideo = try await withCheckedThrowingContinuation { continuation in
-                PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
-                    if let video { continuation.resume(returning: LibraryVideo(asset: video)) } else { continuation.resume(throwing: Failure.unreadable) }
-                }
-            }
-            return try await prepareVideo(video.asset, name: "video", limit: limit, keepingFirst: first)
-        }
-        let options = PHImageRequestOptions()
-        options.isNetworkAccessAllowed = true
-        options.deliveryMode = .highQualityFormat
-        options.version = .current
-        let data: Data = try await withCheckedThrowingContinuation { continuation in
-            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
-                if let data { continuation.resume(returning: data) } else { continuation.resume(throwing: Failure.unreadable) }
+            guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw AttachmentPreparer.Failure.unreadable }
+            do {
+                return try adopt(movie.url, kind: .video, name: "video")
+            } catch {
+                // The copy is in the temporary folder, which the system empties anyway.
+                try? FileManager.default.removeItem(at: movie.url)
+                throw error
             }
         }
-        return try prepareImage(data, name: "photo", limit: limit)
+        guard let data = try await item.loadTransferable(type: Data.self) else { throw AttachmentPreparer.Failure.unreadable }
+        let type = item.supportedContentTypes.first { $0.conforms(to: .image) }
+        return try keep(data, kind: .image, name: "photo", fileExtension: type?.preferredFilenameExtension ?? "jpg")
     }
-}
 
-#if os(iOS)
-// Owns the camera's movie until nothing can prepare it again, so a clip too long to send whole keeps it for its start.
-final class CameraJob: Sendable {
-    let capture: CameraCapture
-    init(_ capture: CameraCapture) { self.capture = capture }
-    // The movie is in our temporary folder, which the system empties anyway; a failed delete loses nothing.
-    deinit { if case .movie(let url) = capture { try? FileManager.default.removeItem(at: url) } }
-
-    func prepare(limit: Int, keepingFirst first: Int?) async throws -> PreparedAttachment {
+    #if os(iOS)
+    // Taken at once, so a capture the tray never accepts is deleted with its source.
+    func keep(capture: CameraCapture) throws -> MediaSource {
         switch capture {
-        case .image(let data): try AttachmentPreparer.prepareImage(data, name: "photo", limit: limit)
-        case .movie(let url): try await AttachmentPreparer.prepareVideo(url, name: "video", limit: limit, keepingFirst: first)
+        case .image(let data): try keep(data, kind: .image, name: "photo", fileExtension: "jpg")
+        case .movie(let url): try adopt(url, kind: .video, name: "video")
         }
     }
+    #endif
 }
-#endif
 
-// Photos hands the asset over on its own queue; nothing mutates it, and the transcoder only reads it.
-private struct LibraryVideo: @unchecked Sendable { let asset: AVAsset }
+extension PickedOriginal {
+    // A photo or video file keeps a copy as its original; anything else prepares straight from where it is.
+    static func job(file url: URL, limit: Int, store: MediaSourceStore) -> @Sendable (_ keepingFirst: Int?) async throws -> PickedMedia {
+        let type = UTType(filenameExtension: url.pathExtension)
+        guard let kind = MediaSource.kind(of: type) else {
+            return { first in
+                PickedMedia(try await AttachmentPreparer.prepare(fileURL: url, name: url.lastPathComponent, type: type, limit: limit, keepingFirst: first))
+            }
+        }
+        let original = PickedOriginal { try store.keep(copyOf: url, kind: kind, name: url.lastPathComponent) }
+        return { first in try await original.prepare(keepingFirst: first, limit: limit) }
+    }
+}
 
 // A file, so a large clip never sits in memory twice.
 private struct PickedMovie: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(contentType: .movie) { SentTransferredFile($0.url) } importing: { received in
-            let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "." + (received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension))
+            let name = UUID().uuidString + "." + (received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension)
+            let copy = FileManager.default.temporaryDirectory.appending(path: name)
             try FileManager.default.copyItem(at: received.file, to: copy)
             return PickedMovie(url: copy)
         }
