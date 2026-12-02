@@ -19,6 +19,10 @@ Run `UISmoke`, plus `-only-testing` for the suites of the screens you touched. R
 | `MessageActionsUITests` | Compose and send controls, edit and unsend, the bubble-only overlay, star, the starred filter, text selection, an unreadable placeholder |
 | `ChatListSwipeUITests` | The typing row, Pin and Mute swipes, the mute dialog, the details row and Until… |
 | `AppearanceUITests` | Accent and scheme changes repainting the open Settings sheet and its pages |
+| `MediaGalleryUITests` | Paging the chat's photos and videos, a short drag springing back, a long drag and a flick closing into the bubble, arrow keys and Command-W. Its dark-mode screenshots run only with `HAUS_UI_CAPTURES=1` |
+| `ChatMediaOverviewUITests` | Media, Links and Docs from a direct chat's details, a document in Quick Look, the remembered tab; a group's empty tabs |
+| `MediaEditorUITests` | Cropping, turning and drawing on a tray photo and its updated tile; trimming a video, in dark mode |
+| `MediaBubbleUITests` | Screenshots only, and skipped without `HAUS_UI_CAPTURES=1`: photos and videos with and without captions, in a direct chat and a group |
 
 Each test runs in named steps (`XCTContext.runActivity`), and every class stops at its first failure, so a red result names the step that broke.
 

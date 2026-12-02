@@ -73,6 +73,14 @@ final class MediaGalleryUITests: XCTestCase {
             expectPage("Photo", "1 of 4", in: app)
         }
 
+        XCTContext.runActivity(named: "A tap hides the controls and another brings them back") { _ in
+            shownPage(in: app)?.tap()
+            let close = app.buttons["mediaGallery.close"]
+            XCTAssertTrue(close.waitForNonExistence(timeout: 3) || !close.isHittable, "a tap hides the controls")
+            shownPage(in: app)?.tap()
+            XCTAssertTrue(close.waitForExistence(timeout: 3))
+        }
+
         XCTContext.runActivity(named: "A short drag springs back") { _ in
             drag(app, by: 90, velocity: .slow, hold: 0.4)
             XCTAssertTrue(app.buttons["mediaGallery.close"].waitForExistence(timeout: 3))
@@ -104,7 +112,9 @@ final class MediaGalleryUITests: XCTestCase {
         }
     }
 
-    @MainActor func testTheGalleryInDarkMode() {
+    // Review captures only; routine runs skip the launch.
+    @MainActor func testTheGalleryInDarkMode() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["HAUS_UI_CAPTURES"] == "1", "Captures only")
         let app = openAlex(appearance: "dark")
         openPier(in: app)
         expectPage("Photo", "1 of 4", in: app)
@@ -113,8 +123,6 @@ final class MediaGalleryUITests: XCTestCase {
         expectPage("Video", "2 of 4", in: app)
         capture(app, "gallery-dark-video", settle: 1)
         shownPage(in: app)?.tap()
-        XCTAssertTrue(app.buttons["mediaGallery.close"].waitForNonExistence(timeout: 3) || !app.buttons["mediaGallery.close"].isHittable,
-                      "a tap hides the controls")
         capture(app, "gallery-dark-bare", settle: 1)
     }
 }
