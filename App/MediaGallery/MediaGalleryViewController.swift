@@ -23,6 +23,7 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
     private let zoom = MediaGalleryZoom()
     private lazy var topBar = UIHostingController(rootView: MediaGalleryTopBar(chrome: chrome))
     private lazy var bottomBar = UIHostingController(rootView: MediaGalleryBottomBar(chrome: chrome))
+    private lazy var strip = MediaGalleryStrip(model: model)
     private var observation: GalleryObservation?
     private var loaded = false
     // What the page controller may hold as the current page's neighbours; it is told again when they change.
@@ -75,6 +76,7 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
         installBars()
         chrome.close = { [weak self] in self?.close() }
         chrome.share = { [weak self] anchor in self?.share(from: anchor) }
+        strip.onSelect = { [weak self] id in self?.jump(to: id) }
         view.addGestureRecognizer(zoom.pan)
         let voiceOver = UIAccessibility.voiceOverStatusDidChangeNotification
         NotificationCenter.default.addObserver(self, selector: #selector(voiceOverChanged), name: voiceOver, object: nil)
@@ -116,6 +118,7 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
         let controls = chrome.visible ? max(0, 1 - progress * 2) : 0
         topBar.view.alpha = controls
         bottomBar.view.alpha = controls
+        strip.alpha = controls
         view.backgroundColor = background.withAlphaComponent(1 - progress)
     }
 
@@ -137,9 +140,15 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
                 bar.view.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
             ])
         }
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(strip)
         NSLayoutConstraint.activate([
             topBar.view.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
             bottomBar.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
+            strip.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            strip.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            strip.bottomAnchor.constraint(equalTo: bottomBar.view.topAnchor, constant: -2),
+            strip.heightAnchor.constraint(equalToConstant: MediaGalleryStrip.height),
         ])
     }
 
@@ -156,8 +165,9 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
 
     func dragMayBegin(at point: CGPoint) -> Bool {
         guard !paging, let page = currentPage, page.allowsDismiss else { return false }
-        // A drag on the scrubber moves the video, not the gallery.
-        return !(chrome.visible && chrome.video != nil && bottomBar.view.frame.contains(point))
+        // A drag on the scrubber moves the video, not the gallery, and one on the strip scrolls the strip.
+        guard chrome.visible else { return true }
+        return !(chrome.video != nil && bottomBar.view.frame.contains(point)) && !(!strip.isHidden && strip.frame.contains(point))
     }
 
     private func page(for item: ChatLibraryItem) -> MediaGalleryPage { MediaGalleryPage.make(item, model: model, host: self) }
@@ -181,6 +191,15 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
         paging = false
         if completed { didShowPage() }
         if neighboursChanged { reloadNeighbours() }
+    }
+
+    // The strip's item, shown at once. VoiceOver stays on the strip, which reads the new position itself.
+    private func jump(to id: String) {
+        guard !paging, let shown = currentPage, shown.item.id != id, let from = pager.index(of: shown.item.id), let to = pager.index(of: id) else {
+            return updateChrome()
+        }
+        pages.setViewControllers([page(for: pager.items[to])], direction: to > from ? .forward : .reverse, animated: false)
+        didShowPage(announce: false)
     }
 
     private func didShowPage(announce: Bool = true) {
@@ -241,6 +260,9 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
         chrome.isVideo = page.isVideo
         chrome.video = page.video
         page.accessibleView.accessibilityLabel = accessibilityLabel(for: page)
+        strip.show(pager.items, current: item.id, animated: viewIfLoaded?.window != nil)
+        strip.accessibilityValue = pager.position(of: item.id).map { "\($0.number) of \($0.count)" }
+            ?? "\(page.isVideo ? "Video" : "Photo"), \(item.sentAt.formatted(date: .abbreviated, time: .shortened))"
     }
 
     // As the timeline names authors: "You", a group member by their nickname, otherwise the chat's name.
@@ -271,6 +293,8 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
         if UIAccessibility.isReduceMotionEnabled { animations() } else { UIView.animate(withDuration: 0.2, animations: animations) }
         topBar.view.isUserInteractionEnabled = visible
         bottomBar.view.isUserInteractionEnabled = visible
+        strip.isUserInteractionEnabled = visible
+        strip.accessibilityElementsHidden = !visible
     }
 
     // With VoiceOver on, the controls stay: a hidden control cannot be reached.
