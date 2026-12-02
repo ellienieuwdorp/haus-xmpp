@@ -137,3 +137,18 @@ private struct MacQuickLookModifier: ViewModifier {
         media = nil
     }
 }
+
+// The overview in the inspector: its photos and videos open in Quick Look over the chat's media, as the timeline's do.
+struct MacChatMediaPage: View {
+    let model: AppModel
+    let chatID: String
+    @State private var quickLook: MacQuickLookRequest?
+
+    var body: some View {
+        ChatMediaOverview(model: model, chatID: chatID)
+            .environment(\.openChatMedia, ChatMediaOpenAction { request in
+                quickLook = .media(chatID: request.library.chatID, messageID: request.item.id)
+            })
+            .macQuickLook(model: model, request: $quickLook)
+    }
+}

@@ -33,39 +33,6 @@ enum MediaGallery {
     }
 }
 
-// Views behind SwiftUI thumbnails, by message ID, for the gallery to zoom from and back to; only one in a window counts.
-@MainActor
-final class MediaGallerySources {
-    private final class Entry { weak var view: UIView? }
-    private var entries: [String: Entry] = [:]
-
-    func view(for messageID: String) -> UIView? {
-        guard let view = entries[messageID]?.view, view.window != nil else { return nil }
-        return view
-    }
-
-    fileprivate func register(_ view: UIView, for messageID: String) {
-        let entry = Entry()
-        entry.view = view
-        entries = entries.filter { $0.value.view != nil && $0.value.view !== view }
-        entries[messageID] = entry
-    }
-}
-
-struct MediaGallerySource: UIViewRepresentable {
-    let messageID: String
-    let sources: MediaGallerySources
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        view.isAccessibilityElement = false
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) { sources.register(view, for: messageID) }
-}
-
 // Calls `changed` after each change to what `read` reads, until cancelled or released.
 @MainActor
 final class GalleryObservation {

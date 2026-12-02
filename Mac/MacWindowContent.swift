@@ -188,7 +188,7 @@ struct MacChatInspector: View {
                     switch route {
                     case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID).macInspectorPage("Devices & Encryption")
                     case .groupDetails(let room): GroupDetailsView(model: model, room: room).macInspectorPage("Group details")
-                    case .media(let chatID): ChatMediaOverview(model: model, chatID: chatID).macInspectorPage("Media, Links and Docs")
+                    case .media(let chatID): MacChatMediaPage(model: model, chatID: chatID).macInspectorPage("Media, Links and Docs")
                     // The conversation is already the split view's content; details never link back to it.
                     case .chat, .details: EmptyView()
                     }

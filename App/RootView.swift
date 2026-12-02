@@ -153,7 +153,13 @@ struct ChatDetailsSheet: View {
                     switch route {
                     case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID)
                     case .groupDetails(let room): GroupDetailsView(model: model, room: room)
-                    case .media(let chatID): ChatMediaOverview(model: model, chatID: chatID)
+                    case .media(let chatID):
+                        ChatMediaOverview(model: model, chatID: chatID)
+                            .environment(\.openChatMedia, ChatMediaOpenAction { [model] request in
+                                MediaGallery.present(model: model, chatID: request.library.chatID, messageID: request.item.id, item: request.item) {
+                                    request.anchors.view(for: $0)
+                                }
+                            })
                     // The chat is under the sheet; its details never link back to it.
                     case .chat, .details: EmptyView()
                     }
