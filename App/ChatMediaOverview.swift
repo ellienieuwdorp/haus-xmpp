@@ -111,6 +111,7 @@ private struct ChatMediaTabs: View {
     @State private var libraries: [ChatMediaTab: ChatMediaLibrary] = [:]
     @State private var started: Set<ChatMediaTab> = []
     @State private var anchors = ChatMediaAnchors()
+    @State private var activation = ChatMediaActivation()
     @Environment(\.openChatMedia) private var openChatMedia
     #if os(iOS)
     @State private var previewSource = PreviewSource()
@@ -120,6 +121,7 @@ private struct ChatMediaTabs: View {
 
     var body: some View {
         let tab = selection.tab
+        let _ = (activation.handler = activate)
         pages(tab)
             #if os(macOS)
             .quickLookPreview($quickLook)
@@ -158,11 +160,11 @@ private struct ChatMediaTabs: View {
         } else {
             switch state.tab {
             case .media:
-                ChatMediaGrid(model: model, chatID: chatID, state: state, anchors: anchors) { activate($0, in: library) }
+                ChatMediaGrid(model: model, chatID: chatID, state: state, anchors: anchors, activate: activation)
             case .links:
                 ChatLinkList(model: model, chatID: chatID, state: state)
             case .docs:
-                ChatDocumentList(model: model, chatID: chatID, state: state) { activate($0, in: library) }
+                ChatDocumentList(model: model, chatID: chatID, state: state, activate: activation)
             }
         }
     }
@@ -203,6 +205,14 @@ private struct ChatMediaTabs: View {
     }
 }
 
+// What a tap on an item does, held by reference: a closure passed to the tabs would differ on every update and make
+// SwiftUI rebuild each kept tab, hidden ones included, whenever the picker moves.
+@MainActor final class ChatMediaActivation {
+    var handler: (ChatLibraryItem, ChatMediaLibrary) -> Void = { _, _ in }
+
+    func callAsFunction(_ item: ChatLibraryItem, in library: ChatMediaLibrary) { handler(item, library) }
+}
+
 // One tab's library and whether its first page has been answered, so an empty tab says so only once it is known.
 @MainActor struct ChatMediaListState {
     let library: ChatMediaLibrary
@@ -228,7 +238,7 @@ struct ChatMediaGrid: View {
     let chatID: String
     let state: ChatMediaListState
     let anchors: ChatMediaAnchors
-    let activate: (ChatLibraryItem) -> Void
+    let activate: ChatMediaActivation
     @State private var width: CGFloat = 0
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
@@ -292,7 +302,7 @@ struct ChatMediaGrid: View {
         let action = ChatMediaAction.decide(localFile: file, attachment: item.attachment, download: model.attachmentDownloads[item.id])
         let sender = ChatMediaFormat.sender(item.senderID, isOutgoing: item.isOutgoing, isGroup: model.isGroup(chatID),
                                            chatTitle: model.chatName(for: chatID))
-        return ChatMediaCell(item: item, file: file, action: action, sender: sender, anchors: anchors) { activate(item) }
+        return ChatMediaCell(item: item, file: file, action: action, sender: sender, anchors: anchors) { activate(item, in: state.library) }
             .id(item.id)
             #if os(macOS)
             .focused($focused, equals: item.id)
@@ -333,7 +343,7 @@ struct ChatDocumentList: View {
     let model: AppModel
     let chatID: String
     let state: ChatMediaListState
-    let activate: (ChatLibraryItem) -> Void
+    let activate: ChatMediaActivation
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
 
@@ -349,7 +359,7 @@ struct ChatDocumentList: View {
                                         action: ChatMediaAction.decide(localFile: file, attachment: item.attachment,
                                                                        download: model.attachmentDownloads[item.id]),
                                         sender: ChatMediaFormat.sender(item.senderID, isOutgoing: item.isOutgoing, isGroup: isGroup, chatTitle: title)) {
-                            activate(item)
+                            activate(item, in: state.library)
                         }
                         .onAppearInShownTab { model.libraryItemsShown([item], in: chatID) }
                     }
