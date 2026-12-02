@@ -25,6 +25,7 @@ struct RootView: View {
                 closeSheets()
                 if let chatID = ChatRoute.chatUnderPages(in: chatPath) { model.closeChat(chatID) }
                 chatPath = ChatRoute.withoutPages(chatPath)
+                model.coverChat(nil)
             }
             .alert("Something needs attention", isPresented: Binding(
                 get: { model.error != nil }, set: { if !$0 { model.error = nil } }
@@ -54,6 +55,7 @@ struct RootView: View {
         // chat itself would.
         .onChange(of: chatPath) { old, new in
             if let chatID = ChatRoute.chatUnderPages(in: old), !new.contains(.chat(chatID)) { model.closeChat(chatID) }
+            model.coverChat(ChatRoute.chatUnderPages(in: new))
         }
         .onChange(of: model.notificationRoute, initial: true) { _, route in
             guard let route else { return }

@@ -47,4 +47,28 @@ import MessagingCore
         XCTAssertEqual(ChatRoute.withoutPages([.chat(sam), .chat(alex), .details(alex), .encryption(alex)]), [.chat(sam), .chat(alex)])
         XCTAssertEqual(ChatRoute.withoutPages([.chat(alex)]), [.chat(alex)])
     }
+
+    // Covered by its details, or by a page over them, the chat stays open but is off screen, so its banners show; Back
+    // on the chat hides them again.
+    func testAChatsBannersShowWhileItsPagesCoverItAndHideAgainOnBack() {
+        let state = ForegroundNotificationState.shared
+        let saved = state.openChatID
+        defer { state.openChatID = saved }
+        let model = AppModel(), chat = "alex@example.org", account = "synthetic@example.org"
+        let banner = ForegroundPresentation.Request(isRemote: false, categoryIdentifier: NotificationIdentity.messageCategory,
+                                                    threadIdentifier: NotificationIdentity.thread(accountID: account, chatID: chat), playsSound: true,
+                                                    accountScope: NotificationDestination(accountID: account, messageID: UUID().uuidString)?.accountScope)
+        func shown() -> UNNotificationPresentationOptions { ForegroundPresentation.options(for: banner, accountID: account, openChatID: state.openChatID) }
+
+        model.prepareChat(chat)
+        XCTAssertEqual(shown(), [], "the chat on screen never banners")
+        for page in [ChatRoute.details(chat), .media(chat)] {
+            model.coverChat(ChatRoute.chatUnderPages(in: ChatRoute.path([.chat(chat)], opening: page)))
+            XCTAssertEqual(shown(), [.banner, .list, .sound], "\(page) covers the chat")
+            model.coverChat(ChatRoute.chatUnderPages(in: [.chat(chat)]))
+            XCTAssertEqual(shown(), [], "Back on the chat after \(page)")
+        }
+        model.closeChat(chat)
+        XCTAssertNil(state.openChatID)
+    }
 }
