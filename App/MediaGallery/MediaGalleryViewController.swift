@@ -152,6 +152,7 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
         return page.displayedMediaRect(in: view)
     }
     var zoomSource: UIView? { sourceView(pager.currentID) }
+    var zoomedContainer: UIView? { pages.viewIfLoaded }
 
     func dragMayBegin(at point: CGPoint) -> Bool {
         guard !paging, let page = currentPage, page.allowsDismiss else { return false }
