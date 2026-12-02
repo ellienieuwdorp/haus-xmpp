@@ -95,6 +95,7 @@ final class AppModel {
                 loadBlocklist()
                 // At once: the previous account's fetches stop and record nothing.
                 useLinkPreviewAccount()
+                chatLibraries.accountChanged(to: accountID)
             }
             ForegroundNotificationState.shared.accountID = isDemo ? "" : accountID
         }
@@ -241,6 +242,7 @@ final class AppModel {
     @ObservationIgnored private var publishingReadState = false
     @ObservationIgnored private var readStateChangedWhilePublishing = false
     private(set) var attachmentFiles: [String: URL] = [:]
+    @ObservationIgnored let chatLibraries = ChatLibraryRegistry()
     var attachmentDownloads: [String: AttachmentDownloadState] { downloads.states }
     // Persisted per account so the attach button survives launch and reconnect.
     var uploadService: XMPPUploadService?
@@ -249,7 +251,7 @@ final class AppModel {
     }
     @ObservationIgnored private var uploadReconciliation = UploadReconciliation()
     private var serverProfiles: ServerProfileMemory { ServerProfileMemory(defaults: preferences, streamProfiles: sessionDefaults) }
-    private var files: AttachmentFiles? { storageDirectory.map { AttachmentFiles(directory: $0, account: accountID) } }
+    var files: AttachmentFiles? { storageDirectory.map { AttachmentFiles(directory: $0, account: accountID) } }
     let linkPreviewCenter = LinkPreviewCenter()
     let contactLinks = ContactLinkCenter()
     // Hosts serving the account's own files never get a preview: our upload slots' GET hosts and received-file hosts.
@@ -265,7 +267,7 @@ final class AppModel {
     @ObservationIgnored private var storageDirectory: URL?
     @ObservationIgnored private lazy var uploadPasses = RerunningPass { [weak self] in self?.uploadPass() }
     @ObservationIgnored lazy var uploadHolds = UploadHolds(resume: { [weak self] in self?.startUploads() }, notify: { [weak self] in self?.error = $0 })
-    @ObservationIgnored private let downloads = AttachmentDownloadCenter(configuration: .ephemeral)
+    @ObservationIgnored let downloads = AttachmentDownloadCenter(configuration: .ephemeral)
     var attachmentLimit: Int { AttachmentTransfer.plaintextLimit(serverMaximum: uploadService?.maximumFileSize) }
     // Never gated on the socket: a file is sealed and queued offline and uploads once the session is ready.
     var canSendAttachments: Bool { isDemo || uploadService != nil }
@@ -1845,16 +1847,6 @@ final class AppModel {
         guard let files else { return }
         downloads.load(storedMessages, known: isGroup(chat) || chats.first { $0.id == chat }?.isPinned == true, files: files, account: accountID,
                        onDisk: { attachmentFiles[$0] != nil })
-    }
-
-    func attachmentDisplayed(_ messageID: String) {
-        guard let files else { return }
-        downloads.displayed(messageID, attachment: messages.first { $0.id == messageID }?.attachment, files: files)
-    }
-
-    func downloadAttachment(_ messageID: String) {
-        guard let files, let message = messages.first(where: { $0.id == messageID }) else { return }
-        downloads.request(message, files: files, account: accountID)
     }
 
     // The engine has rotated the generation and cancelled its tasks; what was shown for the connection goes.
@@ -3605,6 +3597,7 @@ final class AppModel {
         messageReceipts = page.receipts
         reactableGroupMessages = page.reactableGroupMessages
         loadAttachments(page.messages, chat: chat)
+        chatLibraries.chatChanged(chat, account: accountID)
     }
 
     // One chat at a time so an open waits on at most one read. Counted as an operation so a background transition joins
