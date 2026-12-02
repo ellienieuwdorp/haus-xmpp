@@ -51,6 +51,14 @@ final class BubbleMediaOverlay {
         footerScrim.isHidden = !reachingBottom
     }
 
+    // Below text the star keeps its slot, so starring never widens the bubble. Over media the scrim hugs the ink, so an
+    // unstarred footer drops the slot; the footer is pinned at its trailing edge, so a star grows it and the scrim
+    // leftward and the time and receipt stay put. Called after `place`.
+    func show(star: UIView, starred: Bool) {
+        star.alpha = starred ? 1 : 0
+        star.isHidden = !starred && !footerScrim.isHidden
+    }
+
     // `read` gets a length read after the call, only while the overlay still shows that message's video.
     func show(video: URL?, of id: String?, read: @escaping (TimeInterval) -> Void) {
         shown = (id, video)

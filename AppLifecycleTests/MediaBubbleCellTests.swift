@@ -64,9 +64,25 @@ final class MediaBubbleCellTests: XCTestCase {
         return (bubble, media, footer, scrim)
     }
 
-    // As in WhatsApp: a photo with no caption fills its bubble to the edges and its corners, and the time row lies over
-    // its bottom-trailing corner on a scrim with the bubble's usual insets. The scrim spans the star's slot, so starring
-    // moves nothing, and reaction pills overlap only the photo's bottom edge, clear of the footer.
+    // The ink's own width: the visible parts at their natural widths, with the stack's spacing between them.
+    private func inkWidth(_ footer: UIStackView) -> CGFloat {
+        let shown = footer.arrangedSubviews.filter { !$0.isHidden && $0.alpha > 0 }
+        return shown.map(\.intrinsicContentSize.width).reduce(0, +) + CGFloat(max(0, shown.count - 1)) * footer.spacing
+    }
+
+    // A scrim hugs its ink with the overlay's padding on every side.
+    private func assertHugs(_ scrim: CGRect, ink: CGRect, inkWidth: CGFloat, _ name: String, line: UInt = #line) {
+        let padding = MediaOverlay.padding
+        XCTAssertEqual(scrim.width, inkWidth + 2 * padding.width, accuracy: 0.5, "the scrim hugs its ink: \(name)", line: line)
+        XCTAssertEqual(ink.minX - scrim.minX, padding.width, accuracy: 0.5, "leading padding: \(name)", line: line)
+        XCTAssertEqual(scrim.maxX - ink.maxX, padding.width, accuracy: 0.5, "trailing padding: \(name)", line: line)
+        XCTAssertEqual(ink.minY - scrim.minY, padding.height, accuracy: 0.5, "top padding: \(name)", line: line)
+        XCTAssertEqual(scrim.maxY - ink.maxY, padding.height, accuracy: 0.5, "bottom padding: \(name)", line: line)
+    }
+
+    // As in WhatsApp: a captionless photo fills its bubble, the time row over its bottom-trailing corner on a scrim that
+    // hugs the time, star and receipt. A star grows the scrim leftward, moving neither time, receipt nor bubble, and
+    // reaction pills overlap only the photo's bottom edge, clear of the footer.
     func testACaptionlessPhotoFillsItsBubbleUnderTheFooter() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
         for isOutgoing in [true, false] {
@@ -94,15 +110,24 @@ final class MediaBubbleCellTests: XCTestCase {
             XCTAssertTrue(media.contains(frame(scrim, in: parts.bubble)), name)
             let ink = try XCTUnwrap(parts.footer.arrangedSubviews.first { $0 is UILabel } as? UILabel)
             XCTAssertEqual(ink.textColor, .white, name)
+            let shown = parts.footer.arrangedSubviews.filter { !$0.isHidden }
+            XCTAssertEqual(shown.count, isOutgoing ? 2 : 1, "the time, and the receipt on an own photo: \(name)")
+            XCTAssertTrue(shown.first is UILabel, "nothing before the time: \(name)")
+            assertHugs(frame(scrim, in: parts.bubble), ink: footer, inkWidth: inkWidth(parts.footer), name)
             let still = (bubble: try self.bubble("photo"), scrim: frame(scrim, in: parts.bubble),
                          ink: parts.footer.arrangedSubviews.dropFirst().map { frame($0, in: parts.bubble) })
 
             show([photo(true, [])])
             let starred = try mediaParts("photo")
+            let starredScrim = frame(try XCTUnwrap(starred.scrim), in: starred.bubble)
             XCTAssertEqual(try self.bubble("photo"), still.bubble, "starring keeps the bubble: \(name)")
-            XCTAssertEqual(frame(try XCTUnwrap(starred.scrim), in: starred.bubble), still.scrim, "and the scrim: \(name)")
             XCTAssertEqual(starred.footer.arrangedSubviews.dropFirst().map { frame($0, in: starred.bubble) }, still.ink,
                            "and the time and receipt: \(name)")
+            XCTAssertEqual(starredScrim.maxX, still.scrim.maxX, accuracy: 0.5, "the scrim keeps its trailing edge: \(name)")
+            XCTAssertLessThan(starredScrim.minX, still.scrim.minX, "and grows leftward for the star: \(name)")
+            XCTAssertEqual(starred.footer.arrangedSubviews.filter { !$0.isHidden }.count, shown.count + 1, name)
+            assertHugs(starredScrim, ink: starred.footer.frame, inkWidth: inkWidth(starred.footer), "starred \(name)")
+            XCTAssertTrue(starred.bubble.bounds.insetBy(dx: 12, dy: 0).contains(starred.footer.frame), "inside the bubble: \(name)")
 
             show([photo(false, [TimelineReaction(emoji: "👍", count: 2, isSelected: false)])])
             let reacted = try mediaParts("photo")
@@ -167,6 +192,9 @@ final class MediaBubbleCellTests: XCTestCase {
         XCTAssertEqual(badgeFrame.minX, 12 - MediaOverlay.padding.width, accuracy: 0.5, "bottom-leading")
         XCTAssertEqual(badgeFrame.midY, footer.midY, accuracy: 0.5, "on the footer's line")
         XCTAssertLessThan(badgeFrame.maxX, scrim.minX, "the length and the footer never meet")
+        assertHugs(scrim, ink: footer, inkWidth: inkWidth(parts.footer), "the footer")
+        let badgeInk = try XCTUnwrap(badge.subviews.first { $0 is UIStackView } as? UIStackView)
+        assertHugs(badgeFrame, ink: frame(badgeInk, in: parts.bubble), inkWidth: inkWidth(badgeInk), "the length")
         XCTAssertTrue(frame(parts.media, in: parts.bubble).contains(badgeFrame))
         let play = try XCTUnwrap(descendants(of: parts.bubble).first { $0 is MediaPlayGlyph && !$0.isHidden }, "a play mark")
         XCTAssertEqual(frame(play, in: parts.bubble).midX, parts.bubble.bounds.midX, accuracy: 0.5)

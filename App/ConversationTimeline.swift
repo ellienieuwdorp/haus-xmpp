@@ -1755,7 +1755,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             reactionRow.addArrangedSubview(ReactionPill(reaction, onTap: message.canReact ? { [weak self] in self?.reactionAction(reaction.emoji) } : nil))
         }
         configureAccessibility(for: message, showsPreview: showsPreview)
-        star.alpha = message.isStarred ? 1 : 0
+        mediaOverlay.show(star: star, starred: message.isStarred)
         time.text = message.footerText
         time.isHidden = !message.showsFooterText
         status.isHidden = message.statusGlyph == nil
