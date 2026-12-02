@@ -20,6 +20,7 @@ final class PreviewSource: NSObject, QLPreviewControllerDataSource, @preconcurre
     }
 
     func present(_ url: URL, title: String?, from presenter: UIViewController) {
+        guard presenter.presentedViewController == nil else { return }
         item = Item(url: url, title: title)
         let viewer = QLPreviewController()
         viewer.dataSource = self

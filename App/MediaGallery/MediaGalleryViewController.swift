@@ -16,6 +16,8 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
     private let pager: MediaGalleryPager
     private let opening: ChatLibraryItem?
     private let sourceView: (String) -> UIView?
+    // Called once the gallery has gone, however it was closed.
+    var onClose: (() -> Void)?
     private let pages = UIPageViewController(transitionStyle: .scroll, navigationOrientation: .horizontal, options: [.interPageSpacing: 16])
     private let chrome = MediaGalleryChrome()
     private let zoom = MediaGalleryZoom()
@@ -101,6 +103,13 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
         super.viewDidAppear(animated)
         becomeFirstResponder()
         if closesOnceShown { close(animated: model.accountID == accountID) }
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        guard isBeingDismissed || presentingViewController == nil else { return }
+        onClose?()
+        onClose = nil
     }
 
     func showClosingProgress(_ progress: CGFloat) {

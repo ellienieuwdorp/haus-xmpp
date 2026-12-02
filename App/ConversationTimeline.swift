@@ -105,7 +105,9 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var revision = 0
     private var followsBottom = true { didSet { updateJumpToNewest() } }
     private let newestJump = JumpToNewestControl()
-    private var covered = false
+    private var covered = false { didSet { if covered != oldValue { displayUncovered() } } }
+    // The media gallery covers the chat as a sheet does, though it is presented over it.
+    var galleryCovers = false { didSet { displayUncovered() } }
     private let composerHost = UIHostingController(rootView: AnyView(EmptyView()))
     private let composerDock = ComposerDock()
     var onRestoreComposerFocus: () -> Void = {}
@@ -227,16 +229,15 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     }
 
     private let previewSource = PreviewSource()
-    // Photos and videos open in the chat's media gallery, other files in Quick Look.
+    // Photos and videos open in the chat's media gallery, other files in Quick Look; each only while nothing else is up.
     private func open(_ url: URL, of message: TimelineMessage) {
-        guard presentedViewController == nil else { return }
         guard let media, message.attachment?.showsPreview == true else { return previewSource.present(url, title: message.attachment?.name, from: self) }
-        MediaGallery.present(model: media, chatID: jump.chatID, messageID: message.id, from: self) { [weak self] id in self?.galleryZoomSource(for: id) }
-    }
-
-    // The media of the message's bubble while it is on screen; the gallery zooms back into it.
-    private func galleryZoomSource(for messageID: String) -> UIView? {
-        collectionView.shown(dataSource.indexPath(for: messageID).flatMap { (collectionView.cellForItem(at: $0) as? MessageBubbleCell)?.galleryZoomSource })
+        // The gallery zooms from and back into the media of the bubble showing its item, while that is on screen.
+        MediaGallery.present(model: media, chatID: jump.chatID, messageID: message.id, from: self,
+                             covering: { [weak self] in self?.galleryCovers = $0 }) { [weak self] id in
+            guard let self, let path = dataSource.indexPath(for: id) else { return nil }
+            return collectionView.shown((collectionView.cellForItem(at: path) as? MessageBubbleCell)?.galleryZoomSource)
+        }
     }
 
     // A tap on a phone number asks first (Call, Send Message, Copy); the menu's Call calls directly.
@@ -522,7 +523,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         guard let id = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[id] else { return }
         if row.message.wantsLinkPreview { onLinkPreviewDisplayed(id) }
         if let attachment = row.message.attachment, attachment.localURL == nil, !row.message.showsPlaceholder { onAttachmentDisplayed(id) }
-        guard !row.message.isOutgoing, !covered else { return }
+        guard !row.message.isOutgoing, !covered, !galleryCovers else { return }
         onDisplayed(id)
     }
 
@@ -751,10 +752,10 @@ extension ConversationTimelineController {
     }
 
     // Nothing counts as read while another screen covers the chat; what is on screen when it uncovers does.
-    func setCovered(_ covered: Bool) {
-        guard covered != self.covered else { return }
-        self.covered = covered
-        guard !covered, isViewLoaded else { return }
+    func setCovered(_ covered: Bool) { self.covered = covered }
+
+    private func displayUncovered() {
+        guard !covered, !galleryCovers, isViewLoaded else { return }
         for path in collectionView.indexPathsForVisibleItems.sorted() {
             guard let id = dataSource.itemIdentifier(for: path), rowsByID[id]?.message.isOutgoing == false else { continue }
             onDisplayed(id)

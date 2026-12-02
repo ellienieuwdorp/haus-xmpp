@@ -2,25 +2,27 @@ import MessageStore
 import SwiftUI
 import UIKit
 
-// Opens a chat's photos and videos as a gallery that pages through all of them, zooming from the view that shows the
-// opening item and back into the one showing the item on screen when it closes.
 @MainActor
 enum MediaGallery {
-    // `sourceView` answers, by message ID, the view showing that item, or nil when none is on screen: the gallery asks
-    // again as it closes, after paging. `item` is the opening item when the caller holds it, so the gallery opens at
-    // once instead of after its first read. `presenter` defaults to the key window's top-most view controller.
+    // `sourceView` answers, by message ID, the view showing that item on screen, asked again as it closes. `item` opens
+    // the gallery at once instead of after its first read. `covering` hears true as it presents and false once it has
+    // gone; a gallery that never opens tells it nothing.
     static func present(model: AppModel, chatID: String, messageID: String, item: ChatLibraryItem? = nil,
-                        from presenter: UIViewController? = nil, sourceView: @escaping (String) -> UIView?) {
+                        from presenter: UIViewController? = nil, covering: ((Bool) -> Void)? = nil,
+                        sourceView: @escaping (String) -> UIView?) {
         guard let host = presenter ?? topMost(), host.presentedViewController == nil else { return }
         let opening = item ?? model.messages.first { $0.id == messageID && $0.chatID == chatID }.map(ChatLibraryItem.init)
         let gallery = MediaGalleryViewController(model: model, chatID: chatID, messageID: messageID, opening: opening, sourceView: sourceView)
+        gallery.onClose = { covering?(false) }
         guard opening == nil else {
+            covering?(true)
             host.present(gallery, animated: true)
             return
         }
         let account = model.accountID
         Task {
             guard await gallery.load(), model.accountID == account, host.presentedViewController == nil, host.viewIfLoaded?.window != nil else { return }
+            covering?(true)
             host.present(gallery, animated: true)
         }
     }
