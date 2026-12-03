@@ -2674,8 +2674,7 @@ final class AppModel {
         await refresh()
         syncOpenChatLastSeen()
         if openChatID == chatID { requestLastSeen(for: chatID) }
-        // Fetching a stranger's devices would tell their server that the request was opened.
-        if !isDemo { await loadEncryptionDetails(for: chatID, refreshFromServer: !isMessageRequest(chatID)) }
+        if !isDemo { await loadEncryptionDetails(for: chatID) }
     }
 
     // Stored devices publish at once, offline too; the server fetch runs at most once per connection unless forced or
@@ -2702,7 +2701,8 @@ final class AppModel {
                 encryptionAttention.note(Self.storedDevicesUnreadable)
             }
         }
-        guard refreshFromServer else { return }
+        // Fetching a stranger's devices would tell their server that the request was opened.
+        guard refreshFromServer, !isMessageRequest(chatID) else { return }
         if !force, profile == nil, let fence = refreshFence[chatID], fence.generation == token {
             encryptionAttention.note(fence.note)
             return
@@ -3622,7 +3622,6 @@ final class AppModel {
 
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
-        let storedChats = try await chatsAcceptingContacts(store: store, account: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
         let rooms: [String: [String]]
         var own: [EncryptionDevice] = []
@@ -3631,12 +3630,7 @@ final class AppModel {
             // Unreadable own devices only hide the account-level review; sealing still refuses undecided devices.
             own = (try? await encryption.ownDevices(account: account)) ?? []
         } else { rooms = [:] }
-        let existingChatIDs = Set(storedChats.map(\.id))
-        for peer in pending.keys where !existingChatIDs.contains(peer) {
-            // A retained first-contact message needs a discoverable review entry and a durable conversation for pinning
-            // or queuing a reply before approval.
-            try await store.upsertChat(accountID: account, chatID: peer, title: peer)
-        }
+        let storedChats = try await chatsAcceptingContacts(store: store, account: account, retained: Set(pending.keys), rooms: Set(rooms.keys))
         guard accountID == account else { return }
         accountPreferences = try await store.accountPreferences(accountID: account)
         notificationPreviewsEnabled = accountPreferences.notificationPreviews
@@ -3651,12 +3645,11 @@ final class AppModel {
             value.members = members
             groupChats[room] = value
         }
-        let known = Set(storedChats.map(\.id))
         loadStoredAvatars(storedChats)
         await contactLinks.load(store: store, account: account, root: storageRoot)
         guard accountID == account else { return }
         let reviewPreview = "Encrypted message needs attention"
-        var summaries = storedChats.filter { $0.request != .declined }.map { ChatSummary(id: $0.id, title: $0.title,
+        let summaries = storedChats.filter { $0.request != .declined }.map { ChatSummary(id: $0.id, title: $0.title,
             preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
                 last.isRetracted ? "Message unsent"
                     : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
@@ -3665,9 +3658,6 @@ final class AppModel {
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
             isRequest: $0.request != nil, contactName: contactLinks.links[$0.id]?.name) }
-        summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
-            ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
-        }
         // A pointer moved (here, elsewhere, or before this launch) or retained ciphertext was resolved: its chat's
         // notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)

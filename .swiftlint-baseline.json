@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3580
+    3572
    ]
   ],
   "function_body_length": [
@@ -351,7 +351,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3111
+    3103
    ]
   ]
  },

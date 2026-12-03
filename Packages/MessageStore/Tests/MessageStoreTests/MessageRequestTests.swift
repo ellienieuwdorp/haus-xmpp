@@ -71,12 +71,14 @@ struct MessageRequestTests {
                 try await deliver(store, "first", at: 1)
                 let first = try await store.pendingNotifications(accountID: account)
                 #expect(first.candidates.map(\.isRequest) == [true])
+                // The clock is ahead of the server's times, and the decline still ends with the next message.
                 try await store.declineRequest(accountID: account, chatID: stranger, at: at(10))
-                #expect(try await store.pendingNotifications(accountID: account).candidates.isEmpty)
-                try await deliver(store, "history", at: 5)
+                try await deliver(store, "history", at: 0.5)
                 #expect(try await store.messageRequests(accountID: account) == [stranger: .declined], "older history leaves it declined")
-                if retained { try await retain(store, "again", at: 11) } else { try await deliver(store, "again", at: 11) }
+                #expect(try await store.pendingNotifications(accountID: account).candidates.isEmpty)
+                if retained { try await retain(store, "again", at: 2) } else { try await deliver(store, "again", at: 2) }
                 #expect(try await store.messageRequests(accountID: account) == [stranger: .pending])
+                #expect(try await store.pendingNotifications(accountID: account).candidates.map(\.isRequest) == [true])
             }
         }
     }

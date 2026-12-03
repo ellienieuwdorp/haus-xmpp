@@ -8,7 +8,7 @@ public enum MessageRequest: Sendable, Equatable {
 }
 
 extension MessageRequest {
-    // `chats.request` is NULL for a chat the user takes part in, 0 for a pending request, else when the user declined it.
+    // `chats.request` is NULL for a chat the user takes part in, 0 for a pending request, else the newest message the user declined.
     static func migrate(_ connection: Connection) throws {
         guard try connection.query("SELECT 1 FROM pragma_table_info('chats') WHERE name='request'").isEmpty else { return }
         try connection.execute("ALTER TABLE chats ADD COLUMN request REAL")
@@ -37,12 +37,17 @@ extension MessageStore {
         return Dictionary(uniqueKeysWithValues: rows.map { ($0[0].string, $0[1].double == 0 ? .pending : .declined) })
     }
 
-    /// Ends the request without telling the sender; what it still owed a notification goes with it. A message sent after
-    /// `date` opens it again.
+    /// Ends the request without telling the sender; what it still owed a notification goes with it. A message newer than
+    /// those the user declined opens it again; `date` stands in when none has a time.
     public func declineRequest(accountID: String, chatID: String, at date: Date) throws {
         let values: [Value] = [.text(accountID), .text(chatID)]
         try connection.transaction {
-            try connection.execute("UPDATE chats SET request=?3 WHERE account_id=?1 AND id=?2 AND request=0", values + [.real(date.timeIntervalSince1970)])
+            try connection.execute("""
+                UPDATE chats SET request=COALESCE((SELECT MAX(sent_at) FROM (
+                    SELECT sent_at FROM messages WHERE account_id=?1 AND chat_id=?2
+                    UNION ALL SELECT sent_at FROM pending_notification_candidates WHERE account_id=?1 AND chat_id=?2)), ?3)
+                WHERE account_id=?1 AND id=?2 AND request=0
+                """, values + [.real(date.timeIntervalSince1970)])
             guard try connection.query("SELECT changes()").first?[0].integer == 1 else { return }
             try connection.execute("""
                 DELETE FROM notification_candidates WHERE account_id=?1

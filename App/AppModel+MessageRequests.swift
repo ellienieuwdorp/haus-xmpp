@@ -9,12 +9,20 @@ extension AppModel {
 
     // Presence is asked for, shared and shown only here.
     func isDirectChat(_ chatID: String) -> Bool {
-        chatID != accountID && !isGroup(chatID) && chats.contains { $0.id == chatID && !$0.isRequest }
+        chatID != accountID && !isGroup(chatID) && chats.contains { $0.id == chatID && (!$0.isRequest || lastSeenTracker.isContact(chatID)) }
     }
 
     // Only the app knows the roster, so a contact's first message is stored as a request and accepted here.
-    func chatsAcceptingContacts(store: MessageStore, account: String) async throws -> [StoredChat] {
-        let stored = try await store.chats(accountID: account)
+    // A sender whose ciphertext alone is retained gets a chat too, for its review and for pinning.
+    func chatsAcceptingContacts(store: MessageStore, account: String, retained: Set<String>, rooms: Set<String>) async throws -> [StoredChat] {
+        var stored = try await store.chats(accountID: account)
+        let missing = retained.subtracting(stored.map(\.id))
+        for peer in missing {
+            if rooms.contains(peer) { try await store.upsertChat(accountID: account, chatID: peer, title: peer) } else {
+                try await store.openChat(accountID: account, chatID: peer, senderID: peer, isOutgoing: false, sentAt: .distantPast)
+            }
+        }
+        if !missing.isEmpty { stored = try await store.chats(accountID: account) }
         guard accountID == account else { return stored }
         let contacts = stored.filter { $0.request != nil && lastSeenTracker.isContact($0.id) }.map(\.id)
         guard !contacts.isEmpty else { return stored }
@@ -33,7 +41,10 @@ extension AppModel {
         await refresh(.chats)
         guard accountID == account else { return }
         startOutbox()
-        if lastSeenTracker.takeUnanswered(chatID) { await answerSubscription(XMPPSubscriptionEvent(from: chatID, kind: .subscribe)) }
+        // The server ignores an approval nobody asked for, and a resumed stream doesn't repeat what they asked.
+        await answerSubscription(XMPPSubscriptionEvent(from: chatID, kind: .subscribe))
+        guard accountID == account else { return }
+        await loadAvatar(for: chatID)
         guard accountID == account, shownChatID == chatID else { return }
         await openChat(chatID)
     }

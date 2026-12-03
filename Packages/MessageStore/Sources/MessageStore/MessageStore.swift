@@ -1401,12 +1401,12 @@ public actor MessageStore {
         return try chatNotificationAllows(accountID: accountID, message: message, groupMembers: groupMembers)
     }
 
-    // A muted chat queues nothing; a mentions-only chat queues a message whose decrypted body mentions this account.
+    // A muted chat or a declined request queues nothing; a mentions-only chat queues a message whose decrypted body mentions this account.
     private func chatNotificationAllows(accountID: String, message: StoredMessage, groupMembers: [String], now: Date = Date()) throws -> Bool {
-        guard let row = try connection.query("SELECT notification_level,muted_until,room_nickname FROM chats WHERE account_id=? AND id=?",
+        guard let row = try connection.query("SELECT notification_level,muted_until,room_nickname,request FROM chats WHERE account_id=? AND id=?",
                                              [.text(accountID), .text(message.chatID)]).first else { return true }
         let setting = Self.notificationSetting(level: row[0], mutedUntil: row[1])
-        if setting.isMuted(at: now) { return false }
+        if setting.isMuted(at: now) || row[3].double > 0 { return false }
         switch setting.level {
         case .all: return true
         case .mentions: return Mention.mentions(message.body, account: accountID, nickname: row[2].optionalString, members: groupMembers)

@@ -14,7 +14,7 @@ struct MacAttachmentDrop: DropDelegate {
     @Binding var targeted: Bool
 
     private var canAttach: Bool {
-        !model.isGroup(chatID) && model.canSendAttachments && !model.isBlocked(chatID) && intent.editing == nil
+        !model.isGroup(chatID) && model.canSendAttachments && !model.composerless(chatID) && intent.editing == nil
     }
 
     func validateDrop(info: DropInfo) -> Bool { canAttach && info.hasItemsConforming(to: Self.types) }
