@@ -1119,7 +1119,7 @@ public actor XMPPClient {
         guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
         do {
             let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(profile.devicesNode)' max_items='1'/></pubsub>")
-            return try Self.logged(response, "devices \(profile.rawValue) of \(jid)") { try Self.decodeDeviceList(response, profile: profile) }
+            return try Self.logged(response, "\(profile.rawValue) device list") { try Self.decodeDeviceList(response, profile: profile) }
         } catch XMPPIQError.stanza(condition: "item-not-found") { return [] }
     }
 
@@ -1138,7 +1138,7 @@ public actor XMPPClient {
         let node = profile.bundlesNode(deviceID: deviceID)
         let selection = profile == .modern ? "<item id='\(deviceID)'/>" : ""
         let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(node)' max_items='1'>\(selection)</items></pubsub>")
-        return try Self.logged(response, "bundle \(deviceID) of \(jid)") { try Self.decodeBundle(response, deviceID: deviceID, profile: profile) }
+        return try Self.logged(response, "\(profile.rawValue) bundle") { try Self.decodeBundle(response, deviceID: deviceID, profile: profile) }
     }
 
     // A bundle node with no item behaves like a missing one, so the caller skips that device.
@@ -1152,35 +1152,17 @@ public actor XMPPClient {
         return try OMEMOWire.parseBundle(item.children[0], deviceID: deviceID, profile: profile)
     }
 
-    // Logs the element outline (names and attributes, never text) of a public PEP response that failed to decode.
-    private static func logged<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
-        do { return try decode() }
-        catch XMPPIQError.malformedResponse {
-            #if canImport(os)
-            Logger(subsystem: "haus.xmpp.ios", category: "xmpp").error("Malformed \(what, privacy: .public): \(outline(response), privacy: .public)")
-            #endif
-            throw XMPPIQError.malformedResponse
-        }
-    }
-
-    static func outline(_ node: XMLNode, depth: Int = 0) -> String {
-        guard depth < 6 else { return "…" }
-        let attributes = node.attributes.keys.sorted().map { "\($0)=\(node.attributes[$0]!.prefix(24))" }.joined(separator: " ")
-        let children = node.children.prefix(12).map { outline($0, depth: depth + 1) }.joined(separator: ",")
-        return "\(node.name)" + (attributes.isEmpty ? "" : "{\(attributes)}") + (node.children.isEmpty ? "" : "[\(children)]")
-    }
-
     /// XEP-0490: every chat's displayed state from our own PEP node; a missing node is no state.
     public func fetchDisplayedSync(timeout: Duration = XMPPClient.iqTimeout) async throws -> [XMPPDisplayedItem] {
         guard phase == .online, let ownBare = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
         do {
             let response = try await requestIQ(type: "get", to: ownBare, payload: DisplayedSync.fetchXML, timeout: timeout)
-            return try Self.loggedPrivately(response, "displayed sync") { try DisplayedSync.items(fromResult: response) }
+            return try Self.logged(response, "displayed sync") { try DisplayedSync.items(fromResult: response) }
         } catch XMPPIQError.stanza(condition: "item-not-found") { return [] }
     }
 
-    // XEP-0490 item ids are contact and room JIDs: a decoding failure logs only element names and child counts.
-    private static func loggedPrivately<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
+    // Attributes hold contact and room JIDs: a response that fails to decode is logged by `shape` and `what` alone.
+    private static func logged<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
         do { return try decode() }
         catch XMPPIQError.malformedResponse {
             #if canImport(os)
@@ -1190,10 +1172,10 @@ public actor XMPPClient {
         }
     }
 
-    // Element names and child counts only, 4 levels deep and 4 children wide.
+    // Element names and child counts only, 6 levels deep and 12 children wide.
     static func shape(_ node: XMLNode, depth: Int = 0) -> String {
-        guard depth < 4 else { return "…" }
-        let children = node.children.prefix(4).map { shape($0, depth: depth + 1) }.joined(separator: ",")
+        guard depth < 6 else { return "…" }
+        let children = node.children.prefix(12).map { shape($0, depth: depth + 1) }.joined(separator: ",")
         return node.name + (node.children.isEmpty ? "" : "#\(node.children.count)[\(children)]")
     }
 
@@ -1244,7 +1226,7 @@ public actor XMPPClient {
     public func fetchAvatarMetadata(for jid: String) async throws -> XMPPAvatarMetadata? {
         guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
         let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(AvatarWire.metadataNode)' max_items='1'/></pubsub>")
-        return try Self.logged(response, "avatar metadata of \(jid)") { try Self.decodeAvatarMetadata(response) }
+        return try Self.logged(response, "avatar metadata") { try Self.decodeAvatarMetadata(response) }
     }
 
     static func decodeAvatarMetadata(_ response: XMLNode) throws -> XMPPAvatarMetadata? {
@@ -1260,7 +1242,7 @@ public actor XMPPClient {
     public func fetchAvatarData(for jid: String, id: String) async throws -> Data {
         guard OMEMOWire.bareJID(jid) == jid, AvatarWire.validHash(id) else { throw XMPPClientError.invalidConfiguration }
         let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(AvatarWire.dataNode)'><item id='\(id)'/></items></pubsub>")
-        return try Self.logged(response, "avatar data of \(jid)") { try Self.decodeAvatarData(response, id: id) }
+        return try Self.logged(response, "avatar data") { try Self.decodeAvatarData(response, id: id) }
     }
 
     static func decodeAvatarData(_ response: XMLNode, id: String) throws -> Data {
@@ -1277,7 +1259,7 @@ public actor XMPPClient {
     public func fetchVCardPhoto(for jid: String) async throws -> (id: String, type: String, data: Data)? {
         guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
         let response = try await requestIQ(type: "get", to: jid, payload: "<vCard xmlns='\(AvatarWire.vcardNamespace)'/>")
-        return try Self.logged(response, "vCard photo of \(jid)") {
+        return try Self.logged(response, "vCard photo") {
             let vcard = try OMEMOWire.singleton(response, "vCard", AvatarWire.vcardNamespace)
             guard let photo = try AvatarWire.parseVCardPhoto(vcard) else { return nil }
             return (AvatarWire.hash(photo.data), photo.type, photo.data)

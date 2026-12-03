@@ -6293,13 +6293,7 @@
   "file_length": [
    [
     "",
-    1192
-   ]
-  ],
-  "force_unwrapping": [
-   [
-    "let attributes = node.attributes.keys.sorted().map { \"\\($0)=\\(node.attributes[$0]!.prefix(24))\" }.joined(separator: \" \")",
-    0
+    1177
    ]
   ],
   "function_body_length": [
@@ -6365,7 +6359,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1079
+    1064
    ]
   ]
  },
