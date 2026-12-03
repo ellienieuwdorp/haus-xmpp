@@ -86,7 +86,8 @@ public struct StoredAttachment: Sendable, Equatable, Codable {
     public var size: Int
     public var width: Int?
     public var height: Int?
-    /// Hex SHA-256 of the plaintext; empty when the sender gave none (legacy `aesgcm://`).
+    /// Hex SHA-256 of the plaintext. A legacy `aesgcm://` link gives none: "l-" and part of the link's own hash then
+    /// only name the cached file, and rows from older builds are empty.
     public var hash: String
     public var cipherHash: String?
     public var secret: Data

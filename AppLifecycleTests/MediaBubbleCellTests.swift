@@ -174,10 +174,11 @@ final class MediaBubbleCellTests: XCTestCase {
     func testACaptionlessVideoShowsItsLengthBesideTheFooter() async throws {
         let clip = await DemoMedia.clipMP4(.ferry, width: 320, height: 180, seconds: 2)
         let data = try XCTUnwrap(clip, "the simulator encodes a clip")
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        // No extension, as after a link without one: the media type alone says it is a video.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try data.write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        let length = await AttachmentThumbnails.duration(for: file)
+        let length = await AttachmentThumbnails.duration(for: file, mediaType: "video/mp4")
         let seconds = try XCTUnwrap(length)
         show([TimelineMessage(id: "video", body: "", isOutgoing: true, isStarred: false,
                               attachment: TimelineAttachment(name: "ferry.mp4", mediaType: "video/mp4", size: data.count, width: 320, height: 180,

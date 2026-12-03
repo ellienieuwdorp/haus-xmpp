@@ -292,7 +292,7 @@ struct MacMediaPreview: View {
         }
         .task(id: attachment.localURL) {
             guard attachment.isVideo, duration == nil, let url = attachment.localURL else { return }
-            let seconds = await AttachmentThumbnails.duration(for: url)
+            let seconds = await AttachmentThumbnails.duration(for: url, mediaType: attachment.mediaType)
             if !Task.isCancelled { duration = seconds }
         }
     }

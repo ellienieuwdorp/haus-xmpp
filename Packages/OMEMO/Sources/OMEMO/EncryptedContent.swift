@@ -96,11 +96,11 @@ struct EncryptedContent: Equatable {
         guard data.count <= 131_072, let text = String(data: data, encoding: .utf8) else { throw OMEMOError.invalidContent }
         if !modern {
             guard !text.isEmpty else { throw OMEMOError.invalidContent }
-            // A trailing `aesgcm://` line is a shared file; everything above it is the caption.
-            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            if let last = lines.last, let file = MessageContent.FileSharing.fromAESGCMBody(String(last)) {
-                lines.removeLast()
-                return EncryptedContent(body: lines.joined(separator: "\n").trimmingCharacters(in: .newlines), reply: nil, fileSharing: file)
+            // A last line with an `aesgcm://` link is a shared file; everything above it is the caption.
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let link = trimmed.lastIndex(where: \.isNewline).map(trimmed.index(after:)) ?? trimmed.startIndex
+            if let file = MessageContent.FileSharing.fromAESGCMBody(String(trimmed[link...])) {
+                return EncryptedContent(body: trimmed[..<link].trimmingCharacters(in: .newlines), reply: nil, fileSharing: file)
             }
             return EncryptedContent(body: text, reply: nil)
         }

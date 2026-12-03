@@ -148,9 +148,9 @@ extension MacTimelineMessageCell {
         let video = message.attachment?.isVideo == true && !message.showsPlaceholder ? message.attachment?.localURL : nil
         let duration = video.flatMap(AttachmentThumbnails.cachedDuration(for:))
         element.setAccessibilityLabel(message.accessibilityDescription(sender: sender, videoDuration: duration))
-        guard let video, duration == nil else { return }
+        guard let video, let mediaType = message.attachment?.mediaType, duration == nil else { return }
         Task { [weak self] in
-            let seconds = await AttachmentThumbnails.duration(for: video)
+            let seconds = await AttachmentThumbnails.duration(for: video, mediaType: mediaType)
             guard let self, let seconds, let shown = self.message, shown.id == message.id, shown.attachment?.localURL == video else { return }
             element.setAccessibilityLabel(shown.accessibilityDescription(sender: shown.senderName(contactName: context.contactName), videoDuration: seconds))
         }

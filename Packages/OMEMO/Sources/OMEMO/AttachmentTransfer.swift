@@ -59,8 +59,11 @@ extension OMEMOService {
     }
 
     nonisolated func storedAttachment(_ file: MessageContent.FileSharing, account: String) throws -> StoredAttachment {
-        StoredAttachment(name: file.name, mediaType: file.mediaType, size: file.size, width: file.width, height: file.height,
-                         hash: file.hash.hexString, cipherHash: file.cipherHash?.hexString,
-                         secret: try sealAttachmentSecret(account: account, key: file.key, iv: file.iv), url: file.url)
+        // The whole link with its key, so a link that only shares the address never shows another message's file.
+        let link = Data((file.url + "#").utf8) + (file.iv ?? Data()) + (file.key ?? Data())
+        return StoredAttachment(name: file.name, mediaType: file.mediaType, size: file.size, width: file.width, height: file.height,
+                                hash: file.hash.isEmpty ? "l-" + Data.sha256(link).hexString.prefix(62) : file.hash.hexString,
+                                cipherHash: file.cipherHash?.hexString,
+                                secret: try sealAttachmentSecret(account: account, key: file.key, iv: file.iv), url: file.url)
     }
 }

@@ -166,7 +166,7 @@ struct ChatMediaCell: View {
         let decoded = await AttachmentThumbnails.image(for: file, mediaType: mediaType)
         guard !Task.isCancelled else { return }
         image = decoded
-        if isVideo { seconds = await AttachmentThumbnails.duration(for: file) }
+        if isVideo { seconds = await AttachmentThumbnails.duration(for: file, mediaType: mediaType) }
     }
 }
 

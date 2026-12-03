@@ -157,7 +157,7 @@ final class MacMediaBubbleTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
         try data.write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        let length = await AttachmentThumbnails.duration(for: file)
+        let length = await AttachmentThumbnails.duration(for: file, mediaType: "video/mp4")
         let seconds = try XCTUnwrap(length)
         let video = cell(photo(outgoing: false, file: file, mediaType: "video/mp4"))
         XCTAssertTrue(try part(MacFooterView.self, of: video).content.overMedia)

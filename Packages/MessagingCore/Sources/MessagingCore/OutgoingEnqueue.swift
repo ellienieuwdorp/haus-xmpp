@@ -27,7 +27,7 @@ public struct AttachmentFiles: Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Legacy links carry no hash, so the message ID keys the cache instead.
+    /// Legacy links stored by older builds have no key of their own, so the message ID keys the cache instead.
     public func cacheURL(_ attachment: StoredAttachment, messageID: String) -> URL {
         let key = attachment.hash.isEmpty ? "m-" + messageID : attachment.hash
         let ext = (attachment.name as NSString).pathExtension.lowercased()

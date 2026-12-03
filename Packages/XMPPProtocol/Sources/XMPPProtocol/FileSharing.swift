@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import UniformTypeIdentifiers
 
 extension MessageContent {
     /// XEP-0447 stateless file sharing with XEP-0446 metadata and, when `key` is set, XEP-0448 encrypted sources
@@ -42,7 +43,7 @@ extension MessageContent {
         /// text.
         public static func fromAESGCMBody(_ body: String) -> FileSharing? {
             let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard trimmed.hasPrefix("aesgcm://"), !trimmed.contains(where: { $0.isWhitespace }), trimmed.utf8.count <= 2_048,
+            guard trimmed.lowercased().hasPrefix("aesgcm://"), !trimmed.contains(where: { $0.isWhitespace }), trimmed.utf8.count <= 2_048,
                   let fragmentStart = trimmed.lastIndex(of: "#") else { return nil }
             let fragment = trimmed[trimmed.index(after: fragmentStart)...]
             guard fragment.count == 88, let material = Data(hex: String(fragment)) else { return nil }
@@ -65,7 +66,7 @@ extension MessageContent {
             case "m4a": "audio/mp4"
             case "mp3": "audio/mpeg"
             case "pdf": "application/pdf"
-            default: "application/octet-stream"
+            default: UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
             }
         }
 

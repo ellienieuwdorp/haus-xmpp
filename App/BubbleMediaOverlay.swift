@@ -60,13 +60,14 @@ final class BubbleMediaOverlay {
     }
 
     // `read` gets a length read after the call, only while the overlay still shows that message's video.
-    func show(video: URL?, of id: String?, read: @escaping (TimeInterval) -> Void) {
+    func show(video attachment: TimelineAttachment?, of id: String?, read: @escaping (TimeInterval) -> Void) {
+        let video = attachment?.localURL
         shown = (id, video)
         playGlyph.isHidden = video == nil
         showDuration(video.flatMap(AttachmentThumbnails.cachedDuration(for:)))
-        guard let video, duration == nil else { return }
+        guard let video, let mediaType = attachment?.mediaType, duration == nil else { return }
         Task { [weak self] in
-            let seconds = await AttachmentThumbnails.duration(for: video)
+            let seconds = await AttachmentThumbnails.duration(for: video, mediaType: mediaType)
             guard let self, let seconds, shown.id == id, shown.video == video else { return }
             showDuration(seconds)
             read(seconds)
