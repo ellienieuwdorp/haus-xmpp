@@ -110,6 +110,45 @@ struct RoomOccupancyTests {
         "<iq type='error' from='\(from)' id='\(id)'><error type='cancel'><\(condition) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
     }
 
+    @Test func aTakenNicknameFallsBackToOurAddressOnceAndAnUnansweredJoinEnds() async throws {
+        func refusal(_ nickname: String, from room: String) -> String {
+            "<presence type='error' from='\(room)/\(nickname)' to='\(Self.alice)/r'><error type='cancel'>"
+                + "<conflict xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></presence>"
+        }
+        let server = try await LoopbackServer.start(), client = server.client()
+        try await client.configureStreamManagement(persistence: Persistence(nil))
+        var events = client.events.makeAsyncIterator()
+        func presence(in room: String) async {
+            while let event = await events.next() { if case .groupPresence(room: room) = event { return } }
+        }
+        try await bindFresh(client, on: server)
+        for (room, admits) in [(Self.room, true), ("full@rooms.localhost", false)] {
+            async let joining = client.joinGroupRoom(room, nickname: "bob")
+            for _ in 0..<2 { try await answerMembershipRead(server, room: room) }
+            #expect(try await server.next().attributes["to"] == room + "/bob")
+            _ = try await joining
+            try await server.send(refusal("bob", from: room))
+            #expect(try await server.next().attributes["to"] == room + "/" + Self.alice)
+            await presence(in: room)
+            #expect(await client.groupRoomJoinFailure(room) == nil)
+            try await server.send(admits ? Self.occupantPresence(room, nickname: Self.alice, jid: Self.alice, own: true) : refusal(Self.alice, from: room))
+            await presence(in: room)
+            #expect(await client.groupRoomNickname(room) == (admits ? Self.alice : nil))
+            #expect(await client.groupRoomJoinFailure(room) == (admits ? nil : .refused(condition: "conflict")))
+        }
+        #expect(await client.takeAdmittedRooms() == [Self.room])
+        #expect(await client.takeAdmittedRooms().isEmpty)
+
+        let silent = "silent@rooms.localhost"
+        async let joining = client.joinGroupRoom(silent, nickname: "alice", within: .zero)
+        for _ in 0..<2 { try await answerMembershipRead(server, room: silent) }
+        _ = try await joining
+        await presence(in: silent)
+        #expect(await client.groupRoomJoinFailure(silent) == .unanswered)
+        await client.disconnect()
+        await server.stop()
+    }
+
     @Test func aCleanDetachKeepsTheOccupancyAndItsResumeRoutesWhatTheServerHeld() async throws {
         let persistence = Persistence(nil)
         do {

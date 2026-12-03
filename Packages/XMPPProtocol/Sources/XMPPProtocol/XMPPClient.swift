@@ -670,11 +670,8 @@ public actor XMPPClient {
                 return
             }
             if node.name == "presence", node.namespace == "jabber:client",
-               let occupant = node.attributes["from"], let room = OMEMOWire.bareJID(occupant), var state = groupRooms[room] {
-                guard let account = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
-                GroupChatWire.applyPresence(node, room: room, account: account, state: &state)
-                groupRooms[room] = state
-                try emit(.groupPresence(room: room))
+               let room = node.attributes["from"].flatMap(OMEMOWire.bareJID), groupRooms[room] != nil {
+                try await receiveGroupPresence(node, room: room)
             } else if node.name == "presence", node.namespace == "jabber:client", let account = OMEMOWire.bareJID(boundJID),
                       let event = PresenceWire.event(node, accountBareJID: account, accountFullJID: boundJID, rooms: Set(groupRooms.keys)) {
                 try emit(event)

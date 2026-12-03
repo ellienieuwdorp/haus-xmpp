@@ -41,14 +41,30 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     #expect(!state.members.contains(groupBob)) // Mapping alone does not create membership.
     let unavailable = try groupNode("<presence from='\(groupRoom)/self' type='unavailable'/>")
     GroupChatWire.applyPresence(unavailable, room: groupRoom, account: groupAlice, state: &state)
-    #expect(!state.joined && !state.joinRefused)
+    #expect(!state.joined && state.joinFailure == nil)
     #expect(state.occupants[groupRoom + "/self"] == nil)
     // A refused join is told apart from leaving, so a waiting rejoin can give up at once; the next join clears it.
     let refused = try groupNode("<presence from='\(groupRoom)/self' type='error'><error type='auth'><registration-required xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></presence>")
     GroupChatWire.applyPresence(refused, room: groupRoom, account: groupAlice, state: &state)
-    #expect(!state.joined && state.joinRefused)
+    #expect(!state.joined && state.joinFailure == .refused(condition: "registration-required"))
     state.requestNickname("self")
-    #expect(!state.joinRefused)
+    #expect(state.joinFailure == nil)
+}
+// Status 110 names our occupant, whatever nickname the room settled on; another member's presence under the nickname we
+// asked for never does.
+@Test func ownOccupantIsTheOneTheRoomConfirms() throws {
+    func presence(_ nickname: String, _ jid: String, own: Bool = false, type: String = "") throws -> XMPPProtocol.XMLNode {
+        try groupNode("<presence from='\(groupRoom)/\(nickname)'\(type)><x xmlns='\(GroupChatWire.user)'><item affiliation='member' jid='\(jid)/phone'/>"
+                      + (own ? "<status code='110'/><status code='210'/>" : "") + "</x></presence>")
+    }
+    var state = GroupRoomState(members: [groupAlice, groupBob], nickname: "wanted")
+    GroupChatWire.applyPresence(try presence("wanted", groupBob), room: groupRoom, account: groupAlice, state: &state)
+    #expect(!state.joined)
+    GroupChatWire.applyPresence(try presence("assigned", groupAlice, own: true), room: groupRoom, account: groupAlice, state: &state)
+    #expect(state.joined && state.nickname == "assigned")
+    #expect(state.occupants == [groupRoom + "/wanted": groupBob, groupRoom + "/assigned": groupAlice])
+    GroupChatWire.applyPresence(try presence("wanted", groupBob, type: " type='unavailable'"), room: groupRoom, account: groupAlice, state: &state)
+    #expect(state.joined)
 }
 // XEP-0045 status codes on our own unavailable presence, and the errors to our join, say why the room stopped counting
 // us; leaving, a nickname change and a shutdown are not removals.
