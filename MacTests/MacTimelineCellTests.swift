@@ -340,6 +340,23 @@ final class MacTimelineCellTests: XCTestCase {
                        measurer.layout(bare, tableWidth: width).key)
     }
 
+    func testTheUnreadDividerStandsBetweenTheDayAndTheBubble() throws {
+        let row = TimelineRow(message: message(outgoing: false), dateHeader: "Today", startsRun: true, endsRun: true, showsUnreadDivider: true)
+        let input = MacBubbleTextBuilder.input(row, revision: 0, isGroup: false, accent: context.accent, body: MacTimelineMetrics.shared.body)
+        let layout = measurer().layout(input, tableWidth: width)
+        let cell = MacTimelineMessageCell(drawsWhole: layout.drawsWhole, context: context)
+        cell.frame = CGRect(x: 0, y: 0, width: width, height: layout.height)
+        cell.configure(layout, message: row.message)
+        cell.layoutSubtreeIfNeeded()
+        let divider = try part(MacUnreadDividerView.self, of: cell)
+        XCTAssertGreaterThan(divider.frame.minY, try part(MacDayHeaderView.self, of: cell).frame.maxY)
+        XCTAssertLessThan(divider.frame.maxY, cell.bubble.frame.minY)
+        XCTAssertEqual(divider.frame.midX, cell.bounds.midX, accuracy: 0.5)
+        let headings = cell.accessibilityChildren()?.compactMap { $0 as? MacTimelineHeadingElement } ?? []
+        XCTAssertEqual(headings.map { $0.accessibilityLabel() }, ["Today", "Unread Messages"])
+        XCTAssertFalse(cell.ownsReplySwipe(at: CGPoint(x: 20, y: divider.frame.midY)), "a swipe starts on the message")
+    }
+
     // A jump's highlight pads the message (author line, bubble and pills) by the same amount above and below, leaves the
     // day header out and meets the neighbouring bubbles without covering them, wherever the message sits in its run.
     func testTheJumpHighlightPadsTheMessageEquallyAndLeavesTheDayHeaderOut() throws {
@@ -372,7 +389,9 @@ final class MacTimelineCellTests: XCTestCase {
             XCTAssertEqual(band.width, cell.bounds.width, "edge to edge: \(id)")
             XCTAssertGreaterThan(content.minY - band.minY, 0, id)
             XCTAssertEqual(content.minY - band.minY, band.maxY - content.maxY, accuracy: 0.01, "equal padding: \(id)")
-            if row.dateHeader != nil { XCTAssertGreaterThanOrEqual(band.minY, cell.headerFrame.maxY, "below the day header: \(id)") }
+            if row.dateHeader != nil {
+                XCTAssertGreaterThanOrEqual(band.minY, try part(MacDayHeaderView.self, of: cell).frame.maxY, "below the day header: \(id)")
+            }
             placed.append((id, band.offsetBy(dx: 0, dy: rowTop), cell.bubbleFrame.offsetBy(dx: 0, dy: rowTop)))
             rowTop += layout.height
         }

@@ -128,17 +128,6 @@ class MacTimelineDrawnView: NSView {
     #endif
 }
 
-final class MacDayHeaderView: MacTimelineDrawnView {
-    var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
-
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.quaternaryLabelColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2).fill()
-        let attributes: [NSAttributedString.Key: Any] = [.font: MacTimelineMetrics.shared.captionSemibold, .foregroundColor: NSColor.secondaryLabelColor]
-        (text as NSString).draw(at: NSPoint(x: 10, y: 4), withAttributes: attributes)
-    }
-}
-
 final class MacAuthorView: MacTimelineDrawnView {
     var text = "" { didSet { if text != oldValue { needsDisplay = true } } }
     var color: NSColor = .labelColor { didSet { if color != oldValue { needsDisplay = true } } }
@@ -265,7 +254,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
 
     unowned let context: MacTimelineCellContext
     private let tint = MacRowTintView()
-    private let header = MacDayHeaderView()
+    private let headings = MacRowHeadingViews()
     private let author = MacAuthorView()
     let bubble = MacBubbleView()
     let textView: BubbleTextView
@@ -279,7 +268,6 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     private var emojiPopover: NSPopover?
     private var replyIndicator: NSImageView?
     let element = MacTimelineMessageElement()
-    private let headerElement = MacTimelineHeaderElement()
 
     var hovering = false { didSet { if hovering != oldValue { hoverChanged() } } }
     var highlighted = false { didSet { if highlighted != oldValue { updateTint() } } }
@@ -287,7 +275,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         get { bubble.showsFocusRing }
         set { bubble.showsFocusRing = newValue }
     }
-    // The bubble and its parts travel; the tint, day header and author stay.
+    // The bubble and its parts travel; the tint, headings and author stay.
     var swipeOffset: CGFloat = 0 {
         didSet {
             guard swipeOffset != oldValue else { return }
@@ -305,12 +293,11 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         layerContentsRedrawPolicy = .never
         textView.layerContentsRedrawPolicy = .onSetNeedsDisplay
         textView.delegate = self
-        for view in [tint, header, author, bubble, textView, footer, reactions] as [NSView] {
+        for view in ([tint] + headings.views + [author, bubble, textView, footer, reactions]) as [NSView] {
             view.autoresizingMask = []
             addSubview(view)
         }
         element.cell = self
-        headerElement.cell = self
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -335,8 +322,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         clipsToBounds = layout.isStandIn
         let accent = context.accent
 
-        header.isHidden = layout.header == nil
-        header.text = input.header ?? ""
+        headings.show(layout)
         author.isHidden = layout.authorFrame == nil
         if layout.authorFrame != nil {
             author.text = input.author ?? ""
@@ -410,9 +396,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     override func layout() {
         super.layout()
         guard let layout = layoutRecord else { return }
-        if let header = layout.header {
-            self.header.frame = CGRect(x: floor((bounds.width - header.width) / 2), y: header.y, width: header.width, height: header.height)
-        }
+        headings.place(layout.headings, rowWidth: bounds.width)
         if let frame = layout.authorFrame { author.frame = frame }
         let bubbleFrame = place(layout.bubbleFrame)
         bubble.frame = travelled(bubbleFrame)
@@ -437,10 +421,10 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         return MessageActionMenu.items(for: message).contains { $0.kind == .reply }
     }
 
-    // Anywhere below the day header, full width, as on the iPhone.
+    // Anywhere below the headings, full width, as on the iPhone.
     func ownsReplySwipe(at point: NSPoint) -> Bool {
         guard takesReplySwipe, bounds.contains(point) else { return false }
-        return header.isHidden || point.y >= header.frame.maxY
+        return !headings.contains(y: point.y)
     }
 
     func beginSwipe() {
@@ -650,16 +634,12 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         let sender = message.senderName(contactName: context.contactName)
         labelElement(message, sender: sender)
         element.message = message
-        if let text = layout.input.header {
-            headerElement.setAccessibilityLabel(text)
-        }
     }
 
     override func isAccessibilityElement() -> Bool { false }
 
     override func accessibilityChildren() -> [Any]? {
-        guard layoutRecord != nil else { return [] }
-        return layoutRecord?.header == nil ? [element] : [headerElement, element]
+        layoutRecord == nil ? [] : headings.accessibilityElements + [element]
     }
 
     // In the bubble menu's order, as on the iPhone.
@@ -688,8 +668,6 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         }
         return actions
     }
-
-    var headerFrame: CGRect { header.frame }
 
     var messageFrame: CGRect {
         guard let layout = layoutRecord else { return bounds }
@@ -768,21 +746,6 @@ final class MacTimelineMessageElement: NSAccessibilityElement, NSAccessibilityEl
             guard let cell, let id else { return false }
             cell.context.openMenu(id)
             return true
-        }
-    }
-}
-
-final class MacTimelineHeaderElement: NSAccessibilityElement {
-    weak var cell: MacTimelineMessageCell?
-
-    override func accessibilityRole() -> NSAccessibility.Role? { NSAccessibility.Role(rawValue: "AXHeading") }
-    override func accessibilityParent() -> Any? { cell }
-
-    override func accessibilityFrame() -> NSRect {
-        let cell = cell
-        return MainActor.assumeIsolated {
-            guard let cell, let window = cell.window else { return .zero }
-            return window.convertToScreen(cell.convert(cell.headerFrame, to: nil))
         }
     }
 }

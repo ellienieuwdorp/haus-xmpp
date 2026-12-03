@@ -71,7 +71,6 @@ struct MacConversationView: View {
                 }
             }
             timeline.onShown = { message in
-                markIfReading(message.id)
                 // Fetched on display, never at insert, under the model's policy (setting, contact, demo).
                 if message.wantsLinkPreview { model.linkPreviewDisplayed(message.id) }
                 // As on the iPhone: a file not on disk yet is fetched on sight when its chat allows it.
@@ -281,19 +280,10 @@ struct MacConversationView: View {
     private func timeline(_ timeline: MacTimelineController, presenter: ConversationPresenter) -> some View {
         MacTimeline(controller: timeline, contactName: isGroup ? nil : title, handlers: messageHandlers,
                     openAttachment: { openAttachment(of: $0) }, openLink: { linkAction.perform($0) })
-        // Reading started (app active, window key and visible, screen unlocked, user not idle): what was already on
-        // screen counts as seen now.
-        .onChange(of: model.readingStarts) { _, _ in
-            let shownIDs = timeline.table.visibleMessageIDs
-            guard let shown = timeline.rows.last(where: { shownIDs.contains($0.message.id) && !$0.message.isOutgoing }) else { return }
-            markIfReading(shown.message.id)
-        }
-    }
-
-    // The model marks only while the user reads this chat (`LifecycleSignals.readsOpenChat`), so a row appearing in a
-    // window behind other apps marks nothing until reading starts.
-    private func markIfReading(_ id: String) {
-        if timeline?.filtered(presenter).showsWholeChat != false { model.messageSeen(id) }
+        // The model marks only while the user reads this chat (`LifecycleSignals.readsOpenChat`): what was already on
+        // screen as reading starts (app active, window key and visible, screen unlocked, user not idle) counts as seen
+        // now.
+        .onChange(of: model.readingStarts) { _, _ in timeline.table.reportSeenAgain() }
     }
 }
 
