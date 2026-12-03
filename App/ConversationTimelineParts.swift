@@ -2,6 +2,7 @@ import QuickLook
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
+import XMPPProtocol
 
 @MainActor
 final class PreviewSource: NSObject, QLPreviewControllerDataSource, @preconcurrency QLPreviewControllerDelegate {
@@ -34,6 +35,15 @@ extension UICollectionView {
     func shown(_ view: UIView?) -> UIView? {
         guard let view, view.window != nil, view.convert(view.bounds, to: self).intersects(bounds.inset(by: adjustedContentInset)) else { return nil }
         return view
+    }
+
+    // A picture of the cell fades where it was, after the cell itself has gone.
+    func fadeOutCell(at path: IndexPath?) {
+        guard let path, let cell = cellForItem(at: path), let ghost = cell.snapshotView(afterScreenUpdates: false) else { return }
+        ghost.frame = cell.frame
+        ghost.isUserInteractionEnabled = false
+        addSubview(ghost)
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut]) { ghost.alpha = 0 } completion: { _ in ghost.removeFromSuperview() }
     }
 }
 
@@ -96,6 +106,19 @@ final class MessageTextView: UITextView {
     override func accessibilityElementDidLoseFocus() {
         super.accessibilityElementDidLoseFocus()
         rotorLink = nil
+    }
+
+    // Hit-tested through UITextInput, never the layout manager, which would switch the view to TextKit 1. A few points
+    // of slop around each line make small links easy to hit.
+    func link(at point: CGPoint, among links: [DetectedLink]) -> (url: URL, line: CGRect)? {
+        guard bounds.contains(point) else { return nil }
+        for link in links {
+            guard let start = position(from: beginningOfDocument, offset: link.range.location),
+                  let end = position(from: start, offset: link.range.length), let range = textRange(from: start, to: end) else { continue }
+            let lines = selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }
+            if let hit = lines.first(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) { return (link.url, hit) }
+        }
+        return nil
     }
 
     private lazy var selectionMenu: UIEditMenuInteraction = {
@@ -339,6 +362,22 @@ struct FieldAnchor: UIViewRepresentable {
             super.didMoveToWindow()
             if window != nil { onPlaced(self) }
         }
+    }
+}
+
+extension UIBezierPath {
+    static func bubble(in rect: CGRect, radius: CGFloat, bottomLeft: CGFloat, bottomRight: CGFloat) -> UIBezierPath {
+        let radius = min(radius, rect.height / 2), bottomLeft = min(bottomLeft, radius), bottomRight = min(bottomRight, radius)
+        let path = UIBezierPath()
+        func arc(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, from start: CGFloat) {
+            path.addArc(withCenter: CGPoint(x: x, y: y), radius: radius, startAngle: start, endAngle: start + .pi / 2, clockwise: true)
+        }
+        arc(rect.maxX - radius, rect.minY + radius, radius, from: -.pi / 2)
+        arc(rect.maxX - bottomRight, rect.maxY - bottomRight, bottomRight, from: 0)
+        arc(rect.minX + bottomLeft, rect.maxY - bottomLeft, bottomLeft, from: .pi / 2)
+        arc(rect.minX + radius, rect.minY + radius, radius, from: .pi)
+        path.close()
+        return path
     }
 }
 

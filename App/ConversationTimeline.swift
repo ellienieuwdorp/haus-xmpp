@@ -42,6 +42,10 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     // A sheet over the chat: its messages are not being read meanwhile.
     var covered = false
     var dialogs: MessageDialogs? = nil
+    // The open chat's, while the whole chat shows rather than what a filter finds.
+    var unread: OpenChatUnread? = nil
+    // Observed so the messages already on screen count as seen once reading starts again.
+    var readingStarts = 0
     // Observed so a stored accent change re-renders visible bubbles.
     private var accent: String { AccentTheme.current.rawValue }
 
@@ -60,6 +64,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.onOpenGroup = onOpenGroup
         controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
         controller.media = media
+        controller.unread = unread
         controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
                           onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
         controller.setCovered(covered)
@@ -101,12 +106,17 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var onOpenEncryption: () -> Void = {}
     private var onDisplayed: (String) -> Void = { _ in }
     private var previousSize: CGSize = .zero
-    private var revision = 0
     private var followsBottom = true { didSet { updateJumpToNewest() } }
     private let newestJump = JumpToNewestControl()
-    private var covered = false { didSet { if covered != oldValue { displayUncovered() } } }
+    var unread: OpenChatUnread? { didSet { newestJump.countsUnread(of: unread) } }
+    // The row the list keeps in place through layout changes: the unread divider until the chat it opened in is on
+    // screen, and the reader's first row while the phone turns.
+    private var heldRow: Anchor?
+    private var appeared = false
+    private var placing = false
+    private var covered = false { didSet { if covered != oldValue { reportSeen() } } }
     // The media gallery covers the chat as a sheet does, though it is presented over it.
-    var galleryCovers = false { didSet { displayUncovered() } }
+    var galleryCovers = false { didSet { reportSeen() } }
     private let composerHost = UIHostingController(rootView: AnyView(EmptyView()))
     private let composerDock = ComposerDock()
     var onRestoreComposerFocus: () -> Void = {}
@@ -259,11 +269,11 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         self.onReport = onReport
         self.onOpenEncryption = onOpenEncryption
         self.onDisplayed = onDisplayed
-        let uniqueRows = TimelineItems.rows(for: incoming)
+        let uniqueRows = TimelineItems.rows(for: incoming, firstUnreadID: unread?.firstID)
         let accentChanged = accent != self.accent
         let typingChanged = typing != self.typing
         let loadingChanged = loadingEarlier != self.loadingEarlier
-        guard uniqueRows != rows || accentChanged || typingChanged || loadingChanged else { return }
+        guard uniqueRows != rows || accentChanged || typingChanged || loadingChanged else { return reportSeen() }
         self.accent = accent
         self.loadingEarlier = loadingEarlier
         let typingLeft = self.typing != nil && typing == nil
@@ -271,73 +281,24 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         self.typing = typing
         let plan = TimelineScrollPolicy.Update(previousTailID: rows.last?.message.id, rows: uniqueRows, wasNearBottom: isNearBottom,
                                                typingChanged: typingChanged, typingLeft: typingLeft,
-                                               canAnimate: view.window != nil && !UIAccessibility.isReduceMotionEnabled)
-        let anchor = visibleAnchor()
+                                               canAnimate: view.window != nil && !UIAccessibility.isReduceMotionEnabled,
+                                               holdsNewest: unread?.holdsNewest == true)
+        // A row that gains or loses the divider changes height above its bubble, so it cannot hold the reader's place.
+        let divided = Set(rows.filter(\.showsUnreadDivider).map(\.message.id)).symmetricDifference(uniqueRows.filter(\.showsUnreadDivider).map(\.message.id))
+        let anchor = visibleAnchor { id, _ in !divided.contains(id) }
         let previous = rowsByID
         rows = uniqueRows
         rowsByID = Dictionary(uniqueKeysWithValues: uniqueRows.map { ($0.message.id, $0) })
-        revision += 1
-        let currentRevision = revision
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
         // The anchor below skips the loading cell, so it comes and goes without moving the reader.
         snapshot.appendItems(TimelineItems.identifiers(rows: uniqueRows, loadingEarlier: loadingEarlier, typing: typing != nil))
         snapshot.reconfigureItems(TimelineItems.reconfigured(rows: uniqueRows, previous: previous, accentChanged: accentChanged,
                                                              typingChangedInPlace: typing != nil && !typingArrived && typingChanged))
-        // A shrinking content size clamps the offset during the apply, so a slide back down starts from here.
-        let offsetBefore = collectionView.contentOffset.y
-        if typingLeft { fadeOutTypingCell() }
-        // Every offset decision happens in this call, before the next frame: waiting for an apply's completion let a
-        // frame show a first load at the top of its window, or a prepend at the old offset.
-        if plan.placement == .newestAtOnce {
-            dataSource.applySnapshotUsingReloadData(snapshot)
-            collectionView.layoutIfNeeded()
-            scrollToBottom()
-            followsBottom = true
-            return
+        place {
+            if typingLeft { collectionView.fadeOutCell(at: dataSource.indexPath(for: TimelineItems.typingID)) }
+            apply(snapshot, plan, keeping: anchor)
         }
-        dataSource.apply(snapshot, animatingDifferences: false)
-        if dataSource.snapshot().itemIdentifiers != snapshot.itemIdentifiers {
-            // A non-animated apply on the main queue is synchronous; the offset logic depends on it.
-            assertionFailure("A non-animated diffable apply did not land synchronously")
-            dataSource.applySnapshotUsingReloadData(snapshot)
-        }
-        collectionView.layoutIfNeeded()
-        switch plan.placement {
-        case .slideToNewest:
-            // Settle the final offset first so the new cells exist, then play the distance back.
-            let start = plan.slidesFromPreviousOffset ? offsetBefore : collectionView.contentOffset.y
-            scrollToBottom()
-            let end = collectionView.contentOffset.y
-            collectionView.contentOffset.y = start
-            sliding = true
-            slideRevision = currentRevision
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.collectionView.contentOffset.y = end } completion: { [weak self] _ in
-                guard let self, slideRevision == currentRevision else { return }
-                sliding = false
-                if followsBottom { scrollToBottom() }
-            }
-        case .newestAtOnce:
-            break // Landed before the diffing apply above.
-        case .followNewest:
-            followBottom()
-        case .keepAnchor:
-            if let anchor, let indexPath = dataSource.indexPath(for: anchor.id),
-               let attributes = collectionView.layoutAttributesForItem(at: indexPath) {
-                collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingAnchor(itemTop: attributes.frame.minY, distanceFromTop: anchor.distanceFromTop, in: viewport)
-            }
-        }
-        followsBottom = plan.followsAfterwards(distanceFromBottom: viewport.distanceFromBottom)
-        recordBottomEdge()
-    }
-
-    private func fadeOutTypingCell() {
-        guard let path = dataSource.indexPath(for: TimelineItems.typingID), let cell = collectionView.cellForItem(at: path),
-              let ghost = cell.snapshotView(afterScreenUpdates: false) else { return }
-        ghost.frame = cell.frame
-        ghost.isUserInteractionEnabled = false
-        collectionView.addSubview(ghost)
-        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut]) { ghost.alpha = 0 } completion: { _ in ghost.removeFromSuperview() }
     }
 
     // The system pop recognizer takes no failure requirement from ours (each ends up waiting for the other), so it is
@@ -366,10 +327,14 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         attachmentKeyboard?.warmUp()
+        appeared = true
+        heldRow = nil
+        reportSeen()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        appeared = false
         releaseSwipe()
         attachmentKeyboard?.close()
     }
@@ -408,7 +373,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         let size = collectionView.bounds.size
         if previousSize != size {
             previousSize = size
-            if followsBottom { followBottom() }
+            holdPlace()
         }
         updateBottomInset()
     }
@@ -435,9 +400,8 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         guard safeAreaMoved || abs(inset - bottomInset) > 0.5 else { return }
         bottomInset = inset
         // A finger on the list owns the offset, as during an interactive keyboard dismissal.
-        if !collectionView.isTracking {
-            if followsBottom { followBottom() }
-            else { collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingBottomEdge(bottomEdgeY, bottomInset: inset, in: viewport) }
+        if !collectionView.isTracking, !holdPlace() {
+            collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingBottomEdge(bottomEdgeY, bottomInset: inset, in: viewport)
         }
         recordBottomEdge()
     }
@@ -447,18 +411,18 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     override func viewSafeAreaInsetsDidChange() {
         super.viewSafeAreaInsetsDidChange()
         composerDock.safeAreaChanged(in: view)
-        if followsBottom { followBottom() }
+        holdPlace()
         view.setNeedsLayout()
     }
 
     // The collection view takes a new top inset only in the next layout pass and then keeps the top message in place,
-    // pushing the newest behind the composer; while following the bottom, re-clamp here where the inset is in place.
+    // pushing the newest behind the composer; while the list holds its own place, take it back here where the inset is in.
     func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
         let top = scrollView.adjustedContentInset.top
         guard abs(top - knownAdjustedTop) > 0.5 else { return }
         knownAdjustedTop = top
-        guard followsBottom, !sliding, !scrollView.isTracking else { return }
-        scrollView.contentOffset.y = viewport.clamped(.greatestFiniteMagnitude)
+        guard followsBottom || heldRow != nil, !sliding, !scrollView.isTracking else { return }
+        scrollView.contentOffset.y = viewport.clamped(heldRow.flatMap(offset(of:)) ?? .greatestFiniteMagnitude)
         recordBottomEdge()
     }
 
@@ -471,8 +435,6 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         guard let id = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[id] else { return }
         if row.message.wantsLinkPreview { onLinkPreviewDisplayed(id) }
         if let attachment = row.message.attachment, attachment.localURL == nil, !row.message.showsPlaceholder { onAttachmentDisplayed(id) }
-        guard !row.message.isOutgoing, !covered, !galleryCovers else { return }
-        onDisplayed(id)
     }
 
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
@@ -489,6 +451,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         // Before the guard: page loads and inset changes move a chip that is already up, without ever raising it.
         updateDateChip()
         updateJumpToNewest()
+        reportSeen()
         // Deceleration crawls for a second or more below a point a frame; the chip's second starts when the eye sees rest.
         if scrollView.isDecelerating, abs(scrollView.contentOffset.y - dateChipMovingY) >= 0.5 {
             dateChipMovingY = scrollView.contentOffset.y
@@ -501,6 +464,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
         jump.scrollTarget = nil
+        heldRow = nil
         dateChipIdle?.cancel()
         dateChipWaitsForLift = false
         dateChipActive = true
@@ -650,19 +614,119 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     private var isNearBottom: Bool { viewport.isNearBottom }
 
-    private func visibleAnchor() -> Anchor? {
+    private func visibleAnchor(where holds: (String, CGRect) -> Bool) -> Anchor? {
         finishJumpScroll()
-        let visible = collectionView.indexPathsForVisibleItems.sorted()
-        guard let path = visible.first(where: { TimelineScrollPolicy.canAnchor(on: dataSource.itemIdentifier(for: $0)) }),
-              let id = dataSource.itemIdentifier(for: path),
-              let attributes = collectionView.layoutAttributesForItem(at: path) else { return nil }
-        return Anchor(id: id, distanceFromTop: attributes.frame.minY - collectionView.contentOffset.y)
+        let visible = collectionView.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
+            guard let id = dataSource.itemIdentifier(for: path), TimelineScrollPolicy.canAnchor(on: id) else { return nil }
+            return collectionView.layoutAttributesForItem(at: path).map { (id, $0.frame) }
+        }
+        return (visible.first { holds($0.id, $0.frame) } ?? visible.first).map {
+            Anchor(id: $0.id, distanceFromTop: $0.frame.minY - collectionView.contentOffset.y)
+        }
     }
 }
 
 extension ConversationTimelineController {
-    // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
-    private func followBottom() { if !sliding { scrollToBottom() } }
+    private func apply(_ snapshot: NSDiffableDataSourceSnapshot<Int, String>, _ plan: TimelineScrollPolicy.Update, keeping anchor: Anchor?) {
+        // A shrinking content size clamps the offset during the apply, so a slide back down starts from here.
+        let offsetBefore = collectionView.contentOffset.y
+        // Every offset decision happens in this call, before the next frame: waiting for an apply's completion let a
+        // frame show a first load at the top of its window, or a prepend at the old offset.
+        if plan.placement == .newestAtOnce {
+            dataSource.applySnapshotUsingReloadData(snapshot)
+        } else {
+            dataSource.apply(snapshot, animatingDifferences: false)
+            if dataSource.snapshot().itemIdentifiers != snapshot.itemIdentifiers {
+                // A non-animated apply on the main queue is synchronous; the offset logic depends on it.
+                assertionFailure("A non-animated diffable apply did not land synchronously")
+                dataSource.applySnapshotUsingReloadData(snapshot)
+            }
+        }
+        collectionView.layoutIfNeeded()
+        if plan.placement != .newestAtOnce, let anchor, let path = dataSource.indexPath(for: anchor.id),
+           let frame = collectionView.layoutAttributesForItem(at: path)?.frame {
+            let offset = TimelineScrollPolicy.offsetKeepingAnchor(itemTop: frame.minY, distanceFromTop: anchor.distanceFromTop, in: viewport)
+            collectionView.contentOffset.y = offset
+        }
+        if plan.placement != .keepAnchor { move(plan, from: plan.slidesFromPreviousOffset ? offsetBefore : collectionView.contentOffset.y) }
+        followsBottom = plan.followsAfterwards(distanceFromBottom: viewport.distanceFromBottom)
+        recordBottomEdge()
+    }
+
+    private func move(_ plan: TimelineScrollPolicy.Update, from start: CGFloat) {
+        // Rows below have no real height until they are on screen, so whether the list reaches the divider shows on landing.
+        // A chat's first rows come before the view has a size, and the divider has no place until then.
+        let divider = plan.travel(unreadTop: unreadTop ?? 0, distanceFromBottom: .infinity).isFinite ? unreadRow : nil
+        heldRow = appeared ? nil : divider
+        if let divider {
+            scroll(to: divider)
+        } else if plan.placement != .followNewest || !sliding {
+            // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
+            scrollToBottom()
+        }
+        guard plan.placement == .slideToNewest else { return }
+        // The final offset settled first so the new cells exist; now play the distance back.
+        let end = collectionView.contentOffset.y
+        collectionView.contentOffset.y = start
+        sliding = true
+        slideRevision += 1
+        let revision = slideRevision
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.collectionView.contentOffset.y = end
+        } completion: { [weak self] _ in
+            guard let self, slideRevision == revision else { return }
+            sliding = false
+            if followsBottom { scrollToBottom() }
+        }
+    }
+
+    // False where the reader left the list.
+    @discardableResult private func holdPlace() -> Bool {
+        guard heldRow != nil || followsBottom else { return false }
+        guard !sliding else { return true }
+        place {
+            guard let heldRow else { return scrollToBottom() }
+            scroll(to: heldRow)
+            followsBottom = viewport.distanceFromBottom < 1
+        }
+        return true
+    }
+
+    // Rows that only pass by while the list is being placed were not seen.
+    private func place(_ move: () -> Void) {
+        let outermost = !placing
+        placing = true
+        move()
+        guard outermost else { return }
+        placing = false
+        reportSeen()
+    }
+
+    private var unreadRow: Anchor? { rows.last(where: \.showsUnreadDivider).map { Anchor(id: $0.message.id, distanceFromTop: 0) } }
+
+    private var unreadTop: CGFloat? { unreadRow.flatMap(offset(of:)).map { $0 - collectionView.contentOffset.y } }
+
+    // Puts the row that far below the bars.
+    private func offset(of row: Anchor) -> CGFloat? {
+        dataSource.indexPath(for: row.id).flatMap { collectionView.layoutAttributesForItem(at: $0) }
+            .map { $0.frame.minY - row.distanceFromTop - collectionView.adjustedContentInset.top }
+    }
+
+    private func scroll(to row: Anchor) {
+        settle { offset(of: row) }
+        recordBottomEdge()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        if isViewLoaded, !followsBottom, heldRow == nil {
+            let top = collectionView.adjustedContentInset.top, visibleTop = collectionView.contentOffset.y + top
+            heldRow = visibleAnchor { _, frame in frame.minY >= visibleTop - 0.5 }.map { Anchor(id: $0.id, distanceFromTop: $0.distanceFromTop - top) }
+        }
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            if let self, appeared { heldRow = nil }
+        }
+    }
 
     private func scrollToBottom() {
         // scrollToItem sizes the final cells first; the clamp then lands on the real content height. A cell that
@@ -684,29 +748,43 @@ extension ConversationTimelineController {
 
     // Every assignment to `followsBottom` comes after the view loaded.
     private func updateJumpToNewest() {
-        newestJump.show(TimelineScrollPolicy.showsJumpToNewest(in: viewport, followsBottom: followsBottom))
+        let port = viewport
+        newestJump.show(TimelineScrollPolicy.showsJumpToNewest(in: port, followsBottom: followsBottom),
+                        ifUnread: TimelineScrollPolicy.showsJumpToNewest(in: port, followsBottom: followsBottom, hasUnread: true))
     }
 
-    // A jump, as on the Mac: a slide from up in history would cross cells that were never drawn.
+    // To the unread divider while that is still below, then to the newest message. A jump, as on the Mac: a slide from up
+    // in history would cross cells that were never drawn.
     func jumpToNewest() {
         // A quote jump still sliding would otherwise re-centre the quoted message on the next update.
         jump.search?.cancel()
         jump.scrollTarget = nil
-        followsBottom = true
-        scrollToBottom()
-        // VoiceOver's focus was on the button, which goes; it lands on the newest message instead.
-        guard UIAccessibility.isVoiceOverRunning, let id = rows.last?.message.id, let path = dataSource.indexPath(for: id) else { return }
+        heldRow = nil
+        let target = TimelineScrollPolicy.jumpTarget(unreadTop: unreadTop, visibleHeight: viewport.visibleHeight)
+        let divider = target == .unread ? unreadRow : nil
+        place {
+            if let divider { scroll(to: divider) } else { scrollToBottom() }
+            followsBottom = divider == nil || viewport.distanceFromBottom < 1
+        }
+        // VoiceOver's focus was on the button, which may go; it lands on the message instead.
+        guard UIAccessibility.isVoiceOverRunning, let id = divider?.id ?? rows.last?.message.id,
+              let path = dataSource.indexPath(for: id) else { return }
         UIAccessibility.post(notification: .layoutChanged, argument: collectionView.cellForItem(at: path))
     }
 
     // Nothing counts as read while another screen covers the chat; what is on screen when it uncovers does.
     func setCovered(_ covered: Bool) { self.covered = covered }
 
-    private func displayUncovered() {
-        guard !covered, !galleryCovers, isViewLoaded else { return }
-        for path in collectionView.indexPathsForVisibleItems.sorted() {
-            guard let id = dataSource.itemIdentifier(for: path), rowsByID[id]?.message.isOutgoing == false else { continue }
-            onDisplayed(id)
+    // Reading reaches the last of the rows on screen that count as read.
+    private func reportSeen() {
+        guard appeared, !placing, !covered, !galleryCovers, collectionView.bounds.size == previousSize else { return }
+        let port = viewport
+        let seen = collectionView.indexPathsForVisibleItems.filter { collectionView.layoutAttributesForItem(at: $0).map { port.reads($0.frame) } == true }
+        guard let last = seen.max() else { return }
+        for item in stride(from: last.item, through: 0, by: -1) {
+            guard let id = dataSource.itemIdentifier(for: IndexPath(item: item, section: 0)),
+                  rowsByID[id]?.message.isOutgoing == false else { continue }
+            return onDisplayed(id)
         }
     }
 }
@@ -804,15 +882,20 @@ extension ConversationTimelineController {
         collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: end), animated: true)
     }
 
-    // Cells coming on screen size themselves and move the row, so this settles until it holds (usually at once).
     private func center(_ path: IndexPath) {
+        settle {
+            guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { return nil }
+            let port = viewport
+            let top = frame.height > port.visibleHeight ? frame.minY - 8 : frame.midY - port.visibleHeight / 2
+            return top - port.insetTop
+        }
+    }
+
+    // Cells coming on screen size themselves and move the row, so this settles until it holds (usually at once).
+    private func settle(at target: () -> CGFloat?) {
         for _ in 0..<3 {
             collectionView.layoutIfNeeded()
-            guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { return }
-            let port = viewport
-            let visible = port.height - port.insetTop - port.insetBottom
-            let top = frame.height > visible ? frame.minY - 8 : frame.midY - visible / 2
-            let offset = port.clamped(top - port.insetTop)
+            guard let offset = target().map(viewport.clamped) else { return }
             guard abs(collectionView.contentOffset.y - offset) > 0.5 else { break }
             collectionView.contentOffset.y = offset
         }
@@ -829,7 +912,7 @@ extension ConversationTimelineController {
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-        if let id = jump.scrollTarget { landed(on: id) }
+        if let id = jump.scrollTarget { landed(on: id) } else { followsBottom = isNearBottom }
     }
 
     private func landed(on id: String) {
@@ -916,6 +999,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     static let dateHeaderTop: CGFloat = 12
     private var dateTop: NSLayoutConstraint!
     private var dateHeight: NSLayoutConstraint!
+    private var unreadDivider: UnreadDividerView?
     private let author = UILabel()
     private var authorHeight: NSLayoutConstraint!
     private var authorTop: NSLayoutConstraint!
@@ -1152,20 +1236,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     }
 
     private func bubblePath(in rect: CGRect) -> UIBezierPath {
-        let radius = min(Self.cornerRadius, rect.height / 2)
-        let (bottomLeft, bottomRight) = (min(corners.bottomLeft, radius), min(corners.bottomRight, radius))
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: rect.minX + radius, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY))
-        path.addArc(withCenter: CGPoint(x: rect.maxX - radius, y: rect.minY + radius), radius: radius, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottomRight))
-        path.addArc(withCenter: CGPoint(x: rect.maxX - bottomRight, y: rect.maxY - bottomRight), radius: bottomRight, startAngle: 0, endAngle: .pi / 2, clockwise: true)
-        path.addLine(to: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY))
-        path.addArc(withCenter: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY - bottomLeft), radius: bottomLeft, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
-        path.addArc(withCenter: CGPoint(x: rect.minX + radius, y: rect.minY + radius), radius: radius, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: true)
-        path.close()
-        return path
+        .bubble(in: rect, radius: Self.cornerRadius, bottomLeft: corners.bottomLeft, bottomRight: corners.bottomRight)
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
@@ -1232,8 +1303,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
 
     private func link(at point: CGPoint) -> URL? { linkTarget(at: point)?.url }
 
-    // Hit-tested through UITextInput, never the layout manager, which would switch the view to TextKit 1. A few points
-    // of slop around each line make small links easy to hit.
     private func linkTarget(at point: CGPoint) -> (url: URL, rect: CGRect)? {
         guard message != nil else { return nil }
         if !linkCard.isHidden, let url = linkCard.preview?.url {
@@ -1241,16 +1310,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             if card.contains(point) { return (url, card) }
         }
         let local = bubble.convert(point, to: textView)
-        guard !textView.isHidden, textView.bounds.contains(local) else { return nil }
-        for link in links {
-            guard let start = textView.position(from: textView.beginningOfDocument, offset: link.range.location),
-                  let end = textView.position(from: start, offset: link.range.length),
-                  let range = textView.textRange(from: start, to: end) else { continue }
-            let lines = textView.selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }
-            guard let hit = lines.first(where: { $0.insetBy(dx: -4, dy: -4).contains(local) }) else { continue }
-            return (link.url, textView.convert(hit, to: bubble))
-        }
-        return nil
+        return textView.isHidden ? nil : textView.link(at: local, among: links).map { ($0.url, textView.convert($0.line, to: bubble)) }
     }
 
     @objc private func handleLinkTap() {
@@ -1505,11 +1565,10 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
                                                  self.flatMap { $0.messageID == id && $0.window != nil ? $0.unsqueezedFrame($0.bubble) : nil } })
     }
 
-    func bubbleContains(_ point: CGPoint) -> Bool { messageID != nil && bubblePath(in: bubble.bounds).contains(convert(point, to: bubble)) }
-
     func ownsReplySwipe(at point: CGPoint) -> Bool {
         guard messageID != nil, bounds.contains(point), convert(point, to: nil).x > Self.backEdgeWidth else { return false }
-        return dateLabel.isHidden || point.y >= contentView.convert(dateLabel.frame, to: self).maxY
+        guard !dateLabel.isHidden || row?.showsUnreadDivider == true else { return true }
+        return point.y >= contentView.convert(author.frame, to: self).minY
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -1574,8 +1633,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             bubble.transform = .identity
         }
     }
-
-    var isSelectingText: Bool { textView.isSelectable }
 
     func beginTextSelection() {
         guard let window else { return }
@@ -1649,7 +1706,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         dateLabel.isHidden = !hasHeader
         dateHeight.isActive = !hasHeader
         dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 8 : 0)
-        authorTop.constant = hasHeader ? 8 : 0
+        configureSpacing(belowHeader: hasHeader, showsUnreadDivider: row.showsUnreadDivider)
         author.text = showsAuthor ? message.author : nil
         author.isHidden = !showsAuthor
         authorHeight.isActive = !showsAuthor
@@ -1711,6 +1768,18 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         status.tintColor = footerInk
         status.show(message.statusGlyph)
         setNeedsLayout()
+    }
+}
+
+extension MessageBubbleCell {
+    var isSelectingText: Bool { textView.isSelectable }
+
+    func bubbleContains(_ point: CGPoint) -> Bool { messageID != nil && bubblePath(in: bubble.bounds).contains(convert(point, to: bubble)) }
+
+    private func configureSpacing(belowHeader: Bool, showsUnreadDivider: Bool) {
+        authorTop.constant = belowHeader ? 8 : 0
+        if showsUnreadDivider, unreadDivider == nil { unreadDivider = UnreadDividerView(in: contentView, below: dateLabel, above: author) }
+        unreadDivider?.show(showsUnreadDivider, insteadOf: authorTop)
     }
 }
 
