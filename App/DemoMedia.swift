@@ -11,6 +11,7 @@ extension DemoSamples {
     // Each file sits in the cache under its hash, as a received or sent one would; one that cannot be made is left out.
     static func mediaMessages(files: AttachmentFiles?, morning: Date) async throws -> [StoredMessage] {
         #if DEBUG
+        guard !forScreenshots else { return [] }
         func message(_ id: String, outgoing: Bool, _ body: String, at hour: Int, _ minute: Int, file: StoredAttachment? = nil) -> StoredMessage {
             StoredMessage(id: id, accountID: account, chatID: alex, senderID: outgoing ? account : alex, body: body,
                           sentAt: day(-1, hour, minute, from: morning), isOutgoing: outgoing, wireID: id, attachment: file)
@@ -18,7 +19,7 @@ extension DemoSamples {
         func cached(_ data: Data?, _ name: String, _ type: String, size: (Int, Int)?, for id: String, outgoing: Bool = false) throws -> StoredAttachment? {
             guard let data, !data.isEmpty, let files else { return nil }
             let file = StoredAttachment(name: name, mediaType: type, size: data.count, width: size?.0, height: size?.1, hash: Data.sha256(data).hexString,
-                                        secret: Data([0]), url: outgoing ? "https://example.org/upload/" + name : nil, uploadState: outgoing ? .uploaded : nil)
+                                        secret: Data([0]), url: outgoing ? "https://upload.example.org/" + name : nil, uploadState: outgoing ? .uploaded : nil)
             try files.write(data, to: files.cacheURL(file, messageID: id))
             return file
         }

@@ -21,7 +21,7 @@ struct MacChatList: View {
     }
 
     private var listCaption: String? {
-        if model.isDemo { return "Sample conversations · stored on this Mac" }
+        if model.isDemo { return DemoSamples.forScreenshots ? nil : "Sample conversations" }
         #if DEBUG
         if model.isLabAccount { return "Local development lab" }
         #endif
@@ -38,11 +38,14 @@ struct MacChatList: View {
                     .selectionDisabled()
                     .listRowSeparator(.hidden)
                     .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
             }
             ForEach(visibleChats) { chat in
                 ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], avatarSize: 40,
                         isBlocked: model.isBlocked(chat.id))
                     .padding(.vertical, 4)
+                    .padding(.horizontal, 8)
+                    .listRowSeparator(.hidden)
                     .tag(chat.id)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
                     .accessibilityValue([chat.isPinned ? "Pinned" : nil, chat.notification.isMuted() ? "Muted" : nil].compactMap { $0 }.joined(separator: ", "))
@@ -53,7 +56,9 @@ struct MacChatList: View {
                     }
             }
         }
-        .listStyle(.sidebar)
+        // The plain style's selection spans the sidebar; the sidebar style's is inset.
+        .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .overlay {
             if model.chats.isEmpty {
                 // As on the iPhone: quiet until storage has been read, so a signed-in launch never flashes "no chats".
