@@ -683,39 +683,6 @@ public actor MessageStore {
         }
     }
 
-    /// A server returned one of our stanzas (`<message type='error'>`): the outbox message or update with wire id `wireID`
-    /// becomes `failed` with `rejection` (an RFC 6120 condition, or `blocked`) whatever the stream acknowledgement said,
-    /// since server acceptance was never delivery. A queued retry and a message the peer confirmed are left alone. A retry
-    /// clears the reason but the row stays marked as returned, so the archived copy of the returned attempt never passes
-    /// for the retry's acceptance. `firstOnly` (an archived bounce) skips a row ever returned. Returns nil when nothing
-    /// matched or the row already failed for this reason (a bounce redelivered on a resumed stream).
-    @discardableResult public func rejectOutgoing(accountID: String, chatID: String, wireID: String, rejection: String,
-                                                  firstOnly: Bool = false) throws -> RejectedOutgoing? {
-        try requireTransportOwnership()
-        guard !accountID.isEmpty, !chatID.isEmpty, !wireID.isEmpty, wireID.utf8.count <= 1_024, (1...64).contains(rejection.utf8.count),
-              rejection.utf8.allSatisfy({ (97...122).contains($0) || $0 == 45 }) else { throw MessageStoreError.invalidValue }
-        return try connection.transaction {
-            let parameters: [Value] = [.text(rejection), .text(accountID), .text(wireID), .text(chatID), .integer(firstOnly ? 1 : 0)]
-            try connection.execute("""
-                UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?1,returned=1
-                WHERE account_id=?2 AND message_id=?3 AND state IN ('submitting','unconfirmed','serverAccepted','failed') AND (?5=0 OR returned=0)
-                AND NOT (state='failed' AND rejection IS ?1)
-                AND EXISTS (SELECT 1 FROM messages m WHERE m.account_id=?2 AND m.id=?3 AND m.chat_id=?4 AND m.outgoing=1 AND m.sender_id=?2
-                    AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.account_id=?2 AND e.chat_id=?4 AND e.actor_id<>?2
-                        AND e.kind IN ('delivered','displayed') AND e.target_wire_id IN (m.id, m.wire_id)))
-                """, parameters)
-            if try connection.query("SELECT changes()").first?[0].integer == 1 {
-                return RejectedOutgoing(chatID: chatID, messageID: wireID, rejection: rejection)
-            }
-            try connection.execute("""
-                UPDATE outgoing_updates SET state='failed',attempt_id=NULL,rejection=?1,returned=1
-                WHERE account_id=?2 AND id=?3 AND chat_id=?4 AND state IN ('submitting','unconfirmed','serverAccepted','failed') AND (?5=0 OR returned=0)
-                AND NOT (state='failed' AND rejection IS ?1)
-                """, parameters)
-            return try connection.query("SELECT changes()").first?[0].integer == 1 ? RejectedOutgoing(chatID: chatID, messageID: nil, rejection: rejection) : nil
-        }
-    }
-
     /// Marks only work rejected locally BEFORE claiming (for example unsupported addressing).
     public func failQueuedOutgoing(accountID: String, messageID: String) throws {
         try requireTransportOwnership()
@@ -2510,8 +2477,11 @@ public actor MessageStore {
 
     public func retryUpdate(accountID: String, updateID: String) throws {
         try requireTransportOwnership()
-        try connection.execute("UPDATE outgoing_updates SET state='queued',attempt_id=NULL,rejection=NULL WHERE account_id=? AND id=? AND state IN ('unconfirmed','failed')", [.text(accountID), .text(updateID)])
-        guard try connection.query("SELECT changes()").first?[0].integer == 1 else { throw MessageStoreError.invalidTransition }
+        try connection.transaction {
+            try connection.execute("UPDATE outgoing_updates SET state='queued',attempt_id=NULL,rejection=NULL WHERE account_id=? AND id=? AND state IN ('unconfirmed','failed')", [.text(accountID), .text(updateID)])
+            guard try connection.query("SELECT changes()").first?[0].integer == 1 else { throw MessageStoreError.invalidTransition }
+            if let event = try ownEvent(accountID: accountID, updateID: updateID) { try insertEvent(accountID: accountID, event: event) }
+        }
     }
 
     /// Authenticated archive/carbon caller must also compare recipient/profile/envelope before use.
@@ -2525,6 +2495,7 @@ public actor MessageStore {
 
     private func insertEvent(accountID: String, event: MessageEvent, groupRoom: String? = nil) throws {
         try Self.validateEvent(accountID: accountID, event: event, groupRoom: groupRoom)
+        guard try !isReturnedUpdate(accountID: accountID, event: event) else { return }
         if event.kind == .delivered || event.kind == .displayed,
            let target = try reactionTarget(accountID: accountID, chatID: event.chatID, wireID: event.targetWireID), !target.isOutgoing {
             // A peer can only confirm our messages. An unknown target is retained: it may still arrive from the archive.
@@ -2545,8 +2516,10 @@ public actor MessageStore {
             try connection.execute("DELETE FROM notification_candidates WHERE account_id=? AND message_id=?", [.text(accountID), .text(target.id)])
             try connection.execute("DELETE FROM reaction_notification_candidates WHERE account_id=? AND target_message_id=?", [.text(accountID), .text(target.id)])
             try connection.execute("DELETE FROM reaction_notifications_posted WHERE account_id=? AND target_message_id=?", [.text(accountID), .text(target.id)])
-            // An unsent message keeps no preview: the sender took the link back.
-            try connection.execute("DELETE FROM message_link_previews WHERE account_id=? AND message_id=?", [.text(accountID), .text(target.id)])
+            // An unsent message keeps no preview: the sender took the link back. A server may still return our own unsend.
+            if event.actorID != accountID {
+                try connection.execute("DELETE FROM message_link_previews WHERE account_id=? AND message_id=?", [.text(accountID), .text(target.id)])
+            }
         }
     }
 

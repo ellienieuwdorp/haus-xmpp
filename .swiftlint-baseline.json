@@ -109,7 +109,7 @@
    ],
    [
     "func loadDemo() async {",
-    19
+    17
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3595
+    3584
    ]
   ],
   "function_body_length": [
@@ -141,7 +141,7 @@
    ],
    [
     "func loadDemo() async {",
-    88
+    74
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -256,10 +256,6 @@
     0
    ],
    [
-    "let failed = [(StoredMessage(id: \"sample-failed-0\", accountID: account, chatID: DemoSamples.alex, senderID: account, body: \"Did the photo come through?\",",
-    0
-   ],
-   [
     "let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size, contentType: \"application/octet-stream\")",
     0
    ],
@@ -273,10 +269,6 @@
    ],
    [
     "openChatID = chatID; timelineWindow = AppModel.timelinePage; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]",
-    0
-   ],
-   [
-    "self.error = \"A message to \\(name) wasn't delivered. \\(RejectionCopy.reason(rejected.rejection, isGroup: isGroup(rejected.chatID))) You can retry it from the message.\"",
     0
    ],
    [
@@ -351,7 +343,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3127
+    3116
    ]
   ]
  },
@@ -3251,7 +3243,7 @@
   "file_length": [
    [
     "",
-    2402
+    2382
    ]
   ],
   "force_unwrapping": [
@@ -3514,10 +3506,6 @@
     0
    ],
    [
-    "return try connection.query(\"SELECT changes()\").first?[0].integer == 1 ? RejectedOutgoing(chatID: chatID, messageID: nil, rejection: rejection) : nil",
-    0
-   ],
-   [
     "return try connection.query(\"SELECT stanza_id FROM group_message_references WHERE account_id=? AND message_id=? AND room=?\", [.text(accountID), .text(messageID), .text(message.chatID)]).first?[0].string",
     0
    ],
@@ -3701,7 +3689,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2125
+    2105
    ]
   ]
  },

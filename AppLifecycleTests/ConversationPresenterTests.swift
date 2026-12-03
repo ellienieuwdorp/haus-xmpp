@@ -83,6 +83,18 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertNil(try shown("in").status, "a received message shows no status")
     }
 
+    // The message was delivered; only its unsend was not.
+    func testAReturnedUnsendFailsOnADeliveredMessage() throws {
+        var own = message("own", from: Self.account, transport: .serverAccepted)
+        own.returnedRevision = ReturnedRevision(body: nil, rejection: "remote-server-timeout")
+        source.messages = [own]
+        source.messageReceipts = ["own": .delivered]
+        let shown = try shown("own")
+        XCTAssertEqual(shown.status, .failed)
+        XCTAssertEqual(shown.footerText.components(separatedBy: " · ").first, "Not unsent")
+        XCTAssertTrue(shown.accessibilityDescription.contains("Not unsent: Their server didn't answer."))
+    }
+
     // Quick choices in menu order first, others after them by emoji. An unsent message keeps none.
     func testReactionsSummariseEveryActorInMenuOrder() throws {
         source.reactable = true

@@ -1,5 +1,49 @@
 import MessageStore
 
+// Trying a returned edit or unsend again, beside sending a failed message again.
+extension ReturnedRevision {
+    var notice: String { body == nil ? "Not unsent" : "Edit not sent" }
+    var retryTitle: String { body == nil ? "Retry unsend" : "Retry edit" }
+}
+
+extension RejectedOutgoing {
+    // A returned reaction only disappears.
+    var showsFailure: Bool { messageID != nil || revision != nil }
+
+    func alert(name: String, isGroup: Bool) -> String {
+        let failure = revision.map { $0.body == nil ? "unsent" : "edited" } ?? "delivered"
+        return "A message to \(name) wasn't \(failure). \(RejectionCopy.reason(rejection, isGroup: isGroup)) You can retry it from the message."
+    }
+}
+
+struct RetryCopy {
+    let title: String
+    let button: String
+    let explanation: String
+    // A file failed when encryption was set up again has lost its key, so the store refuses a retry.
+    let isPossible: Bool
+
+    init(_ message: ChatMessage?, isGroup: Bool) {
+        let returned = message?.returnedRevision
+        let rejection = returned?.rejection ?? message?.rejection
+        isPossible = rejection != MessageStore.encryptionResetRejection
+        let reason = rejection.map { RejectionCopy.reason($0, isGroup: isGroup) }
+        switch returned {
+        case let returned? where returned.body == nil:
+            (title, button) = ("Unsend this message again?", "Unsend again")
+        case .some: (title, button) = ("Send this edit again?", "Send again")
+        case nil: (title, button) = (isPossible ? "Send this message again?" : "This file can’t be sent", "Send again")
+        }
+        if let returned, let reason {
+            explanation = "\(returned.notice). \(reason) Trying again only helps once that has changed."
+        } else if let reason {
+            explanation = isPossible ? "It wasn't delivered. \(reason) Sending again only helps once that has changed." : reason
+        } else {
+            explanation = "The recipient may already have it. Sending again could create a duplicate."
+        }
+    }
+}
+
 enum UnreadableCopy {
     static func bubble(_ reason: UnreadableReason, isOutgoing: Bool) -> String {
         switch reason {

@@ -119,3 +119,33 @@ enum DemoSamples {
         return try avatar(.own)
     }
 }
+
+#if DEBUG
+extension DemoSamples {
+    static func writeFailures(to store: MessageStore, account: String, morning: Date) async throws {
+        let file = StoredAttachment(name: "boathouse-plan.pdf", mediaType: "application/pdf", size: 48_213,
+                                    hash: String(repeating: "0", count: 64), secret: Data([0]),
+                                    url: "https://upload.example.org/boathouse-plan.pdf", uploadState: .uploaded)
+        func own(_ index: Int, _ body: String, _ attachment: StoredAttachment? = nil) -> StoredMessage {
+            let id = "sample-failed-\(index)"
+            return StoredMessage(id: id, accountID: account, chatID: alex, senderID: account, body: body,
+                                 sentAt: morning.addingTimeInterval(TimeInterval(10 + index)), isOutgoing: true, wireID: id, attachment: attachment)
+        }
+        let failed = [(own(0, "Did the photo come through?"), "service-unavailable"), (own(1, "", file), MessageStore.encryptionResetRejection)]
+        for (message, rejection) in failed {
+            try await store.enqueueOutgoing(message)
+            guard let submission = try await store.claimNextOutgoing(accountID: account, messageIDs: [message.id]) else { continue }
+            try await store.finishOutgoingSubmission(submission)
+            try await store.rejectOutgoing(accountID: account, chatID: message.chatID, wireID: message.id, rejection: rejection)
+        }
+        let delivered = try await store.messages(accountID: account, chatID: alex)
+            .last { $0.isOutgoing && $0.transportState == nil && $0.wireID != nil }
+        guard let delivered else { return }
+        let unsend = "sample-unsend"
+        try await store.enqueueMessageUpdate(accountID: account, id: unsend, kind: .retraction, chatID: alex, targetMessageID: delivered.id)
+        try await store.sealQueuedUpdate(accountID: account, updateID: unsend, wire: Data([0]))
+        _ = try await store.claimNextUpdate(accountID: account, updateIDs: [unsend])
+        try await store.rejectOutgoing(accountID: account, chatID: alex, wireID: unsend, rejection: "remote-server-timeout")
+    }
+}
+#endif

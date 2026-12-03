@@ -204,7 +204,9 @@ struct ConversationPresenter {
                                                                                        localURL: source.attachmentFiles[message.id],
                                                                                        download: source.attachmentDownloads[message.id] ?? .loading) },
                                sentAt: message.sentAt, status: status(message),
-                               failure: message.transportState == .failed ? message.rejection.map { RejectionCopy.reason($0, isGroup: isGroup) } : nil,
+                               failure: (message.returnedRevision?.rejection ?? (message.transportState == .failed ? message.rejection : nil))
+                                   .map { RejectionCopy.reason($0, isGroup: isGroup) },
+                               returned: message.returnedRevision,
                                reply: reply.map { TimelineReply(author: quoteAuthor($0.senderID),
                                                                 body: quotedUnsent ? "Message unsent" : $0.body,
                                                                 thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources),
@@ -214,7 +216,8 @@ struct ConversationPresenter {
                                canReact: !message.isRetracted && source.canReact(to: message),
                                reactionUnavailableReason: message.isRetracted ? nil : reactionUnavailableReason(message),
                                author: isGroup && !message.isOutgoing ? message.senderID : nil,
-                               isRetracted: message.isRetracted, isEdited: message.isEdited, canEdit: canRevise && !message.body.isEmpty, canUnsend: canRevise,
+                               isRetracted: message.isRetracted, isEdited: message.isEdited, canEdit: canRevise && !message.body.isEmpty,
+                               canUnsend: canRevise && message.returnedRevision.map { $0.body != nil } ?? true,
                                canReport: !isGroup && !message.isOutgoing && !message.isRetracted && !source.isBlocked(chatID))
         (shown.linkPreview, shown.wantsLinkPreview) = linkPreview(for: message)
         return shown
@@ -242,6 +245,7 @@ struct ConversationPresenter {
     // the single check.
     private func status(_ message: ChatMessage) -> TimelineMessage.Status? {
         guard message.isOutgoing else { return nil }
+        if message.returnedRevision != nil { return .failed }
         let transport = message.transportState ?? .serverAccepted
         guard transport == .serverAccepted else { return TimelineMessage.Status(rawValue: transport.rawValue) }
         switch source.messageReceipts[message.id] {

@@ -29,10 +29,11 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     /// Set only by `applying(_:)`; never persisted.
     public var isRetracted = false
     public var isEdited = false
+    public var returnedRevision: ReturnedRevision?
 
     /// The message as its sender now asserts it: unsent, or carrying the latest correction body.
     /// `events` must come from `events`/`eventsForChat`, which already enforce who may say what.
-    public func applying(_ events: [MessageEvent]) -> StoredMessage {
+    public func applying(_ events: [MessageEvent], returned: ReturnedRevision? = nil) -> StoredMessage {
         var result = self
         for event in events where event.actorID == senderID {
             switch event.kind {
@@ -44,6 +45,10 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
                 }
             default: break
             }
+        }
+        // A message that did not arrive has its own failure to show, and an edit back to the shown text changes nothing.
+        if !result.isRetracted, (transportState ?? .serverAccepted) == .serverAccepted, returned?.body != result.body {
+            result.returnedRevision = returned
         }
         return result
     }
@@ -183,18 +188,6 @@ public enum MessageStoreError: Error, Equatable, Sendable {
 /// Local progress and authenticated stream acknowledgement. None proves peer delivery.
 public enum OutgoingTransportState: String, Equatable, Sendable {
     case queued, submitting, unconfirmed, failed, serverAccepted
-}
-
-/// What `MessageStore.rejectOutgoing` failed: a message row, or an update (reaction, receipt, retraction, correction,
-/// key transport), which has no bubble of its own.
-public struct RejectedOutgoing: Sendable, Equatable {
-    public let chatID: String
-    /// The failed message; nil when the bounce named an update.
-    public let messageID: String?
-    public let rejection: String
-    public init(chatID: String, messageID: String?, rejection: String) {
-        self.chatID = chatID; self.messageID = messageID; self.rejection = rejection
-    }
 }
 
 /// A claim token fences late callbacks after recovery and manual retry.

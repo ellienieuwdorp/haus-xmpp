@@ -180,29 +180,19 @@ struct MessageDialogs: View {
     @Binding var blockRequest: BlockRequest?
     let onUnsend: (String) -> Void
 
-    private var rejection: String? { retryMessageID.flatMap { id in model.messages.first { $0.id == id }?.rejection } }
-    // A file failed when encryption was set up again has lost its key, so the store refuses a retry.
-    private var retryIsImpossible: Bool { rejection == MessageStore.encryptionResetRejection }
+    private func retryCopy(_ id: String?) -> RetryCopy { RetryCopy(model.messages.first { $0.id == id }, isGroup: isGroup) }
 
     var body: some View {
         Color.clear
-            .confirmationDialog(retryIsImpossible ? "This file can’t be sent" : "Send this message again?", item: $retryMessageID,
-                                titleVisibility: .visible) { id in
-                if retryIsImpossible {
-                    Button("OK", role: .cancel) {}
-                } else {
-                    Button("Send again") { Task { await model.retryMessage(id) } }
+            .confirmationDialog(retryCopy(retryMessageID).title, item: $retryMessageID, titleVisibility: .visible) { id in
+                let copy = retryCopy(id)
+                if copy.isPossible {
+                    Button(copy.button) { Task { await model.retryMessage(id) } }
                     Button("Cancel", role: .cancel) {}
-                }
-            } message: { _ in
-                if retryIsImpossible {
-                    Text(RejectionCopy.reason(MessageStore.encryptionResetRejection, isGroup: isGroup))
-                } else if let rejection {
-                    Text("It wasn't delivered. \(RejectionCopy.reason(rejection, isGroup: isGroup)) Sending again only helps once that has changed.")
                 } else {
-                    Text("The recipient may already have it. Sending again could create a duplicate.")
+                    Button("OK", role: .cancel) {}
                 }
-            }
+            } message: { id in Text(retryCopy(id).explanation) }
             .confirmationDialog("Unsend this message?", item: $unsendMessageID, titleVisibility: .visible) { id in
                 Button("Unsend", role: .destructive) {
                     Task { await model.unsend(messageID: id) }
