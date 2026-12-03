@@ -6,6 +6,8 @@ import XMPPProtocol
 
 public protocol OMEMOTransport: Sendable {
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]
+    /// Nil when no list is published, which says nothing about the owner's devices; a published list can be empty.
+    func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]?
     func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle
     func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws
     func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws
@@ -14,6 +16,9 @@ public protocol OMEMOTransport: Sendable {
 }
 extension OMEMOTransport {
     public func omemoDeviceEpoch() -> XMPPDeviceEpoch? { nil }
+    public func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]? {
+        try await fetchOMEMODevices(for: jid, profile: profile)
+    }
 }
 extension XMPPClient: OMEMOTransport {}
 
@@ -50,8 +55,8 @@ public actor OMEMOService {
         var state = old
         let owners = Array(Set([account, peer])).sorted()
         // Both versions of every owner's list are read, so the version probe below needs no lookup of its own.
-        var lookups = DeviceLookups(transport: transport)
         let reading = await transport.omemoDeviceEpoch().map { DeviceFreshness.Reading(epoch: $0, at: freshDevices.now()) }
+        var lookups = DeviceLookups(transport: transport, connection: reading?.epoch.session)
         let selected = requested ?? state.profiles[peer]
         var known: [DeviceLookups.Bundle] = []
         if let selected { known = try await advertisedLookups(owners, account: account, profile: selected, state: state) }
@@ -60,7 +65,7 @@ public actor OMEMOService {
         var probedEmpty = false
         if let selected { profile = selected }
         else {
-            let legacy = try lookups.list(peer, .legacy)
+            let legacy = try lookups.list(peer, .legacy) ?? []
             // Select a deployed profile once, never silently downgrade an existing conversation.
             profile = legacy.isEmpty ? .modern : .legacy
             probedEmpty = legacy.isEmpty
@@ -73,7 +78,7 @@ public actor OMEMOService {
         if updateSelection { state.incompatiblePeers[peer] = incompatible }
         try await save(state, revision: revision, account: account)
         if let reading, await transport.omemoDeviceEpoch()?.isUnchanged(since: reading.epoch) == true {
-            freshDevices.record(owners, account: account, profile: profile, reading: reading, otherVersionOnly: refreshed.otherVersionOnly)
+            freshDevices.record(owners, account: account, profile: profile, reading: reading, refreshed: refreshed)
         }
         var result = try overview(state, account: account, peer: peer, profileOverride: profile, incompatibleOverride: incompatible,
                                   waiting: try await waitingDevices(state, account: account, peer: peer, sending: profile))
@@ -81,38 +86,6 @@ public actor OMEMOService {
         result.advertisedDevices = refreshed.advertised
         result.otherVersionOnlyDevices = refreshed.otherVersionOnly
         return result
-    }
-
-    // Unlisted devices go inactive. Returns how many listed devices without a bundle were never seen before.
-    func mergeAdvertised(_ ids: [UInt32], owner: String, profile: XMPPOMEMOProfile, skipping: Set<UInt32>,
-                         into state: inout AccountEncryptionState,
-                         bundle: (UInt32) async throws -> XMPPOMEMOBundle?) async throws -> Int {
-        var missing = 0
-        for index in state.devices.indices where state.devices[index].jid == owner && state.devices[index].profile == profile {
-            state.devices[index].active = false
-        }
-        for id in ids where !skipping.contains(id) {
-            guard let bundle = try await bundle(id) else {
-                // A device reviewed earlier keeps its stored key rather than vanishing on a server hiccup; an unknown
-                // one cannot be reviewed yet, so it is counted instead of failing the refresh.
-                if let index = state.devices.lastIndex(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == id }) {
-                    state.devices[index].active = true
-                } else { missing += 1 }
-                continue
-            }
-            // A bundle that fails validation still fails closed: it must never deactivate a reviewed key.
-            try validateBundle(bundle, id: id, profile: profile)
-            mergeDevice(bundle, owner: owner, profile: profile, id: id, into: &state)
-        }
-        return missing
-    }
-
-    // Nil when gone or unreadable: device lists in the wild carry stale IDs. Any other failure (timeout, server
-    // error) is not proof of absence and fails the caller.
-    static func availableBundle(owner: String, deviceID: UInt32, profile: XMPPOMEMOProfile,
-                                transport: any OMEMOTransport) async throws -> XMPPOMEMOBundle? {
-        do { return try await transport.fetchOMEMOBundle(for: owner, deviceID: deviceID, profile: profile) }
-        catch XMPPIQError.stanza(condition: "item-not-found"), XMPPIQError.malformedResponse { return nil }
     }
 
     // A new key is stored `.undecided`, flagged `identityChanged` when the device had another key before; a returning
@@ -209,11 +182,14 @@ public actor OMEMOService {
               selected.active, selected.trust.permitsEncryption else { throw OMEMOError.trustRequired }
         _ = try await refreshLocked(account: account, peer: selected.jid,
                                         profile: selected.profile, transport: transport, updateSelection: false)
+        // Keys kept from an earlier refresh may name consumed prekeys; a new session needs the published ones.
+        guard let bundle = try await Self.availableBundle(owner: selected.jid, deviceID: selected.deviceID, profile: selected.profile,
+                                                          transport: transport) else { throw OMEMOError.noDevices }
         let (revision, old) = try await load(account)
         var state = old
-        guard let current = state.devices.first(where: { $0.id == deviceID }), current.active,
-              current.trust.permitsEncryption,
-              let bundle = state.bundles[deviceID] else { throw OMEMOError.identityChanged }
+        guard let current = state.devices.first(where: { $0.id == deviceID }), current.active, current.trust.permitsEncryption,
+              bundle.identityKey == current.identityKey else { throw OMEMOError.identityChanged }
+        try state.requireDevices(of: [current.jid], current.profile)
         let local = try engine(state, current.profile)
         let address = DeviceAddress(jid: current.jid, deviceID: current.deviceID)
         try local.trustIdentity(current.identityKey, for: address, resetSession: current.identityChanged)
@@ -251,10 +227,10 @@ public actor OMEMOService {
         // replacement that reused this numeric device ID.
         var profiles: [XMPPOMEMOProfile] = []
         for profile in [selected.profile, selected.profile == .legacy ? .modern : .legacy] {
-            let ids = try await validatedDevices(transport.fetchOMEMODevices(for: account, profile: profile))
+            let ids = try await ownList(account: account, profile: profile, transport: transport)
             if ids.contains(selected.deviceID) {
                 let bundle = try await transport.fetchOMEMOBundle(for: account, deviceID: selected.deviceID, profile: profile)
-                try validateBundle(bundle, id: selected.deviceID, profile: profile)
+                try Self.validateBundle(bundle, id: selected.deviceID, profile: profile)
                 guard try OMEMOEngine.fingerprintBytes(for: bundle.identityKey, profile: profile.crypto) == fingerprint else {
                     throw OMEMOError.identityChanged
                 }
@@ -264,14 +240,14 @@ public actor OMEMOService {
         for profile in profiles {
             var confirmed = false
             for _ in 0..<3 {
-                let latest = try await validatedDevices(transport.fetchOMEMODevices(for: account, profile: profile))
+                let latest = try await ownList(account: account, profile: profile, transport: transport)
                 if !latest.contains(selected.deviceID) { confirmed = true; break }
                 let bundle = try await transport.fetchOMEMOBundle(for: account, deviceID: selected.deviceID, profile: profile)
                 guard try OMEMOEngine.fingerprintBytes(for: bundle.identityKey, profile: profile.crypto) == fingerprint else {
                     throw OMEMOError.identityChanged
                 }
                 try await transport.publishOMEMODevices(latest.filter { $0 != selected.deviceID }, profile: profile)
-                let after = try await validatedDevices(transport.fetchOMEMODevices(for: account, profile: profile))
+                let after = try await ownList(account: account, profile: profile, transport: transport)
                 if !after.contains(selected.deviceID) { confirmed = true; break }
             }
             guard confirmed else { throw OMEMOError.concurrentChange }
@@ -363,7 +339,7 @@ public actor OMEMOService {
         return ids
     }
 
-    func validateBundle(_ bundle: XMPPOMEMOBundle, id: UInt32, profile: XMPPOMEMOProfile) throws {
+    static func validateBundle(_ bundle: XMPPOMEMOBundle, id: UInt32, profile: XMPPOMEMOProfile) throws {
         let width = profile == .legacy ? 33 : 32
         guard bundle.deviceID == id, bundle.profile == profile,
               bundle.signedPreKeyID > 0, bundle.signedPreKeyID <= Int32.max,

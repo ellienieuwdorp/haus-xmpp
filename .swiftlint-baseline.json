@@ -5053,19 +5053,13 @@
   "file_length": [
    [
     "",
-    1111
+    1093
    ]
   ],
   "function_body_length": [
    [
     "private func receiveLocked(account: String, message: XMPPEncryptedMessage, sentAt: Date?, transport: any OMEMOTransport) async throws -> Bool {",
     144
-   ]
-  ],
-  "function_parameter_count": [
-   [
-    "func mergeAdvertised(_ ids: [UInt32], owner: String, profile: XMPPOMEMOProfile, skipping: Set<UInt32>,",
-    6
    ]
   ],
   "line_length": [
@@ -5149,7 +5143,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    1062
+    1040
    ]
   ]
  },
@@ -5535,7 +5529,7 @@
   "file_length": [
    [
     "",
-    1410
+    1398
    ]
   ],
   "force_unwrapping": [
@@ -5563,10 +5557,6 @@
    ],
    [
     "_ = try await store.insertMessage(StoredMessage(id: \"wrote-\\(owner)\", accountID: account, chatID: sender, senderID: account, body: \"Hi\", isOutgoing: true))",
-    0
-   ],
-   [
-    "await f.server.publish(f.bob, XMPPOMEMOBundle(profile: .modern, deviceID: bundle.deviceID, identityKey: bundle.identityKey, signedPreKeyID: bundle.signedPreKeyID, signedPreKey: bundle.signedPreKey, signedPreKeySignature: signature, preKeys: bundle.preKeys))",
     0
    ],
    [
@@ -5668,10 +5658,6 @@
     0
    ],
    [
-    "do { _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport); XCTFail(\"Accepted invalid signature\") } catch {}",
-    0
-   ],
-   [
     "do { _ = try await f.b.receive(account: f.bob, message: f.message(envelope, fallbackBody: true), transport: f.bTransport, sentAt: stamp); XCTFail(\"Trust missing\") } catch {}",
     0
    ],
@@ -5703,7 +5689,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1182
+    1170
    ]
   ],
   "unneeded_throws_rethrows": [

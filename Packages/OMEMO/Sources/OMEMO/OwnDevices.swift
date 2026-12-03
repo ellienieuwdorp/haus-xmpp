@@ -16,34 +16,41 @@ extension OMEMOService {
     /// Fetching happens outside the gate so decrypts and seals do not wait behind the round trips.
     public func refreshOwnDevices(account: String, transport: any OMEMOTransport) async throws -> [EncryptionDevice] {
         let (_, snapshot) = try await load(account)
-        var fetched: [AdvertisedOwnDevices] = []
-        for profile in [XMPPOMEMOProfile.legacy, .modern] {
+        var lookups = DeviceLookups(transport: transport, connection: nil)
+        await lookups.ask(lists: listLookups([account]))
+        var wanted: [DeviceLookups.Bundle] = []
+        for profile in XMPPOMEMOProfile.allCases {
             let skipping = try await skippedOwnDevices(snapshot, account: account, profile: profile)
-            let ids = try validatedDevices(await transport.fetchOMEMODevices(for: account, profile: profile))
-            // The same bound as a chat refresh: one bundle request per listed device.
-            guard ids.count <= 200 else { throw OMEMOError.invalidContent }
-            var bundles: [UInt32: XMPPOMEMOBundle] = [:]
-            for id in ids where !skipping.contains(id) {
-                bundles[id] = try await Self.availableBundle(owner: account, deviceID: id, profile: profile, transport: transport)
-            }
-            fetched.append(AdvertisedOwnDevices(profile: profile, ids: ids, bundles: bundles))
+            wanted += try validatedDevices(lookups.list(account, profile) ?? []).filter { !skipping.contains($0) }
+                .map { DeviceLookups.Bundle(owner: account, deviceID: $0, profile: profile) }
         }
-        let advertised = fetched
-        return try await gate.run { try await self.mergeOwnDevicesLocked(advertised, account: account) }
+        await lookups.ask(bundles: wanted)
+        try Task.checkCancellation()
+        let answers = lookups
+        return try await gate.run { try await self.mergeOwnDevicesLocked(answers, account: account) }
     }
 
-    private func mergeOwnDevicesLocked(_ advertised: [AdvertisedOwnDevices], account: String) async throws -> [EncryptionDevice] {
+    private func mergeOwnDevicesLocked(_ lookups: DeviceLookups, account: String) async throws -> [EncryptionDevice] {
         let (revision, old) = try await load(account)
         var state = old
-        for list in advertised {
-            // Read again under the gate: a device reclaimed since the fetch has no bundle here and is kept as stored
-            // until the next refresh.
-            let skipping = try await skippedOwnDevices(state, account: account, profile: list.profile)
-            _ = try await mergeAdvertised(list.ids, owner: account, profile: list.profile, skipping: skipping,
-                                          into: &state) { list.bundles[$0] }
+        for profile in XMPPOMEMOProfile.allCases {
+            // Without a published list the stored devices stay as they are.
+            guard let ids = try lookups.list(account, profile) else { continue }
+            // Read again under the gate: a device reclaimed since the fetch was not asked and is kept as stored until the
+            // next refresh.
+            let skipping = try await skippedOwnDevices(state, account: account, profile: profile)
+            _ = try await mergeAdvertised(ids, of: DeviceLookups.List(owner: account, profile: profile), skipping: skipping, into: &state) {
+                lookups.asked(account, $0, profile) ? try lookups.bundle(account, $0, profile) : nil
+            }
         }
         try await save(state, revision: revision, account: account)
         return try ownDevices(state, account: account)
+    }
+
+    // No published list is no proof that a device left it.
+    func ownList(account: String, profile: XMPPOMEMOProfile, transport: any OMEMOTransport) async throws -> [UInt32] {
+        guard let list = try await transport.publishedOMEMODevices(for: account, profile: profile) else { throw OMEMOError.unavailable }
+        return try validatedDevices(list)
     }
 
     // Own devices given up by `startOver` and not seen reclaimed stay out of review while a list still names them.
@@ -58,11 +65,4 @@ extension OMEMOService {
         for profile in [XMPPOMEMOProfile.legacy, .modern] { local[profile] = try localDeviceID(state, profile) }
         return state.devices.filter { $0.jid == account && $0.deviceID != local[$0.profile] }
     }
-}
-
-// A listed ID without a bundle is gone or unreadable.
-private struct AdvertisedOwnDevices: Sendable {
-    let profile: XMPPOMEMOProfile
-    let ids: [UInt32]
-    let bundles: [UInt32: XMPPOMEMOBundle]
 }

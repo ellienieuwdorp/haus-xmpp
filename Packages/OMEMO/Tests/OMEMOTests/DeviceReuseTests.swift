@@ -115,6 +115,18 @@ private struct StreamTransport: OMEMOGroupTransport {
         try await expectLookups(5, f, stream, transport, "after its window")
     }
 
+    // Keys published after the device list raise no event, so a list naming a device without keys is asked again.
+    func testAnIncompleteAnswerIsReusedOnlyInsideTheWindow() async throws {
+        let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
+        let listed = await f.server.devices(f.bob, .modern)
+        await f.server.publish(f.bob, listed + [4_242], .modern)
+        await stream.notify([f.alice, f.bob])
+        try await expectLookups(6, f, stream, transport, "first")
+        try await expectLookups(0, f, stream, transport, "inside")
+        clock.advance(DeviceFreshness.window)
+        try await expectLookups(6, f, stream, transport, "after the window")
+    }
+
     // An event that arrives while the lookups are out may postdate their answers: nothing is recorded.
     func testAnEventDuringTheLookupsIsNotRecordedAsCurrent() async throws {
         let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }

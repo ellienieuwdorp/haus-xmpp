@@ -69,6 +69,7 @@ extension OMEMOService {
         guard snapshot.room == room, snapshot.members.contains(account), snapshot.members.count <= 100 else { throw XMPPGroupError.incompleteMembership }
         let owners = Array(Set(snapshot.members + [account])).sorted()
         var confirmed = snapshot
+        freshDevices.forgetHeld(try await load(account).1, account: account)
         if !freshDevices.current(owners, account: account, profile: .modern, epoch: await transport.omemoDeviceEpoch(), noOtherVersionOnly: true) {
             try await refreshMembersLocked(owners, account: account, transport: transport)
             // The members must not have changed while their devices were read.
@@ -141,6 +142,7 @@ extension OMEMOService {
         let recipients = state.devices.filter { members.contains($0.jid) && $0.profile == .modern && $0.active
                                                 && !$0.isLeftOutOfGroups(account: account) }
         guard recipients.allSatisfy({ $0.trust.permitsEncryption }) else { throw OMEMOError.trustRequired }
+        try state.requireDevices(of: members, .modern)
         for member in members where member != account {
             guard recipients.contains(where: { $0.jid == member }) else { throw OMEMOError.noDevices }
         }

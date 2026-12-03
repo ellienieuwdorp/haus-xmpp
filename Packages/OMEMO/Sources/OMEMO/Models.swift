@@ -96,8 +96,15 @@ struct AccountEncryptionState: Codable {
     var incompatiblePeers: [String: Bool] = [:]
     var pendingBundlePublications: Set<String> = []
     var groupRooms: [String: [String]] = [:]
+    // Contacts whose device list is gone while devices it named are still stored, each with the connection that first
+    // found it gone (empty when unknown).
+    var unlisted: [String: String] = [:]
+    // Owners with a listed device that a message needs keys for while its lookup went unanswered.
+    var awaitingKeys: Set<String> = []
     init(engines: [String: Data]) { self.engines = engines }
-    enum CodingKeys: String, CodingKey { case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms }
+    enum CodingKeys: String, CodingKey {
+        case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
+    }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         format = try values.decode(Int.self, forKey: .format)
@@ -108,6 +115,8 @@ struct AccountEncryptionState: Codable {
         incompatiblePeers = try values.decodeIfPresent([String: Bool].self, forKey: .incompatiblePeers) ?? [:]
         pendingBundlePublications = try values.decodeIfPresent(Set<String>.self, forKey: .pendingBundlePublications) ?? []
         groupRooms = try values.decodeIfPresent([String: [String]].self, forKey: .groupRooms) ?? [:]
+        unlisted = try values.decodeIfPresent([String: String].self, forKey: .unlisted) ?? [:]
+        awaitingKeys = try values.decodeIfPresent(Set<String>.self, forKey: .awaitingKeys) ?? []
         normalizeOwners()
     }
 
