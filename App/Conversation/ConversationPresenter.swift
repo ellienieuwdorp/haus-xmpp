@@ -220,30 +220,16 @@ struct ConversationPresenter {
         return shown
     }
 
-    // A carried preview shows while its link is still in the body. Our cache never shows on our own messages (the peer
-    // got only what they carried), a non-contact's, or with the setting off, even when another message fetched it.
+    // A carried preview shows while its link is still in the body. One with nothing to draw is not fetched either, since
+    // the message carried one.
     private func linkPreview(for message: ChatMessage) -> (preview: TimelineLinkPreview?, wanted: Bool) {
-        guard message.attachment == nil, !message.isRetracted, message.unreadableReason == nil else { return (nil, false) }
-        let links = LinkScan.previewableURLs(in: message.body, uploadHosts: source.linkPreviewUploadHosts)
+        let links = message.previewableLinks(uploadHosts: source.linkPreviewUploadHosts)
         guard let first = links.first else { return (nil, false) }
-        if let carried = message.linkPreview, let url = links.first(where: { $0.absoluteString == carried.url }),
-           let host = LinkDetection.displayHost(for: url) {
-            let size = carried.imageData.flatMap { LinkScan.pixelSize(of: $0) }
-            // Neither a title nor a readable image: nothing to draw, and nothing to fetch either, since it carried one.
-            guard carried.title != nil || size != nil else { return (nil, false) }
-            return (TimelineLinkPreview(url: url, host: host, title: carried.title, summary: carried.summary,
-                                        image: size == nil ? nil : carried.imageData.map(TimelineLinkPreview.Image.data), imageAlt: carried.imageAlt,
-                                        variant: TimelineLinkPreview.variant(imageWidth: size?.width, imageHeight: size?.height),
-                                        imageAspectRatio: size.map { Double($0.width) / Double($0.height) }), false)
+        if let url = links.first(where: { $0.absoluteString == message.linkPreview?.url }) {
+            return (source.linkPreview(for: url, in: message), false)
         }
-        guard source.mayFetchLinkPreview(for: message) else { return (nil, false) }
-        guard let fetched = source.linkPreviews[LinkDetection.cacheKey(for: first)], fetched.title != nil || fetched.imageFile != nil,
-              let host = LinkDetection.displayHost(for: first) else { return (nil, true) }
-        let size = fetched.imageFile == nil ? nil : fetched.imageWidth.flatMap { width in fetched.imageHeight.map { (width, $0) } }
-        let variant = TimelineLinkPreview.variant(imageWidth: size?.0, imageHeight: size?.1)
-        return (TimelineLinkPreview(url: first, host: host, title: fetched.title, summary: fetched.summary,
-                                    image: variant == .text ? nil : fetched.imageFile.map(TimelineLinkPreview.Image.file), imageAlt: fetched.imageAlt,
-                                    variant: variant, imageAspectRatio: variant == .text ? nil : size.map { Double($0.0) / Double($0.1) }), false)
+        let fetched = source.linkPreview(for: first, in: message)
+        return (fetched, fetched == nil && source.linkPreviewToFetch(for: message) != nil)
     }
 
     var typing: TimelineTyping? {

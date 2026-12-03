@@ -1,5 +1,4 @@
 #if os(iOS)
-import ImageIO
 import UIKit
 
 // Layout follows from the stored pixel size, so it is settled before the image decodes. Its bubble handles taps and
@@ -127,27 +126,14 @@ final class LinkPreviewCardView: UIView {
     // NSCache is thread-safe; the annotation only tells the compiler so.
     nonisolated(unsafe) private static let decoded = NSCache<NSString, UIImage>()
 
-    private nonisolated static func key(_ source: TimelineLinkPreview.Image) -> NSString {
-        switch source {
-        case .file(let url): "file:" + url.path as NSString
-        case .data(let data): "data:" + LinkScan.digest(of: data) as NSString
-        }
-    }
+    private static func cached(_ source: TimelineLinkPreview.Image) -> UIImage? { decoded.object(forKey: source.cacheKey as NSString) }
 
-    private static func cached(_ source: TimelineLinkPreview.Image) -> UIImage? { decoded.object(forKey: key(source)) }
-
-    // Never inflated beyond what a 280 pt card can show; an image whose header declares more than `imagePixelBudget` is
-    // never decoded.
+    // Never inflated beyond what a 280 pt card can show.
     private static func decode(_ source: TimelineLinkPreview.Image) async -> UIImage? {
         await Task.detached(priority: .userInitiated) {
-            let options = [kCGImageSourceShouldCache: false] as CFDictionary
-            let imageSource: CGImageSource? = switch source {
-            case .file(let url): CGImageSourceCreateWithURL(url as CFURL, options)
-            case .data(let data): CGImageSourceCreateWithData(data as CFData, options)
-            }
-            guard let imageSource, let cg = LinkScan.thumbnail(of: imageSource, maxPixelSize: 840) else { return nil }
+            guard let cg = source.thumbnail(maxPixelSize: 840) else { return nil }
             let image = UIImage(cgImage: cg)
-            decoded.setObject(image, forKey: key(source))
+            decoded.setObject(image, forKey: source.cacheKey as NSString)
             return image
         }.value
     }
