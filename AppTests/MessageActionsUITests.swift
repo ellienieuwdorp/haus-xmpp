@@ -70,7 +70,7 @@ final class MessageActionsUITests: XCTestCase {
             XCTAssertTrue(unsend.waitForExistence(timeout: 5))
             unsend.tap()
             let confirm = app.sheets.buttons["Unsend"].exists ? app.sheets.buttons["Unsend"] : app.buttons["Unsend"]
-            XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+            XCTAssertTrue(confirm.waitForExistence(timeout: 5) && confirm.frame.insetBy(dx: -80, dy: -80).intersects(edited.frame), "asked beside its message")
             confirm.tap()
             let placeholder = app.textViews.containing(NSPredicate(format: "value == %@", "You unsent a message")).firstMatch
             XCTAssertTrue(placeholder.waitForExistence(timeout: 10))

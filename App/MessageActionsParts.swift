@@ -1,3 +1,5 @@
+import MessageStore
+import SwiftUI
 import UIKit
 
 // The message menu's static pieces. MessageActionsOverlay moves them; nothing here animates on its own except the blur,
@@ -164,5 +166,88 @@ extension CGAffineTransform {
     // Scales around `point`, given from the view's centre.
     static func scale(_ scale: CGFloat, about point: CGPoint) -> CGAffineTransform {
         CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: point.x * (1 - scale), ty: point.y * (1 - scale))
+    }
+}
+
+// The confirmations about one message.
+struct MessageDialogs: View {
+    let model: AppModel
+    let title: String
+    let isGroup: Bool
+    let messageID: String?
+    @Binding var retryMessageID: String?
+    @Binding var unsendMessageID: String?
+    @Binding var blockRequest: BlockRequest?
+    let onUnsend: (String) -> Void
+
+    private var rejection: String? { retryMessageID.flatMap { id in model.messages.first { $0.id == id }?.rejection } }
+    // A file failed when encryption was set up again has lost its key, so the store refuses a retry.
+    private var retryIsImpossible: Bool { rejection == MessageStore.encryptionResetRejection }
+
+    var body: some View {
+        Color.clear
+            .confirmationDialog(retryIsImpossible ? "This file can’t be sent" : "Send this message again?", item: $retryMessageID,
+                                titleVisibility: .visible) { id in
+                if retryIsImpossible {
+                    Button("OK", role: .cancel) {}
+                } else {
+                    Button("Send again") { Task { await model.retryMessage(id) } }
+                    Button("Cancel", role: .cancel) {}
+                }
+            } message: { _ in
+                if retryIsImpossible {
+                    Text(RejectionCopy.reason(MessageStore.encryptionResetRejection, isGroup: isGroup))
+                } else if let rejection {
+                    Text("It wasn't delivered. \(RejectionCopy.reason(rejection, isGroup: isGroup)) Sending again only helps once that has changed.")
+                } else {
+                    Text("The recipient may already have it. Sending again could create a duplicate.")
+                }
+            }
+            .confirmationDialog("Unsend this message?", item: $unsendMessageID, titleVisibility: .visible) { id in
+                Button("Unsend", role: .destructive) {
+                    Task { await model.unsend(messageID: id) }
+                    onUnsend(id)
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("It disappears here. \(title) may still see it if their app doesn't support unsending.")
+            }
+            .blockConfirmation(model: model, request: $blockRequest)
+    }
+}
+
+// A confirmation dialog is a popover pointing at the view it is attached to, so this clear one stays over the visible
+// part of the message's bubble.
+final class MessageDialogAnchor: UIHostingController<MessageDialogs?> {
+    private var messageID: String?
+
+    func place(_ dialogs: MessageDialogs?, in timeline: UIViewController, viewport: TimelineViewport, bubble: (String) -> UIView?) {
+        if let dialogs { messageID = dialogs.messageID }
+        if let messageID { follow(bubble(messageID), in: timeline, viewport: viewport) }
+        // Last: a dialog reads its anchor's position as it appears.
+        guard let dialogs else { return }
+        if parent == nil { install(in: timeline) }
+        rootView = dialogs
+    }
+
+    // Without a bubble on screen the dialog points at the composer, never at another message.
+    private func follow(_ bubble: UIView?, in timeline: UIViewController, viewport: TimelineViewport) {
+        let container: UIView = timeline.view
+        let composerEdge = CGRect(x: 0, y: container.bounds.maxY, width: container.bounds.width, height: 0)
+        let frame = viewport.visiblePart(of: bubble.map { $0.convert($0.bounds, to: container) } ?? composerEdge)
+        guard frame != view.frame else { return }
+        view.frame = frame
+        // A popover already up reads its source again only as its container lays out.
+        timeline.presentedViewController?.popoverPresentationController?.containerView?.setNeedsLayout()
+    }
+
+    private func install(in timeline: UIViewController) {
+        safeAreaRegions = []
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        timeline.addChild(self)
+        timeline.view.addSubview(view)
+        didMove(toParent: timeline)
     }
 }

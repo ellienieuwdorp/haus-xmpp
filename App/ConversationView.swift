@@ -141,11 +141,6 @@ struct ConversationView: View {
     // Built bare, so the reply strip observes only what the author line needs.
     private func authorName(_ sender: String) -> String { ConversationPresenter(source: model, chatID: chatID, title: title).authorName(sender) }
 
-    // A file failed when encryption was set up again has lost its key, so the store refuses a retry.
-    private var retryIsImpossible: Bool {
-        retryMessageID.flatMap { id in messages.first { $0.id == id }?.rejection } == MessageStore.encryptionResetRejection
-    }
-
     private func beginEditing(_ message: ChatMessage) {
         editing = message
         replyingTo = nil
@@ -254,7 +249,10 @@ struct ConversationView: View {
                 return true
             },
             // Without "+" (a group, or a server with no upload service) there is no panel to warm up.
-            attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard, covered: underDetails)
+            attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard, covered: underDetails,
+            dialogs: MessageDialogs(model: model, title: title, isGroup: isGroup, messageID: retryMessageID ?? unsendMessageID ?? blockRequest?.messageID,
+                                    retryMessageID: $retryMessageID, unsendMessageID: $unsendMessageID, blockRequest: $blockRequest,
+                                    onUnsend: { if editing?.id == $0 { cancelEditing() } }))
             // The controller pins the composer to the keyboard itself and insets the messages to match.
             .ignoresSafeArea([.container, .keyboard], edges: [.top, .bottom])
             .overlay {
@@ -315,34 +313,7 @@ struct ConversationView: View {
             }
         }
         .modifier(FixedNavigationBar())
-        .confirmationDialog(retryIsImpossible ? "This file can’t be sent" : "Send this message again?", item: $retryMessageID,
-                            titleVisibility: .visible) { id in
-            if retryIsImpossible {
-                Button("OK", role: .cancel) {}
-            } else {
-                Button("Send again") { Task { await model.retryMessage(id) } }
-                Button("Cancel", role: .cancel) {}
-            }
-        } message: { id in
-            if retryIsImpossible {
-                Text(RejectionCopy.reason(MessageStore.encryptionResetRejection, isGroup: isGroup))
-            } else if let rejection = messages.first(where: { $0.id == id })?.rejection {
-                Text("It wasn't delivered. \(RejectionCopy.reason(rejection, isGroup: isGroup)) Sending again only helps once that has changed.")
-            } else {
-                Text("The recipient may already have it. Sending again could create a duplicate.")
-            }
-        }
-        .confirmationDialog("Unsend this message?", item: $unsendMessageID, titleVisibility: .visible) { id in
-            Button("Unsend", role: .destructive) {
-                Task { await model.unsend(messageID: id) }
-                if editing?.id == id { cancelEditing() }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("It disappears here. \(title) may still see it if their app doesn't support unsending.")
-        }
         .shorteningDialog(composerState.intake.offer) { composerState.intake.answer($0, accepted: $1, state: composerState, model: model) }
-        .blockConfirmation(model: model, request: $blockRequest)
         .sheet(isPresented: Binding(get: { joiningGroup != nil }, set: { if !$0 { joiningGroup = nil } })) {
             NavigationStack {
                 GroupJoinView(model: model, room: joiningGroup ?? "") { room in

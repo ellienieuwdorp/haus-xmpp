@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 struct TimelineViewport: Equatable {
@@ -16,6 +17,13 @@ struct TimelineViewport: Equatable {
     var isNearBottom: Bool { contentHeight + insetBottom - offset - height < TimelineScrollPolicy.nearBottomDistance }
 
     func clamped(_ value: CGFloat) -> CGFloat { min(maximumOffset, max(minimumOffset, value)) }
+
+    // What of a frame shows between the bars and the composer, or the nearer edge when none of it does.
+    func visiblePart(of frame: CGRect) -> CGRect {
+        let top = min(insetTop, height - insetBottom), bottom = height - insetBottom
+        let minY = min(bottom, max(top, frame.minY)), maxY = min(bottom, max(top, frame.maxY))
+        return CGRect(x: frame.minX, y: minY, width: frame.width, height: maxY - minY)
+    }
 }
 
 enum TimelineScrollPolicy {

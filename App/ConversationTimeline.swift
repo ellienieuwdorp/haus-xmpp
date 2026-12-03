@@ -40,6 +40,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     var attachmentKeyboard: AttachmentKeyboard? = nil
     // A sheet over the chat: its messages are not being read meanwhile.
     var covered = false
+    var dialogs: MessageDialogs? = nil
     // Observed so a stored accent change re-renders visible bubbles.
     private var accent: String { AccentTheme.current.rawValue }
 
@@ -60,6 +61,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
                           onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
         controller.setCovered(covered)
+        controller.placeDialogs(dialogs)
         controller.onRestoreComposerFocus = onRestoreComposerFocus
         controller.onReachTop = onReachTop
         controller.attachmentKeyboard = attachmentKeyboard
@@ -121,7 +123,8 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var slideRevision = 0
     private var bottomInset: CGFloat = 0
     private var composerHeight: NSLayoutConstraint!
-    private var bottomEdgeY: CGFloat = 0
+    private var bottomEdgeY: CGFloat = 0 { didSet { placeDialogs() } }
+    private let dialogAnchor = MessageDialogAnchor(rootView: nil)
     private var knownSafeBottom: CGFloat = 0
     private var knownAdjustedTop: CGFloat = 0
     // Stands in for the inline day header under the top edge, whose text is covered while the chip shows.
@@ -706,12 +709,12 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
               let attributes = collectionView.layoutAttributesForItem(at: path) else { return nil }
         return Anchor(id: id, distanceFromTop: attributes.frame.minY - collectionView.contentOffset.y)
     }
-
-    // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
-    private func followBottom() { if !sliding { scrollToBottom() } }
 }
 
 extension ConversationTimelineController {
+    // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
+    private func followBottom() { if !sliding { scrollToBottom() } }
+
     private func scrollToBottom() {
         // scrollToItem sizes the final cells first; the clamp then lands on the real content height. A cell that
         // self-sizes as it comes on screen changes that height again, so settle until it holds (usually at once).
@@ -799,6 +802,8 @@ extension ConversationTimelineController {
         heldUpdate?()
         heldUpdate = nil
     }
+
+    func placeDialogs(_ dialogs: MessageDialogs? = nil) { dialogAnchor.place(dialogs, in: self, viewport: viewport) { messageCell(for: $0)?.bubble } }
 }
 
 // A tap on a quote shows the quoted message: paged in when it is older than the loaded window, centred, and lit for a
@@ -980,7 +985,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private var quoteLabelsBeforeThumbnail: NSLayoutConstraint!
     private var plainTextTop: NSLayoutConstraint!
     private var replyTextTop: NSLayoutConstraint!
-    private let bubble = UIView()
+    let bubble = UIView()
     private let replyIndicator = UIImageView(image: UIImage(systemName: "arrowshape.turn.up.left.fill"))
     private var replyIndicatorLeading: NSLayoutConstraint!
     private let textView = MessageTextView()
@@ -1548,9 +1553,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
                                                  reactionRow.alpha = hidden ? 0 : 1
                                              },
                                              currentBubbleFrame: { [weak self] in
-                                                 guard let self, messageID == id, window != nil else { return nil }
-                                                 return unsqueezedFrame(bubble)
-                                             })
+                                                 self.flatMap { $0.messageID == id && $0.window != nil ? $0.unsqueezedFrame($0.bubble) : nil } })
     }
 
     func bubbleContains(_ point: CGPoint) -> Bool { messageID != nil && bubblePath(in: bubble.bounds).contains(convert(point, to: bubble)) }
@@ -1887,9 +1890,7 @@ extension MessageBubbleCell {
         }
         textView.accessibilityCustomRotors = textView === speaksForMessage && !links.isEmpty ? [linkRotor()] : nil
     }
-}
 
-extension MessageBubbleCell {
     private static let textBottomInset: CGFloat = 3
 
     // TextKit adds the font's leading below the last line, so it comes out of the gap to the footer: a font that
