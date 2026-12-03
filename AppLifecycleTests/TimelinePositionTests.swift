@@ -196,8 +196,9 @@ final class TimelinePositionTests: XCTestCase {
 
     // The divider's row is at the top, with less than the follow distance left below.
     func testAnUpdateWithNoArrivalKeepsAListThatStoppedJustShortOfTheNewest() throws {
+        let unread = unread(from: "m70", count: 31)
         controller = ConversationTimelineController()
-        controller.unread = unread(from: "m70", count: 31)
+        controller.unread = unread
         controller.update(messages: messages(1...100), onToggleStar: { _ in })
         window.rootViewController = controller
         controller.view.layoutIfNeeded()
@@ -208,6 +209,12 @@ final class TimelinePositionTests: XCTestCase {
         }
         controller.viewDidAppear(false)
         XCTAssertEqual(bottomOffset - collectionView.contentOffset.y, 40, accuracy: 1)
+        // Once the catch-up is over, the divider no longer holds the list.
+        _ = unread.setReading(true, newestReceived: nil)
+        for _ in 0..<2 {
+            unread.loaded(.init(asked: "m70", oldest: "m70", firstUnread: "m70", messages: [], catchUp: .finished, uptime: .zero))
+        }
+        XCTAssertFalse(unread.holdsNewest)
         var starred = messages(1...100)
         starred[89] = TimelineMessage(id: "m90", body: starred[89].body, isOutgoing: starred[89].isOutgoing, isStarred: true)
         controller.update(messages: starred, onToggleStar: { _ in })
