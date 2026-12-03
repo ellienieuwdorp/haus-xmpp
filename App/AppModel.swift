@@ -524,16 +524,10 @@ final class AppModel {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-demo-typing") { typing = [DemoSamples.alex: [DemoSamples.alex]] }
             #endif
-            // Sample history is read; only `-demo-unread` leaves something new.
+            // Sample history is read; only `-demo-unread` and `-demo-unread-many` leave something new.
             for chat in try await store.chats(accountID: account) { try await store.markChatRead(accountID: account, chatID: chat.id) }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-demo-unread") {
-                let unread = [(DemoSamples.maya, "Also, bring the map 🗺️"), (DemoSamples.maya, "The trail opens at nine."), (DemoSamples.alex, "Bringing pastries 🥐")]
-                for (index, (chatID, body)) in unread.enumerated() {
-                    try await store.insertMessage(StoredMessage(id: "sample-unread-\(index)", accountID: account, chatID: chatID, senderID: chatID, body: body,
-                                                                sentAt: morning.addingTimeInterval(60 + Double(index)), isOutgoing: false))
-                }
-            }
+            try await DemoSamples.writeUnread(to: store, morning: morning)
             #endif
             #if DEBUG
             // Failing them takes the store's lease as the foreground does; nothing is sent, since the outbox never runs

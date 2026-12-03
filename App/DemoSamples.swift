@@ -48,6 +48,24 @@ enum DemoSamples {
         }
     }
 
+    // `-demo-unread` leaves a few unread messages in two chats, `-demo-unread-many` forty in Alex's, several screens of them.
+    static func writeUnread(to store: MessageStore, morning: Date) async throws {
+        let arguments = ProcessInfo.processInfo.arguments
+        var unread: [(chat: String, body: String)] = []
+        if arguments.contains("-demo-unread") {
+            unread += [(maya, "Also, bring the map 🗺️"), (maya, "The trail opens at nine."), (alex, "Bringing pastries 🥐")]
+        }
+        if arguments.contains("-demo-unread-many") {
+            unread += (1...40).map {
+                (alex, "Unread message \($0)" + ($0.isMultiple(of: 5) ? ", with a second sentence so some bubbles wrap onto another line." : ""))
+            }
+        }
+        for (index, message) in unread.enumerated() {
+            try await store.insertMessage(StoredMessage(id: "sample-unread-\(index)", accountID: account, chatID: message.chat, senderID: message.chat,
+                                                        body: message.body, sentAt: morning.addingTimeInterval(60 + Double(index)), isOutgoing: false))
+        }
+    }
+
     static func write(to store: MessageStore, files: AttachmentFiles?, avatarRoot: URL?, morning: Date) async throws -> String? {
         func minutes(_ value: Double) -> Date { morning.addingTimeInterval(value * 60) }
         func message(_ id: String, in chat: String, outgoing: Bool, _ body: String, at date: Date, starred: Bool = false, reply: MessageReply? = nil,
