@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import MessageStore
 import OMEMO
+import UniformTypeIdentifiers
 import XMPPProtocol
 
 /// Plaintext is cached by hash per account; ciphertext waiting for a PUT is staged per message. Both live in the
@@ -38,6 +39,23 @@ public struct AttachmentFiles: Sendable {
 
     public func write(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+extension StoredAttachment {
+    // Common types iOS does not declare: their files have no media type of their own.
+    private static let undeclaredExtensions: Set<String> = [
+        "7z", "apk", "deb", "dwg", "dxf", "exe", "gpx", "iso", "kml", "kmz", "mkv", "mobi", "msi", "odp", "ods", "odt", "ovpn", "rar", "srt",
+        "stl", "toml", "torrent",
+    ]
+
+    /// The extension the upload service sees: the name's own when it is a known one for the media type, else the media
+    /// type's. What follows the last dot can otherwise be part of the name ("Offer for J.Smith").
+    public var uploadExtension: String? {
+        let type = UTType(mimeType: mediaType) ?? .data
+        let own = (name as NSString).pathExtension.lowercased()
+        let isKnown = UTType(filenameExtension: own, conformingTo: type)?.isDeclared == true || type == .data && Self.undeclaredExtensions.contains(own)
+        return isKnown ? own : type.preferredFilenameExtension
     }
 }
 

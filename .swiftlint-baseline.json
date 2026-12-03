@@ -260,10 +260,6 @@
     0
    ],
    [
-    "let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size, contentType: \"application/octet-stream\")",
-    0
-   ],
-   [
     "let unread = [(DemoSamples.maya, \"Also, bring the map \ud83d\uddfa\ufe0f\"), (DemoSamples.maya, \"The trail opens at nine.\"), (DemoSamples.alex, \"Bringing pastries \ud83e\udd50\")]",
     0
    ],
@@ -6085,14 +6081,6 @@
   "line_length": [
    [
     "guard let putURL = put.attributes[\"url\"].flatMap(Self.https), let getURL = get.attributes[\"url\"].flatMap(Self.https) else { throw XMPPIQError.malformedResponse }",
-    0
-   ],
-   [
-    "let payload = \"<request xmlns='\\(XMPPUploadService.namespace)' filename='\\(xmlEscaped(filename))' size='\\(size)' content-type='\\(xmlEscaped(contentType))'/>\"",
-    0
-   ],
-   [
-    "size > 0, !contentType.isEmpty, contentType.utf8.count <= 128, MessageContent.validXMLText(contentType) else { throw XMPPClientError.invalidConfiguration }",
     0
    ]
   ]

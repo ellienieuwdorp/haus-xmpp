@@ -147,10 +147,10 @@ final class AttachmentUploader: UploadTasks, Sendable {
     func onFinish(_ handler: @escaping @Sendable () -> Void) { events.onFinish(handler) }
 
     // Suspended until resumed, so the row names the attempt before any completion can arrive.
-    func prepare(file: URL, slot: XMPPUploadSlot, size: Int, contentType: String, tag: UploadTag) -> URLSessionUploadTask {
+    func prepare(file: URL, slot: XMPPUploadSlot, size: Int, tag: UploadTag) -> URLSessionUploadTask {
         var request = URLRequest(url: slot.put)
         request.httpMethod = "PUT"
-        request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+        request.setValue(XMPPUploadSlot.contentType, forHTTPHeaderField: "Content-Type")
         request.setValue(String(size), forHTTPHeaderField: "Content-Length")
         for (name, value) in slot.headers { request.setValue(value, forHTTPHeaderField: name) }
         let task = session.uploadTask(with: request, fromFile: file)

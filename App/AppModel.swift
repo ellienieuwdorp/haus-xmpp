@@ -1781,9 +1781,9 @@ final class AppModel {
                     continue
                 }
                 do {
-                    let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size, contentType: "application/octet-stream")
+                    let slot = try await client.requestUploadSlot(service: service, fileExtension: attachment.uploadExtension, size: size)
                     let tag = UploadTag(account: account, messageID: message.id, url: slot.get.absoluteString)
-                    let task = uploader.prepare(file: staged, slot: slot, size: size, contentType: "application/octet-stream", tag: tag)
+                    let task = uploader.prepare(file: staged, slot: slot, size: size, tag: tag)
                     do { try await store.setAttachmentUploadTask(accountID: account, messageID: message.id, taskID: task.taskIdentifier, url: tag.url) } catch {
                         task.cancel()
                         throw error
