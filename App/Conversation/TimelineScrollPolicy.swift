@@ -60,8 +60,10 @@ enum TimelineScrollPolicy {
         // The typing bubble left without a message taking its place and the shrinking content clamped the offset, so
         // the slide plays back from the offset before the apply.
         let slidesFromPreviousOffset: Bool
+        let stopsAtUnread: Bool
 
-        init(previousTailID: String?, rows: [TimelineRow], wasNearBottom: Bool, typingChanged: Bool, typingLeft: Bool, canAnimate: Bool) {
+        init(previousTailID: String?, rows: [TimelineRow], wasNearBottom: Bool, typingChanged: Bool, typingLeft: Bool, canAnimate: Bool,
+             holdsNewest: Bool = false) {
             // Judged from the tail alone: the loaded window is the newest N, so its head moves as messages arrive.
             let ids = rows.map(\.message.id)
             let tailStart = previousTailID.flatMap { ids.lastIndex(of: $0) }.map { $0 + 1 } ?? ids.count
@@ -73,9 +75,26 @@ enum TimelineScrollPolicy {
             // From far up in history a send jumps: a slide would cross cells that were never drawn.
             let slides = !firstContent && (appended || typingChanged) && wasNearBottom && canAnimate
             placement = firstContent ? .newestAtOnce : slides ? .slideToNewest : follows ? .followNewest : .keepAnchor
+            stopsAtUnread = follows && (firstContent || holdsNewest && !sentOwn) && rows.contains(where: \.showsUnreadDivider)
         }
 
-        func followsAfterwards(isNearBottom: Bool) -> Bool { follows || isNearBottom }
+        // Down to the newest, stopping with the divider's row at the top; a chat also opens back up at it. Measured with the
+        // new rows laid out and the reader still in place, `unreadTop` from the top of the visible area.
+        func travel(unreadTop: CGFloat?, distanceFromBottom: CGFloat) -> CGFloat {
+            guard placement != .keepAnchor else { return 0 }
+            guard stopsAtUnread, let unreadTop, placement == .newestAtOnce || unreadTop > -0.5 else { return distanceFromBottom }
+            return min(unreadTop, distanceFromBottom)
+        }
+
+        func followsAfterwards(distanceFromBottom: CGFloat) -> Bool {
+            stopsAtUnread ? distanceFromBottom < 1 : follows || distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
+        }
+    }
+
+    enum JumpTarget: Equatable { case unread, newest }
+
+    static func jumpTarget(unreadTop: CGFloat?, visibleHeight: CGFloat) -> JumpTarget {
+        unreadTop.map { $0 >= visibleHeight } == true ? .unread : .newest
     }
 }
 
@@ -119,13 +138,13 @@ extension TimelineScrollPolicy {
         }
     }
 
-    static func showsJumpToNewest(distanceFromBottom: CGFloat, viewportHeight: CGFloat) -> Bool {
-        distanceFromBottom > max(nearBottomDistance, viewportHeight / 2)
+    static func showsJumpToNewest(distanceFromBottom: CGFloat, viewportHeight: CGFloat, hasUnread: Bool = false) -> Bool {
+        distanceFromBottom > (hasUnread ? 1 : max(nearBottomDistance, viewportHeight / 2))
     }
 
     // The iPhone's: a list that follows the newest message is on its way there.
-    static func showsJumpToNewest(in viewport: TimelineViewport, followsBottom: Bool) -> Bool {
-        !followsBottom && showsJumpToNewest(distanceFromBottom: viewport.distanceFromBottom, viewportHeight: viewport.visibleHeight)
+    static func showsJumpToNewest(in viewport: TimelineViewport, followsBottom: Bool, hasUnread: Bool = false) -> Bool {
+        !followsBottom && showsJumpToNewest(distanceFromBottom: viewport.distanceFromBottom, viewportHeight: viewport.visibleHeight, hasUnread: hasUnread)
     }
 
     struct PlacedRow: Equatable {

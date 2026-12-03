@@ -382,7 +382,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
                 collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingAnchor(itemTop: attributes.frame.minY, distanceFromTop: anchor.distanceFromTop, in: viewport)
             }
         }
-        followsBottom = plan.followsAfterwards(isNearBottom: isNearBottom)
+        followsBottom = plan.followsAfterwards(distanceFromBottom: viewport.distanceFromBottom)
         recordBottomEdge()
     }
 
