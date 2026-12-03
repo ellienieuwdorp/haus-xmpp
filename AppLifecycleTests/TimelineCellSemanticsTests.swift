@@ -68,7 +68,7 @@ final class TimelineCellSemanticsTests: XCTestCase {
         let incoming = try speaker("incoming")
         XCTAssertEqual((own as? UITextView)?.text, "Sent from another device and not encrypted for this iPhone")
         XCTAssertEqual((incoming as? UITextView)?.text, "Couldn't read this message")
-        // VoiceOver hears who it is from and why there is no text; a direct chat's peer is "Contact".
+        // VoiceOver hears who it is from and why there is no text; a sender without a name is "Contact".
         XCTAssertTrue(own.accessibilityLabel?.hasPrefix("You: Sent from another device and not encrypted for this iPhone, not readable on this device") == true,
                       own.accessibilityLabel ?? "no label")
         XCTAssertTrue(incoming.accessibilityLabel?.hasPrefix("Contact: Couldn't read this message, not readable on this device") == true,

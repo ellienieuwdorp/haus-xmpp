@@ -337,6 +337,17 @@ final class ConversationPresenterTests: XCTestCase {
         return ~crc
     }
 
+    func testVoiceOverNamesTheContactInADirectChatAndTheAuthorInAGroup() {
+        func openings(_ presenter: ConversationPresenter) -> [String] {
+            presenter.timelineMessagesNamingContact.map { String($0.accessibilityDescription.prefix { $0 != ":" && $0 != "," }) }
+        }
+        source.messages = [message("received"), message("unreadable", body: "", unreadable: .decryptFailed), message("own", from: Self.account)]
+        XCTAssertEqual(openings(presenter()), ["Alex", "Alex", "You"])
+        source.groups = [Self.room]
+        source.messages = [message("group", from: "maya@example.org", chat: Self.room)]
+        XCTAssertEqual(openings(presenter(chatID: Self.room)), ["maya@example.org"])
+    }
+
     func testTypingShowsAtTheEndOfTheWholeChatOnly() {
         source.openChatTyping = [Self.peer]
         XCTAssertEqual(presenter().typing, TimelineTyping(author: nil, colorKey: Self.peer, accessibilityLabel: "Alex is typing…"))
