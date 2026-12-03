@@ -276,7 +276,7 @@ extension OMEMOService {
                     reaction = AuthenticatedReaction(id: content.originID ?? digest, chatID: message.room, actorID: message.sender,
                         targetWireID: update.targetWireID, reactions: update.reactions,
                         updatedAt: min(content.timestamp ?? retained.sentAt, Date()))
-                } else if content.retraction != nil {
+                } else if content.retraction != nil || content.ignoresReaction && content.body.isEmpty {
                     stored = nil; reaction = nil
                 } else {
                     guard !content.body.isEmpty else { throw OMEMOError.invalidContent }

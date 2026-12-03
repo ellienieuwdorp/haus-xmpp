@@ -1652,7 +1652,7 @@ public actor MessageStore {
             SELECT id,payload_json FROM message_events WHERE account_id=? AND chat_id=? AND actor_id=? AND target_wire_id=? AND kind='reaction'
             ORDER BY updated_at DESC,id DESC LIMIT 1
             """, [.text(accountID), .text(reaction.chatID), .text(reaction.actorID), .text(reaction.targetWireID)]).first else { return nil }
-        return (row[0].string, (try? JSONDecoder().decode([String].self, from: Data(row[1].string.utf8))) ?? [])
+        return (row[0].string, AuthenticatedReaction.stored(row[1].string))
     }
 
     // Another person's reaction to an own message becomes or replaces one candidate per actor and target holding the added
@@ -1666,7 +1666,7 @@ public actor MessageStore {
         let key: [Value] = [.text(accountID), .text(reaction.chatID), .text(reaction.actorID), .text(target.id)]
         let waiting = try connection.query("""
             SELECT reactions_json FROM reaction_notification_candidates WHERE account_id=? AND chat_id=? AND actor_id=? AND target_message_id=?
-            """, key).first.map { (try? JSONDecoder().decode([String].self, from: Data($0[0].string.utf8))) ?? [] }
+            """, key).first.map { AuthenticatedReaction.stored($0[0].string) }
         let current = Set(reaction.reactions)
         let added = current.subtracting(previous.map { previous in previous.id == reaction.id ? current : Set(previous.reactions) } ?? [])
         var shown: [String]
@@ -1740,7 +1740,7 @@ public actor MessageStore {
                                               [.text(accountID), .text(stored.chatID), .text(id)])
             var actors = waiting
             for row in posted {
-                let shown = Set((try? JSONDecoder().decode([String].self, from: Data(row[1].string.utf8))) ?? [])
+                let shown = Set(AuthenticatedReaction.stored(row[1].string))
                 if let now = current[row[0].string], !shown.isEmpty, shown.isSubset(of: now) { actors.insert(row[0].string) }
             }
             for actor in actors where actor != accountID {

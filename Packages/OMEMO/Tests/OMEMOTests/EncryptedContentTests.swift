@@ -44,11 +44,15 @@ final class EncryptedContentTests: XCTestCase {
         assertRejected(envelope().replacingOccurrences(of: "<content>", with: "<content xmlns='urn:evil'>"))
         assertRejected(envelope().replacingOccurrences(of: "urn:xmpp:sce:1", with: "urn:xmpp:sce:0"))
         assertRejected(envelope("<body xmlns='urn:evil'>Hello</body>"))
-        assertRejected(envelope("<body xmlns='jabber:client'>First</body><body xmlns='jabber:client'>Second</body>"))
         assertRejected(envelope("<body xmlns='jabber:client'><nested>Hidden</nested></body>"))
         assertRejected(envelope("<body xmlns='jabber:client'/>"))
         assertRejected(envelope().replacingOccurrences(of: "</envelope>", with: "<content/></envelope>"))
         assertRejected(envelope().replacingOccurrences(of: "</envelope>", with: "<rpad>second</rpad></envelope>"))
+    }
+
+    func testTheFirstBodyWithTextIsTheMessage() throws {
+        let bodies = "<body xmlns='jabber:client'/><body xmlns='jabber:client'>First</body><body xmlns='jabber:client'>Second</body>"
+        XCTAssertEqual(try decode(envelope(bodies)).body, "First")
     }
 
     func testEntityDocumentAndResourceDeclarationsAreRejected() {

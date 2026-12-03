@@ -7,7 +7,10 @@ final class EmojiCatalogTests: XCTestCase {
         let entries = EmojiCatalog.all
         XCTAssertGreaterThan(entries.count, 1_000)
         XCTAssertEqual(Set(entries.map(\.emoji)).count, entries.count, "no emoji twice")
-        for entry in entries { XCTAssertTrue(MessageContent.isEmoji(entry.emoji), entry.name) }
+        for entry in entries {
+            XCTAssertTrue(MessageContent.isEmoji(entry.emoji), entry.name)
+            XCTAssertEqual(MessageContent.canonicalEmoji(entry.emoji), entry.emoji, "received and sent alike: \(entry.name)")
+        }
         // Components only mean something in a sequence.
         XCTAssertFalse(entries.contains { $0.emoji == "\u{1F3FB}" || $0.emoji == "\u{1F1F3}" })
     }

@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 import MessageStore
 import XMPPProtocol
+import OMEMOCrypto
 @testable import OMEMO
 
 private func expectEqual<T: Equatable>(_ a: T, _ b: T, file: StaticString = #filePath, line: UInt = #line) { XCTAssertEqual(a, b, file: file, line: line) }
@@ -104,6 +105,38 @@ final class ReactionNotificationServiceTests: XCTestCase {
         // A real replacement alerts again, under the same actor and target.
         try await bobReacts(s, to: s.aliceOnBob.id, ["👍", "🔥"])
         expectEqual(try await reactionAlerts(s).map(\.reactions), [["🔥"]])
+    }
+
+    // Another client's envelopes: its spelling of an emoji, a sticker with a fallback body, and a withdrawal.
+    func testOnlyAnEmptySetWithdrawsAReaction() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let target = try await f.queue()
+        try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
+        let sent = XMPPEncryptedMessage(id: target.id, from: f.alice, to: f.bob, originID: target.id,
+                                        envelope: try await f.a.outgoingEnvelope(account: f.alice, messageID: target.id))
+        expectTrue(try await f.b.receive(account: f.bob, message: sent, transport: f.bTransport))
+        let stored = try unwrap(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).first)
+        let engine = try OMEMOEngine(snapshot: unwrap(try await f.engines(f.aStore, account: f.alice)[XMPPOMEMOProfile.modern.rawValue]))
+        let device = try unwrap(try await f.a.overview(account: f.alice, peer: f.bob).devices.first { $0.jid == f.bob && $0.active })
+
+        func react(_ values: String, second: Double) async throws -> [String]? {
+            let xml = "<envelope xmlns='urn:xmpp:sce:1'><content><reactions xmlns='urn:xmpp:reactions:0' id='\(target.id)'>\(values)</reactions>"
+                + "<body xmlns='jabber:client'>reacted</body><fallback xmlns='urn:xmpp:fallback:0' for='urn:xmpp:reactions:0'/></content>"
+                + "<rpad>padding</rpad></envelope>"
+            let payload = try PayloadCrypto.seal(Data(xml.utf8), profile: .modern)
+            let key = try engine.encrypt(payload.keyMaterial, to: DeviceAddress(jid: f.bob, deviceID: device.deviceID))
+            let envelope = XMPPOMEMOEnvelope(profile: .modern, senderDeviceID: engine.deviceID,
+                keys: [XMPPOMEMOKey(recipientJID: f.bob, deviceID: device.deviceID, keyExchange: key.isPreKey, data: key.data)],
+                iv: nil, payload: payload.payload)
+            let message = XMPPEncryptedMessage(id: "reaction-\(second)", from: f.alice, to: f.bob, originID: nil, envelope: envelope)
+            _ = try await f.b.receive(account: f.bob, message: message, transport: f.bTransport, sentAt: Date(timeIntervalSince1970: 1_700_000_000 + second))
+            return try await f.bStore.reactions(accountID: f.bob, chatID: f.alice, messageID: stored.id).first?.reactions
+        }
+        expectEqual(try await react("<reaction>\u{2764}</reaction>", second: 0), ["\u{2764}\u{FE0F}"])
+        expectEqual(try await react("<reaction>:wave:</reaction>", second: 1), ["\u{2764}\u{FE0F}"])
+        expectEqual(try await react("", second: 2), [])
+        expectEqual(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).count, 1)
     }
 
     func testReactionsToOthersMessagesOwnReactionsAndPlaintextReactionsNeverAlert() async throws {

@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import XMPPProtocol
 
 public struct StoredMessage: Identifiable, Equatable, Sendable {
     /// Application-generated stable identity, unique within an account. Not an untrusted stanza ID.
@@ -463,7 +464,7 @@ public struct StoredReactionUpdate: Sendable, Equatable {
     public init(id: String, accountID: String, chatID: String, targetMessageID: String, targetWireID: String, actorID: String,
                 reactions: [String], createdAt: Date = Date(), transportState: OutgoingTransportState? = nil) {
         self.id = id; self.accountID = accountID; self.chatID = chatID; self.targetMessageID = targetMessageID
-        self.targetWireID = targetWireID; self.actorID = actorID; self.reactions = reactions.sorted()
+        self.targetWireID = targetWireID; self.actorID = actorID; self.reactions = MessageContent.canonicalReactions(reactions)
         self.createdAt = Date(timeIntervalSince1970: (createdAt.timeIntervalSince1970 * 1_000).rounded() / 1_000)
         self.transportState = transportState
     }
@@ -478,7 +479,8 @@ public struct AuthenticatedReaction: Sendable, Equatable {
     public let reactions: [String]
     public let updatedAt: Date
     public init(id: String, chatID: String, actorID: String, targetWireID: String, reactions: [String], updatedAt: Date) {
-        self.id = id; self.chatID = chatID; self.actorID = actorID; self.targetWireID = targetWireID; self.reactions = reactions.sorted()
+        self.id = id; self.chatID = chatID; self.actorID = actorID; self.targetWireID = targetWireID
+        self.reactions = MessageContent.canonicalReactions(reactions)
         self.updatedAt = Date(timeIntervalSince1970: (updatedAt.timeIntervalSince1970 * 1_000).rounded() / 1_000)
     }
 

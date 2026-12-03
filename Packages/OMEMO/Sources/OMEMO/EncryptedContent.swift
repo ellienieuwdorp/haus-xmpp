@@ -9,6 +9,7 @@ struct EncryptedContent: Equatable {
     let body: String
     let reply: MessageReply?
     var reaction: ReactionContent? = nil
+    var ignoresReaction = false
     // XEP-0424 / XEP-0308 references, authenticated only inside a modern envelope.
     var retraction: String? = nil
     var correction: String? = nil
@@ -131,12 +132,14 @@ struct EncryptedContent: Equatable {
             timestamp = parsed
         }
         guard let content = try? MessageContent.decode(root.children("content", namespace: ns)[0], strict: true),
-              !content.body.isEmpty || content.reaction != nil || content.receipt != nil || content.fileSharing != nil || content.retraction != nil else { throw OMEMOError.invalidContent }
+              !content.body.isEmpty || content.reaction != nil || content.ignoresReaction || content.receipt != nil
+                || content.fileSharing != nil || content.retraction != nil else { throw OMEMOError.invalidContent }
         let reply = content.reply.flatMap { reply in
             reply.id.map { MessageReply(messageID: $0, senderID: reply.to, body: unquote(reply.quote, author: reply.to), wireID: $0) }
         }
         return EncryptedContent(body: content.body, reply: reply,
                                 reaction: content.reaction.map { ReactionContent(targetWireID: $0.targetID, reactions: $0.reactions) },
+                                ignoresReaction: content.ignoresReaction,
                                 retraction: content.retraction, correction: content.correction, receipt: content.receipt,
                                 originID: content.originID, timestamp: timestamp, fileSharing: content.fileSharing,
                                 linkMetadata: content.linkMetadata.first)
