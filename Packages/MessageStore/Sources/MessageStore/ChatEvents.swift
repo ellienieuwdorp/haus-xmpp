@@ -113,3 +113,13 @@ extension MessageEvent {
 
     var namesRoomMessage: Bool { targetWireID.contains(" ") }
 }
+
+extension StoredMessage {
+    /// Links the reply to its original among `originals`, by room-assigned ID, and takes the quote's author from there.
+    public func quoting(from originals: [String: StoredMessage]) -> StoredMessage {
+        guard let reply, let wireID = reply.wireID, let original = originals[wireID] else { return self }
+        var result = self
+        result.reply = MessageReply(messageID: original.id, senderID: original.senderID, body: reply.body, wireID: wireID, mediaType: reply.mediaType)
+        return result
+    }
+}

@@ -9,7 +9,7 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     public let senderID: String
     /// The stored body is immutable; `applying(_:)` returns a copy carrying the sender's latest correction.
     public var body: String
-    public let reply: MessageReply?
+    public internal(set) var reply: MessageReply?
     public var encryptionProfile: String?
     public let wireID: String?
     public let wireIDAuthenticated: Bool

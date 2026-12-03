@@ -58,4 +58,26 @@ import XMPPProtocol
         let pending = try await f.b.pendingConversations(account: f.bob)
         XCTAssertNil(pending[roomID])
     }
+
+    func testAReplyNamesItsOriginalByTheRoomsID() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let room = RoomFixture(), at = GroupTransport(base: f.aTransport, room: room), bt = GroupTransport(base: f.bTransport, room: room)
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
+        for id in ["original", "reply"] {
+            let reference = id == "reply" ? try await f.aStore.reactionReference(accountID: f.alice, messageID: "original") : nil
+            let reply = reference.map { MessageReply(messageID: "original", senderID: f.alice, body: "original", wireID: $0) }
+            _ = try await f.aStore.enqueueOutgoing(StoredMessage(id: id, accountID: f.alice, chatID: roomID, senderID: f.alice, body: id,
+                                                                   isOutgoing: true, reply: reply))
+            try await f.a.prepareGroupMessage(account: f.alice, messageID: id, room: roomID, transport: at)
+            let entry = try reflected(id, try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: id, room: roomID, transport: at), from: f.alice,
+                                      stanzaID: "stanza-" + id)
+            _ = try await f.a.receiveGroup(account: f.alice, message: entry, transport: at)
+            _ = try await f.b.receiveGroup(account: f.bob, message: entry, transport: bt)
+        }
+        let received = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
+        let original = try XCTUnwrap(received.first { $0.body == "original" }), reply = try XCTUnwrap(received.first { $0.body == "reply" })
+        XCTAssertEqual(reply.reply?.wireID, "stanza-original")
+        XCTAssertEqual(reply.quoting(from: ["stanza-original": original]).reply?.messageID, original.id)
+    }
 }

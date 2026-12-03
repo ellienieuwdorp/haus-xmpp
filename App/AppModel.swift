@@ -1732,13 +1732,14 @@ final class AppModel {
             // The chat's encryption changed after Send was pressed; nothing was queued.
             error = "This reply can't be sent with files alone in this chat. Add a caption to send it."; return false
         }
-        let reply = source.map { replySnapshot(of: $0, in: chatID) }
         guard prepared.data.count <= attachmentLimit else {
             error = AttachmentPreparer.Failure.tooLarge(limit: attachmentLimit).localizedDescription; return false
         }
         isSending = true
         defer { isSending = false }
         let account = accountID
+        let reply = await ComposerPlan.replySnapshot(of: source, isGroup: isGroup(chatID), store: store)
+        guard accountID == account else { return false }
         let id = UUID().uuidString
         if isDemo {
             let attachment = StoredAttachment(name: prepared.name, mediaType: prepared.mediaType, size: prepared.data.count, width: prepared.width,
@@ -2410,7 +2411,8 @@ final class AppModel {
         guard sample || isGroup(chatID) || !isLabAccount || chatID.hasSuffix("@" + accountDomain) else { return false }
         if isGroup(chatID), !canSend(to: chatID) { error = "Wait until this account has joined the group before sending."; return false }
         if let source, source.accountID != account || source.chatID != chatID { return false }
-        let id = UUID().uuidString, reply = source.map { replySnapshot(of: $0, in: chatID) }
+        let id = UUID().uuidString, reply = await ComposerPlan.replySnapshot(of: source, isGroup: isGroup(chatID), store: store)
+        guard accountID == account else { return false }
         if let problem = XMPPClient.messageProblem(to: chatID, body: body, id: id, reply: Self.wireReply(reply)) {
             self.error = Self.sendFailure(problem)
             return false
@@ -2447,12 +2449,6 @@ final class AppModel {
 
     private nonisolated static func wireReply(_ reply: MessageReply?) -> XMPPReply? {
         reply.map { XMPPReply(id: $0.wireID, to: $0.senderID, body: $0.body) }
-    }
-
-    // Stored so a restart or a queued retry sends the same words.
-    private func replySnapshot(of source: ChatMessage, in chatID: String) -> MessageReply {
-        MessageReply(messageID: source.id, senderID: source.senderID, body: source.quoteText,
-                     wireID: ComposerPlan.replyWireID(of: source, isGroup: isGroup(chatID)), mediaType: source.attachment?.mediaType)
     }
 
     // A file's body must stay exactly its link, so the reply can only be the XEP-0461 reference without a quote: that
@@ -3564,17 +3560,17 @@ final class AppModel {
             if events.contains(where: { $0.kind == .displayed }) { receipts[id] = .displayed }
             else if events.contains(where: { $0.kind == .delivered }) { receipts[id] = .delivered }
         }
-        var groupReactionTargets = Set<String>()
+        var groupTargets: [String: ChatMessage] = [:]
         if isGroup {
             for message in storedMessages where message.encryptionProfile == "modern" {
                 if let reference = try await store.reactionReference(accountID: account, messageID: message.id),
                    try await store.reactionTarget(accountID: account, chatID: chat, wireID: reference)?.id == message.id {
-                    groupReactionTargets.insert(message.id)
+                    groupTargets[reference] = message
                 }
             }
         }
-        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []) }, reactions: reactions, receipts: receipts,
-                            reactableGroupMessages: groupReactionTargets)
+        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []).quoting(from: groupTargets) }, reactions: reactions,
+                            receipts: receipts, reactableGroupMessages: Set(groupTargets.values.map(\.id)))
     }
 
     private func publishTimeline(_ page: TimelinePage, chat: String) {
