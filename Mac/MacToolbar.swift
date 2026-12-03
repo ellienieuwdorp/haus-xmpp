@@ -336,10 +336,11 @@ private final class MacChatHeaderButton: NSButton {
     override var intrinsicContentSize: NSSize { NSSize(width: contentWidth, height: naturalHeight) }
 
     // The toolbar sets the item's height, and the avatar's size and inset follow it, so the width is measured again
-    // for each height the pill gets.
+    // for each height the pill gets. Its first layout passes through a height of 0: a width measured there leaves out
+    // the avatar, and the toolbar keeps the item's place for it, so the pill would grow over the sidebar.
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        if newSize.height != measuredHeight { measure(height: newSize.height) }
+        if newSize.height > 0, newSize.height != measuredHeight { measure(height: newSize.height) }
     }
 
     private func measure(height: CGFloat) {
