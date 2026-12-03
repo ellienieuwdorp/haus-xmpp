@@ -203,3 +203,76 @@ private func ids(_ page: ChatLibraryPage) -> [String] { page.items.map(\.id) }
         }
     }
 }
+
+// The rows the three lists show once every page is loaded.
+private func listedRows(_ store: MessageStore, account owner: String = account, chat: String = peer) async throws -> Int {
+    var rows = 0
+    for kind in ChatLibraryKind.allCases {
+        var window: ChatLibraryWindow? = .newest
+        while let next = window {
+            let page = try await store.chatLibrary(accountID: owner, chatID: chat, kind: kind, window: next, limit: 7)
+            rows += page.items.reduce(0) { $0 + kind.rowCount(of: $1) }
+            window = page.older.map { .before($0) }
+        }
+    }
+    return rows
+}
+
+@Test func theCountIsEveryRowTheListsShow() async throws {
+    try await withEncryptedStore(account: account, chats: [(peer, "Peer"), ("other@example.org", "Other")]) { store, _ in
+        #expect(try await store.chatLibraryCount(accountID: account, chatID: peer) == 0)
+        try await store.upsertChat(accountID: "else@example.org", chatID: peer, title: "Peer")
+        for item in [
+            photo("photo", at: 10), photo("unsent", at: 11),
+            message("pdf", at: 20, "https://example.org/caption", file: file("plan.pdf", "application/pdf")),
+            // A repeated link is one row.
+            message("three", at: 30, "https://example.org/a example.org/b https://example.org/a https://example.net"),
+            message("trimmed", at: 40, "https://example.org/a https://example.org/b"),
+            message("gained", at: 50, "hi"),
+            message("prose", at: 60, "Nothing here. At all."),
+            photo("other-chat", at: 70, chat: "other@example.org"),
+            photo("other-account", at: 80, account: "else@example.org"),
+        ] { try await store.insertMessage(item) }
+        _ = try await store.recordUnreadableMessage(UnreadableMessage(accountID: account, chatID: peer, senderID: peer, isOutgoing: false,
+            sentAt: Date(timeIntervalSince1970: 55), reason: .decryptFailed, key: .archive(archive: account, id: "unreadable")))
+        // Three links and the two in `trimmed`, two photos and a document.
+        #expect(try await store.chatLibraryCount(accountID: account, chatID: peer) == 8)
+        #expect(try await listedRows(store) == 8)
+
+        func revise(_ id: String, _ kind: MessageEventKind, body: String? = nil, actor: String = peer) async throws {
+            let payload = try body.map(MessageEvent.correctionPayload) ?? "{}"
+            try await store.recordEvent(accountID: account, event: MessageEvent(id: "e-\(id)-\(actor)", chatID: peer, actorID: actor, targetWireID: "w-" + id,
+                                                                                kind: kind, payload: payload, updatedAt: Date(timeIntervalSince1970: 100)))
+        }
+        try await revise("unsent", .retraction)
+        try await revise("photo", .retraction, actor: account)
+        try await revise("trimmed", .correction, body: "never mind")
+        try await revise("gained", .correction, body: "hi, example.com and example.net")
+        #expect(try await store.chatLibraryCount(accountID: account, chatID: peer) == 7)
+        #expect(try await listedRows(store) == 7)
+        #expect(try await store.chatLibraryCount(accountID: "else@example.org", chatID: peer) == 1)
+    }
+}
+
+@Test func theCountCoversEveryPartOfALongChat() async throws {
+    try await withEncryptedStore(account: account, chats: [(peer, "Peer")]) { store, url in
+        // Every message shares one time, so each part ends between equal times.
+        let messages = MessageStore.chatLibraryCountBatch * 2 + 10
+        #expect(sqliteExecute(url: url, sql: """
+            WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < \(messages - 1))
+            INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing)
+            SELECT '\(account)','m'||i,'\(peer)','\(peer)',iif(i%5=1,'https://example.org/'||i,''),100,0 FROM n;
+            WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+5 FROM n WHERE i < \(messages - 5))
+            INSERT INTO attachments(account_id,message_id,name,media_type,size,hash,secret)
+            SELECT '\(account)','m'||i,'p.jpg',iif(i%2=0,'image/jpeg','text/plain'),1,'',x'01' FROM n;
+            """))
+        #expect(try await store.chatLibraryCount(accountID: account, chatID: peer) == messages / 5 * 2)
+        var parts = 0
+        var older: ChatLibraryCursor?
+        repeat {
+            older = try await store.libraryPart(accountID: account, chatID: peer, before: older).older
+            parts += 1
+        } while older != nil
+        #expect(parts == 3)
+    }
+}

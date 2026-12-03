@@ -2,7 +2,7 @@ import Foundation
 import MessageStore
 import MessagingCore
 
-extension AppModel: ChatLibrarySource {
+extension AppModel: ChatLibrarySource, ChatLibraryCountSource {
     func chatLibraryPage(accountID account: String, chatID: String, kind: ChatLibraryKind, window: ChatLibraryWindow,
                          limit: Int) async throws -> ChatLibraryPage {
         guard let store, account == accountID else { throw CancellationError() }
@@ -13,6 +13,18 @@ extension AppModel: ChatLibrarySource {
         let library = ChatMediaLibrary(source: self, accountID: accountID, chatID: chatID, kind: kind)
         chatLibraries.add(library)
         return library
+    }
+
+    func chatLibraryCount(accountID account: String, chatID: String) async throws -> Int {
+        guard let store, account == accountID else { throw CancellationError() }
+        return try await store.chatLibraryCount(accountID: account, chatID: chatID)
+    }
+
+    // Shows how much the chat's library holds, again whenever the chat changes, until the caller's task is cancelled.
+    func followChatLibraryCount(of chatID: String, show: (ChatLibraryCount) -> Void) async {
+        let account = accountID
+        await ChatLibraryCounter(source: self, accountID: account, chatID: chatID, clock: ContinuousClock())
+            .follow(chatLibraries.changes(of: chatID, account: account), show: show)
     }
 
     func attachmentDisplayed(_ messageID: String) {

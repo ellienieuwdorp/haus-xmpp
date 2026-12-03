@@ -152,18 +152,73 @@ final class ChatMediaLibrary {
     }
 }
 
+@MainActor
+protocol ChatLibraryCountSource: AnyObject {
+    var accountID: String { get }
+    func chatLibraryCount(accountID: String, chatID: String) async throws -> Int
+}
+
+// The rows a chat's three library lists show together, and whose they are.
+struct ChatLibraryCount: Equatable {
+    let accountID: String
+    let chatID: String
+    let rows: Int
+
+    // Nil for another account's or chat's count, and for an empty library.
+    func shown(account: String, chat: String) -> Int? { accountID == account && chatID == chat && rows > 0 ? rows : nil }
+}
+
+// Counts one chat's library at once and after each change, one count at a time: changes during a count or the pause
+// after it lead to a single count more. The pause grows with the time a count takes, so counting a very long chat
+// never takes more than a small part of the store's and the processor's time.
+@MainActor
+struct ChatLibraryCounter<C: Clock> where C.Duration == Duration {
+    static var shortestPause: Duration { .seconds(2) }
+    static var pausePerCount: Int { 10 }
+
+    let source: any ChatLibraryCountSource
+    let accountID: String
+    let chatID: String
+    let clock: C
+
+    func follow(_ changes: AsyncStream<Void>, show: (ChatLibraryCount) -> Void) async {
+        for await _ in changes {
+            let started = clock.now
+            // A count the store refuses, as it does while parked, is made again after the chat's next change.
+            let rows = try? await source.chatLibraryCount(accountID: accountID, chatID: chatID)
+            guard !Task.isCancelled else { return }
+            if let rows, source.accountID == accountID { show(ChatLibraryCount(accountID: accountID, chatID: chatID, rows: rows)) }
+            let pause = max(Self.shortestPause, started.duration(to: clock.now) * Self.pausePerCount)
+            do { try await clock.sleep(for: pause) } catch { return }
+        }
+    }
+}
+
 // The libraries the model has handed out, held weakly: an open one rereads when its chat's timeline does, and every
 // one empties when the account changes.
 @MainActor
 final class ChatLibraryRegistry {
     private struct Entry { weak var library: ChatMediaLibrary? }
+    private struct Listener { let account: String, chatID: String, changed: AsyncStream<Void>.Continuation }
     private var entries: [Entry] = []
+    private var listeners: [UUID: Listener] = [:]
 
     func add(_ library: ChatMediaLibrary) {
         entries = entries.filter { $0.library != nil } + [Entry(library: library)]
     }
 
+    // One element at once, then one for each change; changes nobody has taken yet count as one.
+    func changes(of chatID: String, account: String) -> AsyncStream<Void> {
+        let (stream, changed) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let id = UUID()
+        listeners[id] = Listener(account: account, chatID: chatID, changed: changed)
+        changed.onTermination = { [weak self] _ in Task { @MainActor in self?.listeners[id] = nil } }
+        changed.yield()
+        return stream
+    }
+
     func chatChanged(_ chatID: String, account: String) {
+        for listener in listeners.values where listener.chatID == chatID && listener.account == account { listener.changed.yield() }
         for case let library? in entries.map(\.library) where library.chatID == chatID && library.accountID == account {
             Task { await library.refresh() }
         }

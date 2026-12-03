@@ -165,3 +165,152 @@ final class ChatMediaLibraryTests: XCTestCase {
         XCTAssertFalse(library.isLoading || library.failed)
     }
 }
+
+@MainActor
+final class ChatLibraryCounterTests: XCTestCase {
+    private static let account = "me@example.org"
+    private static let peer = "alex@example.org"
+
+    // Each count parks until the test answers it.
+    private final class Source: ChatLibraryCountSource {
+        var accountID = ChatLibraryCounterTests.account
+        private(set) var counts = 0
+        private var waiting: [CheckedContinuation<Int, any Error>] = []
+
+        func chatLibraryCount(accountID: String, chatID: String) async throws -> Int {
+            counts += 1
+            return try await withCheckedThrowingContinuation { waiting.append($0) }
+        }
+
+        func answer(_ rows: Int) { waiting.removeFirst().resume(returning: rows) }
+        func refuse() { waiting.removeFirst().resume(throwing: CancellationError()) }
+    }
+
+    // A sleep ends only when the test moves the clock past it. `lock` guards all state.
+    private final class HeldClock: Clock, @unchecked Sendable {
+        struct Instant: InstantProtocol {
+            var offset: Duration = .zero
+            func advanced(by duration: Duration) -> Instant { Instant(offset: offset + duration) }
+            func duration(to other: Instant) -> Duration { other.offset - offset }
+            static func < (lhs: Instant, rhs: Instant) -> Bool { lhs.offset < rhs.offset }
+        }
+
+        private let lock = NSLock()
+        private var current = Instant()
+        private var sleeper: (until: Instant, continuation: CheckedContinuation<Void, any Error>)?
+
+        var now: Instant { lock.withLock { current } }
+        var minimumResolution: Duration { .zero }
+        var isHeld: Bool { lock.withLock { sleeper != nil } }
+
+        func sleep(until deadline: Instant, tolerance: Duration?) async throws {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in lock.withLock { sleeper = (deadline, continuation) } }
+            } onCancel: { take { _ in true }?.resume(throwing: CancellationError()) }
+        }
+
+        func advance(by duration: Duration) {
+            lock.withLock { current = current.advanced(by: duration) }
+            let now = now
+            take { $0 <= now }?.resume()
+        }
+
+        private func take(_ ends: (Instant) -> Bool) -> CheckedContinuation<Void, any Error>? {
+            lock.withLock {
+                guard let held = sleeper, ends(held.until) else { return nil }
+                sleeper = nil
+                return held.continuation
+            }
+        }
+    }
+
+    private let source = Source()
+    private let clock = HeldClock()
+    private let registry = ChatLibraryRegistry()
+    private var shown: [Int?] = []
+
+    private func follow() -> Task<Void, Never> {
+        let counter = ChatLibraryCounter(source: source, accountID: Self.account, chatID: Self.peer, clock: clock)
+        let changes = registry.changes(of: Self.peer, account: Self.account)
+        return Task { await counter.follow(changes) { self.shown.append($0.shown(account: self.source.accountID, chat: Self.peer)) } }
+    }
+
+    private func change(_ times: Int = 1) { for _ in 0..<times { registry.chatChanged(Self.peer, account: Self.account) } }
+
+    // Bounded: what never comes fails the check after it instead of hanging.
+    private func settle(until done: () -> Bool = { false }) async {
+        for _ in 0..<1_000 where !done() { await Task.yield() }
+    }
+
+    private func answer(_ rows: Int) async {
+        source.answer(rows)
+        await settle { clock.isHeld }
+        XCTAssertTrue(clock.isHeld, "every count is followed by a pause")
+    }
+
+    func testABurstOfChangesLeadsToOneMoreCountAfterAPause() async {
+        let following = follow()
+        await settle { source.counts == 1 }
+        change(50)
+        await settle()
+        XCTAssertEqual(source.counts, 1, "counts never overlap")
+        await answer(4)
+        XCTAssertEqual(shown, [4])
+
+        change(50)
+        clock.advance(by: .milliseconds(1_999))
+        await settle()
+        XCTAssertEqual(source.counts, 1, "nor follow each other at once")
+        clock.advance(by: .milliseconds(1))
+        await settle { source.counts == 2 }
+        XCTAssertEqual(source.counts, 2)
+        // A slow count is followed by a pause in proportion.
+        clock.advance(by: .seconds(3))
+        await answer(5)
+        clock.advance(by: .seconds(29))
+        change()
+        await settle()
+        XCTAssertEqual(source.counts, 2)
+        clock.advance(by: .seconds(1))
+        await settle { source.counts == 3 }
+        await answer(6)
+        clock.advance(by: .seconds(2))
+        registry.chatChanged("maya@example.org", account: Self.account)
+        registry.chatChanged(Self.peer, account: "other@example.org")
+        await settle()
+        XCTAssertEqual(source.counts, 3, "nothing changed in this chat")
+        XCTAssertEqual(shown, [4, 5, 6])
+
+        change()
+        await settle { source.counts == 4 }
+        following.cancel()
+        source.answer(7)
+        await following.value
+        XCTAssertEqual(shown, [4, 5, 6], "a count that outlives the screen is dropped")
+    }
+
+    func testAnotherAccountsCountNeverShows() async {
+        let following = follow()
+        await settle { source.counts == 1 }
+        source.accountID = "other@example.org"
+        await answer(4)
+        XCTAssertEqual(shown, [])
+
+        // A refused count leaves the last one shown.
+        source.accountID = Self.account
+        change()
+        clock.advance(by: .seconds(2))
+        await settle { source.counts == 2 }
+        source.refuse()
+        await settle { clock.isHeld }
+        XCTAssertEqual(shown, [])
+        following.cancel()
+        await following.value
+
+        let count = ChatLibraryCount(accountID: Self.account, chatID: Self.peer, rows: 4)
+        XCTAssertEqual(count.shown(account: Self.account, chat: Self.peer), 4)
+        XCTAssertNil(count.shown(account: "other@example.org", chat: Self.peer))
+        XCTAssertNil(count.shown(account: Self.account, chat: "maya@example.org"))
+        XCTAssertNil(ChatLibraryCount(accountID: Self.account, chatID: Self.peer, rows: 0).shown(account: Self.account, chat: Self.peer))
+    }
+}

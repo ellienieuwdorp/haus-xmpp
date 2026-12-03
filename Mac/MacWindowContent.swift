@@ -171,6 +171,7 @@ struct MacInspectorPane: View {
     var body: some View {
         if let chatID = window.selection, presence.onScreen || presence.shownChat == chatID {
             MacChatInspector(model: model, chatID: chatID, path: $window.inspectorPath)
+                .environment(\.chatDetailsOnScreen, presence.onScreen)
                 .id(chatID)
         }
     }

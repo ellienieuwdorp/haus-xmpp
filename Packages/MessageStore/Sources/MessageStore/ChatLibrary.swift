@@ -85,6 +85,45 @@ extension MessageStore {
         }
     }
 
+    /// How many rows the chat's library lists, every kind together, over its whole stored history. The store is held for
+    /// `chatLibraryCountBatch` messages at a time and links are looked for outside it. A change made meanwhile may or
+    /// may not be counted.
+    public nonisolated func chatLibraryCount(accountID: String, chatID: String) async throws -> Int {
+        var rows = 0
+        var older: ChatLibraryCursor?
+        repeat {
+            try Task.checkCancellation()
+            let part = try await libraryPart(accountID: accountID, chatID: chatID, before: older)
+            rows += part.found.reduce(0) { $0 + $1.kind.rowCount(of: $1.message) }
+            older = part.older
+        } while older != nil
+        return rows
+    }
+
+    // The library's messages among the newest `chatLibraryCountBatch` strictly older than `before`, with their events
+    // applied and only the fields `rowCount` reads. `older` is nil once the chat's oldest message was read.
+    func libraryPart(accountID: String, chatID: String, before: ChatLibraryCursor?) throws -> LibraryPart {
+        let edge = try connection.query("""
+            SELECT sent_at,id FROM messages WHERE account_id=? AND chat_id=?\(before == nil ? "" : " AND (sent_at, id) < (?, ?)")
+            ORDER BY sent_at DESC, id DESC LIMIT 1 OFFSET \(Self.chatLibraryCountBatch - 1)
+            """, [.text(accountID), .text(chatID)] + (before.map(Self.position) ?? [])).first
+        let older = edge.map { ChatLibraryCursor(sentAt: Date(timeIntervalSince1970: $0[0].double), id: $0[1].string) }
+        var found: [LibraryPart.Found] = []
+        for kind in ChatLibraryKind.allCases {
+            let sql = Self.chatLibrarySQL(kind: kind, olderFirst: true, bound: before == nil ? nil : false, stop: older != nil, columns: """
+                id,sender_id,body,(SELECT media_type FROM attachments a WHERE a.account_id=messages.account_id AND a.message_id=messages.id)
+                """)
+            let values = [.text(accountID), .text(chatID)] + (before.map(Self.position) ?? []) + (older.map(Self.position) ?? [])
+            for row in try connection.query(sql, values + [.integer(Self.chatLibraryCountBatch)]) {
+                let attachment = row[3].optionalString.map { StoredAttachment(name: "", mediaType: $0, size: 0, hash: "", secret: Data()) }
+                found.append((kind, StoredMessage(id: row[0].string, accountID: accountID, chatID: chatID, senderID: row[1].string,
+                                                  body: row[2].string, attachment: attachment)))
+            }
+        }
+        let events = try eventsForChat(accountID: accountID, chatID: chatID, messageIDs: Set(found.map(\.message.id)))
+        return LibraryPart(found: found.map { ($0.kind, $0.message.applying(events[$0.message.id] ?? [])) }, older: older)
+    }
+
     // Walks matching rows from `start` towards older (or newer) messages, never beyond `stop` (inclusive), until
     // `limit` items match, the rows run out or the scan limit is reached. Items come in walking order.
     private func scan(_ walk: LibraryWalk, olderFirst: Bool, start: LibraryBound?, stop: ChatLibraryCursor?, limit: Int) throws -> LibraryScan {
@@ -114,22 +153,24 @@ extension MessageStore {
 
     private func libraryRows(_ walk: LibraryWalk, olderFirst: Bool, bound: LibraryBound?, stop: ChatLibraryCursor?, limit: Int) throws -> [StoredMessage] {
         var values: [Value] = [.text(walk.accountID), .text(walk.chatID)]
-        func position(_ cursor: ChatLibraryCursor) -> [Value] {
-            [.real(cursor.sentAt.timeIntervalSince1970), .text(cursor.id)]
-        }
-        if let bound { values += position(bound.cursor) }
-        if let stop { values += position(stop) }
+        if let bound { values += Self.position(bound.cursor) }
+        if let stop { values += Self.position(stop) }
         values.append(.integer(limit))
         let sql = Self.chatLibrarySQL(kind: walk.kind, olderFirst: olderFirst, bound: bound.map { $0.isInclusive }, stop: stop != nil)
         return try connection.query(sql, values).map(decodeRow)
     }
 
+    private static func position(_ cursor: ChatLibraryCursor) -> [Value] {
+        [.real(cursor.sentAt.timeIntervalSince1970), .text(cursor.id)]
+    }
+
     private static let chatLibraryBatch = 200
+    static let chatLibraryCountBatch = 500
 
     // `bound` is nil without a start, else whether the start row itself is included. The kind test is a correlated
     // subquery so the walk stays on the `timeline` index and its order; `links` only prefilters bodies that could hold a
     // web link (a scheme, a dotted name, or a dot before a non-ASCII name), or that a correction may have changed.
-    static func chatLibrarySQL(kind: ChatLibraryKind, olderFirst: Bool, bound: Bool?, stop: Bool) -> String {
+    static func chatLibrarySQL(kind: ChatLibraryKind, olderFirst: Bool, bound: Bool?, stop: Bool, columns: String = columns) -> String {
         let attachment = "SELECT 1 FROM attachments a WHERE a.account_id=messages.account_id AND a.message_id=messages.id"
         let visual = "substr(a.media_type,1,6) IN ('image/','video/')"
         let filter = switch kind {
@@ -149,6 +190,12 @@ extension MessageStore {
         if stop { sql += " AND (sent_at, id) \(backward)= (?, ?)" }
         return sql + (olderFirst ? " ORDER BY sent_at DESC, id DESC" : " ORDER BY sent_at, id") + " LIMIT ?"
     }
+}
+
+struct LibraryPart {
+    typealias Found = (kind: ChatLibraryKind, message: StoredMessage)
+    let found: [Found]
+    let older: ChatLibraryCursor?
 }
 
 private struct LibraryWalk {
@@ -175,12 +222,16 @@ private struct LibraryScan {
 
 extension ChatLibraryKind {
     /// Whether a message, with its events applied, belongs to this kind.
-    public func matches(_ message: StoredMessage) -> Bool {
-        guard !message.isRetracted, message.unreadableReason == nil else { return false }
+    public func matches(_ message: StoredMessage) -> Bool { rowCount(of: message) > 0 }
+
+    /// How many rows this kind lists for a message with its events applied: one for an attachment, one for each link,
+    /// none when it does not belong.
+    public func rowCount(of message: StoredMessage) -> Int {
+        guard !message.isRetracted, message.unreadableReason == nil else { return 0 }
         switch self {
-        case .media: return message.attachment.map { $0.isImage || $0.isVideo } ?? false
-        case .documents: return message.attachment.map { !$0.isImage && !$0.isVideo } ?? false
-        case .links: return message.attachment == nil && !LinkDetection.previewableURLs(in: message.body).isEmpty
+        case .media: return message.attachment.map { $0.isImage || $0.isVideo } ?? false ? 1 : 0
+        case .documents: return message.attachment.map { !$0.isImage && !$0.isVideo } ?? false ? 1 : 0
+        case .links: return message.attachment == nil ? LinkDetection.previewableURLs(in: message.body).count : 0
         }
     }
 }
