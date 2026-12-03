@@ -188,3 +188,14 @@ private func update(_ id: String = "reaction", reactions: [String] = ["👍"]) -
         try await store.recordReaction(accountID: "self", reaction: .init(id: "r3", chatID: "peer", actorID: "other", targetWireID: "mine", reactions: ["👍"], updatedAt: now))
     }
 }
+
+@Test func aPagesEventsAreReadWithoutWalkingTheChat() async throws {
+    try await withEncryptedStore(account: "self") { _, url in
+        let plan = sqliteRows(url: url, sql: "EXPLAIN QUERY PLAN " + MessageStore.chatEventsSQL(messages: 200)).map { $0.last ?? "" }
+        let tables = plan.filter { $0.contains("_") && ($0.hasPrefix("SEARCH") || $0.hasPrefix("SCAN")) }
+        #expect(!tables.isEmpty)
+        for step in tables {
+            #expect(["AND id=?", "AND message_id=?", "AND wire_id=?", "AND stanza_id=?", "AND target_wire_id=?"].contains { step.contains($0) }, "\(step)")
+        }
+    }
+}

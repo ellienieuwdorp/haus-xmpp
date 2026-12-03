@@ -3251,7 +3251,7 @@
   "file_length": [
    [
     "",
-    2441
+    2402
    ]
   ],
   "force_unwrapping": [
@@ -3319,10 +3319,6 @@
    ],
    [
     "INSERT INTO outgoing_updates(account_id,id,kind,chat_id,target_message_id,target_wire_id,reactions_json,created_at,state,attempt_id,wire)",
-    0
-   ],
-   [
-    "SELECT account_id,chat_id,id,wire_id,wire_id_authenticated AS authenticated FROM messages WHERE account_id=? AND chat_id=? AND wire_id IS NOT NULL",
     0
    ],
    [
@@ -3705,7 +3701,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2164
+    2125
    ]
   ]
  },
