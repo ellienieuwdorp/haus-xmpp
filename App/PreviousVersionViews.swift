@@ -311,6 +311,7 @@ struct PreviousVersionBackupView: View {
         if !rolledBack.isEmpty {
             text += "In \(rolledBackList), messages received after your first reply here will be unreadable on the previous version, and group chats cannot be repaired there. "
         }
+        if !backup.accountRecord { text += "You’ll need your password to sign in there. " }
         if model.keptCopyUnreadable { text += "The unreadable copy of this version’s data from an earlier restore is replaced. " }
         return text + "This version keeps a copy of its own data. The backups stay on this \(ThisDevice.noun) until you open this version again and delete them. Then install the previous version."
     }

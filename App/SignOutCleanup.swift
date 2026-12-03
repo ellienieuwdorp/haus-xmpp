@@ -5,7 +5,8 @@ import os
 import XMPPProtocol
 
 // The rows sign-out deletes (`AccountTable`), owed from the moment it starts until a lease holder deleted them, so a
-// sign-out cut short by a background transition or a busy lease finishes at this process's next lease.
+// sign-out cut short by a background transition or a busy lease finishes at this process's next lease. Its saved
+// password is owed with them.
 @MainActor struct SignOutCleanup {
     struct Owed: Error {}
 
@@ -15,6 +16,7 @@ import XMPPProtocol
     // An extension run that held the lease may have posted since sign-out cleared the notifications. Sign-out's own
     // settle (no `connecting`) runs this every time; the settle before a session, once it deleted an account's rows.
     var clearNotifications: @MainActor () -> Void = {}
+    var erasePassword: @MainActor (String) throws -> Void = { _ in }
 
     var owed: [String] { defaults.stringArray(forKey: Self.key) ?? [] }
 
@@ -29,6 +31,7 @@ import XMPPProtocol
         var settled = Set<String>()
         for account in owed {
             do {
+                try erasePassword(account)
                 try await store.removeRowsAtSignOut(accountID: account)
                 settled.insert(account)
             } catch {
@@ -43,6 +46,21 @@ import XMPPProtocol
         }
         if connecting == nil || !settled.isEmpty { clearNotifications() }
         return connecting.map { !left.contains($0) } ?? left.isEmpty
+    }
+
+    // While a restore is held the preferences are the backup's; this version's kept copy is not theirs to change.
+    func finishInterrupted(in snapshots: PreUpgradeSnapshot, group: UserDefaults?, tokenService: String = FastTokenKeychain.service) {
+        guard !PreUpgradeHold.isHeld(groupRoot: snapshots.locations.groupRoot) else { return }
+        for account in owed {
+            do {
+                guard try snapshots.signOut(account, tokenService: tokenService) else { continue }
+                try snapshots.turnOffPush(of: account)
+                guard defaults.string(forKey: "lastAccount") == account else { continue }
+                AccountResource.forgetPreferencesAtSignOut(of: account, app: defaults, group: group)
+            } catch {
+                Self.log.error("a sign-out stays unfinished until the next lease: \(Self.reason(error), privacy: .public)")
+            }
+        }
     }
 
     static func reason(_ error: any Error) -> String {
@@ -66,6 +84,7 @@ extension AppModel {
                 UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             }
         }
+        cleanup.erasePassword = { [snapshots] in try snapshots?.signOut($0) }
         return await cleanup.settle(store: store, connecting: connecting)
     }
 

@@ -88,8 +88,8 @@ struct PreUpgradeSnapshot: Sendable {
         let database: StoreSnapshotSummary
         let installation: String
         let folders: [String]
-        let notificationsDisabled: Bool
-        let accountRecord: Bool
+        var notificationsDisabled: Bool
+        var accountRecord: Bool
         let pushRegistrations: [String]
         var suggestDeletionAfter: Date { takenAt.addingTimeInterval(PreUpgradeSnapshot.suggestedLifetime) }
     }

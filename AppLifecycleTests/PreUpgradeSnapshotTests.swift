@@ -10,10 +10,10 @@ import XMPPProtocol
 // never the app's real data. Previous builds' stores are real schema dumps (`schema-N.sql`).
 @MainActor final class PreUpgradeSnapshotTests: XCTestCase {
     private let typed = "Ellie@Example.org"
-    private let account = "ellie@example.org"
-    private let now = Date(timeIntervalSince1970: 1_790_000_000)
+    let account = "ellie@example.org"
+    let now = Date(timeIntervalSince1970: 1_790_000_000)
 
-    private final class Installation {
+    final class Installation {
         let root: URL
         let id = UUID().uuidString
         let locations: PreUpgradeSnapshot.Locations
@@ -58,7 +58,7 @@ import XMPPProtocol
         }
     }
 
-    private func makeInstallation(_ installation: String = "/install/A") throws -> Installation {
+    func makeInstallation(_ installation: String = "/install/A") throws -> Installation {
         let made = try Installation(installation: installation)
         addTeardownBlock { made.remove() }
         return made
@@ -72,7 +72,7 @@ import XMPPProtocol
     }
 
     // Sorted keys, so the same record always has the same bytes.
-    private func pushRecord(_ owner: String, node: String) throws -> Data {
+    func pushRecord(_ owner: String, node: String) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         return try encoder.encode(PushRegistrationState(accountID: owner, configuration: try XMPPPushConfiguration(serviceJID: "push.example.org", node: node),
@@ -85,7 +85,7 @@ import XMPPProtocol
     // Backup names are unnumbered up to schema 23, then numbered by the schema the build writes.
     private func generation(ofBuildAt schema: Int) -> Int? { schema >= PreUpgradeHold.firstNumberedGeneration ? schema : nil }
 
-    private func previousBuildData(in installation: Installation, schema: Int = 21) async throws {
+    func previousBuildData(in installation: Installation, schema: Int = 21) throws {
         let locations = installation.locations, owner = owner(schema)
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "schema-\(schema)", withExtension: "sql"))
         XCTAssertEqual(sqliteExec(locations.database, try String(contentsOf: fixture, encoding: .utf8) + "PRAGMA journal_mode=WAL;"), SQLITE_OK)
@@ -98,8 +98,8 @@ import XMPPProtocol
         locations.appDefaults.defaults.set(owner, forKey: "lastAccount")
         locations.appDefaults.defaults.set("hash", forKey: "avatar.\(owner)")
         locations.groupDefaults.defaults.set(1, forKey: "somethingShared")
-        try keychainAdd(locations.keychain.accountService, "primary", Data("{\"accountID\":\"\(owner)\"}".utf8))
-        try keychainAdd(locations.keychain.pushService, owner, try pushRecord(owner, node: "old-node"))
+        keychainAdd(locations.keychain.accountService, "primary", Data("{\"accountID\":\"\(owner)\"}".utf8))
+        keychainAdd(locations.keychain.pushService, owner, try pushRecord(owner, node: "old-node"))
         try Data("disabled\n".utf8).write(to: locations.accessGate)
         let attachments = AttachmentFiles.root(directory: locations.messaging, account: owner)
         let avatars = AvatarStore.directory(root: locations.messaging, account: owner)
@@ -111,7 +111,7 @@ import XMPPProtocol
 
     // The backup an older build took of its predecessor's data, in that build's own layout and Keychain service,
     // written through the same public seams from a fixture store. Returns the copy's ID.
-    private func olderBuildBackup(in installation: Installation, generation: Int? = nil, of schema: Int = 21) async throws -> String {
+    func olderBuildBackup(in installation: Installation, generation: Int? = nil, of schema: Int = 21) async throws -> String {
         let locations = installation.locations, owner = owner(schema)
         let scratch = installation.root.appending(path: "older-store", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
@@ -128,8 +128,8 @@ import XMPPProtocol
             XCTAssertTrue((["lastAccount": owner] as NSDictionary).write(to: folder.appending(path: file), atomically: true))
         }
         let id = UUID().uuidString, service = locations.keychain.snapshotService(generation: generation)
-        try keychainAdd(service, "\(id)|account", Data("{\"accountID\":\"\(owner)\"}".utf8))
-        try keychainAdd(service, "\(id)|push|\(owner)", try pushRecord(owner, node: "older-node"))
+        keychainAdd(service, "\(id)|account", Data("{\"accountID\":\"\(owner)\"}".utf8))
+        keychainAdd(service, "\(id)|push|\(owner)", try pushRecord(owner, node: "older-node"))
         let manifest = PreUpgradeSnapshot.Manifest(id: id, takenAt: now.addingTimeInterval(-7 * 86_400), database: summary,
                                                    installation: "/install/generation-\(generation.map(String.init) ?? "unnumbered")",
                                                    folders: [], notificationsDisabled: false, accountRecord: true, pushRegistrations: [owner])
@@ -165,7 +165,7 @@ import XMPPProtocol
 
     func testTheSnapshotIsTakenBeforeAnythingIsMigratedOrRewritten() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else { return XCTFail("not ready") }
         try await store.close()
@@ -195,7 +195,7 @@ import XMPPProtocol
 
     func testAFailedSnapshotChangesNothingUntilTheUserChooses() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         // Something the snapshot cannot write through where its folder goes.
         try Data().write(to: locations.directory)
@@ -213,7 +213,7 @@ import XMPPProtocol
 
     func testContinuingWithoutABackupMigratesWithoutOne() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         try Data().write(to: installation.locations.directory)
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, withoutSnapshot: true, now: now) else {
             return XCTFail("not ready")
@@ -225,7 +225,7 @@ import XMPPProtocol
 
     func testABackgroundLaunchOrABusyLeaseChangesNothing() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         guard case .deferred = try await installation.snapshots.open(upgradeAllowed: false, now: now) else { return XCTFail("upgraded") }
         let other = try MessageStore(url: locations.database, schema: .asIs)
@@ -241,7 +241,7 @@ import XMPPProtocol
     // migrating or rewriting anything.
     func testANewerBuildsStoreIsRefusedAndNothingIsChanged() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         let newer = MessageStore.currentSchemaVersion + 1
         XCTAssertEqual(sqlite3_exec(installation.walWriter, "PRAGMA user_version=\(newer)", nil, nil, nil), SQLITE_OK)
@@ -261,12 +261,12 @@ import XMPPProtocol
 
     func testASnapshotInterruptedByACrashIsDiscardedAndRetaken() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         let partial = locations.partial(.previousVersion)
         try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: true)
         try Data("half a database".utf8).write(to: partial.appending(path: "messages.sqlite"))
-        try keychainAdd(locations.keychain.snapshotService, "crashed|account", Data("stale".utf8))
+        keychainAdd(locations.keychain.snapshotService, "crashed|account", Data("stale".utf8))
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else { return XCTFail("not ready") }
         try await store.close()
         let manifest = try XCTUnwrap(installation.snapshots.manifest)
@@ -278,7 +278,7 @@ import XMPPProtocol
 
     func testAnUnreadableManifestNeverDeletesTheBackup() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else { return XCTFail("not ready") }
         try await store.close()
@@ -302,7 +302,7 @@ import XMPPProtocol
     // Settings only suggests deleting a backup once it is two weeks old; no clock reading deletes it.
     func testTheBackupIsNeverDeletedOnAClockReading() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else { return XCTFail("not ready") }
         try await store.close()
         let manifest = try XCTUnwrap(installation.snapshots.manifest)
@@ -342,7 +342,7 @@ import XMPPProtocol
 
     private func assertSnapshottedBeforeMigrating(schema: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation, schema: schema)
+        try previousBuildData(in: installation, schema: schema)
         let locations = installation.locations
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else {
             return XCTFail("schema \(schema): not ready", file: file, line: line)
@@ -372,7 +372,7 @@ import XMPPProtocol
     private func assertOlderBackupRetired(schema: Int, olderGeneration: Int?, olderSchema: Int,
                                           file: StaticString = #filePath, line: UInt = #line) async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation, schema: schema)
+        try previousBuildData(in: installation, schema: schema)
         let older = try await olderBuildBackup(in: installation, generation: olderGeneration, of: olderSchema)
         let locations = installation.locations
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else {
@@ -477,7 +477,7 @@ import XMPPProtocol
     // Refused before any change, as after a background transition gave up the lease.
     func testARestoreWithoutTheLeaseChangesNothing() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else { return XCTFail("not ready") }
         sqlite3_close(installation.walWriter); installation.walWriter = nil
@@ -495,7 +495,7 @@ import XMPPProtocol
 
     func testARestoreInterruptedByACrashFinishesOnTheNextLaunch() async throws {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation)
+        try previousBuildData(in: installation)
         let locations = installation.locations
         let appBefore = locations.appDefaults.contents as NSDictionary, groupBefore = locations.groupDefaults.contents as NSDictionary
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else { return XCTFail("not ready") }
@@ -700,7 +700,7 @@ import XMPPProtocol
 
     private func restoredInstallation(schema: Int = 21) async throws -> (Installation, NSDictionary, NSDictionary) {
         let installation = try makeInstallation()
-        try await previousBuildData(in: installation, schema: schema)
+        try previousBuildData(in: installation, schema: schema)
         let locations = installation.locations
         let appBefore = locations.appDefaults.contents as NSDictionary, groupBefore = locations.groupDefaults.contents as NSDictionary
         guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else {
@@ -724,8 +724,8 @@ import XMPPProtocol
                                                     body: "reply", sentAt: now.addingTimeInterval(110), isOutgoing: true, encryptionProfile: "legacy"))
         try await store.releaseTransportOwnership()
         locations.groupDefaults.defaults.set("haus-abc", forKey: "xmppResource.\(account)")
-        try keychainSet(locations.keychain.accountService, "primary", newAccountRecord)
-        try keychainSet(locations.keychain.pushService, account, try pushRecord(account, node: "new-node"))
+        keychainSet(locations.keychain.accountService, "primary", newAccountRecord)
+        keychainSet(locations.keychain.pushService, account, try pushRecord(account, node: "new-node"))
         try FileManager.default.removeItem(at: locations.accessGate)
         let attachments = AttachmentFiles.root(directory: locations.messaging, account: account)
         try Data("new".utf8).write(to: attachments.appending(path: "two.jpg"))
@@ -794,17 +794,17 @@ import XMPPProtocol
         return rows
     }
 
-    private func keychainAdd(_ service: String, _ key: String, _ data: Data) throws {
+    func keychainAdd(_ service: String, _ key: String, _ data: Data) {
         let status = SecItemAdd([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key,
                                  kSecAttrSynchronizable as String: false, kSecValueData as String: data,
                                  kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly] as CFDictionary, nil)
         XCTAssertEqual(status, errSecSuccess)
     }
 
-    private func keychainSet(_ service: String, _ key: String, _ data: Data) throws {
+    private func keychainSet(_ service: String, _ key: String, _ data: Data) {
         let status = SecItemUpdate([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: key] as CFDictionary,
                                    [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound { return try keychainAdd(service, key, data) }
+        if status == errSecItemNotFound { return keychainAdd(service, key, data) }
         XCTAssertEqual(status, errSecSuccess)
     }
 }

@@ -71,7 +71,7 @@ final class AppModel {
     private(set) var keptCopyUnreadable = false
     // A restore owns the store's lease until it closes the store; a background transition must not release it.
     @ObservationIgnored private(set) var restoringData = false
-    @ObservationIgnored private var snapshots: PreUpgradeSnapshot?
+    @ObservationIgnored private(set) var snapshots: PreUpgradeSnapshot?
     // Its snapshot or migration can hold the lease before `store` is set, so a background transition joins it.
     @ObservationIgnored private var storageOpening: Task<Void, Never>?
     // Anything but `.none` replaces the app with the transfer screen and keeps storage closed.
@@ -376,8 +376,7 @@ final class AppModel {
             let opened: MessageStore
             if testSessionID == nil {
                 // Never opened any other way: a plain open would migrate without the snapshot.
-                guard let locations = PreUpgradeSnapshot.Locations.production(messaging: directory) else { throw CocoaError(.fileReadNoPermission) }
-                let snapshots = PreUpgradeSnapshot(locations: locations)
+                let snapshots = try snapshotsAfterInterruptedSignOuts(messaging: directory)
                 self.snapshots = snapshots
                 if upgradeState != .restoring { upgradeState = .preparing }
                 // Rewrites the previous build's spellings (preferences, folders, push registrations) only once `ready`.
@@ -709,8 +708,7 @@ final class AppModel {
     func signOut() async {
         let account = accountID
         await forgetAccount()
-        // Replies saved before the upgrade for this account are not sent after it signed out.
-        if !account.isEmpty { try? snapshots?.removeSavedReplies(of: account) }
+        readBackupStatus()
         reconnection = ReconnectPolicy()
         selectAccount("")
         AccountResource.forgetPreferencesAtSignOut(of: account, app: preferences, group: sessionDefaults)
@@ -746,6 +744,7 @@ final class AppModel {
             } catch {
                 localFailure = "Background credentials could not be safely removed. Please retry signing out."
             }
+            _ = try? snapshots?.signOut(account) // Owed until it succeeds.
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
             appBadge = nil
