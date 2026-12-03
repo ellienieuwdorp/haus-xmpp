@@ -145,10 +145,14 @@ struct MacChatMediaPage: View {
     @State private var quickLook: MacQuickLookRequest?
 
     var body: some View {
-        ChatMediaOverview(model: model, chatID: chatID)
-            .environment(\.openChatMedia, ChatMediaOpenAction { request in
-                quickLook = .media(chatID: request.library.chatID, messageID: request.item.id)
-            })
-            .macQuickLook(model: model, request: $quickLook)
+        VStack(spacing: 0) {
+            MacInspectorHeader(title: "Media, Links and Docs")
+            ChatMediaOverview(model: model, chatID: chatID)
+        }
+        .navigationBarBackButtonHidden()
+        .environment(\.openChatMedia, ChatMediaOpenAction { request in
+            quickLook = .media(chatID: request.library.chatID, messageID: request.item.id)
+        })
+        .macQuickLook(model: model, request: $quickLook)
     }
 }
