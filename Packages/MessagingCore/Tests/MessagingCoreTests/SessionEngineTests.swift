@@ -10,6 +10,10 @@ import XMPPProtocol
         var resets = 0
         var wantsTransport = true
         func sessionEngineDidReset() { resets += 1 }
+        var afterReady = 0
+        func outboxStartedAtReady(account: String, client: XMPPClient, token: UUID) { afterReady += 1 }
+        var failedSteps: [String] = []
+        func setupFailed(step: String, detail: String) { failedSteps.append(step) }
     }
 
     private func engine(_ recorder: Recorder) throws -> SessionEngine {
@@ -19,6 +23,19 @@ import XMPPProtocol
         let engine = SessionEngine(profiles: ServerProfileMemory(defaults: defaults))
         engine.delegate = recorder
         return engine
+    }
+
+    private let storeURL = FileManager.default.temporaryDirectory.appending(path: "engine-\(UUID()).sqlite")
+
+    private func connection(_ engine: SessionEngine) throws -> SessionEngine.Connection {
+        let store = try MessageStore(url: storeURL)
+        let encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
+        return SessionEngine.Connection(account: "alice@localhost", client: XMPPClient(), encryption: encryption, store: store, token: engine.generation)
+    }
+
+    private func close(_ connection: SessionEngine.Connection) async throws {
+        try await connection.store.close()
+        try? FileManager.default.removeItem(at: storeURL)
     }
 
     @Test func aResetInvalidatesTheGenerationAndClearsWhatTheConnectionShowed() throws {
@@ -36,18 +53,13 @@ import XMPPProtocol
     @Test func theEndOfTheWalkAsksForAnOutboxPass() async throws {
         let recorder = Recorder()
         let engine = try engine(recorder)
-        let url = FileManager.default.temporaryDirectory.appending(path: "walk-end-\(UUID()).sqlite")
-        let store = try MessageStore(url: url)
-        let encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
-        let connection = SessionEngine.Connection(account: "alice@localhost", client: XMPPClient(), encryption: encryption, store: store,
-                                                  token: engine.generation)
+        let connection = try connection(engine)
         engine.catchingUp(CatchUpProgress(archive: nil, pages: 1, messages: 1), connection)
         #expect(!engine.outboxRequested)
         engine.catchingUp(nil, connection)
         // Without the lease the request waits for the next ready connection, as any other does.
         #expect(engine.outboxRequested)
-        try await store.close()
-        try? FileManager.default.removeItem(at: url)
+        try await close(connection)
     }
 
     @Test func anAdmittedRoomIsCaughtUpOnceTheArchiveQueryIsFree() async throws {
@@ -102,5 +114,57 @@ import XMPPProtocol
         #expect(recorder.resets == 1)
         #expect(!engine.resumeForeground(), "no stream was kept")
         #expect(!engine.quiescing)
+    }
+
+    @Test func unpublishedKeysSendNothingHoldNoGraceAndOweTheReadyWork() async throws {
+        let recorder = Recorder()
+        let engine = try engine(recorder), connection = try connection(engine)
+        engine.account = connection.account
+        engine.attach(connection.client)
+        engine.hasTransportOwnership = true
+        engine.streamOnline = true
+        await engine.apply(.degraded(step: ConnectionSetup.keysStep, detail: "timedOut"), connection)
+        engine.startOutbox()
+        #expect(!engine.isReady && engine.drainTask == nil)
+        #expect(await !engine.flushOutbox(within: .seconds(60)))
+        await engine.apply(.ready, connection)
+        #expect(engine.isReady && recorder.afterReady == 1)
+        // Without a failure the rejoin step runs that work.
+        await engine.apply(.ready, connection)
+        #expect(recorder.afterReady == 1)
+
+        await engine.apply(.degraded(step: ConnectionSetup.keysStep, detail: "timedOut"), connection)
+        engine.backgroundRequested(grace: true)
+        #expect(await engine.enterBackground(release: { true }).grace == .noSession)
+        try await close(connection)
+    }
+
+    @Test func aLaterCatchUpNeverSharesTheArchiveQuery() async throws {
+        let recorder = Recorder()
+        let engine = try engine(recorder), connection = try connection(engine)
+        #expect(try await !engine.catchUpAgain(connection), "the first walk still runs")
+        engine.archiveWalkFinished = true
+        engine.joinBoundaryQueries = 1
+        #expect(try await !engine.catchUpAgain(connection))
+        engine.joinBoundaryQueries = 0
+        // Free, so it asks, on a client that is not connected.
+        await #expect(throws: (any Error).self) { try await engine.catchUpAgain(connection) }
+        #expect(!engine.archiveWalkFinished, "the query stays taken until the stream's end resets it")
+        try await close(connection)
+    }
+
+    @Test func aNewAccountWhoseKeysCannotBePublishedGoesOnWithSetup() async throws {
+        let recorder = Recorder()
+        let engine = try engine(recorder), connection = try connection(engine)
+        engine.account = connection.account
+        engine.store = connection.store
+        engine.encryption = connection.encryption
+        engine.attach(connection.client)
+        await engine.handle(.state(.online(jid: "alice@localhost/test")), token: engine.generation)
+        #expect(engine.setupTask != nil && recorder.failedSteps.isEmpty)
+        let setup = engine.setupTask
+        engine.resetConnection()
+        await setup?.value
+        try await close(connection)
     }
 }

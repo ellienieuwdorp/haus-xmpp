@@ -88,6 +88,8 @@ struct EncryptionAttention: Equatable {
     private(set) var diagnostics = ""
     private(set) var heldForTrust: Set<String> = []
     private(set) var groupProblems: [String: String] = [:]
+    // Every connection and retry checks the keys again; a failure alerts once until they are good.
+    private var alertedKeys = false
 
     // The outbox reports holds as user-facing text, so a trust hold is recognised by that text.
     static func needsTrustDecision(issue: String) -> Bool {
@@ -95,6 +97,14 @@ struct EncryptionAttention: Equatable {
     }
 
     mutating func note(_ text: String) { diagnostics = text }
+
+    mutating func keysFailed(_ detail: String) -> Bool {
+        diagnostics = "Setup failed at publishing keys: \(detail)"
+        defer { alertedKeys = true }
+        return !alertedKeys
+    }
+
+    mutating func keysPublished() { alertedKeys = false }
 
     @discardableResult
     mutating func hold(_ blocked: [String: String], shownChat: String?) -> Set<String> {

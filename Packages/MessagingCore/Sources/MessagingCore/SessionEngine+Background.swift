@@ -39,7 +39,7 @@ public enum GraceEnd: Sendable, Equatable {
     case foreground
     /// The stream ended, so nothing more can go out before the next connection.
     case streamLost
-    /// No stream holding the lease to send on.
+    /// No stream holding the lease to send on, or no published keys.
     case noSession
 }
 
@@ -141,7 +141,7 @@ extension SessionEngine {
     /// Waits until nothing is sendable and everything written is acknowledged, at most `limit`, starting a pass first.
     /// For a termination the platform announced; true when the outbox emptied in time.
     public func flushOutbox(within limit: Duration) async -> Bool {
-        guard hasTransportOwnership, streamOnline, client != nil else { return false }
+        guard hasTransportOwnership, streamOnline, !keysUnpublished, client != nil else { return false }
         let deadline = QuiesceDeadline(at: clock.now() + limit, clock: clock)
         defer { deadline.cancel() }
         startOutbox()
@@ -154,7 +154,7 @@ extension SessionEngine {
     }
 
     private func holdGrace() async -> GraceEnd {
-        guard hasTransportOwnership, streamOnline, let client else { return .noSession }
+        guard hasTransportOwnership, streamOnline, !keysUnpublished, let client else { return .noSession }
         var limit = limits.grace
         if let remaining = backgroundTimeRemaining() { limit = min(limit, remaining - limits.margin - limits.quiesceReserve) }
         guard limit > .zero else { return .deadline }

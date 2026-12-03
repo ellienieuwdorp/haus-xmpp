@@ -122,6 +122,34 @@ extension OMEMOService {
         try await save(cleared, revision: publishedRevision, account: account)
     }
 
+    public func flushBundlePublications(account: String, transport: any OMEMOTransport) async throws {
+        try await gate.run { try await self.flushBundlePublicationsLocked(account: account, transport: transport) }
+    }
+
+    func flushBundlePublicationsLocked(account: String, transport: any OMEMOTransport) async throws {
+        let (_, initial) = try await load(account)
+        for name in initial.pendingBundlePublications.sorted() {
+            guard let profile = XMPPOMEMOProfile(rawValue: name) else { throw OMEMOError.stateUnavailable }
+            let (revision, old) = try await load(account)
+            let bundle = wireBundle(try engine(old, profile).bundle(), profile: profile)
+            // Until `initialize` confirmed the server's bundle is ours, it may be another identity's.
+            if publishedBundles[account]?.contains(profile) != true { try await refuseAnotherIdentity(than: bundle, account: account, transport: transport) }
+            try await transport.publishOMEMOBundle(bundle)
+            var state = old
+            state.pendingBundlePublications.remove(name)
+            try await save(state, revision: revision, account: account)
+        }
+    }
+
+    private func refuseAnotherIdentity(than bundle: XMPPOMEMOBundle, account: String, transport: any OMEMOTransport) async throws {
+        do {
+            let published = try await transport.fetchOMEMOBundle(for: account, deviceID: bundle.deviceID, profile: bundle.profile)
+            guard published.identityKey == bundle.identityKey else { throw OMEMOError.identityChanged }
+        } catch XMPPIQError.stanza(condition: "item-not-found") {
+            // Nothing is published under our device ID.
+        }
+    }
+
     func reclaimListed(_ list: [UInt32], account: String, profile: XMPPOMEMOProfile, removed: inout Set<UInt32>) async throws {
         let back = removed.intersection(list)
         guard !back.isEmpty else { return }

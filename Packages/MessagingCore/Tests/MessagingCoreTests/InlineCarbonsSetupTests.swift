@@ -14,7 +14,8 @@ struct InlineCarbonsSetupTests {
         ConnectionSetup.Operations(
             features: { steps.add("features"); return [ConnectionSetup.carbonsFeature, ConnectionSetup.archiveFeature] },
             enableCarbons: { steps.add("carbons") }, discoverUploads: {}, initializeEncryption: { steps.add("initialize") },
-            rejoinGroups: {}, catchUp: { _ in steps.add("walk") }, retryPending: {})
+            rejoinGroups: {}, catchUp: { _ in steps.add("walk") }, retryPending: {},
+            catchUpAgain: { true }, pause: { _ in })
     }
 
     @Test(arguments: [true, false])

@@ -4,7 +4,7 @@ import XMPPProtocol
 // Test seam for durable-before-cursor and interruption ordering; production adapters delegate provenance and
 // cryptography to their packages.
 struct ArchiveSyncOperations: Sendable {
-    let knownRooms: @Sendable () async throws -> [String]
+    var knownRooms: @Sendable () async throws -> [String]
     var refreshRoom: @Sendable (String) async throws -> Void
     let fetchPage: @Sendable (XMPPArchiveBound, String?) async throws -> XMPPArchivePage
     // A room's newest entry without its content; nil walks every room.

@@ -37,7 +37,7 @@ extension SessionEngine {
     // Every operation runs inside the setup task under the generation fence; none spawns an unstructured task.
     private func setupOperations(_ connection: Connection, streamID: @escaping @Sendable () async -> String?) -> ConnectionSetup.Operations {
         let (account, client, encryption, store, token) = (connection.account, connection.client, connection.encryption, connection.store, connection.token)
-        let profiles = profiles
+        let profiles = profiles, clock = clock
         let domain = account.split(separator: "@", maxSplits: 1).last.map(String.init) ?? ""
         return ConnectionSetup.Operations(
             features: {
@@ -56,7 +56,13 @@ extension SessionEngine {
                 do { discovery = .success(try await client.uploadService()) } catch { discovery = .failure(error) }
                 await self?.uploadsDiscovered(discovery, account: account, token: token)
             },
-            initializeEncryption: { try await encryption.initialize(account: account, transport: client) },
+            initializeEncryption: {
+                do { try await encryption.initialize(account: account, transport: client) } catch {
+                    // A dead stream fails the check too; its disconnect follows.
+                    if !(error is OMEMOError), await !Self.answers(client, after: error) { throw CancellationError() }
+                    throw error
+                }
+            },
             rejoinGroups: { [weak self] in
                 guard let self else { throw CancellationError() }
                 // `.ready` has started the outbox; what follows it needs neither the rooms nor holds them back.
@@ -82,7 +88,33 @@ extension SessionEngine {
             retryPending: {
                 // Rows that still fail stay pending for the next connection's retry.
                 try? await encryption.retryPendingIncoming(account: account, transport: client)
-            })
+            },
+            catchUpAgain: { [weak self] in
+                guard let self else { throw CancellationError() }
+                return try await self.catchUpAgain(connection)
+            },
+            pause: { try await clock.sleep(clock.now() + ConnectionSetup.retryDelay(attempt: $0)) })
+    }
+
+    private static func answers(_ client: XMPPClient, after error: any Error) async -> Bool {
+        if case XMPPClientError.timedOut = error { return await client.probeLiveness(within: .seconds(5)) }
+        return await client.isOnline
+    }
+
+    // Clearing `archiveWalkFinished` keeps backfills and join boundaries off the single archive query. Rooms reflect what
+    // other clients send live.
+    func catchUpAgain(_ connection: Connection) async throws -> Bool {
+        guard setupIsCurrent(connection.token) else { throw CancellationError() }
+        guard wantsTransport, !quiescing, archiveWalkFinished, backfillTask == nil, joinBoundaryQueries == 0 else { return false }
+        archiveWalkFinished = false
+        let outcome = try await ArchiveSynchronizer(store: connection.store)
+            .synchronize(account: connection.account, client: connection.client, encryption: connection.encryption, includingRooms: false)
+        guard setupIsCurrent(connection.token) else { throw CancellationError() }
+        archiveWalkFinished = true
+        await roomsAdmitted(token: connection.token)
+        startOutbox()
+        await delegate?.readyRefresh()
+        return outcome.ownArchiveComplete
     }
 
     private func uploadsDiscovered(_ discovery: Result<XMPPUploadService?, any Error>, account: String, token: UUID) async {
@@ -90,7 +122,7 @@ extension SessionEngine {
     }
 
     // In the setup child's task, so a `.disconnected` handled first has already cancelled it.
-    private func apply(_ event: ConnectionSetup.Event, _ connection: Connection) async {
+    func apply(_ event: ConnectionSetup.Event, _ connection: Connection) async {
         guard setupIsCurrent(connection.token) else { return }
         switch event {
         case .step(let step):
@@ -102,6 +134,9 @@ extension SessionEngine {
             if progress == nil { await roomsAdmitted(token: connection.token) }
         case .degraded(let step, let detail):
             Self.syncLog.notice("setup went on without \(step, privacy: .public): \(detail, privacy: .public)")
+            guard step == ConnectionSetup.keysStep else { return }
+            keysUnpublished = true
+            delegate?.keysUnpublished(detail: detail)
         case .settled:
             milestones.settled = .now
             Self.syncLog.notice("settled +\(self.syncElapsed(), privacy: .public) ms")
@@ -116,6 +151,8 @@ extension SessionEngine {
 
     private func ready(_ connection: Connection) async {
         let (account, client, token) = (connection.account, connection.client, connection.token)
+        let late = keysUnpublished
+        keysUnpublished = false
         isReady = true
         milestones.ready = .now
         delegate?.setupReady()
@@ -124,6 +161,8 @@ extension SessionEngine {
         await delegate?.readyRefresh()
         guard setupIsCurrent(token) else { return }
         startOutbox()
+        guard late else { return }
+        await delegate?.outboxStartedAtReady(account: account, client: client, token: token)
     }
 
     // Beside the rejoins, after the outbox started, so a server slow to answer holds back neither.

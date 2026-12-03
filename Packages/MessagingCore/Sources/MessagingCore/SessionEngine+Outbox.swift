@@ -57,8 +57,9 @@ extension SessionEngine {
             logFirstMessage()
             Self.syncLog.notice("live stored +\(self.syncElapsed(), privacy: .public) ms")
         }
-        // A failed publication stays pending in the stored state, and the next flush publishes it.
-        try? await encryption?.flushBundlePublications(account: account, transport: client)
+        // A failed publication stays pending in the stored state, and the next flush publishes it. Before `.ready` the
+        // identity check publishes it, and a server slow to answer would hold back every live message here.
+        if isReady { try? await encryption?.flushBundlePublications(account: account, transport: client) }
         startOutbox()
     }
 

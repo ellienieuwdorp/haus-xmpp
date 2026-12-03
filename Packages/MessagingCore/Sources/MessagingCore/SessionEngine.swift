@@ -92,6 +92,8 @@ import XMPPProtocol
     var onlineAt: ContinuousClock.Instant?
     var catchUpByArchive: [String: CatchUpProgress] = [:]
     var walking = false
+    // The stream receives, and nothing can be sent before a retry publishes the keys.
+    var keysUnpublished = false
     var firstMessageLogged = false
     var liveStoredLogged = false
 

@@ -8,15 +8,24 @@ enum SessionState: Equatable {
     case connecting(step: String)
     case connected(settingUp: String)
     case ready
+    // Connected without published keys: everything arrives, nothing is sent, and setup keeps retrying.
+    case receiving
     case needsAttention(step: String, detail: String)
 
-    var isConnected: Bool { if case .connected = self { true } else { self == .ready } }
+    var isConnected: Bool { if case .connected = self { true } else { receives } }
     var isConnecting: Bool { if case .connecting = self { true } else { false } }
     var isReady: Bool { self == .ready }
+    var receives: Bool { self == .ready || self == .receiving }
+    var needsAttention: Bool {
+        switch self {
+        case .receiving, .needsAttention: true
+        case .offline, .connecting, .connected, .ready: false
+        }
+    }
     var isConnectable: Bool {
         switch self {
         case .offline, .needsAttention: true
-        case .connecting, .connected, .ready: false
+        case .connecting, .connected, .ready, .receiving: false
         }
     }
 
@@ -26,8 +35,20 @@ enum SessionState: Equatable {
         case .connecting(let step): step
         case .connected(let step): "Connected · \(step)…"
         case .ready: "Connected"
+        case .receiving: "Receiving only · encryption setup failed"
         case .needsAttention(let step, _): "Encryption setup needs attention (\(step))"
         }
+    }
+}
+
+enum SetupAlert {
+    static func failed(step: String, detail: String, wasReady: Bool) -> String {
+        wasReady ? "Could not finish synchronizing (\(step): \(detail))."
+            : "Could not prepare encryption (\(step): \(detail)). Your queued messages have not been sent."
+    }
+
+    static func keysUnpublished(_ detail: String) -> String {
+        "Could not prepare encryption (\(detail)). Messages still arrive; yours are sent once it works."
     }
 }
 

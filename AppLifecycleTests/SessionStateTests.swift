@@ -87,4 +87,16 @@ final class SessionStateTests: XCTestCase {
         XCTAssertFalse(AppModel.isAuthenticationFailure(MessageStoreError.transportOwnedElsewhere))
         XCTAssertFalse(AppModel.isAuthenticationFailure(CancellationError()))
     }
+
+    // Connectable would let a network change replace the live stream.
+    func testReceivingStaysConnectedAndItsFailureAlertsOnceUntilTheKeysAreGood() {
+        let state = SessionState.receiving
+        XCTAssertTrue(state.isConnected && state.receives)
+        XCTAssertFalse(state.isReady || state.isConnectable)
+        var attention = EncryptionAttention()
+        XCTAssertTrue(attention.keysFailed("timedOut"))
+        XCTAssertFalse(attention.keysFailed("timedOut"))
+        attention.keysPublished()
+        XCTAssertTrue(attention.keysFailed("timedOut"))
+    }
 }

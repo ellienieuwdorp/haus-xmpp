@@ -316,23 +316,6 @@ public actor OMEMOService {
         return list
     }
 
-    public func flushBundlePublications(account: String, transport: any OMEMOTransport) async throws {
-        try await gate.run { try await self.flushBundlePublicationsLocked(account: account, transport: transport) }
-    }
-
-    func flushBundlePublicationsLocked(account: String, transport: any OMEMOTransport) async throws {
-        let (_, initial) = try await load(account)
-        for name in initial.pendingBundlePublications.sorted() {
-            guard let profile = XMPPOMEMOProfile(rawValue: name) else { throw OMEMOError.stateUnavailable }
-            let (revision, old) = try await load(account)
-            let local = try engine(old, profile)
-            try await transport.publishOMEMOBundle(wireBundle(try local.bundle(), profile: profile))
-            var state = old
-            state.pendingBundlePublications.remove(name)
-            try await save(state, revision: revision, account: account)
-        }
-    }
-
     func validatedDevices(_ ids: [UInt32]) throws -> [UInt32] {
         guard ids.count <= 200, Set(ids).count == ids.count,
               ids.allSatisfy({ $0 > 0 && $0 <= Int32.max }) else { throw OMEMOError.invalidContent }

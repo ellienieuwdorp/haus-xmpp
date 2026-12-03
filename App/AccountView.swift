@@ -14,7 +14,7 @@ struct AccountSummary: View {
         switch model.session {
         case .ready: (.green, "Connected · \(domain)")
         case .connecting, .connected: (.orange, model.session.label)
-        case .needsAttention: (.red, model.session.label)
+        case .needsAttention, .receiving: (.red, model.session.label)
         case .offline: (.gray, model.session.label)
         }
     }
