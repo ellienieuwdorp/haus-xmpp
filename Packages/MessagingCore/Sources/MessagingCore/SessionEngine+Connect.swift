@@ -119,11 +119,12 @@ extension SessionEngine {
         firstMessageLogged = false
         liveStoredLogged = false
         catchUpByArchive = [:]
+        keysUnpublished = false
         let (resumed, carbonsInline) = await client?.onlineSession ?? (false, false)
         Self.syncLog.notice("online resumed=\(resumed, privacy: .public)\(self.connectPhases.summary(online: online), privacy: .public)")
         await delegate?.streamOnline(client: client, resumed: resumed)
         guard generation == token, let encryption, let client, let store else { return }
-        let identityExists: Bool
+        var identityExists: Bool
         // The setup task's initialize reports the real problem.
         do { identityExists = try await store.encryptionState(accountID: account) != nil } catch { identityExists = true }
         guard generation == token else { return }
@@ -132,9 +133,13 @@ extension SessionEngine {
             // before setup runs concurrently.
             delegate?.setupStep(ConnectionSetup.keysStep)
             do { try await encryption.initialize(account: account, transport: client) } catch {
+                // Saved but not published, it receives, and setup publishes it. An identity problem ends setup.
+                if !(error is OMEMOError) { identityExists = (try? await store.encryptionState(accountID: account)) != nil }
                 guard generation == token else { return }
-                await setupFailed(step: ConnectionSetup.keysStep, detail: ConnectionSetup.detail(error), client: client, token: token)
-                return
+                guard identityExists else {
+                    await setupFailed(step: ConnectionSetup.keysStep, detail: ConnectionSetup.detail(error), client: client, token: token)
+                    return
+                }
             }
             guard generation == token else { return }
         }

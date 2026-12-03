@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3595
+    3594
    ]
   ],
   "function_body_length": [
@@ -351,7 +351,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3127
+    3126
    ]
   ]
  },
@@ -1515,7 +1515,7 @@
   "type_body_length": [
    [
     "final class ConnectionSetupTests: XCTestCase {",
-    382
+    374
    ]
   ]
  },
@@ -5061,7 +5061,7 @@
   "file_length": [
    [
     "",
-    1111
+    1096
    ]
   ],
   "function_body_length": [
@@ -5157,7 +5157,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    1062
+    1047
    ]
   ]
  },

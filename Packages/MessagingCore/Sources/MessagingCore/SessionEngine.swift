@@ -84,6 +84,10 @@ import XMPPProtocol
     var onlineAt: ContinuousClock.Instant?
     var catchUpByArchive: [String: CatchUpProgress] = [:]
     var walking = false
+    // The stream receives, and nothing can be sent before a retry publishes the keys.
+    var keysUnpublished = false
+    /// The owner's archive queries for a room about to be joined; a connection allows one query at a time.
+    public var joinBoundaryQueries = 0
     var firstMessageLogged = false
     var liveStoredLogged = false
 

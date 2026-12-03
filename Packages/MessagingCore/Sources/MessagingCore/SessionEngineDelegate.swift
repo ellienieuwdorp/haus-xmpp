@@ -48,15 +48,18 @@ import XMPPProtocol
 
     func setupStep(_ step: String)
     func setupReady()
-    /// At `.ready`, before the outbox starts.
+    /// At `.ready`, before the outbox starts, and after a later quiet catch-up.
     func readyRefresh() async
-    /// After the outbox started, beside the roster fetch and the room rejoins.
+    /// After the outbox started, beside the roster fetch and the room rejoins; again when the keys were published late.
     func outboxStartedAtReady(account: String, client: XMPPClient, token: UUID) async
     func catchUpChanged(_ progress: CatchUpProgress?)
     func walkFinished(account: String, client: XMPPClient, token: UUID)
     func setupSettled()
     /// A half-alive session: the engine disconnects after this returns.
     func setupFailed(step: String, detail: String) async
+    /// The stream stays and receives; nothing is sent until a later check passes and `setupReady` follows. Called after
+    /// every failed check.
+    func keysUnpublished(detail: String)
     func uploadDiscoveryStarted(discovers: Bool)
     func uploadsDiscovered(_ discovery: Result<XMPPUploadService?, any Error>, account: String, token: UUID) async
 
@@ -109,6 +112,7 @@ extension SessionEngineDelegate {
     public func walkFinished(account: String, client: XMPPClient, token: UUID) {}
     public func setupSettled() {}
     public func setupFailed(step: String, detail: String) {}
+    public func keysUnpublished(detail: String) {}
     public func uploadDiscoveryStarted(discovers: Bool) {}
     public func uploadsDiscovered(_ discovery: Result<XMPPUploadService?, any Error>, account: String, token: UUID) {}
     public func roomRejoining(_ room: String, members: [String]) {}

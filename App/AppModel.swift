@@ -105,7 +105,7 @@ final class AppModel {
     var isConnected: Bool { session.isConnected }
     var encryptionReady: Bool { session.isReady }
     var isSettlingConnection: Bool { wantsConnection && !session.isReady && !connectionNeedsAttention }
-    var connectionNeedsAttention: Bool { if case .needsAttention = session { true } else { false } }
+    var connectionNeedsAttention: Bool { session.needsAttention }
     var signInRequested = false
     var conversationIntent: ConversationIntent?
     private(set) var isSending = false
@@ -206,7 +206,7 @@ final class AppModel {
     @ObservationIgnored private var opportunisticBackfillDone = false
     private var archiveWalkFinished: Bool { engine.archiveWalkFinished }
     // A join boundary query holds the archive query: no backfill starts meanwhile.
-    @ObservationIgnored private var joinBoundaryQueries = 0
+    private var joinBoundaryQueries: Int { get { engine.joinBoundaryQueries } set { engine.joinBoundaryQueries = newValue } }
     // Recorded as the room's read baseline once its presence admits us on that connection; a refusal drops it and
     // another connection ignores it.
     @ObservationIgnored private var joinBoundaries: [String: (token: UUID, historyThrough: Date)] = [:]
@@ -2180,11 +2180,14 @@ final class AppModel {
 
     private func setupIsCurrent(_ token: UUID) -> Bool { engine.setupIsCurrent(token) }
 
-    func setupStep(_ step: String) {
-        if !session.isReady { session = .connected(settingUp: step) }
-    }
+    func setupStep(_ step: String) { if !session.isReady { session = .connected(settingUp: step) } }
 
-    func setupReady() { session = .ready }
+    func setupReady() { session = .ready; encryptionAttention.keysPublished() }
+
+    func keysUnpublished(detail: String) {
+        session = .receiving
+        if encryptionAttention.keysFailed(detail) { error = SetupAlert.keysUnpublished(detail) }
+    }
 
     func readyRefresh() async { await refresh() }
 
@@ -2218,10 +2221,7 @@ final class AppModel {
         Logger(subsystem: "haus.xmpp.ios", category: "encryption").error("Encryption setup failed at \(step, privacy: .public): \(detail, privacy: .public)")
         session = .needsAttention(step: step, detail: detail)
         encryptionAttention.note("Setup failed at \(step): \(detail)")
-        if reconnection.shouldAlert(detail) {
-            self.error = wasReady ? "Could not finish synchronizing (\(step): \(detail))."
-                : "Could not prepare encryption (\(step): \(detail)). Your queued messages have not been sent."
-        }
+        if reconnection.shouldAlert(detail) { self.error = SetupAlert.failed(step: step, detail: detail, wasReady: wasReady) }
         await refresh()
     }
 
@@ -2964,7 +2964,7 @@ final class AppModel {
         // The window is not raised here: each committed page reloads the same window, which fills further.
         let archive = isGroup(chat) ? chat : nil
         requestBackfill(archive: archive, pages: AppModel.backfillPagesPerScroll)
-        return !isDemo && session.isReady && !backfillSettled.contains(archive ?? accountID)
+        return !isDemo && session.receives && !backfillSettled.contains(archive ?? accountID)
     }
 
     // A reply sent from here names its original by local ID, a received one by the ID its sender saw, resolved as a
@@ -2983,7 +2983,7 @@ final class AppModel {
     // fetch.
     private func requestBackfill(archive: String?, pages: Int) {
         let archiveID = archive ?? accountID
-        guard transportWanted, !quiescing, hasTransportOwnership, session.isReady, archiveWalkFinished, catchUp == nil, backfillTask == nil,
+        guard transportWanted, !quiescing, hasTransportOwnership, session.receives, archiveWalkFinished, catchUp == nil, backfillTask == nil,
               joinBoundaryQueries == 0, !isDemo,
               !backfillSettled.contains(archiveID), backfillResumesAt.map({ ContinuousClock.now >= $0 }) ?? true,
               let client, let encryption, let store else { return }
@@ -3289,7 +3289,7 @@ final class AppModel {
 
     // Counted as an operation so a background transition joins it; what fails stays pending for the next connection.
     private func publishReadState() {
-        guard !isDemo, session.isReady, !quiescing, let client, let store else { return }
+        guard !isDemo, session.receives, !quiescing, let client, let store else { return }
         guard !publishingReadState else { readStateChangedWhilePublishing = true; return }
         publishingReadState = true
         let account = accountID, token = generation
@@ -3390,7 +3390,7 @@ final class AppModel {
     func isBlocked(_ chatID: String) -> Bool { !isGroup(chatID) && blocklist.blocks(chatID) }
 
     var blockingAvailability: BlockingAvailability {
-        .evaluate(signedIn: !accountID.isEmpty, isDemo: isDemo, ready: session.isReady, support: blockingSupport, domain: accountDomain)
+        .evaluate(signedIn: !accountID.isEmpty, isDemo: isDemo, ready: session.receives, support: blockingSupport, domain: accountDomain)
     }
 
     private func loadBlocklist() {
@@ -4077,7 +4077,7 @@ extension AppModel: NotificationActionEnvironment {
         }
         // Mid-walk in the grace nothing is dismissed: a candidate left over is the extension's to present later.
         if engine.backgroundPhase == .grace, catchUp != nil { return }
-        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.isReady && catchUp == nil
+        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.receives && catchUp == nil
             && sessionAccount?.accountID == account
         let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
             .presentForeground(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents,
@@ -4090,7 +4090,7 @@ extension AppModel: NotificationActionEnvironment {
     private func presentCaughtUpNotifications(store: MessageStore, account: String) async throws {
         guard catchUpBanners == .due else { return }
         let token = generation
-        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.isReady && sessionAccount?.accountID == account
+        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.receives && sessionAccount?.accountID == account
         let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
             .presentCaughtUp(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents)
         if generation == token, catchUpBanners == .due { catchUpBanners = .live }

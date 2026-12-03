@@ -42,10 +42,11 @@ public struct ArchiveSynchronizer: Sendable {
 
     /// `ownArchiveWalked` runs before the first room; a throw from it ends the walk and closes the stream.
     @discardableResult
-    public func synchronize(account: String, client: XMPPClient, encryption: OMEMOService,
+    public func synchronize(account: String, client: XMPPClient, encryption: OMEMOService, includingRooms: Bool = true,
                             progress: (@Sendable (ArchiveSyncProgress) async -> Void)? = nil,
                             ownArchiveWalked: (@Sendable (_ complete: Bool, _ rooms: Int) async throws -> Void)? = nil) async throws -> ArchiveSyncOutcome {
         var operations = productionOperations(account: account, client: client, encryption: encryption, progress: progress)
+        if !includingRooms { operations.knownRooms = { [] } }
         if let ownArchiveWalked { operations.ownArchiveWalked = ownArchiveWalked }
         let outcome = try await synchronize(account: account, operations: operations)
         // Prekeys the walk consumed are published once, after it; a failure stays pending in the state.
