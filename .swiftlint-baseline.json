@@ -4376,12 +4376,6 @@
   ]
  },
  "Packages/MessagingCore/Sources/MessagingCore/BackgroundSynchronizer.swift": {
-  "function_body_length": [
-   [
-    "public func synchronize(databaseURL: URL, wrappingKey: Data, account: BackgroundAccount,",
-    65
-   ]
-  ],
   "line_length": [
    [
     "try await consumeBackgroundEvents(client.events, processor: InboundProcessor(encryption: encryption, client: client, account: account.accountID))",
@@ -6283,7 +6277,7 @@
    ],
    [
     "private func handle(_ node: XMLNode, token: UUID) async throws {",
-    26
+    25
    ],
    [
     "public func connect(route: XMPPRoute, domain: String, username: String, password: String,",
@@ -6293,7 +6287,7 @@
   "file_length": [
    [
     "",
-    1192
+    1189
    ]
   ],
   "force_unwrapping": [
@@ -6305,7 +6299,7 @@
   "function_body_length": [
    [
     "private func handle(_ node: XMLNode, token: UUID) async throws {",
-    91
+    88
    ],
    [
     "public func connect(route: XMPPRoute, domain: String, username: String, password: String,",
@@ -6365,7 +6359,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1079
+    1076
    ]
   ]
  },

@@ -100,6 +100,7 @@ public struct BackgroundSynchronizer: Sendable {
             try await store.recoverInterruptedSubmissions(accountID: account.accountID)
             // Taken before the timer starts, so never later than the real deadline.
             let deadline = ContinuousClock.now + timeBudget - waited
+            let session = BackgroundRooms(account: account.accountID, client: client, encryption: encryption, store: store)
             try await BackgroundCatchUp(
                 connect: {
                     try await client.connect(route: account.route, domain: account.domain, username: account.username,
@@ -107,26 +108,12 @@ public struct BackgroundSynchronizer: Sendable {
                     progress?.noteOnline(resumed: await client.sessionResumed)
                 },
                 sessionDuties: { ownArchiveWalked in
-                    // A fresh bind replaced the session the server pushed for, so re-enable push and rejoin rooms.
-                    let fresh = await !client.sessionResumed
-                    BackgroundSession.log.notice("background session resumed=\(!fresh, privacy: .public)")
-                    async let pushEnabled: Void = fresh ? BackgroundSession.enablePush(account.push, client: client) : ()
-                    // Rejoins wait for the own archive, so they cannot use up the direct messages' time. Never fail the run.
-                    @Sendable func rejoin() async -> Set<String> {
-                        while await !ownArchiveWalked.reached {
-                            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return [] }
-                        }
-                        return await BackgroundSession.joinRooms(account: account.accountID, client: client, encryption: encryption,
-                                                                 store: store, within: readSyncTimeout(until: deadline, now: .now))
-                    }
-                    async let joined = fresh ? rejoin() : []
-                    _ = await (pushEnabled, joined)
+                    await session.restore(push: account.push, deadline: deadline, after: ownArchiveWalked)
                 },
                 // No identity initialization, trust acceptance, queued-message preparation or outbox drain. Resumption
                 // may replay only previously authorized exact bytes.
                 walk: { walkProgress, ownArchiveWalked in
-                    try await ArchiveSynchronizer(store: store).synchronize(account: account.accountID, client: client, encryption: encryption,
-                                                                            progress: walkProgress, ownArchiveWalked: ownArchiveWalked)
+                    try await session.walk(progress: walkProgress, ownArchiveWalked: ownArchiveWalked)
                 },
                 pull: { timeout in
                     let apply = try await ReadSync(store: store).fetched(account: account.accountID, encryption: encryption) {
@@ -368,7 +355,7 @@ public enum BackgroundSession {
         guard (try? await client.joinGroupRoom(room, nickname: nickname)) != nil else { return false }
         while !Task.isCancelled, ContinuousClock.now < deadline {
             if (try? await client.groupRoomSnapshot(room))?.joined == true { return true }
-            if await client.groupRoomRefusedJoin(room) { return false }
+            if await client.groupRoomJoinFailure(room) != nil { return false }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return false

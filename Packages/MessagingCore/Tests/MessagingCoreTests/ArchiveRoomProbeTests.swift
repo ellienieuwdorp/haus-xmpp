@@ -219,6 +219,46 @@ struct ArchiveRoomProbeTests {
         }
     }
 
+    // Neither its walk nor the look that follows being let in.
+    @Test func aRoomThatDoesNotAnswerHoldsBackNoOther() async throws {
+        try await fixture { store in
+            try await checkpoints(store, rooms: [room: "room-9", other: "busy-3"])
+            let log = Log()
+            // The silent room's probe settles only once the other room was walked, let us in and was asked again.
+            var operations = operations(log, rooms: [room, other], newest: { probed in
+                guard probed == self.room else { return self.newest(await log.contains("durable:busy-4") ? "busy-5" : "busy-4") }
+                try await eventually("the other room's second look") { await log.contains("durable:busy-5") }
+                throw XMPPIQError.stanza(condition: "remote-server-timeout")
+            }, refresh: { if $0 == self.room { throw XMPPIQError.stanza(condition: "remote-server-timeout") } },
+               fetch: { bound, selected in
+                guard selected == self.other else { return self.emptyPage }
+                return bound == .after("busy-3") ? self.page("busy-4", sequence: 4) : self.page("busy-5", sequence: 5)
+            })
+            operations.admissions = RoomAdmissions(arrived: {
+                guard await !log.contains("admitted") else { return false }
+                return (try? await eventually("the other room's walk") { await log.contains("durable:busy-4") }) != nil
+            }, take: { await log.record("admitted"); return [self.other] })
+            let walk = operations
+            let outcome = try await bounded { try await ArchiveSynchronizer(store: store).synchronize(account: self.account, operations: walk) }
+            #expect(outcome.unfinishedRooms == [room])
+        }
+    }
+
+    // A message archived after the room's walk and before the room admitted us reached no live session.
+    @Test func aRoomIsAskedAgainOnceItAdmitsUsAndFetchesOnlyWhatFollowedItsWalk() async throws {
+        try await fixture { store in
+            try await checkpoints(store, rooms: [room: "room-9", other: "busy-3"])
+            let synchronizer = ArchiveSynchronizer(store: store), walked = Log(), log = Log()
+            let before = operations(walked, rooms: [room, other], newest: { $0 == self.room ? self.newest("room-9") : self.newest("busy-3") })
+            #expect(try await synchronizer.synchronize(account: account, operations: before).isComplete)
+            let after = operations(log, rooms: [], newest: { $0 == self.room ? self.newest("room-9") : self.newest("busy-4") },
+                                   fetch: { bound, _ in bound == .after("busy-3") ? self.page("busy-4", sequence: 4) : self.emptyPage })
+            #expect(try await synchronizer.catchUp(account: account, rooms: [room, other], operations: after).isEmpty)
+            #expect(await log.events.filter { $0.hasPrefix("fetch") || $0.hasPrefix("durable") } == ["fetch:\(other):after(busy-3)", "durable:busy-4"])
+            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: other)?.cursor == "busy-4")
+        }
+    }
+
     @Test func aProbeAcknowledgementThatFailsDisconnectsWithoutMovingTheRoom() async throws {
         try await fixture { store in
             try await checkpoints(store, rooms: [room: "room-9"])

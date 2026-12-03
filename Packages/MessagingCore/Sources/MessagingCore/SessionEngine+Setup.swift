@@ -69,12 +69,13 @@ extension SessionEngine {
                 await self.startOutbox()
                 await afterReady
             },
-            catchUp: { progress in
+            catchUp: { [weak self] progress in
                 let outcome = try await ArchiveSynchronizer(store: store).synchronize(account: account, client: client, encryption: encryption) {
                     await progress(CatchUpProgress(archive: $0.archive, pages: $0.pages, messages: $0.messages))
                 }
                 // A refused or unanswered archive query keeps the connection; the next connection walks that archive again.
                 guard !outcome.isComplete else { return }
+                await self?.retryUnfinished(outcome.unfinishedRooms)
                 let summary = "own=\(outcome.ownArchiveComplete) rooms=\(outcome.unfinishedRooms.count)"
                 Logger(subsystem: "haus.xmpp.ios", category: "sync").notice("catch-up incomplete: \(summary, privacy: .public)")
             },
@@ -98,6 +99,7 @@ extension SessionEngine {
             await ready(connection)
         case .catchingUp(let progress):
             catchingUp(progress, connection)
+            if progress == nil { await roomsAdmitted(token: connection.token) }
         case .degraded(let step, let detail):
             Self.syncLog.notice("setup went on without \(step, privacy: .public): \(detail, privacy: .public)")
         case .settled:

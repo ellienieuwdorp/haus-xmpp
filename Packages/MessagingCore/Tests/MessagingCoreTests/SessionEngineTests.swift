@@ -50,6 +50,31 @@ import XMPPProtocol
         try? FileManager.default.removeItem(at: url)
     }
 
+    @Test func anAdmittedRoomIsCaughtUpOnceTheArchiveQueryIsFree() async throws {
+        let recorder = Recorder()
+        let engine = try engine(recorder)
+        let url = FileManager.default.temporaryDirectory.appending(path: "room-catch-up-\(UUID()).sqlite")
+        let store = try MessageStore(url: url)
+        engine.store = store
+        engine.encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
+        engine.attach(XMPPClient())
+        engine.hasTransportOwnership = true
+        engine.admittedRooms = ["room@rooms.localhost"]
+        engine.startRoomCatchUp()
+        #expect(engine.backfillTask == nil, "the connection's own walk holds the query")
+        engine.archiveWalkFinished = true
+        engine.joinBoundaryQueries = 1
+        engine.startRoomCatchUp()
+        #expect(engine.backfillTask == nil, "a join boundary holds the query")
+        engine.joinBoundaryQueries = 0
+        let catchUp = try #require(engine.backfillTask)
+        #expect(engine.admittedRooms.isEmpty)
+        await catchUp.value
+        #expect(engine.backfillTask == nil)
+        try await store.close()
+        try? FileManager.default.removeItem(at: url)
+    }
+
     @Test func aBackgroundRequestStartsNoOutboxPassAndKeepsTheRequest() throws {
         let recorder = Recorder()
         let engine = try engine(recorder)

@@ -81,6 +81,10 @@ extension SessionEngine {
         case .streamAcknowledged:
             graceWakeup.signal()
             await delegate?.received(event, token: token)
+        case .groupPresence(let room):
+            // First, so a new member's read baseline is stored before the room's first walk.
+            await delegate?.received(event, token: token)
+            await roomsAdmitted([room], token: token)
         default:
             await delegate?.received(event, token: token)
         }
@@ -102,6 +106,8 @@ extension SessionEngine {
             setupTask?.cancel()
             backfillTask?.cancel()
             archiveWalkFinished = false
+            admittedRooms = []
+            retriedRooms = []
             walking = false
             drainTask?.cancel()
             delegate?.connectionChanged(state)

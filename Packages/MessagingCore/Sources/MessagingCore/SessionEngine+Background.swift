@@ -130,6 +130,7 @@ extension SessionEngine {
         quiescing = false
         backgroundExpired = false
         delegate?.unsentNotice(false)
+        startRoomCatchUp()
         return returning && streamOnline && hasTransportOwnership && client != nil
     }
 
