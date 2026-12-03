@@ -54,3 +54,82 @@ private func withGroupStore(_ operation: (MessageStore) async throws -> Void) as
         #expect(try await store.eventsForChat(accountID: "self", chatID: "room", messageIDs: ["target"]).isEmpty)
     }
 }
+
+private enum RoomEntry { case message(StoredMessage, stanzaID: String), event(MessageEvent) }
+
+private func permutations<T>(_ values: [T]) -> [[T]] {
+    guard values.count > 1 else { return [values] }
+    return values.indices.flatMap { index in
+        var rest = values
+        let first = rest.remove(at: index)
+        return permutations(rest).map { [first] + $0 }
+    }
+}
+
+@Test func roomEditsAndRetractionsReachOnlyTheirSendersMessageInAnyOrder() async throws {
+    try await withGroupStore { store in
+        try await store.saveEncryptionState(accountID: "self", expectedRevision: nil, data: Data([1]))
+        for (run, order) in permutations(Array(0..<5)).enumerated() {
+            let room = "room-\(run)"
+            func message(_ sender: String, _ body: String) -> RoomEntry {
+                .message(StoredMessage(id: "\(sender)-\(run)", accountID: "self", chatID: room, senderID: sender, body: body,
+                                       sentAt: Date(timeIntervalSince1970: 100), encryptionProfile: "modern",
+                                       wireID: MessageEvent.roomReference(sender: sender, id: "same-id")), stanzaID: "stanza-\(sender)")
+            }
+            func edit(_ id: String, _ sender: String, names target: String, _ body: String, at: TimeInterval) throws -> RoomEntry {
+                .event(MessageEvent(id: "\(id)-\(run)", chatID: room, actorID: sender,
+                                    targetWireID: try #require(MessageEvent.roomReference(sender: sender, id: target)), kind: .correction,
+                                    payload: try MessageEvent.correctionPayload(body), updatedAt: Date(timeIntervalSince1970: at)))
+            }
+            let entries = [message("alice@x", "First"), try edit("e1", "alice@x", names: "same-id", "Second", at: 110),
+                           // XEP-0308 clients may name the previous edit instead of the original.
+                           try edit("e2", "alice@x", names: "e1-\(run)", "Third", at: 120),
+                           try edit("m1", "mallory@x", names: "e1-\(run)", "Hijacked", at: 130),
+                           .event(MessageEvent(id: "m2-\(run)", chatID: room, actorID: "mallory@x", targetWireID: "stanza-alice@x", kind: .retraction,
+                                               payload: "{}", updatedAt: Date(timeIntervalSince1970: 140))),
+                           message("mallory@x", "Other")]
+            for index in order + [5] {
+                let revision = try #require(try await store.encryptionStateRevision(accountID: "self"))
+                let state = Data([UInt8(revision % 250)]), digest = "\(run)-\(index)"
+                switch entries[index] {
+                case .message(let message, let stanzaID):
+                    try await store.commitEncryptedIncoming(accountID: "self", sender: message.senderID, digest: digest, expectedRevision: revision,
+                                                            state: state, message: message, groupRoom: room, roomStanzaID: stanzaID)
+                case .event(let event):
+                    try await store.commitEncryptedIncoming(accountID: "self", sender: event.actorID, digest: digest, expectedRevision: revision,
+                                                            state: state, message: nil, event: event, groupRoom: room)
+                }
+            }
+        }
+        for chat in try await store.chats(accountID: "self") {
+            let ids = try await store.messages(accountID: "self", chatID: chat.id).map(\.id)
+            let events = try await store.eventsForChat(accountID: "self", chatID: chat.id, messageIDs: Set(ids))
+            let shown = try await store.messages(accountID: "self", chatID: chat.id).map { $0.applying(events[$0.id] ?? []) }
+            #expect(shown.map(\.body) == ["Third", "Other"] && shown.allSatisfy { !$0.isRetracted }, "\(chat.id)")
+            #expect(chat.unreadCount == 2)
+        }
+    }
+}
+
+@Test func aRoomRetractionShowsInTheChatListAndWithdrawsTheAlert() async throws {
+    try await withGroupStore { store in
+        try await store.saveEncryptionState(accountID: "self", expectedRevision: nil, data: Data([1]))
+        let target = StoredMessage(id: "target", accountID: "self", chatID: "room", senderID: "alice@x", body: "Oops", encryptionProfile: "modern",
+                                   wireID: MessageEvent.roomReference(sender: "alice@x", id: "origin"))
+        try await store.commitEncryptedIncoming(accountID: "self", sender: "alice@x", digest: "1", expectedRevision: 1, state: Data([2]), message: target,
+                                                groupRoom: "room", roomStanzaID: "stanza", groupMembers: ["alice@x", "self"])
+        #expect(try await store.pendingNotificationMessageIDs(accountID: "self") == ["target"])
+        let edit = MessageEvent(id: "edit", chatID: "room", actorID: "alice@x", targetWireID: try #require(target.wireID), kind: .correction,
+                                payload: try MessageEvent.correctionPayload("Fixed"), updatedAt: Date(timeIntervalSince1970: 1))
+        try await store.commitEncryptedIncoming(accountID: "self", sender: "alice@x", digest: "2", expectedRevision: 2, state: Data([3]), message: nil,
+                                                event: edit, groupRoom: "room")
+        #expect(try await store.chats(accountID: "self").first?.lastMessage?.body == "Fixed")
+        #expect(try await store.pendingNotificationMessageIDs(accountID: "self") == ["target"])
+        let retraction = MessageEvent(id: "unsend", chatID: "room", actorID: "alice@x", targetWireID: "stanza", kind: .retraction, payload: "{}",
+                                      updatedAt: Date(timeIntervalSince1970: 2))
+        try await store.commitEncryptedIncoming(accountID: "self", sender: "alice@x", digest: "3", expectedRevision: 3, state: Data([4]), message: nil,
+                                                event: retraction, groupRoom: "room")
+        #expect(try await store.chats(accountID: "self").first?.lastMessage?.isRetracted == true)
+        #expect(try await store.pendingNotificationMessageIDs(accountID: "self").isEmpty)
+    }
+}

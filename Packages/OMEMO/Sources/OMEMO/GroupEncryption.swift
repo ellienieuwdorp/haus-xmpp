@@ -266,27 +266,13 @@ extension OMEMOService {
             try local.trustIdentity(device.identityKey, for: address, resetSession: device.identityChanged)
             if let index = state.devices.firstIndex(where: { $0.id == device.id }) { state.devices[index].identityChanged = false }
             let key = keys[0]
-            let stored: StoredMessage?
-            let reaction: AuthenticatedReaction?
-            var isCorrection = false
+            let decrypted: DecryptedIncoming
             do {
                 let material = try local.decrypt(RatchetCiphertext(data: key.data, isPreKey: key.keyExchange), from: address)
                 let plaintext = try PayloadCrypto.open(SealedPayload(payload: message.envelope.payload!, keyMaterial: material, iv: nil), profile: .modern)
                 let content = try EncryptedContent.decode(plaintext, sender: message.sender, recipient: message.room, modern: true,
                                                           sendingTime: retained.sentAt, requireGroupAffixes: true)
-                if let update = content.reaction {
-                    stored = nil
-                    reaction = AuthenticatedReaction(id: content.originID ?? digest, chatID: message.room, actorID: message.sender,
-                        targetWireID: update.targetWireID, reactions: update.reactions,
-                        updatedAt: min(content.timestamp ?? retained.sentAt, Date()))
-                } else if content.retraction != nil {
-                    stored = nil; reaction = nil
-                } else {
-                    // A room correction is stored as a new row; only its alert as a new message is suppressed.
-                    isCorrection = content.correction != nil
-                    stored = try groupMessage(content, from: message, account: account, sentAt: retained.sentAt)
-                    reaction = nil
-                }
+                decrypted = try interpretGroup(content, message: message, account: account, digest: digest, sentAt: retained.sentAt)
             } catch is SendingTimeOutsideWindow {
                 // Context, not ciphertext: stays retained for a validated archive stamp (written below if retention was skipped).
                 throw OMEMOError.invalidContent
@@ -310,8 +296,8 @@ extension OMEMOService {
             state.engines["modern"] = try local.snapshot()
             do {
                 try await store.commitEncryptedIncoming(accountID: account, sender: message.sender, digest: digest, expectedRevision: revision,
-                    state: encode(state, account: account), message: stored, control: control, reaction: reaction, groupRoom: message.room,
-                    roomStanzaID: stored == nil ? nil : message.roomStanzaID, groupMembers: members, correctsEarlierMessage: isCorrection)
+                    state: encode(state, account: account), message: decrypted.stored, control: control, reaction: decrypted.reaction,
+                    event: decrypted.event, groupRoom: message.room, roomStanzaID: decrypted.stored == nil ? nil : message.roomStanzaID, groupMembers: members)
             } catch { forgetState(account); throw error }
             committed(state, revision: revision, account: account)
             if key.keyExchange { try? await flushBundlePublicationsLocked(account: account, transport: transport) }
@@ -326,14 +312,6 @@ extension OMEMOService {
             }
             throw failure
         }
-    }
-    private func groupMessage(_ content: EncryptedContent, from message: XMPPEncryptedGroupMessage, account: String, sentAt: Date) throws -> StoredMessage {
-        guard !content.body.isEmpty || content.fileSharing != nil else { throw OMEMOError.invalidContent }
-        return StoredMessage(id: UUID().uuidString, accountID: account, chatID: message.room, senderID: message.sender,
-                             body: content.body, sentAt: sentAt, isOutgoing: message.sender == account, reply: content.reply,
-                             encryptionProfile: "modern", wireID: nil, wireIDAuthenticated: false,
-                             attachment: try content.fileSharing.map { try storedAttachment($0, account: account) },
-                             linkPreview: content.linkMetadata.map { StoredLinkPreview($0, source: .sender) })
     }
     public func hasDurableGroupDisposition(account: String, message: XMPPEncryptedGroupMessage) async throws -> Bool {
         let (_, state) = try await load(account)

@@ -3251,7 +3251,7 @@
   "file_length": [
    [
     "",
-    2402
+    2385
    ]
   ],
   "force_unwrapping": [
@@ -3347,10 +3347,6 @@
    ],
    [
     "else { try connection.execute(\"UPDATE chat_read_state SET publish_pending=0 WHERE account_id=? AND chat_id=? AND read_message_id=?\", [.text(accountID), .text(chatID), .text(pointer)]) }",
-    0
-   ],
-   [
-    "event = MessageEvent(id: event.id, chatID: event.chatID, actorID: event.actorID, targetWireID: original, kind: event.kind, payload: event.payload, updatedAt: event.updatedAt)",
     0
    ],
    [
@@ -3458,10 +3454,6 @@
     0
    ],
    [
-    "let original = try connection.query(\"SELECT target_wire_id FROM message_events WHERE account_id=? AND chat_id=? AND actor_id=? AND id=? AND kind='correction'\",",
-    0
-   ],
-   [
     "let paths = try connection.query(\"SELECT image_path FROM link_preview_cache WHERE \\(condition) AND image_path IS NOT NULL\", values).map { $0[0].string }",
     0
    ],
@@ -3479,10 +3471,6 @@
    ],
    [
     "let rows = try connection.query(\"SELECT \\(Self.columns) FROM messages WHERE account_id=? AND chat_id=? AND (wire_id=? OR id IN (SELECT message_id FROM group_message_references WHERE account_id=? AND room=? AND stanza_id=?)) ORDER BY wire_id_authenticated DESC LIMIT 2\", [.text(accountID), .text(chatID), .text(wireID), .text(accountID), .text(chatID), .text(wireID)])",
-    0
-   ],
-   [
-    "let rows = try connection.query(\"SELECT \\(Self.eventColumns) FROM message_events WHERE account_id=? AND chat_id=? AND target_wire_id=? ORDER BY updated_at DESC,id DESC\", [.text(accountID), .text(chatID), .text(wireID)])",
     0
    ],
    [
@@ -3701,7 +3689,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2125
+    2108
    ]
   ]
  },
@@ -4989,7 +4977,7 @@
   "cyclomatic_complexity": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    34
+    32
    ]
   ],
   "force_unwrapping": [
@@ -5001,7 +4989,7 @@
   "function_body_length": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    153
+    140
    ]
   ],
   "line_length": [
