@@ -125,6 +125,13 @@ enum NotificationActionConnection {
         try await client.setAvailability(availability, clientActive: false)
         return client
     }
+
+    static func signIn(_ client: XMPPClient, with account: NotificationAccount, rejectedPasswords: RejectedPasswordMemory) async throws {
+        try await rejectedPasswords.signIn(account: account.accountID, password: account.password, unattended: true) {
+            try await client.connect(route: account.route, domain: account.domain, username: account.username,
+                                     password: account.password, pin: account.pin)
+        }
+    }
 }
 
 @MainActor protocol NotificationActionEnvironment: AnyObject {

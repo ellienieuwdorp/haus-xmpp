@@ -40,7 +40,7 @@ private func scramMatchesTheRFCExchange(_ vector: Vector) throws {
 private func successWithoutTheServerSignatureIsAFailedLogin(_ serverFinal: String) throws {
     var sasl = try Vector.sha1.negotiation()
     _ = try sasl.respond(to: data(Vector.sha1.serverFirst))
-    #expect(throws: XMPPClientError.authenticationFailed) { try sasl.complete(data(serverFinal)) }
+    #expect(throws: XMPPClientError.serverUnverified) { try sasl.complete(data(serverFinal)) }
 }
 
 @Test(arguments: [

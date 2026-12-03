@@ -427,7 +427,8 @@ extension ShareModel {
                           pin: account.pin, sasl2: account.backgroundSASL2, resource: SharedSession.resource(accountID: account.accountID),
                           push: PushRegistrationState.sessionSubscription(saved: account.push,
                                                                           state: try? PushRegistrationState.load(accountID: account.accountID)),
-                          leftForeground: SharedSession.leftForeground(), streamProfiles: SharedSession.streamProfiles)
+                          leftForeground: SharedSession.leftForeground(), streamProfiles: SharedSession.streamProfiles,
+                          rejectedPasswords: SharedSession.rejectedPasswords)
     }
     #endif
 

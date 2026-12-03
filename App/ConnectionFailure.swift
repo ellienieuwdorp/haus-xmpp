@@ -1,5 +1,6 @@
 import Foundation
 import MessageStore
+import MessagingCore
 import XMPPProtocol
 
 extension AppModel {
@@ -7,6 +8,8 @@ extension AppModel {
     func signInConfiguration(_ account: String, carbons: Bool) -> XMPPSASL2Configuration {
         SharedSession.sasl2(accountID: account, carbons: carbons, tokens: testSessionID == nil ? FastTokenKeychain() : nil, defaults: sessionDefaults)
     }
+
+    var rejectedPasswords: RejectedPasswordMemory { testSessionID == nil ? SharedSession.rejectedPasswords : RejectedPasswordMemory() }
 
     // After the sign-out's quiesce: a sign-in that was in flight saved nothing once the tombstone stood; this covers one
     // that saved just before it.
@@ -17,14 +20,14 @@ extension AppModel {
 
     nonisolated static func isAuthenticationFailure(_ error: any Error) -> Bool {
         switch error as? XMPPClientError {
-        case .authenticationFailed, .authenticationUnavailable, .authenticationDowngrade: true
+        case .authenticationFailed, .serverUnverified, .authenticationUnavailable, .authenticationDowngrade: true
         default: false
         }
     }
 
     nonisolated static func failureMessage(for error: any Error) -> String {
         switch error {
-        case XMPPClientError.authenticationFailed: "The password was not accepted."
+        case XMPPClientError.authenticationFailed, XMPPClientError.serverUnverified: "The password was not accepted."
         case XMPPClientError.authenticationUnavailable: "The server does not offer a sign-in method this app supports."
         case XMPPClientError.authenticationDowngrade:
             "The server no longer offers the secure sign-in this account used before, so the password was not sent. "

@@ -26,7 +26,7 @@ struct ChannelBindingTests {
         let initiator = try #require(Data(base64Encoded: "FqZGpHJn6ekS1pkvoowCadDS/NnshHeDcKnun56j5nk="))
         #expect(hashed.initialResponse == Data("user".utf8) + Data([0]) + initiator)
         try hashed.verify(try #require(Data(base64Encoded: "vbEf3rueoTZXLRl/oSt3q1oqXZdGLVQwrCyz5E0E6pE=")))
-        #expect(throws: XMPPClientError.authenticationFailed) { try hashed.verify(initiator) }
+        #expect(throws: XMPPClientError.serverUnverified) { try hashed.verify(initiator) }
         // A bound token never signs in without binding data.
         #expect(HashedToken(token: token, username: "user", channelBinding: nil) == nil)
     }

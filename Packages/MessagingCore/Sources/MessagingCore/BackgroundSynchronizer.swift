@@ -25,15 +25,19 @@ public struct BackgroundAccount: Sendable, CustomStringConvertible, CustomDebugS
     /// The app's shared `StreamProfileMemory`: the connection sends ahead with what the server last offered, and
     /// learns or refuses for every process. Nil connects in the plain order.
     public let streamProfiles: (any XMPPStreamProfileStore)?
+    /// Shared with the app: a password the server refused is not tried again.
+    public let rejectedPasswords: RejectedPasswordMemory
     public var accountID: String { username + "@" + domain }
 
     public init(route: XMPPRoute, domain: String, username: String, password: String, pin: XMPPAuthenticationPin = .none,
                 sasl2: XMPPSASL2Configuration? = nil, labCertificateAuthority: Data? = nil, resource: String? = nil,
-                push: XMPPPushConfiguration? = nil, leftForeground: Date? = nil, streamProfiles: (any XMPPStreamProfileStore)? = nil) {
+                push: XMPPPushConfiguration? = nil, leftForeground: Date? = nil, streamProfiles: (any XMPPStreamProfileStore)? = nil,
+                rejectedPasswords: RejectedPasswordMemory = RejectedPasswordMemory()) {
         self.route = route; self.domain = domain
         self.username = username; self.password = password; self.pin = pin; self.sasl2 = sasl2
         self.labCertificateAuthority = labCertificateAuthority
         self.resource = resource; self.push = push; self.leftForeground = leftForeground; self.streamProfiles = streamProfiles
+        self.rejectedPasswords = rejectedPasswords
     }
     public var description: String { "BackgroundAccount(<redacted>)" }
     public var debugDescription: String { description }
@@ -102,8 +106,7 @@ public struct BackgroundSynchronizer: Sendable {
             let deadline = ContinuousClock.now + timeBudget - waited
             try await BackgroundCatchUp(
                 connect: {
-                    try await client.connect(route: account.route, domain: account.domain, username: account.username,
-                                             password: account.password, pin: account.pin)
+                    try await account.connect(client)
                     progress?.noteOnline(resumed: await client.sessionResumed)
                 },
                 sessionDuties: { ownArchiveWalked in

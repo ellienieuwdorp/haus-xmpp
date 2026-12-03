@@ -127,13 +127,13 @@
   "file_length": [
    [
     "",
-    3595
+    3594
    ]
   ],
   "function_body_length": [
    [
     "func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {",
-    64
+    63
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
@@ -4379,7 +4379,7 @@
   "function_body_length": [
    [
     "public func synchronize(databaseURL: URL, wrappingKey: Data, account: BackgroundAccount,",
-    65
+    64
    ]
   ],
   "line_length": [

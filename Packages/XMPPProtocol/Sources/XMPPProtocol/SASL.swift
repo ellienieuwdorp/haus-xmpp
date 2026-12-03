@@ -159,12 +159,12 @@ struct SCRAM {
 
     mutating func complete(_ additionalData: Data) throws {
         switch state {
-        case .awaitingServerFirst: throw XMPPClientError.authenticationFailed
+        case .awaitingServerFirst: throw XMPPClientError.serverUnverified
         case .awaitingServerFinal(let authMessage, let serverKey):
             // `e=`, or a missing, malformed or wrong `v=`, fails the login.
             guard let message = String(data: additionalData, encoding: .utf8), message.hasPrefix("v="),
                   let signature = Data(base64Encoded: String(message.dropFirst(2).prefix { $0 != "," })),
-                  verify(signature, authMessage: authMessage, key: serverKey) else { throw XMPPClientError.authenticationFailed }
+                  verify(signature, authMessage: authMessage, key: serverKey) else { throw XMPPClientError.serverUnverified }
             state = .verified
         case .verified:
             guard additionalData.isEmpty else { throw XMPPClientError.unexpectedProtocol }
@@ -290,7 +290,7 @@ struct HashedToken {
 
     func verify(_ additionalData: Data) throws {
         guard HMAC<SHA256>.isValidAuthenticationCode(additionalData, authenticating: Data("Responder".utf8) + channelBinding, using: key) else {
-            throw XMPPClientError.authenticationFailed
+            throw XMPPClientError.serverUnverified
         }
     }
 }
