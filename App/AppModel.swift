@@ -24,6 +24,7 @@ struct ChatSummary: Identifiable {
     var lastMessageReceipt: MessageEventKind? = nil
     var notification = ChatNotificationSetting()
     var unreadCount = 0
+    var isRequest = false
     var contactName: String? = nil
     var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
 }
@@ -54,7 +55,7 @@ final class AppModel {
     private(set) var openChatTyping: [String]?
     private(set) var openChatLastSeen: LastSeen?
     // Presence and the roster stay in memory; never stored.
-    @ObservationIgnored private var lastSeenTracker = LastSeenTracker()
+    @ObservationIgnored var lastSeenTracker = LastSeenTracker()
     @ObservationIgnored private var typingTracker = TypingTracker()
     @ObservationIgnored private var typingExpiry: Task<Void, Never>?
     @ObservationIgnored private var ownTyping: (chat: String, sender: TypingSender)?
@@ -1977,6 +1978,7 @@ final class AppModel {
         case .rosterItems(let items, let replacesAll):
             guard !isDemo else { return }
             lastSeenTracker.applyRoster(items, replacesAll: replacesAll)
+            if items.contains(where: { isMessageRequest($0.jid) }) { refreshSoon(.chats) }
             // While the account does not share last seen, every presence subscription in the roster is revoked on each
             // connection, so a switch turned off offline or elsewhere takes effect.
             if !accountPreferences.lastSeen { await revokePresenceSharing(items.filter { $0.subscription == .from || $0.subscription == .both }.map(\.jid), token: token) }
@@ -2012,21 +2014,6 @@ final class AppModel {
         }
         if let openChatID, owner == openChatID || owner == accountID || groupChats[openChatID]?.members.contains(owner) == true {
             await loadEncryptionDetails(for: openChatID, force: true)
-        }
-    }
-
-    private func answerSubscription(_ event: XMPPSubscriptionEvent) async {
-        let account = accountID
-        guard event.kind == .subscribe, !isDemo, event.from != account, let client else { return }
-        // Unsubscribe/unsubscribed need no answer; the roster push that follows records the change.
-        switch lastSeenTracker.answerSubscribe(from: event.from, sharesLastSeen: accountPreferences.lastSeen, isDirectChat: isDirectChat(event.from)) {
-        case .approve(let alsoSubscribe):
-            try? await client.sendSubscription(.subscribed, to: event.from)
-            if alsoSubscribe { try? await client.sendSubscription(.subscribe, to: event.from) }
-        case .deny:
-            try? await client.sendSubscription(.unsubscribed, to: event.from)
-        case .leavePending:
-            break // A stranger's request waits on the server; it is redelivered on every login.
         }
     }
 
@@ -3104,10 +3091,6 @@ final class AppModel {
         if open != openChatLastSeen { openChatLastSeen = open }
     }
 
-    private func isDirectChat(_ chatID: String) -> Bool {
-        chatID != accountID && !isGroup(chatID) && chats.contains(where: { $0.id == chatID })
-    }
-
     // The last departure and last-activity answer stay so the header does not blank across a reconnect.
     private func resetPresence() {
         lastSeenTracker.resetConnection()
@@ -3639,7 +3622,7 @@ final class AppModel {
 
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
-        let storedChats = try await store.chats(accountID: account)
+        let storedChats = try await chatsAcceptingContacts(store: store, account: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
         let rooms: [String: [String]]
         var own: [EncryptionDevice] = []
@@ -3681,7 +3664,7 @@ final class AppModel {
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            contactName: contactLinks.links[$0.id]?.name) }
+            isRequest: $0.request != nil, contactName: contactLinks.links[$0.id]?.name) }
         summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
             ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
         }

@@ -109,6 +109,9 @@ struct LastSeenTracker {
         return subscription == .to || subscription == .both
     }
 
+    // The user asked for the contact's presence, here or on another device; `from` only says the contact asked for ours.
+    func isContact(_ contact: String) -> Bool { holdsSubscription(to: contact) || roster[contact]?.askPending == true }
+
     var sharingWith: [String] {
         roster.values.filter { $0.subscription == .from || $0.subscription == .both }.map(\.jid).sorted()
     }
@@ -135,9 +138,9 @@ struct LastSeenTracker {
     }
 
     // Strangers stay pending on the server.
-    mutating func answerSubscribe(from contact: String, sharesLastSeen: Bool, isDirectChat: Bool) -> SubscribeAnswer {
+    mutating func answerSubscribe(from contact: String, sharesLastSeen: Bool, inAcceptedChat: Bool) -> SubscribeAnswer {
         guard sharesLastSeen else { return .deny }
-        guard isDirectChat else { return .leavePending }
+        guard inAcceptedChat || isContact(contact) else { return .leavePending }
         let askBack = rosterLoaded && !holdsSubscription(to: contact) && roster[contact]?.askPending != true && !asked.contains(contact)
         if askBack { asked.insert(contact) }
         return .approve(alsoSubscribe: askBack)
