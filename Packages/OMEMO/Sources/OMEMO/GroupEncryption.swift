@@ -383,9 +383,10 @@ extension OMEMOService {
         let recipients = try groupRecipients(state: state, members: overview.room.members, account: account)
         if let wire = try await store.updateWire(accountID: account, updateID: updateID) {
             let saved = try JSONDecoder().decode(PreparedEnvelope.self, from: wire)
-            guard saved.groupMembers == overview.room.members, saved.envelope.profile == .modern,
-                  saved.recipientIdentities.sorted() == recipients.map(\.id).sorted() else { throw OMEMOError.recipientSetChanged }
-            return
+            if saved.groupMembers == overview.room.members, saved.envelope.profile == .modern,
+               saved.recipientIdentities.sorted() == recipients.map(\.id).sorted() { return }
+            // An update has no Retry, so one that was never written is sealed again for the people now in the room.
+            guard try await store.discardUnsentUpdateWire(accountID: account, updateID: updateID) else { throw OMEMOError.recipientSetChanged }
         }
         guard let pending = try await pendingUpdates(account: account, deferringReceipts: true).first(where: { $0.id == updateID })
         else { throw OMEMOError.unavailable }

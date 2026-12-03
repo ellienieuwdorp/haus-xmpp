@@ -670,7 +670,7 @@ public actor OMEMOService {
             do {
                 try await send(claim.update, prepared)
             } catch {
-                _ = try await store.finishUpdateSubmission(accountID: account, updateID: claim.update.id, attemptID: claim.attemptID)
+                try await endFailedSubmission(of: claim, account: account, error: error)
                 throw error
             }
             _ = try await store.finishUpdateSubmission(accountID: account, updateID: claim.update.id, attemptID: claim.attemptID)

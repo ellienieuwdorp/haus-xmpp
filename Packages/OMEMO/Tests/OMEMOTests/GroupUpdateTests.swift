@@ -66,7 +66,7 @@ import XMPPProtocol
         try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
         for id in ["original", "reply"] {
             let reference = id == "reply" ? try await f.aStore.reactionReference(accountID: f.alice, messageID: "original") : nil
-            let reply = reference.map { MessageReply(messageID: "original", senderID: f.alice, body: "original", wireID: $0) }
+            let reply = reference.map { MessageReply(messageID: "original", senderID: f.alice, body: "Never said", wireID: $0) }
             _ = try await f.aStore.enqueueOutgoing(StoredMessage(id: id, accountID: f.alice, chatID: roomID, senderID: f.alice, body: id,
                                                                    isOutgoing: true, reply: reply))
             try await f.a.prepareGroupMessage(account: f.alice, messageID: id, room: roomID, transport: at)
@@ -78,6 +78,44 @@ import XMPPProtocol
         let received = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
         let original = try XCTUnwrap(received.first { $0.body == "original" }), reply = try XCTUnwrap(received.first { $0.body == "reply" })
         XCTAssertEqual(reply.reply?.wireID, "stanza-original")
-        XCTAssertEqual(reply.quoting(from: ["stanza-original": original]).reply?.messageID, original.id)
+        let linked = reply.quoting(from: ["stanza-original": original]).reply
+        XCTAssertEqual(linked?.messageID, original.id)
+        XCTAssertEqual(linked?.body, "original", "a quote cannot put words in someone's mouth")
     }
+
+    func testAnUnsendNeverWrittenIsSealedAgainWhenTheRoomChanges() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let room = RoomFixture(), at = GroupTransport(base: f.aTransport, room: room), carol = "carol@localhost"
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
+        _ = try await f.aStore.enqueueOutgoing(StoredMessage(id: "m", accountID: f.alice, chatID: roomID, senderID: f.alice, body: "Oops", isOutgoing: true))
+        try await f.a.prepareGroupMessage(account: f.alice, messageID: "m", room: roomID, transport: at)
+        let prepared = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: "m", room: roomID, transport: at)
+        _ = try await f.a.receiveGroup(account: f.alice, message: reflected("m", prepared, from: f.alice, stanzaID: "stanza"), transport: at)
+        let unsend = try await f.a.queueRetraction(account: f.alice, chatID: roomID, messageID: "m")
+        try await f.a.prepareGroupUpdate(account: f.alice, updateID: unsend, room: roomID, transport: at)
+        // The client found the room changed before it wrote anything.
+        do {
+            try await f.a.flushUpdates(account: f.alice, groupTransport: at) { _, _ in throw XMPPGroupError.membershipChanged }
+            XCTFail("The send failed")
+        } catch { XCTAssertEqual(error as? XMPPGroupError, .membershipChanged) }
+        let c = OMEMOService(store: try f.openStore("carol.sqlite"), protection: f.protection)
+        try await c.initialize(account: carol, transport: GroupTransport(base: TestTransport(account: carol, server: f.server), room: room))
+        await room.setMembers([f.alice, f.bob, carol])
+        for device in try await f.a.refreshGroupDevices(account: f.alice, room: roomID, transport: at).devices where device.active {
+            try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
+        }
+        try await f.a.prepareGroupUpdate(account: f.alice, updateID: unsend, room: roomID, transport: at)
+        let sent = SentMembers()
+        try await f.a.flushUpdates(account: f.alice, groupTransport: at) { _, update in
+            if case .group(_, _, let members) = update { await sent.note(members) }
+        }
+        let members = await sent.members
+        XCTAssertEqual(members, [f.alice, f.bob, carol])
+    }
+}
+
+private actor SentMembers {
+    private(set) var members: [String] = []
+    func note(_ values: [String]) { members = values }
 }

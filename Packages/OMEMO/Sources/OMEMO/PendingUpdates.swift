@@ -91,6 +91,15 @@ extension OMEMOService {
         return id
     }
 
+    // The client checks a room and its members before it writes, and reports those failures only as `XMPPGroupError`.
+    func endFailedSubmission(of claim: UpdateSubmission, account: String, error: any Error) async throws {
+        if error is XMPPGroupError {
+            try await store.releaseUnsentUpdateSubmission(accountID: account, updateID: claim.update.id, attemptID: claim.attemptID)
+        } else {
+            try await store.finishUpdateSubmission(accountID: account, updateID: claim.update.id, attemptID: claim.attemptID)
+        }
+    }
+
     /// The plain XEP-0424 twin of `receivePlaintextReaction`: server-authenticated actor, untrusted target.
     @discardableResult
     public func receivePlaintextRetraction(account: String, retraction: XMPPRetraction, sentAt: Date? = nil) async throws -> Bool {

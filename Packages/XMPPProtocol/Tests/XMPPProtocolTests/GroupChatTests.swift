@@ -278,4 +278,5 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
         """))
     let removal = try #require(query.messages.first?.retraction)
     #expect(removal.isModeration && removal.from == groupRoom && removal.targetID == "assigned")
+    #expect(!MessageContent.validIdentifier(removal.id), "a private message through the room could otherwise claim it first")
 }

@@ -224,7 +224,8 @@ enum GroupChatWire {
         guard node.attributes["type"] == "groupchat", node.attributes["from"].flatMap(JID.normalized) == room,
               retractions.count == 1, retractions[0].children("moderated", namespace: "urn:xmpp:message-moderate:1").count == 1,
               let target = retractions[0].attributes["id"], OMEMOWire.validStanzaID(target) else { return nil }
-        return XMPPRetraction(id: target, from: room, to: nil, targetID: target, isModeration: true)
+        // One removal per message, live or archived, under an ID no stanza can carry and so no one else can take.
+        return XMPPRetraction(id: "moderated " + target, from: room, to: nil, targetID: target, isModeration: true)
     }
     // Only inside an authenticated MAM query. Historical nicknames cannot use today's occupant map: the service must
     // include the archived author's real JID.

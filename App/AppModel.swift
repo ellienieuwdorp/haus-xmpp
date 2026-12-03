@@ -3565,7 +3565,7 @@ final class AppModel {
             for message in storedMessages where message.encryptionProfile == "modern" {
                 if let reference = try await store.reactionReference(accountID: account, messageID: message.id),
                    try await store.reactionTarget(accountID: account, chatID: chat, wireID: reference)?.id == message.id {
-                    groupTargets[reference] = message
+                    groupTargets[reference] = message.applying(events[message.id] ?? [])
                 }
             }
         }

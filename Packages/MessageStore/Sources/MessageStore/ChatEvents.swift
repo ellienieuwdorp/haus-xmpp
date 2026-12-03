@@ -61,6 +61,14 @@ extension MessageStore {
             """, [.text(correction.targetWireID), .text(accountID), .text(correction.chatID), .text(name), .text(correction.actorID)])
     }
 
+    /// Drops the ciphertext of an update that is queued and so was never written; false for any other. Its event ID stays,
+    /// so the update could not apply twice.
+    public func discardUnsentUpdateWire(accountID: String, updateID: String) throws -> Bool {
+        try connection.execute("UPDATE outgoing_updates SET wire=NULL WHERE account_id=? AND id=? AND state='queued'",
+                               [.text(accountID), .text(updateID)])
+        return try connection.query("SELECT changes()").first?[0].integer == 1
+    }
+
     func forgetRetracted(by event: MessageEvent, accountID: String) throws {
         guard let target = try reactionTarget(accountID: accountID, chatID: event.chatID, wireID: event.targetWireID),
               target.senderID == event.actorID || event.isModeration else { return }
@@ -134,11 +142,12 @@ extension MessageEvent {
 }
 
 extension StoredMessage {
-    /// Links the reply to its original among `originals`, by room-assigned ID, and takes the quote's author from there.
+    /// Links the reply to its original among `originals`, by room-assigned ID, and quotes the author and words from there.
     public func quoting(from originals: [String: StoredMessage]) -> StoredMessage {
         guard let reply, let wireID = reply.wireID, let original = originals[wireID] else { return self }
         var result = self
-        result.reply = MessageReply(messageID: original.id, senderID: original.senderID, body: reply.body, wireID: wireID, mediaType: reply.mediaType)
+        result.reply = MessageReply(messageID: original.id, senderID: original.senderID,
+                                    body: original.isRetracted ? reply.body : original.quoteText, wireID: wireID, mediaType: original.attachment?.mediaType)
         return result
     }
 }
