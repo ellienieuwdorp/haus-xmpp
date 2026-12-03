@@ -5061,7 +5061,7 @@
   "file_length": [
    [
     "",
-    1111
+    1109
    ]
   ],
   "function_body_length": [
@@ -6034,10 +6034,6 @@
  "Packages/XMPPProtocol/Sources/XMPPProtocol/DisplayedSync.swift": {
   "line_length": [
    [
-    "\"<pubsub xmlns='\\(OMEMOWire.pubsub)'><publish node='\\(node)'>\\(try itemXML(item))</publish><publish-options><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#publish-options</value></field>\\(nodeOptions)</x></publish-options></pubsub>\"",
-    0
-   ],
-   [
     "let identifiers = message.children.filter { $0.name == \"stanza-id\" && $0.namespace == stanzaIDNamespace && $0.attributes[\"by\"].flatMap(JID.normalized) == accountBareJID }",
     0
    ],
@@ -6293,7 +6289,7 @@
   "file_length": [
    [
     "",
-    1192
+    1164
    ]
   ],
   "force_unwrapping": [
@@ -6334,10 +6330,6 @@
     0
    ],
    [
-    "let fields = \"<field var='pubsub#access_model'><value>open</value></field>\" + (multipleItems ? \"<field var='pubsub#max_items'><value>max</value></field>\" : \"\")",
-    0
-   ],
-   [
     "let response = try await requestIQ(type: \"get\", to: jid, payload: \"<pubsub xmlns='\\(OMEMOWire.pubsub)'><items node='\\(AvatarWire.dataNode)'><item id='\\(id)'/></items></pubsub>\")",
     0
    ],
@@ -6365,7 +6357,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1079
+    1051
    ]
   ]
  },

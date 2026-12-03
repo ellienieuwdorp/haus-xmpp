@@ -8,12 +8,11 @@ public protocol OMEMOTransport: Sendable {
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]
     func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle
     func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws
+    /// `known` is the published list `devices` was made from; devices others listed since then stay listed.
+    func publishOMEMODevices(_ devices: [UInt32], replacing known: [UInt32], profile: XMPPOMEMOProfile) async throws
     func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws
     /// Nil when the transport cannot vouch for lookups it answered; every refresh then asks again.
     func omemoDeviceEpoch() async -> XMPPDeviceEpoch?
-}
-extension OMEMOTransport {
-    public func omemoDeviceEpoch() -> XMPPDeviceEpoch? { nil }
 }
 extension XMPPClient: OMEMOTransport {}
 
@@ -270,7 +269,7 @@ public actor OMEMOService {
                 guard try OMEMOEngine.fingerprintBytes(for: bundle.identityKey, profile: profile.crypto) == fingerprint else {
                     throw OMEMOError.identityChanged
                 }
-                try await transport.publishOMEMODevices(latest.filter { $0 != selected.deviceID }, profile: profile)
+                try await transport.publishOMEMODevices(latest.filter { $0 != selected.deviceID }, replacing: latest, profile: profile)
                 let after = try await validatedDevices(transport.fetchOMEMODevices(for: account, profile: profile))
                 if !after.contains(selected.deviceID) { confirmed = true; break }
             }
@@ -318,7 +317,7 @@ public actor OMEMOService {
             if localListed, removing.isEmpty { return }
             let wanted = Set(latest).subtracting(removing).union([local.deviceID])
             guard wanted.count <= 200 else { throw OMEMOError.invalidContent }
-            try await transport.publishOMEMODevices(wanted.sorted(), profile: profile)
+            try await transport.publishOMEMODevices(wanted.sorted(), replacing: latest, profile: profile)
             let confirmed = try await readOwnDevices(account: account, profile: profile, transport: transport, removed: &removed)
             let gone = removing.subtracting(confirmed)
             if !gone.isEmpty {

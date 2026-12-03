@@ -1197,41 +1197,6 @@ public actor XMPPClient {
         return node.name + (node.children.isEmpty ? "" : "#\(node.children.count)[\(children)]")
     }
 
-    /// XEP-0490: publishes one chat's displayed state with the required node options. A node with other options is
-    /// reconfigured once, then the publish is repeated.
-    public func publishDisplayedSync(_ item: XMPPDisplayedItem) async throws {
-        guard phase == .online else { throw XMPPClientError.notConnected }
-        let payload = try DisplayedSync.publishXML(item)
-        do { _ = try await requestIQ(type: "set", to: nil, payload: payload) }
-        catch XMPPIQError.stanza(condition: "conflict") {
-            _ = try await requestIQ(type: "set", to: nil, payload: DisplayedSync.configureXML())
-            _ = try await requestIQ(type: "set", to: nil, payload: payload)
-        }
-    }
-
-    public func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws {
-        try await publishPEP(node: profile.devicesNode, itemID: "current", item: OMEMOWire.devicesXML(devices, profile: profile), multipleItems: false)
-    }
-
-    public func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws {
-        try await publishPEP(node: bundle.profile.bundlesNode(deviceID: bundle.deviceID),
-                             itemID: bundle.profile == .modern ? String(bundle.deviceID) : "current",
-                             item: OMEMOWire.bundleXML(bundle), multipleItems: bundle.profile == .modern)
-    }
-
-    private func publishPEP(node: String, itemID: String, item: String, multipleItems: Bool) async throws {
-        let fields = "<field var='pubsub#access_model'><value>open</value></field>" + (multipleItems ? "<field var='pubsub#max_items'><value>max</value></field>" : "")
-        let options = "<publish-options><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#publish-options</value></field>\(fields)</x></publish-options>"
-        let payload = "<pubsub xmlns='\(OMEMOWire.pubsub)'><publish node='\(node)'><item id='\(itemID)'>\(item)</item></publish>\(options)</pubsub>"
-        do { _ = try await requestIQ(type: "set", to: nil, payload: payload) }
-        catch XMPPIQError.stanza(condition: "conflict") {
-            // Existing PEP nodes may have default access/max-items settings incompatible with OMEMO.
-            let configure = "<pubsub xmlns='http://jabber.org/protocol/pubsub#owner'><configure node='\(node)'><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#node_config</value></field>\(fields)</x></configure></pubsub>"
-            _ = try await requestIQ(type: "set", to: nil, payload: configure)
-            _ = try await requestIQ(type: "set", to: nil, payload: payload)
-        }
-    }
-
     private static func pubsubItems(_ response: XMLNode, node: String) throws -> XMLNode {
         let pubsub = try OMEMOWire.singleton(response, "pubsub", OMEMOWire.pubsub)
         let items = try OMEMOWire.singleton(pubsub, "items", OMEMOWire.pubsub)
