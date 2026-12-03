@@ -89,16 +89,14 @@ enum AttachmentPreparer {
         return data as Data
     }
 
-    static func prepareVideo(_ url: URL, name: String, limit: Int, keepingFirst first: Int? = nil,
-                             clock: any Clock<Duration> = ContinuousClock()) async throws -> PreparedAttachment {
-        try await prepareVideo(AVURLAsset(url: url), name: name, limit: limit, keepingFirst: first, clock: clock)
+    static func prepareVideo(_ url: URL, name: String, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
+        try await prepareVideo(AVURLAsset(url: url), name: name, limit: limit, keepingFirst: first)
     }
 
     // Takes any asset, as slow-motion library videos arrive as compositions. An overshoot gets one more try at a bitrate
     // scaled by the miss; the encoder's floor can still overshoot hard content, so a last miss offers the start that
     // fits at the rate it measured.
-    static func prepareVideo(_ asset: AVAsset, name: String, limit: Int, keepingFirst first: Int? = nil,
-                             clock: any Clock<Duration> = ContinuousClock()) async throws -> PreparedAttachment {
+    static func prepareVideo(_ asset: AVAsset, name: String, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
         let source = try await VideoTranscoder.source(of: asset, keepingFirst: first)
         var plan: VideoSizePlan
         switch VideoSizePlan.plan(source, limit: limit) {
@@ -112,7 +110,7 @@ enum AttachmentPreparer {
             // The mapping keeps the bytes readable after the name is gone.
             defer { try? FileManager.default.removeItem(at: output) }
             do {
-                try await VideoTranscoder.transcode(asset, plan: plan, keepingFirst: first, to: output, deadline: deadline, clock: clock)
+                try await VideoTranscoder.transcode(asset, plan: plan, keepingFirst: first, to: output, deadline: deadline)
             } catch is VideoTranscoder.TimedOut {
                 throw Failure.unreadable
             }
