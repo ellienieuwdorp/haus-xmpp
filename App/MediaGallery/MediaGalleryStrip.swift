@@ -44,16 +44,19 @@ final class MediaGalleryStrip: UIView, UICollectionViewDataSource, UICollectionV
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
-    // The pager's items and the one it shows. A row the person is moving keeps the tile at its centre where it is.
+    // The pager's items and the one it shows. New items keep the tile at the row's centre where it is, and the row scrolls
+    // on from there. A row without that tile, as before its first items, has nothing to scroll from: it starts on the item.
     func show(_ items: [ChatLibraryItem], current: String, animated: Bool) {
+        var animated = animated
         if items != self.items {
-            let held = dragging ? centredItem : nil
+            let held = centredItem
             self.items = items
             collection.reloadData()
             layout.invalidateLayout()
-            collection.layoutIfNeeded()
             if let held, let index = items.firstIndex(where: { $0.id == held.id }) {
                 collection.contentOffset.x = layout.offset(at: CGFloat(index) + held.fraction)
+            } else {
+                animated = false
             }
         }
         isHidden = items.count < 2
