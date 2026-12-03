@@ -1328,7 +1328,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         media.image = nil
         mediaSpinner.stopAnimating()
         mediaStatus.isHidden = true
-        mediaOverlay.show(video: attachment?.isVideo == true ? attachment?.localURL : nil, of: messageID) { [weak self] seconds in
+        mediaOverlay.show(video: attachment?.isVideo == true ? attachment : nil, of: messageID) { [weak self] seconds in
             if let self, let message { speakingElement.accessibilityLabel = message.accessibilityDescription(sender: nil, videoDuration: seconds) }
         }
         guard let attachment else { return }

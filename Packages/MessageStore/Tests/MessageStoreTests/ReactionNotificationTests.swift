@@ -50,6 +50,17 @@ private func waiting(_ store: MessageStore) async throws -> [String] {
     }
 }
 
+@Test func anEmojiStoredInAnotherSpellingIsTheSameReaction() async throws {
+    try await withEncryptedStore(account: account, chats: [(peer, "Peer")]) { store, _ in
+        try await insert(store, "mine")
+        try await store.recordEvent(accountID: account, event: MessageEvent(id: "old", chatID: peer, actorID: peer, targetWireID: "mine", kind: .reaction,
+                                                                            payload: "[\"👍\u{FE0F}\"]", updatedAt: Date(timeIntervalSince1970: 1_800_000_050)))
+        #expect(try await store.reactions(accountID: account, chatID: peer, messageID: "mine").first?.reactions == ["👍"])
+        try await react(store, "new", target: "mine", ["👍", "🔥"])
+        #expect(try await waiting(store) == ["peer@example.org>mine:🔥"])
+    }
+}
+
 @Test func ownReactionsReactionsToOthersMessagesAndPlaintextReactionsNeverQueue() async throws {
     try await withEncryptedStore(account: account, chats: [(peer, "Peer"), (room, "Book club")]) { store, _ in
         try await insert(store, "mine")

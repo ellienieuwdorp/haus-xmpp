@@ -4942,10 +4942,6 @@
   ],
   "line_length": [
    [
-    "!content.body.isEmpty || content.reaction != nil || content.receipt != nil || content.fileSharing != nil || content.retraction != nil else { throw OMEMOError.invalidContent }",
-    0
-   ],
-   [
     "guard MessageContent.validAddress(sender), MessageContent.validAddress(recipient), let contents = try? content.xml() else { throw OMEMOError.invalidContent }",
     0
    ],
@@ -6109,19 +6105,13 @@
    ],
    [
     "public static func decode(_ node: XMLNode, strict: Bool) throws -> MessageContent {",
-    29
+    27
    ]
   ],
   "function_body_length": [
    [
     "public static func decode(_ node: XMLNode, strict: Bool) throws -> MessageContent {",
-    88
-   ]
-  ],
-  "line_length": [
-   [
-    "if strict { guard bodies.count <= 1, bodies.allSatisfy({ !$0.text.isEmpty && $0.children.isEmpty }) else { throw XMPPClientError.invalidConfiguration } }",
-    0
+    85
    ]
   ]
  },

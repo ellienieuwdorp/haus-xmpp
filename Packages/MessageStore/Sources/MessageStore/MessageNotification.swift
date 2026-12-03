@@ -1,4 +1,5 @@
 import Foundation
+import XMPPProtocol
 
 /// Identifies one row a notification run may delete once its request has been posted.
 public enum NotificationCandidateKey: Hashable, Sendable {
@@ -153,4 +154,11 @@ public struct MessageNotification: Sendable, Equatable, CustomStringConvertible 
         self.deferredChatCount = deferredChatCount; self.previewsEnabled = previewsEnabled; self.reactions = reactions
     }
     public var description: String { "MessageNotification(<redacted>)" }
+}
+
+extension AuthenticatedReaction {
+    // Rows from older builds hold emoji as their sender spelled them.
+    static func stored(_ json: String) -> [String] {
+        MessageContent.canonicalReactions((try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? [])
+    }
 }

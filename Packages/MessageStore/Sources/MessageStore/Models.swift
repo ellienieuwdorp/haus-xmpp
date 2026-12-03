@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import XMPPProtocol
 
 public struct StoredMessage: Identifiable, Equatable, Sendable {
     /// Application-generated stable identity, unique within an account. Not an untrusted stanza ID.
@@ -86,7 +87,8 @@ public struct StoredAttachment: Sendable, Equatable, Codable {
     public var size: Int
     public var width: Int?
     public var height: Int?
-    /// Hex SHA-256 of the plaintext; empty when the sender gave none (legacy `aesgcm://`).
+    /// Hex SHA-256 of the plaintext. A legacy `aesgcm://` link gives none: "l-" and part of the link's own hash then
+    /// only name the cached file, and rows from older builds are empty.
     public var hash: String
     public var cipherHash: String?
     public var secret: Data
@@ -477,7 +479,8 @@ public struct AuthenticatedReaction: Sendable, Equatable {
     public let reactions: [String]
     public let updatedAt: Date
     public init(id: String, chatID: String, actorID: String, targetWireID: String, reactions: [String], updatedAt: Date) {
-        self.id = id; self.chatID = chatID; self.actorID = actorID; self.targetWireID = targetWireID; self.reactions = reactions.sorted()
+        self.id = id; self.chatID = chatID; self.actorID = actorID; self.targetWireID = targetWireID
+        self.reactions = MessageContent.canonicalReactions(reactions)
         self.updatedAt = Date(timeIntervalSince1970: (updatedAt.timeIntervalSince1970 * 1_000).rounded() / 1_000)
     }
 

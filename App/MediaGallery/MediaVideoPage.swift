@@ -48,16 +48,16 @@ final class MediaVideoPage: MediaGalleryPage {
     }
 
     override func showFile(_ url: URL) {
-        let player = AVPlayer(url: url)
+        let mediaType = item.attachment?.mediaType ?? "video/mp4"
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: AVURLAsset(url: url, mediaType: mediaType)))
         player.actionAtItemEnd = .pause
         self.player = player
         playerView.playerLayer.player = player
         if let cached = AttachmentThumbnails.cached(for: url) { poster.image = cached }
-        let mediaType = item.attachment?.mediaType ?? "video/mp4"
         state.duration = AttachmentThumbnails.cachedDuration(for: url) ?? 0
         Task { [weak self] in
             let image = await AttachmentThumbnails.image(for: url, mediaType: mediaType)
-            let duration = await AttachmentThumbnails.duration(for: url)
+            let duration = await AttachmentThumbnails.duration(for: url, mediaType: mediaType)
             guard let self, file == url, model.accountID == item.message.accountID else { return }
             if poster.image == nil { poster.image = image }
             if let duration { state.duration = duration }

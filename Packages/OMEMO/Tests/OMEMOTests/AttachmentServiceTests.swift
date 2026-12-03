@@ -7,6 +7,17 @@ import XMPPProtocol
 // A file is sealed once, replayable as its exact envelope, and decoded into a stored attachment without network.
 @MainActor
 final class AttachmentServiceTests: XCTestCase {
+    func testALegacyLinkSharesItsCachedFileOnlyWithTheSameKey() throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        func cacheKey(_ key: UInt8) throws -> String {
+            let link = "aesgcm://uploads.localhost/a/photo.jpg#" + Data(repeating: key, count: 44).hexString
+            return try f.a.storedAttachment(try XCTUnwrap(MessageContent.FileSharing.fromAESGCMBody(link)), account: f.alice).hash
+        }
+        XCTAssertEqual(try cacheKey(1), try cacheKey(1))
+        XCTAssertNotEqual(try cacheKey(1), try cacheKey(2))
+        XCTAssertNil(Data(hex: try cacheKey(1)), "never taken for the hash of the file")
+    }
+
     func testUploadedFileMessageSealsReplaysAndArrivesAsAttachment() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)

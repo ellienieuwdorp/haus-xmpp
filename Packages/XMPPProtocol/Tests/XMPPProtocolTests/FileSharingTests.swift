@@ -54,6 +54,7 @@ private func sharing(encrypted: Bool = true) -> MessageContent.FileSharing {
     #expect(file.key == key && file.iv == iv)
     #expect(file.mediaType == "image/png" && file.name == "photo.PNG")
     #expect(file.aesgcmURL == "aesgcm://uploads.localhost:5281/abc/photo.PNG#" + material)
+    #expect(MessageContent.FileSharing.fromAESGCMBody("AESGCM://h/notes.txt#" + material)?.mediaType == "text/plain")
     #expect(MessageContent.FileSharing.fromAESGCMBody("aesgcm://h/x#" + Data(repeating: 3, count: 48).hexString) == nil)
     #expect(MessageContent.FileSharing.fromAESGCMBody("https://h/x#" + material) == nil)
     #expect(MessageContent.FileSharing.fromAESGCMBody("aesgcm://h/x#" + material + " trailing") == nil)

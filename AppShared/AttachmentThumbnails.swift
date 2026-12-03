@@ -8,6 +8,13 @@ import UIKit
 import AppKit
 #endif
 
+extension AVURLAsset {
+    // For a file without an extension; naming a type AVFoundation cannot play would stop one with the right extension.
+    convenience init(url: URL, mediaType: String) {
+        self.init(url: url, options: Self.isPlayableExtendedMIMEType(mediaType) ? [AVURLAssetOverrideMIMETypeKey: mediaType] : nil)
+    }
+}
+
 // Bounded decoding: the thumbnail pass never inflates the full image.
 enum AttachmentThumbnails {
     // NSCache is thread-safe; the annotation only tells the compiler so.
@@ -28,7 +35,7 @@ enum AttachmentThumbnails {
                 return PlatformImage(cgImage: cg)
             }
             if mediaType.hasPrefix("video/") {
-                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+                let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url, mediaType: mediaType))
                 generator.appliesPreferredTrackTransform = true
                 generator.maximumSize = CGSize(width: maxPixels, height: maxPixels)
                 guard let cg = try? await generator.image(at: .zero).image else { return nil }
@@ -46,9 +53,10 @@ enum AttachmentThumbnails {
     static func cachedDuration(for url: URL) -> TimeInterval? { durations.object(forKey: url.path as NSString)?.doubleValue }
 
     // Nil for a file without a readable, finite length.
-    static func duration(for url: URL) async -> TimeInterval? {
+    static func duration(for url: URL, mediaType: String) async -> TimeInterval? {
         if let hit = cachedDuration(for: url) { return hit }
-        guard let time = try? await AVURLAsset(url: url).load(.duration), time.isNumeric, time.seconds.isFinite, time.seconds >= 0 else { return nil }
+        guard let time = try? await AVURLAsset(url: url, mediaType: mediaType).load(.duration),
+              time.isNumeric, time.seconds.isFinite, time.seconds >= 0 else { return nil }
         durations.setObject(NSNumber(value: time.seconds), forKey: url.path as NSString)
         return time.seconds
     }
