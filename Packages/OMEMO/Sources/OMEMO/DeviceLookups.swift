@@ -1,4 +1,5 @@
 import Foundation
+import OMEMOCrypto
 import XMPPProtocol
 
 // A refresh's lookups, asked together. Each answer, success or failure, is kept as returned and read in the refresh's
@@ -18,11 +19,12 @@ struct DeviceLookups: Sendable {
     static let width = 16
 
     let transport: any OMEMOTransport
+    let connection: UUID?
 
-    private var lists: [List: Result<[UInt32], any Error>] = [:]
+    private var lists: [List: Result<[UInt32]?, any Error>] = [:]
     private var bundles: [Bundle: Result<XMPPOMEMOBundle?, any Error>] = [:]
 
-    func list(_ owner: String, _ profile: XMPPOMEMOProfile) throws -> [UInt32] {
+    func list(_ owner: String, _ profile: XMPPOMEMOProfile) throws -> [UInt32]? {
         guard let answer = lists[List(owner: owner, profile: profile)] else { throw OMEMOError.unavailable }
         return try answer.get()
     }
@@ -30,6 +32,10 @@ struct DeviceLookups: Sendable {
     func bundle(_ owner: String, _ deviceID: UInt32, _ profile: XMPPOMEMOProfile) throws -> XMPPOMEMOBundle? {
         guard let answer = bundles[Bundle(owner: owner, deviceID: deviceID, profile: profile)] else { throw OMEMOError.unavailable }
         return try answer.get()
+    }
+
+    func asked(_ owner: String, _ deviceID: UInt32, _ profile: XMPPOMEMOProfile) -> Bool {
+        bundles[Bundle(owner: owner, deviceID: deviceID, profile: profile)] != nil
     }
 
     // A bundle asked for a device the list no longer names is never read, so its failure cannot fail the refresh.
@@ -40,7 +46,7 @@ struct DeviceLookups: Sendable {
             case bundle(Bundle)
         }
         enum Answer: Sendable {
-            case list(List, Result<[UInt32], any Error>)
+            case list(List, Result<[UInt32]?, any Error>)
             case bundle(Bundle, Result<XMPPOMEMOBundle?, any Error>)
         }
         var pending = wanted.filter { lists[$0] == nil }.map(Lookup.list) + wantedBundles.filter { bundles[$0] == nil }.map(Lookup.bundle)
@@ -51,7 +57,7 @@ struct DeviceLookups: Sendable {
                 group.addTask {
                     switch lookup {
                     case .list(let key):
-                        do { return .list(key, .success(try await transport.fetchOMEMODevices(for: key.owner, profile: key.profile))) }
+                        do { return .list(key, .success(try await transport.publishedOMEMODevices(for: key.owner, profile: key.profile))) }
                         catch { return .list(key, .failure(error)) }
                     case .bundle(let key):
                         do {
@@ -83,6 +89,8 @@ extension OMEMOService {
         var advertised: [String: Int] = [:]
         var unavailable: [String: Int] = [:]
         var otherVersionOnly: [String: Int] = [:]
+        // Some listed device's keys, or the list itself, did not come back.
+        var incomplete: Set<String> = []
     }
 
     func listLookups(_ owners: [String]) -> [DeviceLookups.List] {
@@ -110,11 +118,16 @@ extension OMEMOService {
         let otherProfile: XMPPOMEMOProfile = profile == .legacy ? .modern : .legacy
         var listed: [String: [UInt32]] = [:]
         for owner in owners {
-            let ids = try validatedDevices(lookups.list(owner, profile))
+            let published = try lookups.list(owner, profile)
+            if published == nil {
+                result.incomplete.insert(owner)
+                if state.keepsDevices(withoutListOf: owner, profile, account: account, connection: lookups.connection) { continue }
+            }
+            let ids = try validatedDevices(published ?? [])
             guard ids.count <= 200 else { throw OMEMOError.invalidContent }
             listed[owner] = ids
             result.advertised[owner] = ids.count
-            let otherIDs = (try? validatedDevices(lookups.list(owner, otherProfile))) ?? []
+            let otherIDs = (try? validatedDevices(lookups.list(owner, otherProfile) ?? [])) ?? []
             // Device IDs do not prove identity across profiles, so an other-version-only device is never encrypted to.
             // That is reported, not enforced: refusing to send would queue messages indefinitely.
             let onlyOther = Set(otherIDs).subtracting(ids).count
@@ -127,13 +140,106 @@ extension OMEMOService {
         await lookups.ask(bundles: wanted)
         try Task.checkCancellation()
         let answers = lookups
+        var unanswered = false
         for owner in owners {
-            let missing = try await mergeAdvertised(listed[owner] ?? [], owner: owner, profile: profile,
+            guard let ids = listed[owner] else { continue }
+            let merged = try await mergeAdvertised(ids, of: DeviceLookups.List(owner: owner, profile: profile),
                                                     skipping: owner == account ? skipped : [], into: &state) { id in
                 try answers.bundle(owner, id, profile)
             }
-            if missing > 0 { result.unavailable[owner] = missing }
+            if merged.missing > 0 { result.unavailable[owner] = merged.missing }
+            if merged.missing > 0 || merged.unanswered { result.incomplete.insert(owner) }
+            if merged.unanswered { unanswered = true }
         }
+        // A lost stream ends its lookups as if each had timed out.
+        if unanswered, await lookups.transport.omemoDeviceEpoch()?.session != lookups.connection { throw OMEMOError.unavailable }
         return result
+    }
+}
+
+extension OMEMOService {
+    // Unlisted devices go inactive. `missing` counts listed devices without usable keys that were never seen before.
+    func mergeAdvertised(_ ids: [UInt32], of list: DeviceLookups.List, skipping: Set<UInt32>, into state: inout AccountEncryptionState,
+                         bundle: (UInt32) async throws -> XMPPOMEMOBundle?) async throws -> (missing: Int, unanswered: Bool) {
+        let owner = list.owner, profile = list.profile
+        let key = AccountEncryptionState.listKey(owner, profile)
+        state.unlisted[key] = nil
+        state.awaitingKeys.remove(key)
+        var missing = 0, unanswered = false
+        for index in state.devices.indices where state.devices[index].jid == owner && state.devices[index].profile == profile {
+            state.devices[index].active = false
+        }
+        for id in ids where !skipping.contains(id) {
+            let published: XMPPOMEMOBundle?
+            do { published = try await bundle(id) }
+            catch where Self.isUnanswered(error) {
+                // A recipient without a session would miss the message, so sealing waits for its keys.
+                if try !keepsStoredKey(owner: owner, deviceID: id, profile: profile, state: state) { state.awaitingKeys.insert(key) }
+                published = nil
+                unanswered = true
+            }
+            guard let bundle = published else {
+                // A known device keeps its stored key; an unknown one cannot be reviewed yet and is only counted.
+                if let index = state.devices.lastIndex(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == id }) {
+                    state.devices[index].active = true
+                } else { missing += 1 }
+                continue
+            }
+            mergeDevice(bundle, owner: owner, profile: profile, id: id, into: &state)
+        }
+        return (missing, unanswered)
+    }
+
+    // XEP-0060 §6.5.9: the server's answer about this node, which asking again does not change.
+    private static let refusals: Set<String> = ["item-not-found", "not-authorized", "not-allowed", "forbidden", "payment-required",
+                                                "feature-not-implemented", "bad-request", "not-acceptable"]
+
+    // Nil when the device has no usable keys: none published, refused, unreadable or failing verification.
+    static func availableBundle(owner: String, deviceID: UInt32, profile: XMPPOMEMOProfile,
+                                transport: any OMEMOTransport) async throws -> XMPPOMEMOBundle? {
+        do {
+            let bundle = try await transport.fetchOMEMOBundle(for: owner, deviceID: deviceID, profile: profile)
+            do { try validateBundle(bundle, id: deviceID, profile: profile) } catch { return nil }
+            return bundle
+        } catch XMPPIQError.malformedResponse { return nil }
+        catch XMPPIQError.stanza(let condition) where refusals.contains(condition) { return nil }
+    }
+
+    // The lookup of one device got no answer about it. Anything else, such as a cancelled refresh, fails them all.
+    static func isUnanswered(_ error: any Error) -> Bool {
+        switch error {
+        case XMPPIQError.stanza, XMPPClientError.timedOut: true
+        default: false
+        }
+    }
+
+    // Whether a device can do without the answer: it has a session, or is not encrypted to before a review.
+    func keepsStoredKey(owner: String, deviceID: UInt32, profile: XMPPOMEMOProfile, state: AccountEncryptionState) throws -> Bool {
+        guard let known = state.devices.last(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == deviceID }) else { return false }
+        guard known.trust.permitsEncryption else { return true }
+        return try !known.identityChanged && engine(state, profile).hasSession(with: DeviceAddress(jid: owner, deviceID: deviceID))
+    }
+}
+
+extension AccountEncryptionState {
+    static func listKey(_ owner: String, _ profile: XMPPOMEMOProfile) -> String { profile.rawValue + " " + owner }
+
+    // XEP-0384 §5.5.2: only devices on the recipient's published list are encrypted to, and all of them should be.
+    func requireDevices(of owners: [String], _ profile: XMPPOMEMOProfile) throws {
+        let keys = owners.map { Self.listKey($0, profile) }
+        guard keys.allSatisfy({ unlisted[$0] == nil }) else { throw OMEMOError.noDevices }
+        guard awaitingKeys.isDisjoint(with: keys) else { throw XMPPClientError.timedOut }
+    }
+
+    // No published list is a server's lapse or an owner who gave up OMEMO: a second connection that finds none decides,
+    // and `requireDevices` holds messages meanwhile. The account's own list always names this device, so it can only lapse.
+    mutating func keepsDevices(withoutListOf owner: String, _ profile: XMPPOMEMOProfile, account: String, connection: UUID?) -> Bool {
+        if owner == account { return true }
+        guard devices.contains(where: { $0.jid == owner && $0.profile == profile && $0.active }) else { return false }
+        let key = Self.listKey(owner, profile)
+        let first = unlisted[key] ?? "", current = connection?.uuidString ?? ""
+        if !first.isEmpty, !current.isEmpty, first != current { return false }
+        unlisted[key] = first.isEmpty ? current : first
+        return true
     }
 }

@@ -141,6 +141,7 @@ extension OMEMOService {
         let recipients = state.devices.filter { members.contains($0.jid) && $0.profile == .modern && $0.active
                                                 && !$0.isLeftOutOfGroups(account: account) }
         guard recipients.allSatisfy({ $0.trust.permitsEncryption }) else { throw OMEMOError.trustRequired }
+        try state.requireDevices(of: members, .modern)
         for member in members where member != account {
             guard recipients.contains(where: { $0.jid == member }) else { throw OMEMOError.noDevices }
         }

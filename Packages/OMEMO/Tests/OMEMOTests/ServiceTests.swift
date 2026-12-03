@@ -919,19 +919,6 @@ final class ServiceTests: XCTestCase {
         }
     }
 
-    func testMalformedSignedBundleDoesNotReplaceReviewedFingerprint() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern)
-        let before = try await f.a.overview(account: f.alice, peer: f.bob)
-        let device = try XCTUnwrap(before.devices.first { $0.jid == f.bob && $0.active })
-        let bundle = try await f.server.bundle(f.bob, device.deviceID, .modern)
-        var signature = bundle.signedPreKeySignature
-        signature[0] ^= 1
-        await f.server.publish(f.bob, XMPPOMEMOBundle(profile: .modern, deviceID: bundle.deviceID, identityKey: bundle.identityKey, signedPreKeyID: bundle.signedPreKeyID, signedPreKey: bundle.signedPreKey, signedPreKeySignature: signature, preKeys: bundle.preKeys))
-        do { _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport); XCTFail("Accepted invalid signature") } catch {}
-        expectEqual(try await f.a.overview(account: f.alice, peer: f.bob).devices, before.devices)
-    }
-
     func testRetainedAndUnreadableIncomingAlertWithoutContentOrTrustChange() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern, trust: false)

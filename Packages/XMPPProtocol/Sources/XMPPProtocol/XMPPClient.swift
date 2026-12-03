@@ -1115,18 +1115,19 @@ public actor XMPPClient {
         return Set(features.compactMap { $0.attributes["var"] })
     }
 
-    public func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
+    /// Nil when no list is published: no node, or a node without an item. A published list can be empty.
+    public func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]? {
         guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
         do {
             let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(profile.devicesNode)' max_items='1'/></pubsub>")
             return try Self.logged(response, "devices \(profile.rawValue) of \(jid)") { try Self.decodeDeviceList(response, profile: profile) }
-        } catch XMPPIQError.stanza(condition: "item-not-found") { return [] }
+        } catch XMPPIQError.stanza(condition: "item-not-found") { return nil }
     }
 
-    // A node with no item is an empty list, like a missing node.
-    static func decodeDeviceList(_ response: XMLNode, profile: XMPPOMEMOProfile) throws -> [UInt32] {
+    // A node with no item publishes no list, like a missing node.
+    static func decodeDeviceList(_ response: XMLNode, profile: XMPPOMEMOProfile) throws -> [UInt32]? {
         let items = try pubsubItems(response, node: profile.devicesNode)
-        if items.children.isEmpty { return [] }
+        if items.children.isEmpty { return nil }
         guard items.children.count == 1 else { throw XMPPIQError.malformedResponse }
         let item = try OMEMOWire.singleton(items, "item", OMEMOWire.pubsub)
         guard item.attributes["id"] == "current", item.children.count == 1 else { throw XMPPIQError.malformedResponse }

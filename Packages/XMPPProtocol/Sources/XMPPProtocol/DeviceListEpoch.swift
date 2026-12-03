@@ -66,6 +66,10 @@ struct DeviceListObservation {
 }
 
 extension XMPPClient {
+    public func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
+        try await publishedOMEMODevices(for: jid, profile: profile) ?? []
+    }
+
     /// Nil unless the stream is online and CSI active: an inactive stream's server may hold notifications back.
     public func omemoDeviceEpoch() -> XMPPDeviceEpoch? {
         guard phase == .online, clientActive else { return nil }

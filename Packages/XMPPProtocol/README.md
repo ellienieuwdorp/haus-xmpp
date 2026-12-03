@@ -8,7 +8,7 @@ An XMPP client stack in Swift: transport, stream management, archive recovery an
 - Sending: `sendMessage`, `sendEncryptedMessage`, `sendEncryptedGroupMessage`, `sendReaction`, `sendRetraction`, `sendReceipt`, `sendChatState`; preflight with `messageProblem` / `validateMessage`; pure encoders such as `encryptedMessageXML` for persisting exact bytes before a write.
 - Recovery: `configureStreamManagement(persistence:)` with an `XMPPStreamManagementPersistence` adapter, `acknowledgeInbound`, `fetchArchivePage(_:limit:room:)`, `probeLiveness(within:)`.
 - Presence and state: `setAvailability`, `setClientActive`, `fetchRoster`, `sendSubscription`, `lastActivity`, `fetchBlocklist`, `block`, `unblock`, `fetchDisplayedSync`, `publishDisplayedSync`.
-- OMEMO PEP: `fetchOMEMODevices`, `fetchOMEMOBundle`, `publishOMEMODevices`, `publishOMEMOBundle` for both `XMPPOMEMOProfile` values (legacy `eu.siacs.conversations.axolotl` and `urn:xmpp:omemo:2`).
+- OMEMO PEP: `fetchOMEMODevices`, `publishedOMEMODevices`, `fetchOMEMOBundle`, `publishOMEMODevices`, `publishOMEMOBundle` for both `XMPPOMEMOProfile` values (legacy `eu.siacs.conversations.axolotl` and `urn:xmpp:omemo:2`).
 - Groups: `joinGroupRoom`, `leaveGroupRoom`, `refreshGroupRoom`, `groupRoomSnapshot`.
 - Push and uploads: `enablePush`, `disablePush`, `updatePushRegistration`, `uploadService`, `requestUploadSlot`.
 - Value types: `JID` (RFC 7622 normal form), `MessageContent` (payload grammar shared by plain stanzas and SCE `<content>`), `FileSharing`, `LinkMetadata`, `LinkDetection`, `EntityCapabilities`.

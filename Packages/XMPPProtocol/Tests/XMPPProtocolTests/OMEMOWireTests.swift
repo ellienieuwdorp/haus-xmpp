@@ -155,7 +155,11 @@ private func bundle(_ profile: XMPPOMEMOProfile) -> XMPPOMEMOBundle {
 
 @Test func emptyPubsubNodesReadAsMissing() throws {
     let empty = "<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='eu.siacs.conversations.axolotl.devicelist'/></pubsub></iq>"
-    #expect(try XMPPClient.decodeDeviceList(omemoNode(empty), profile: .legacy) == [])
+    #expect(try XMPPClient.decodeDeviceList(omemoNode(empty), profile: .legacy) == nil)
+    // A published list that names no device is a statement by its owner.
+    let item = "<item id='current'><list xmlns='eu.siacs.conversations.axolotl'/></item>"
+    let cleared = empty.replacingOccurrences(of: "devicelist'/>", with: "devicelist'>\(item)</items>")
+    #expect(try XMPPClient.decodeDeviceList(omemoNode(cleared), profile: .legacy) == [])
     let bundle = "<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='eu.siacs.conversations.axolotl.bundles:7'/></pubsub></iq>"
     #expect(throws: XMPPIQError.stanza(condition: "item-not-found")) { try XMPPClient.decodeBundle(omemoNode(bundle), deviceID: 7, profile: .legacy) }
     let two = "<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='eu.siacs.conversations.axolotl.devicelist'><item id='a'/><item id='b'/></items></pubsub></iq>"
