@@ -39,18 +39,19 @@ final class MediaSource: @unchecked Sendable {
     }
 
     // Read only while it is prepared or edited.
-    func imageSource() async throws -> CGImageSource {
+    func imageData() async throws -> Data {
         switch origin {
-        case .file(let url):
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else {
-                throw AttachmentPreparer.Failure.unreadable
-            }
-            return source
-        case .library(let asset):
-            let data = try await PhotoLibrary.imageData(for: asset)
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { throw AttachmentPreparer.Failure.unreadable }
-            return source
+        // A file of our own, so it never shrinks while mapped.
+        case .file(let url): try Data(contentsOf: url, options: .alwaysMapped)
+        case .library(let asset): try await PhotoLibrary.imageData(for: asset)
         }
+    }
+
+    func imageSource() async throws -> CGImageSource {
+        guard let source = CGImageSourceCreateWithData(try await imageData() as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else {
+            throw AttachmentPreparer.Failure.unreadable
+        }
+        return source
     }
 
     func videoAsset() async throws -> AVAsset {
@@ -144,12 +145,14 @@ private struct LibraryVideo: @unchecked Sendable { let asset: AVAsset }
 extension AttachmentPreparer {
     // From the original each time, so an edit is encoded once. Slow-motion library videos arrive as compositions,
     // which the transcoder takes as they are.
-    static func prepare(_ source: MediaSource, edit: MediaEdit?, limit: Int) async throws -> PreparedAttachment {
+    static func prepare(_ source: MediaSource, edit: MediaEdit?, limit: Int, still: Bool = false) async throws -> PreparedAttachment {
         switch source.kind {
         case .image:
-            let image = try await source.imageSource()
-            guard let edit = edit?.image, !edit.isOriginal else { return try prepareImage(image, name: source.name, limit: limit) }
-            guard let rendered = MediaEditRenderer.render(image, edit: edit, maxPixels: maximumPixels) else { throw Failure.unreadable }
+            guard let image = edit?.image, !image.isOriginal else {
+                return try prepareImage(try await source.imageData(), name: source.name, limit: limit, still: still || edit != nil)
+            }
+            let original = try await source.imageSource()
+            guard let rendered = MediaEditRenderer.render(original, edit: image, maxPixels: maximumPixels) else { throw Failure.unreadable }
             return try prepareImage(rendered, name: source.name, limit: limit)
         case .video:
             return try await prepareVideo(try await source.videoAsset(), name: source.name, limit: limit, range: edit?.trim?.range)

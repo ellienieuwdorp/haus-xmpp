@@ -32,7 +32,9 @@ enum MacComposerAttachments {
         return nil
     }
 
+    // An animation comes with a still of itself.
     static let imageTypes: [(NSPasteboard.PasteboardType, UTType)] = [
+        (NSPasteboard.PasteboardType(UTType.gif.identifier), .gif), (NSPasteboard.PasteboardType(UTType.webP.identifier), .webP),
         (.png, .png), (.tiff, .tiff), (NSPasteboard.PasteboardType(UTType.jpeg.identifier), .jpeg), (NSPasteboard.PasteboardType(UTType.heic.identifier), .heic),
     ]
     static let pasteboardTypes: [NSPasteboard.PasteboardType] = [.fileURL] + imageTypes.map(\.0) + [.pdf]
