@@ -123,4 +123,32 @@ final class OwnPublicationTests: XCTestCase {
         let published = await publications(log)
         XCTAssertEqual(published, [])
     }
+
+    // Receiving goes on without a finished identity check, and the prekeys it uses up ask for a new bundle.
+    func testAFlushWithoutACheckedIdentityNeverReplacesAnotherIdentitysBundle() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.a.initialize(account: f.alice, transport: f.aTransport)
+        let local = try await f.a.overview(account: f.alice, peer: f.alice).localDeviceID
+        let current = try await f.server.bundle(f.alice, local, .modern)
+        let (revision, old) = try await f.a.load(f.alice)
+        var state = old
+        state.pendingBundlePublications = [XMPPOMEMOProfile.modern.rawValue]
+        try await f.a.save(state, revision: revision, account: f.alice)
+        let reopened = OMEMOService(store: f.aStore, protection: f.protection)
+
+        let foreign = try OMEMOEngine(profile: .modern, deviceID: local).bundle()
+        await f.server.publish(f.alice, XMPPOMEMOBundle(profile: .modern, deviceID: local, identityKey: foreign.identityKey,
+                                                        signedPreKeyID: foreign.signedPreKeyID, signedPreKey: foreign.signedPreKey,
+                                                        signedPreKeySignature: foreign.signedPreKeySignature, preKeys: foreign.preKeys))
+        do { try await reopened.flushBundlePublications(account: f.alice, transport: f.aTransport); XCTFail("Replaced another identity") }
+        catch { XCTAssertEqual(error as? OMEMOError, .identityChanged) }
+        let kept = try await f.server.bundle(f.alice, local, .modern)
+        XCTAssertEqual(kept.identityKey, foreign.identityKey)
+
+        // Nothing published: the flush is ours to make.
+        await f.server.withdraw(f.alice, local, .modern)
+        try await reopened.flushBundlePublications(account: f.alice, transport: f.aTransport)
+        let restored = try await f.server.bundle(f.alice, local, .modern)
+        XCTAssertEqual(restored, current)
+    }
 }
