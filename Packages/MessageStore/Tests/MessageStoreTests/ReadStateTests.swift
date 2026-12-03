@@ -48,6 +48,27 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
     }
 }
 
+@Test func theFirstUnreadMessageFollowsTheCountsRules() async throws {
+    try await withEncryptedStore(account: account) { store, _ in
+        func unread() async throws -> UnreadMessages? { try await store.unreadMessages(accountID: account, chatID: peer) }
+        try await commit(store, digest: "d1", message: message("history", at: 1), archiveStanzaID: "s1")
+        try await store.saveNewestArchivePage(accountID: account, archiveID: account, cursor: "c1", oldestID: "c1", complete: true,
+                                              historyThrough: Date(timeIntervalSince1970: 1_800_000_001))
+        #expect(try await unread() == nil)
+        _ = try await store.recordUnreadableMessage(UnreadableMessage(accountID: account, chatID: peer, senderID: peer, isOutgoing: false,
+            sentAt: Date(timeIntervalSince1970: 1_800_000_002), reason: .rejectedDevice, key: .ciphertext(sender: peer, digest: "quiet")))
+        try await store.insertMessage(message("mine", at: 3, sender: account, outgoing: true))
+        for (id, second) in [("b", 4.0), ("a", 4.0), ("c", 5.0)] { try await store.insertMessage(message(id, at: second)) }
+        #expect(try await unread() == UnreadMessages(count: 3, firstMessageID: "a"))
+        #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "a"))
+        #expect(try await unread() == UnreadMessages(count: 2, firstMessageID: "b"))
+        let oldest = try await store.oldestMessage(accountID: account, chatID: peer, among: ["c", "mine", "unknown"])
+        #expect(oldest == MessagePosition(messageID: "mine", newerCount: 3))
+        #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "c"))
+        #expect(try await unread() == nil)
+    }
+}
+
 @Test func readMessagesNeverBecomeCandidatesAndReadingRemovesThem() async throws {
     try await withEncryptedStore(account: account) { store, _ in
         try await commit(store, digest: "d1", message: message("m1", at: 10))
