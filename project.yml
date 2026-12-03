@@ -165,6 +165,7 @@ targets:
           - EmojiSkinTonePopover.swift
           - QuickReactionsEditor.swift
           - AttachmentKeyboard.swift
+          - LimitedAccessRow.swift
           - RecentPhotosRail.swift
           - RecentPhotoTile.swift
           - NotificationHarness.swift

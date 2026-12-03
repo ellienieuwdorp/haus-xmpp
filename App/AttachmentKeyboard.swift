@@ -68,9 +68,11 @@ enum KeyboardHeightCache {
     // Set when the field ends editing on its own; the next turn tells a dismissal from SwiftUI replacing the field.
     private var movingToNewField = false
     private var closing = false
-    // Presenting the picker takes the field's focus and UIKit returns it with the panel on close, so the panel stays
-    // attached meanwhile. Detaching clears this, so a picker closing after the panel was put away restores nothing.
+    // Presenting Select More's picker or dialog can take the field's focus and UIKit returns it with the panel on close,
+    // so the panel stays attached meanwhile. Detaching clears this, so one closing after the panel was put away restores
+    // nothing.
     private var pickingMore: UUID?
+    private weak var settingsDialog: UIAlertController?
     private var restoresAfterMenu = false
     private var rotation: (any UITraitChangeRegistration)?
     private let camera = CameraDelegate()
@@ -164,7 +166,9 @@ enum KeyboardHeightCache {
     // Also puts away a panel still installed without focus (Select More is up, moving fields, waiting on the
     // message menu), so it cannot come back.
     func close() {
-        let moving = movingToNewField
+        // The panel stays tappable beside its dialog, which would keep taking back the focus given up here.
+        settingsDialog?.dismiss(animated: false)
+        let moving = movingToNewField || pickingMore != nil
         movingToNewField = false
         restoresAfterMenu = false
         if isPresented, let field {
@@ -293,18 +297,30 @@ enum KeyboardHeightCache {
         let presentation = UUID()
         pickingMore = isPresented ? presentation : nil
         PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: host) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.limitedPickerClosed(presentation) }
+            Task { @MainActor [weak self] in self?.selectMoreClosed(presentation) }
         }
     }
 
-    private func limitedPickerClosed(_ presentation: UUID) {
+    func confirmSettings(for button: UIView) {
+        guard let host, let panel, host.presentedViewController == nil else { return }
+        let presentation = UUID()
+        pickingMore = isPresented ? presentation : nil
+        let dialog = LimitedAccessRow.settingsDialog(over: host.view, pointingAt: button.convert(button.bounds, to: panel).midX) { [weak self] changes in
+            self?.selectMoreClosed(presentation)
+            if changes { self?.openSettings() }
+        }
+        settingsDialog = dialog
+        host.present(dialog, animated: true)
+    }
+
+    private func selectMoreClosed(_ presentation: UUID) {
         guard pickingMore == presentation else { return }
         pickingMore = nil
-        guard let field, !field.isFirstResponder else { return }
-        if field.window == nil || !field.becomeFirstResponder() {
-            detach()
-            actions?.dismissed()
-        }
+        // An appearance change meanwhile rebuilt the composer.
+        guard let field, field.window != nil else { moveToNewField(); return }
+        guard !field.isFirstResponder, !field.becomeFirstResponder() else { return }
+        detach()
+        actions?.dismissed()
     }
 
     func openSettings() {
@@ -372,6 +388,7 @@ final class AttachmentKeyboardView: UIInputView {
         accessibilityIdentifier = "attachmentPanel"
         limitedRow.onSelectMore = { [weak keyboard] in keyboard?.presentLimitedPicker() }
         limitedRow.onSettings = { [weak keyboard] in keyboard?.openSettings() }
+        limitedRow.onLongPress = { [weak keyboard] in keyboard?.confirmSettings(for: $0) }
         rail.onAccessChanged = { [weak self] limited in self?.showLimitedRow(limited) }
         for part in [limitedRow, rail, chips] as [UIView] {
             part.translatesAutoresizingMaskIntoConstraints = false
@@ -461,74 +478,6 @@ final class AttachmentKeyboardView: UIInputView {
         chips.animateIn()
         UIAccessibility.post(notification: .layoutChanged, argument: rail)
     }
-}
-
-private final class LimitedAccessRow: UIView {
-    var onSelectMore: () -> Void = {}
-    var onSettings: () -> Void = {}
-    private var collapse: NSLayoutConstraint!
-    private weak var selectMore: UIButton?
-    var collapsed = false { didSet { collapse.isActive = collapsed } }
-
-    // Drawn as a small capsule but hit-testable 44 pt tall: the row extends 8 pt above and below its bounds.
-    private static let reach: CGFloat = 8
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        !collapsed && bounds.insetBy(dx: 0, dy: -Self.reach).contains(point)
-    }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard !isHidden, self.point(inside: point, with: event) else { return nil }
-        if let selectMore, selectMore.convert(selectMore.bounds, to: self).insetBy(dx: 0, dy: -Self.reach).contains(point) { return selectMore }
-        return super.hitTest(point, with: event)
-    }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        let label = UILabel()
-        label.text = "You've given access to a selection of photos."
-        label.font = .preferredFont(forTextStyle: .footnote)
-        label.adjustsFontForContentSizeCategory = true
-        label.textColor = .secondaryLabel
-        // Always one line: the text shrinks to fit instead of wrapping.
-        label.numberOfLines = 1
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.5
-        var configuration = UIButton.Configuration.glass()
-        configuration.title = "Select More"
-        configuration.buttonSize = .small
-        configuration.cornerStyle = .capsule
-        let selectMore = UIButton(configuration: configuration)
-        self.selectMore = selectMore
-        selectMore.tintColor = .label
-        selectMore.accessibilityIdentifier = "selectMorePhotos"
-        selectMore.addAction(UIAction { [weak self] _ in self?.onSelectMore() }, for: .primaryActionTriggered)
-        // A tap adds photos straight away; the settings route stays one long press (or VoiceOver action) away.
-        selectMore.menu = UIMenu(children: [
-            UIAction(title: "Change Settings", image: UIImage(systemName: "gear")) { [weak self] _ in self?.onSettings() },
-        ])
-        selectMore.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: "Change Settings") { [weak self] _ in self?.onSettings(); return true },
-        ]
-        selectMore.setContentHuggingPriority(.required, for: .horizontal)
-        selectMore.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = UIStackView(arrangedSubviews: [label, selectMore])
-        row.spacing = 12
-        row.alignment = .center
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
-        collapse = heightAnchor.constraint(equalToConstant: 0)
-        let fill = row.bottomAnchor.constraint(equalTo: bottomAnchor)
-        fill.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: topAnchor),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            fill,
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 // Reads the library off the main thread: the first PhotoKit call connects to photolibraryd and can take tens of ms.
