@@ -182,7 +182,7 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
     // An animated image moves while its page is on screen; with Reduce Motion it waits for the play button.
     private var playing: Task<Void, Never>?
     private var moves = false
-    private let playButton = UIButton(configuration: .prominentGlass())
+    private let playButton = UIButton(configuration: .glass())
 
     override var allowsDismiss: Bool { scroll.zoomScale <= scroll.minimumZoomScale + 0.01 }
     override var accessibleView: UIView { scroll }
@@ -259,6 +259,7 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
     private func addPlayButton() {
         playButton.configuration?.image = UIImage(systemName: "play.fill")
         playButton.configuration?.cornerStyle = .capsule
+        playButton.configuration?.baseForegroundColor = .label
         playButton.accessibilityLabel = "Play"
         playButton.accessibilityIdentifier = "mediaGallery.play"
         playButton.isHidden = true
