@@ -84,6 +84,21 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertFalse(member.mayRejoin, "nothing to rejoin without a removal")
     }
 
+    func testAJoinFailureHoldsUntilTheRoomAdmitsUsAndALostConnectionIsNone() {
+        let me = "me@example.org"
+        var room = GroupChatState(members: [me])
+        room.noteJoinFailure(XMPPClientError.notConnected)
+        XCTAssertNil(room.joinFailure)
+        room.noteJoinFailure(XMPPGroupJoinFailure.refused(condition: "conflict"))
+        room.joined = false
+        XCTAssertEqual(room.status(account: me), "Another member uses your nickname.")
+        room.joined = true
+        XCTAssertNil(room.joinFailure)
+        room.noteJoinFailure(XMPPGroupError.notMember)
+        XCTAssertEqual(room.removal, .notMember, "a removal, not a failure to retry")
+        XCTAssertNil(room.joinFailure)
+    }
+
     // Groups never show the attach button.
     func testAttachFollowsRememberedUploadsNotTheSocket() {
         XCTAssertFalse(direct(.stored(verified), uploads: false, ready: true).canAttach)

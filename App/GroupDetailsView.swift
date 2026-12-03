@@ -89,7 +89,7 @@ struct GroupDetailsView: View {
     // A removal stands alone: the refresh failure it caused would only repeat it.
     private var notes: [String] {
         let status = state.status(account: model.accountID)
-        if state.removal != nil { return [status] }
+        if state.removal != nil || state.joinFailure != nil { return [status] }
         return [state.issue != nil || !state.joined ? status : nil, model.encryptionAttention.groupProblems[room]].compactMap { $0 }
     }
 
@@ -128,27 +128,23 @@ struct ComposerStandIn: View {
     }
 }
 
-// Takes the composer's place while the room no longer counts us, shaped like `BlockedChatBar`.
+// Takes the composer's place while the room does not let us in, shaped like `BlockedChatBar`.
 struct GroupRemovedBar: View {
     @Bindable var model: AppModel
     let room: String
-    @State private var rejoining = false
 
     var body: some View {
-        let state = model.groupChats[room]
+        let state = model.groupChats[room] ?? GroupChatState(), reason = Self.reason(state)
         HStack(spacing: 12) {
-            Text(state?.removal == .kicked ? "You were removed from this group." : "You’re not a member of this group.")
+            Text(reason)
                 .font(.subheadline).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if state?.mayRejoin == true {
-                Button {
-                    rejoining = true
-                    Task { await model.rejoinGroup(room); rejoining = false }
-                } label: {
-                    Text("Rejoin").frame(minHeight: 44).contentShape(Rectangle())
+            if state.canRejoin {
+                Button { Task { await model.rejoinGroup(room) } } label: {
+                    Text(state.joinFailure == nil ? "Rejoin" : "Try Again").frame(minHeight: 44).contentShape(Rectangle())
                 }
                 .font(.subheadline.weight(.semibold))
-                .disabled(rejoining || !(model.isDemo || model.session.isReady))
+                .disabled(!(model.isDemo || model.session.isReady))
                 .accessibilityIdentifier("rejoinGroup")
             }
         }
@@ -157,5 +153,13 @@ struct GroupRemovedBar: View {
         .glassEffect(.regular, in: Capsule())
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("groupRemovedBar")
+        // The bar replaces a composer that VoiceOver may be on, and an answer can come long after the tap.
+        .onChange(of: reason, initial: true) { AccessibilityNotification.Announcement(reason).post() }
+    }
+
+    private static func reason(_ state: GroupChatState) -> String {
+        if state.rejoining { return "Joining…" }
+        if let failure = state.joinFailure { return failure }
+        return state.removal == .kicked ? "You were removed from this group." : "You’re not a member of this group."
     }
 }

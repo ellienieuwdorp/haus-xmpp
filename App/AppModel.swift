@@ -205,8 +205,7 @@ final class AppModel {
     private(set) var backfillingArchive: String?
     @ObservationIgnored private var opportunisticBackfillDone = false
     private var archiveWalkFinished: Bool { engine.archiveWalkFinished }
-    // A join boundary query holds the archive query: no backfill starts meanwhile.
-    @ObservationIgnored private var joinBoundaryQueries = 0
+    private var joinBoundaryQueries: Int { get { engine.joinBoundaryQueries } set { engine.joinBoundaryQueries = newValue } }
     // Recorded as the room's read baseline once its presence admits us on that connection; a refusal drops it and
     // another connection ignores it.
     @ObservationIgnored private var joinBoundaries: [String: (token: UUID, historyThrough: Date)] = [:]
@@ -2142,10 +2141,10 @@ final class AppModel {
             _ = try await client.joinGroupRoom(room, nickname: nickname)
             let confirmed = try await client.groupRoomSnapshot(room)
             guard generation == token, transportWanted, !quiescing else { return nil }
-            preferences.set(nickname, forKey: "groupNickname.\(account).\(room)")
+            saveNickname(nickname, in: room, account: account)
             groupChats[room]?.joined = confirmed?.joined == true
             try await store.upsertChat(accountID: account, chatID: room, title: String(room.prefix { $0 != "@" }))
-            try await store.setGroupNickname(accountID: account, room: room, nickname: nickname)
+            try await store.setGroupNickname(accountID: account, room: room, nickname: self.nickname(in: room, account: account))
             guard generation == token else { return nil }
             await refresh()
             return room
@@ -2232,7 +2231,8 @@ final class AppModel {
 
     func roomRejoined(_ room: String, joined: Bool) { groupChats[room]?.joined = joined }
 
-    func roomRejoinFailed(_ room: String, error: any Error) { groupChats[room]?.noteFailure(error, issue: groupFailure(error)) }
+    func roomRejoinStarted(_ room: String) { groupChats[room]?.noteRejoining() }
+    func roomRejoinFailed(_ room: String, error: any Error) { groupChats[room]?.noteJoinFailure(error) }
 
     func rejoinPassEnded(token: UUID, joined: Set<String>) {
         groupRejoinsFinished = token
@@ -2265,15 +2265,12 @@ final class AppModel {
         guard generation == token, groupChats[room] != nil, let client, transportWanted, !quiescing else { return }
         Self.syncLog.notice("rejoining a room that bounced a stanza")
         bounceRejoins[room] = token
-        let nickname = preferences.string(forKey: "groupNickname.\(account).\(room)") ?? String(account.prefix { $0 != "@" })
+        let nickname = self.nickname(in: room, account: account)
         Task { [weak self] in
             // A disconnect, sign-out or background transition since the bounce: that connection is done with.
             guard let self, self.generation == token, self.transportWanted, !self.quiescing else { return }
             do { _ = try await client.joinGroupRoom(room, nickname: nickname) }
-            catch {
-                guard self.generation == token else { return }
-                self.groupChats[room]?.noteFailure(error, issue: self.groupFailure(error))
-            }
+            catch { if self.generation == token { self.roomRejoinFailed(room, error: error) } }
         }
     }
 
@@ -2282,16 +2279,18 @@ final class AppModel {
         do {
             let value = try await client.groupRoomSnapshot(room)
             guard generation == token else { return }
+            let failure = await client.groupRoomJoinFailure(room)
             if value?.joined == true { await recordJoinBoundary(room, token: token) }
-            else if await client.groupRoomRefusedJoin(room) { joinBoundaries[room] = nil }
+            else if case .refused? = failure { joinBoundaries[room] = nil }
             let removal = value?.joined == true ? nil : await client.groupRoomRemoval(room)
             guard generation == token else { return }
-            if let removal { groupChats[room]?.noteRemoval(removal) }
+            if let removal { groupChats[room]?.noteRemoval(removal) } else if let failure { roomRejoinFailed(room, error: failure) }
             guard let snapshot = value else { groupChats[room]?.joined = false; return }
             groupChats[room]?.members = snapshot.members
             groupChats[room]?.joined = snapshot.joined
             groupChats[room]?.issue = nil
             if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: false) }
+            await adoptNickname(in: room, client: client, token: token)
             if snapshot.joined { startOutbox() }
         } catch {
             guard generation == token else { return }
@@ -2633,7 +2632,7 @@ final class AppModel {
     // After the archive walk and while no drain runs, so a new install shows more than the newest page without a
     // scroll.
     private func requestOpportunisticBackfill() {
-        guard archiveWalkFinished, !opportunisticBackfillDone, transportWanted, !quiescing, drainTask == nil else { return }
+        guard archiveWalkFinished, !opportunisticBackfillDone, transportWanted, !quiescing, drainTask == nil, backfillTask == nil else { return }
         opportunisticBackfillDone = true
         requestBackfill(archive: nil, pages: AppModel.opportunisticBackfillPages)
     }
