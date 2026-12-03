@@ -2973,7 +2973,7 @@
   "file_length": [
    [
     "",
-    1634
+    1550
    ]
   ],
   "function_body_length": [
@@ -3057,7 +3057,7 @@
   "file_length": [
    [
     "",
-    677
+    646
    ]
   ],
   "line_length": [
@@ -3069,7 +3069,7 @@
   "type_body_length": [
    [
     "final class MacTimelineMessageCell: NSView, NSTextViewDelegate {",
-    401
+    391
    ]
   ]
  },
@@ -3174,14 +3174,6 @@
    [
     "@MainActor enum MacTimelineDebug {",
     484
-   ]
-  ]
- },
- "Mac/MacTimelineLayout.swift": {
-  "function_body_length": [
-   [
-    "func layout(_ input: MacRowInput, tableWidth: CGFloat, previous: MacRowLayout? = nil) -> MacRowLayout {",
-    62
    ]
   ]
  },
