@@ -237,20 +237,35 @@ final class ChatLibraryCounterTests: XCTestCase {
 
     private func change(_ times: Int = 1) { for _ in 0..<times { registry.chatChanged(Self.peer, account: Self.account) } }
 
-    // Bounded: what never comes fails the check after it instead of hanging.
-    private func settle(until done: () -> Bool = { false }) async {
-        for _ in 0..<1_000 where !done() { await Task.yield() }
+    // The clock sleeps off the main actor, so no number of turns here promises that it got to.
+    private func reached(_ done: @escaping @MainActor () -> Bool, file: StaticString = #filePath, line: UInt = #line) async {
+        let seen = XCTestExpectation(description: "the counter got there")
+        let looking = Task {
+            while !done() {
+                guard !Task.isCancelled else { return }
+                await Task.yield()
+            }
+            seen.fulfill()
+        }
+        let outcome = await XCTWaiter().fulfillment(of: [seen], timeout: 30)
+        looking.cancel()
+        XCTAssertEqual(outcome, .completed, file: file, line: line)
+    }
+
+    // Time for a count that must not come.
+    private func settle() async {
+        for _ in 0..<1_000 { await Task.yield() }
     }
 
     private func answer(_ rows: Int) async {
         source.answer(rows)
-        await settle { clock.isHeld }
-        XCTAssertTrue(clock.isHeld, "every count is followed by a pause")
+        // Every count is followed by a pause.
+        await reached { self.clock.isHeld }
     }
 
     func testABurstOfChangesLeadsToOneMoreCountAfterAPause() async {
         let following = follow()
-        await settle { source.counts == 1 }
+        await reached { self.source.counts == 1 }
         change(50)
         await settle()
         XCTAssertEqual(source.counts, 1, "counts never overlap")
@@ -259,20 +274,17 @@ final class ChatLibraryCounterTests: XCTestCase {
 
         change(50)
         clock.advance(by: .milliseconds(1_999))
-        await settle()
-        XCTAssertEqual(source.counts, 1, "nor follow each other at once")
+        XCTAssertTrue(clock.isHeld, "nor follow each other at once")
         clock.advance(by: .milliseconds(1))
-        await settle { source.counts == 2 }
-        XCTAssertEqual(source.counts, 2)
+        await reached { self.source.counts == 2 }
         // A slow count is followed by a pause in proportion.
         clock.advance(by: .seconds(3))
         await answer(5)
         clock.advance(by: .seconds(29))
         change()
-        await settle()
-        XCTAssertEqual(source.counts, 2)
+        XCTAssertTrue(clock.isHeld)
         clock.advance(by: .seconds(1))
-        await settle { source.counts == 3 }
+        await reached { self.source.counts == 3 }
         await answer(6)
         clock.advance(by: .seconds(2))
         registry.chatChanged("maya@example.org", account: Self.account)
@@ -282,7 +294,7 @@ final class ChatLibraryCounterTests: XCTestCase {
         XCTAssertEqual(shown, [4, 5, 6])
 
         change()
-        await settle { source.counts == 4 }
+        await reached { self.source.counts == 4 }
         following.cancel()
         source.answer(7)
         await following.value
@@ -291,7 +303,7 @@ final class ChatLibraryCounterTests: XCTestCase {
 
     func testAnotherAccountsCountNeverShows() async {
         let following = follow()
-        await settle { source.counts == 1 }
+        await reached { self.source.counts == 1 }
         source.accountID = "other@example.org"
         await answer(4)
         XCTAssertEqual(shown, [])
@@ -300,9 +312,9 @@ final class ChatLibraryCounterTests: XCTestCase {
         source.accountID = Self.account
         change()
         clock.advance(by: .seconds(2))
-        await settle { source.counts == 2 }
+        await reached { self.source.counts == 2 }
         source.refuse()
-        await settle { clock.isHeld }
+        await reached { self.clock.isHeld }
         XCTAssertEqual(shown, [])
         following.cancel()
         await following.value
