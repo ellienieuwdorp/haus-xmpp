@@ -150,7 +150,7 @@ final class AppModel {
     // release that frees the lock ends it.
     @ObservationIgnored private var unreleasedLease: BackgroundActivity?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
-    @ObservationIgnored private var reconnection = ReconnectPolicy()
+    @ObservationIgnored var reconnection = ReconnectPolicy()
     private(set) var userWantsOffline = false
     @ObservationIgnored private var authenticationRejected = false
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
@@ -662,7 +662,7 @@ final class AppModel {
             return false
         } catch {
             guard generation == token else { await connection.disconnect(); return false }
-            let message = Self.failureMessage(for: error)
+            let message = connectFailed(error)
             session = .offline(reason: message)
             // A server that signs in another account is not retried either: the entered address needs a look.
             if Self.isAuthenticationFailure(error) || error is XMPPIdentityError {
@@ -677,14 +677,14 @@ final class AppModel {
 
     var wantsConnection: Bool {
         transportWanted && !quiescing && !userWantsOffline && !authenticationRejected && sessionAccount != nil && !isDemo && upgradeState == .none
-            && transferState == .none
+            && transferState == .none && !reconnection.awaitsUser
     }
 
     // The single place that turns "should be connected" into `connect()`; every input change only updates state and
     // calls this.
     private func reconcile() {
         guard wantsConnection, session.isConnectable, reconnectTask == nil, let saved = sessionAccount else { return }
-        let delay = reconnection.nextDelay
+        let delay = reconnection.nextDelay()
         Self.syncLog.notice("reconnect in \(Int(delay / .milliseconds(1)), privacy: .public) ms attempt=\(self.reconnection.attempt, privacy: .public)")
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
@@ -860,9 +860,8 @@ final class AppModel {
                     // A suspended app does not get the contacts change notification.
                     self.contactLinks.refreshSoon()
                     self.refreshNotificationPermission()
-                    self.reconnection.retryNow()
-                    self.reconcile()
                 }
+                self.resumeConnecting(transition, userReturned: signals.userReturned(from: old, activated: activated))
                 if !kept, transition.presence == nil, let active = transition.clientActive, let client = self.client {
                     try? await client.setClientActive(active)
                 }
@@ -1879,7 +1878,7 @@ final class AppModel {
             for room in groupChats.keys { groupChats[room]?.joined = false }
             resetTyping()
             resetPresence()
-            if case .needsAttention = session {} else { session = .offline(reason: reason) }
+            if !connectionNeedsAttention || reconnection.awaitsUser { session = .offline(reason: reason) }
             reconnection.ended()
             reconcile()
         }
@@ -1949,7 +1948,8 @@ final class AppModel {
     func received(_ event: XMPPEvent, token: UUID) async {
         let account = accountID
         switch event {
-        case .state, .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier, .displayedSync, .messageError:
+        case .state, .streamError, .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier,
+             .displayedSync, .messageError:
             break
         case .chatState(let update):
             // A chat state never creates a chat, and never shows for a blocked one.

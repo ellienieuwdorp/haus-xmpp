@@ -189,6 +189,10 @@ struct MacLifecycleDriverTests {
         _ = harness.step(.willSleep)
         #expect(harness.step(.didWake, idle: 3_600) == [.change(signals(window: false, reading: false, present: false), activated: false)])
         #expect(harness.transitions == [LifecycleTransition(resumesTransport: true)])
+        let unattended = signals(window: false, reading: false, present: false)
+        #expect(!unattended.userReturned(from: .away, activated: false))
+        #expect(LifecycleSignals.inFront.userReturned(from: unattended, activated: false))
+        #expect(!LifecycleSignals.inFront.userReturned(from: .inFront, activated: false), "a change of focus")
     }
 
     @Test func quittingQuiescesAndNothingAfterItTurnsTheTransportBackOn() {

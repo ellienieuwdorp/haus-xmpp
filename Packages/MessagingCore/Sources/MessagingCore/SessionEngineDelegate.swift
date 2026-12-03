@@ -41,6 +41,8 @@ import XMPPProtocol
     func unsentNotice(_ visible: Bool)
     /// Every transport state, after the engine's own bookkeeping for it.
     func connectionChanged(_ state: XMPPConnectionState)
+    /// The server ended the stream with this error; the disconnect follows.
+    func streamRefused(_ error: XMPPStreamError)
     /// The stream is online, before setup starts.
     func streamOnline(client: XMPPClient?, resumed: Bool) async
     /// Any event the engine does not consume itself.
@@ -99,6 +101,7 @@ extension SessionEngineDelegate {
     public func graceEnding(_ end: GraceEnd) {}
     public func unsentNotice(_ visible: Bool) {}
     public func connectionChanged(_ state: XMPPConnectionState) {}
+    public func streamRefused(_ error: XMPPStreamError) {}
     public func streamOnline(client: XMPPClient?, resumed: Bool) {}
     public func received(_ event: XMPPEvent, token: UUID) {}
     public func setupStep(_ step: String) {}

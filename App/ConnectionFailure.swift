@@ -1,5 +1,6 @@
 import Foundation
 import MessageStore
+import MessagingCore
 import XMPPProtocol
 
 extension AppModel {
@@ -15,11 +16,26 @@ extension AppModel {
         return "Background credentials could not be safely removed. Please retry signing out."
     }
 
+    func streamRefused(_ error: XMPPStreamError) { reconnection.refused(error) }
+
+    // The thrown error can arrive before the client's events, so the next delay must know of it here too.
+    func connectFailed(_ error: any Error) -> String {
+        if let error = error as? XMPPStreamError { reconnection.refused(error) }
+        return Self.failureMessage(for: error)
+    }
+
     func networkPathChanged(usable: Bool) {
         linkPreviewCenter.hasNetwork = usable
         engine.networkPathChanged(usable: usable)
         if usable { networkBecameReachable() }
     }
+
+    func resumeConnecting(_ transition: LifecycleTransition, userReturned: Bool) {
+        if userReturned { reconnection.userReturned() }
+        if userReturned || transition.resumesTransport { networkBecameReachable() }
+    }
+
+    var connectionTakenOver: Bool { reconnection.awaitsUser }
 
     nonisolated static func isAuthenticationFailure(_ error: any Error) -> Bool {
         switch error as? XMPPClientError {
@@ -39,6 +55,7 @@ extension AppModel {
         case XMPPClientError.encryptionUnavailable: "The server did not offer an encrypted connection."
         case XMPPClientError.serviceNotOffered: "This domain does not offer XMPP service."
         case XMPPClientError.unexpectedProtocol: "The server sent a reply this app cannot accept."
+        case let error as XMPPStreamError: error.summary + "."
         case XMPPClientError.timedOut: "The server did not respond."
         case MessageStoreError.transportOwnedElsewhere:
             "Another process is still using this account’s storage. Try again in a moment."

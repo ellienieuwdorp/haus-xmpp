@@ -23,7 +23,7 @@ final class SessionStateTests: XCTestCase {
         let start = ContinuousClock.now
         var delays: [Duration] = []
         for cycle in 0..<4 {
-            delays.append(policy.nextDelay)
+            delays.append(policy.nextDelay())
             policy.attemptStarted()
             let online = start + .seconds(cycle * 10)
             policy.online(at: online)
@@ -39,21 +39,40 @@ final class SessionStateTests: XCTestCase {
 
         // Returning to the app retries at once, but the repeated failure stays quiet.
         policy.retryNow()
-        XCTAssertEqual(policy.nextDelay, .zero)
+        XCTAssertEqual(policy.nextDelay(), .zero)
         XCTAssertFalse(policy.shouldAlert("timedOut"))
 
         // A connection that stays up but never settles (a walk still running) forgives nothing.
         policy.attemptStarted()
         policy.online(at: start + .seconds(100))
         policy.ended(at: start + .seconds(300))
-        XCTAssertGreaterThanOrEqual(policy.nextDelay, .seconds(1))
+        XCTAssertGreaterThanOrEqual(policy.nextDelay(), .seconds(1))
 
         // Settled and up for a minute: healthy, even while still connected when the next failure comes.
         policy.online(at: start + .seconds(400))
         policy.observe(.settled)
         XCTAssertTrue(policy.shouldAlert("timedOut", at: start + .seconds(400) + ReconnectPolicy.stableUptime), "the failure is new again")
         policy.ended(at: start + .seconds(500))
-        XCTAssertEqual(policy.nextDelay, .zero)
+        XCTAssertEqual(policy.nextDelay(), .zero)
+    }
+
+    // Two installs sharing a resource end each other's session; whichever reconnects on its own restarts the loop.
+    func testAConflictWaitsForTheUserAndABusyServerIsLeftAlone() {
+        var policy = ReconnectPolicy()
+        policy.refused(XMPPStreamError(.conflict))
+        policy.ended()
+        policy.retryNow()
+        XCTAssertTrue(policy.awaitsUser, "a new network path is not the user")
+        policy.userReturned()
+        XCTAssertFalse(policy.awaitsUser)
+
+        policy.refused(XMPPStreamError(.hostUnknown))
+        policy.retryNow()
+        XCTAssertFalse(policy.awaitsUser)
+        XCTAssertTrue(policy.isPaused)
+        XCTAssertGreaterThan(policy.nextDelay(), .seconds(1), "a new network path does not shorten the server's pause")
+        policy.online()
+        XCTAssertEqual(policy.nextDelay(), .zero)
     }
 
     func testOnlyRejectedCredentialsStopAutomaticReconnection() {

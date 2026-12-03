@@ -78,6 +78,8 @@ extension SessionEngine {
             await connectionChanged(state, token: token)
         case .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier, .displayedSync, .messageError:
             await processInbound(event, token: token)
+        case .streamError(let error):
+            delegate?.streamRefused(error)
         case .streamAcknowledged:
             graceWakeup.signal()
             await delegate?.received(event, token: token)

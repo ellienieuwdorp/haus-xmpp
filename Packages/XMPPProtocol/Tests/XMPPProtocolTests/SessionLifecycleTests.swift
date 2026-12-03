@@ -201,6 +201,26 @@ struct SessionLifecycleTests {
         await server.stop()
     }
 
+    // The owner hears why before it hears of the disconnect that makes it reconnect.
+    @Test func aStreamErrorIsReportedBeforeTheDisconnect() async throws {
+        let server = try await LoopbackServer.start()
+        let client = server.client()
+        try await client.configureStreamManagement(persistence: Persistence(nil))
+        let ending = Task {
+            var refusal: XMPPStreamError?
+            for await event in client.events {
+                if case .streamError(let error) = event { refusal = error }
+                if case .state(.disconnected) = event { break }
+            }
+            return refusal
+        }
+        try await bindFresh(client, on: server)
+        try await server.send("<stream:error><conflict xmlns='urn:ietf:params:xml:ns:xmpp-streams'/>"
+            + "<text xmlns='urn:ietf:params:xml:ns:xmpp-streams'>Replaced by new connection</text></stream:error></stream:stream>")
+        #expect(await ending.value == XMPPStreamError(.conflict, text: "Replaced by new connection"))
+        await server.stop()
+    }
+
     // A probe on demand (the app was told the server pushed for this session): an answer keeps the stream, silence
     // ends it so the owner reconnects.
     @Test func livenessProbeKeepsAnAnsweringStreamAndEndsASilentOne() async throws {

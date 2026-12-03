@@ -34,7 +34,7 @@ extension AppModel {
 
     // The answer promises this process keeps the lease and presents what was pushed, for the extension's account.
     private var livenessConditions: LivenessConditions {
-        LivenessConditions(wantsConnection: wantsConnection && testSessionID == nil, quiescing: quiescing,
+        LivenessConditions(wantsConnection: wantsConnection && !reconnection.isPaused && testSessionID == nil, quiescing: quiescing,
                            ownsLease: hasTransportOwnership,
                            servesExtensionAccount: sessionAccount.map { saved in
                                (try? NotificationAccount.load())?.accountID == saved.accountID

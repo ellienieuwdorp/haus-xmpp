@@ -80,6 +80,8 @@ public struct XMPPRetraction: Sendable, Equatable {
 
 public enum XMPPEvent: Sendable, Equatable {
     case state(XMPPConnectionState)
+    /// Why the server ended the stream, just before `.disconnected`.
+    case streamError(XMPPStreamError)
     case message(XMPPMessage)
     case reaction(XMPPReaction)
     case retraction(XMPPRetraction)
@@ -614,13 +616,14 @@ public actor XMPPClient {
             }
         } catch {
             guard generation == token, attempt == attemptID else { return }
-            if pipelined, pipeliningAllowed { abandonAttempt(attemptID, error: error, retry: true) }
+            let mayBlameEarlyData = (error as? XMPPStreamError)?.mayBlameEarlyData ?? true
+            if pipelined, pipeliningAllowed, mayBlameEarlyData { abandonAttempt(attemptID, error: error, retry: true) }
             else if committed { finish(Self.safeDescription(error), error: error) } else { abandonAttempt(attemptID, error: error) }
         }
     }
 
     private func handle(_ node: XMLNode, token: UUID) async throws {
-        if node.name == "error", node.namespace == "http://etherx.jabber.org/streams" { throw XMPPClientError.unexpectedProtocol }
+        if let error = XMPPStreamError(node) { throw error.logged() }
         switch phase {
         case .features: try await handleFeatures(node)
         case .authentication, .sasl2: try await phase == .sasl2 ? handleSASL2(node, token: token) : handleSASL(node)
@@ -1333,7 +1336,9 @@ public actor XMPPClient {
         for refresh in roomRefreshes.values { refresh.task.cancel() }
         roomRefreshes.removeAll()
         let pending = iqRequests; iqRequests.removeAll()
-        for request in pending.values { request.timeout.cancel(); request.continuation.resume(throwing: error) }
+        // To a request the stream's end is a lost connection, whatever the server's reason.
+        let lost: any Error = error is XMPPStreamError ? XMPPClientError.connectionClosed : error
+        for request in pending.values { request.timeout.cancel(); request.continuation.resume(throwing: lost) }
         boundJID = ""; stampWindow = nil
         handshake?.resume(throwing: error); handshake = nil
         connection?.cancel(); connection = nil
@@ -1343,6 +1348,7 @@ public actor XMPPClient {
         deadline?.cancel(); deadline = nil
         liveness?.cancel(); liveness = nil
         password = ""; sasl = nil; signIn.attempt = nil; phase = .idle; csiOffered = false; bindRetried = false
+        if let error = error as? XMPPStreamError { continuation.yield(.streamError(error)) }
         if case .dropped = continuation.yield(.state(.disconnected(reason))) { continuation.finish() }
     }
     func write(_ xml: String, groupSnapshot: XMPPGroupRoomSnapshot? = nil) async throws {
@@ -1428,6 +1434,7 @@ public actor XMPPClient {
         case XMPPClientError.serviceNotOffered: "Domain offers no XMPP client service"
         case XMPPClientError.bindingFailed: "Resource binding failed"
         case XMPPClientError.eventConsumerTooSlow: "Event consumer could not keep up"
+        case let error as XMPPStreamError: error.summary
         case is XMLStreamError: "Invalid or oversized server XML"
         default: otherwise
         }

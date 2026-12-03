@@ -171,7 +171,7 @@ struct AccountView: View {
             Button("Disconnect") { Task { await model.disconnect() } }
                 .foregroundStyle(.primary)
                 .listRowButton()
-        } else if model.userWantsOffline {
+        } else if model.userWantsOffline || model.connectionTakenOver {
             Button("Connect") { model.reconnect() }
                 .foregroundStyle(.primary)
                 .listRowButton()
