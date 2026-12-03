@@ -464,7 +464,7 @@ public struct StoredReactionUpdate: Sendable, Equatable {
     public init(id: String, accountID: String, chatID: String, targetMessageID: String, targetWireID: String, actorID: String,
                 reactions: [String], createdAt: Date = Date(), transportState: OutgoingTransportState? = nil) {
         self.id = id; self.accountID = accountID; self.chatID = chatID; self.targetMessageID = targetMessageID
-        self.targetWireID = targetWireID; self.actorID = actorID; self.reactions = MessageContent.canonicalReactions(reactions)
+        self.targetWireID = targetWireID; self.actorID = actorID; self.reactions = reactions.sorted()
         self.createdAt = Date(timeIntervalSince1970: (createdAt.timeIntervalSince1970 * 1_000).rounded() / 1_000)
         self.transportState = transportState
     }

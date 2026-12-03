@@ -12,7 +12,8 @@ enum ReactionEmojiMemory {
 
     // A slot that is missing or holds no single emoji takes the default in its position.
     static func quickReactions(_ defaults: UserDefaults = .standard) -> [String] {
-        let saved = (defaults.string(forKey: quickKey) ?? "").split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        let saved = (defaults.string(forKey: quickKey) ?? "").split(separator: ",", omittingEmptySubsequences: false)
+            .map { MessageContent.canonicalEmoji(String($0)) }
         return quickDefaults.indices.map { index in
             guard index < saved.count, MessageContent.isEmoji(saved[index]) else { return quickDefaults[index] }
             return saved[index]
@@ -33,7 +34,9 @@ enum ReactionEmojiMemory {
     }
 
     static func recents(_ defaults: UserDefaults = .standard) -> [String] {
-        (defaults.string(forKey: recentsKey) ?? "").split(separator: ",").map(String.init).filter { !$0.isEmpty }
+        var seen = Set<String>()
+        return (defaults.string(forKey: recentsKey) ?? "").split(separator: ",").map { MessageContent.canonicalEmoji(String($0)) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     static func record(_ emoji: String, _ defaults: UserDefaults = .standard) {

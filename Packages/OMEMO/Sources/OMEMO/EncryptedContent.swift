@@ -168,7 +168,7 @@ struct ReactionContent: Equatable, Sendable {
     let targetWireID: String
     let reactions: [String]
     static func normalized(_ values: [String]) throws -> [String] {
-        guard let normalized = try? MessageContent.normalizedReactions(values) else { throw OMEMOError.invalidContent }
+        guard let normalized = try? MessageContent.normalizedReactions(MessageContent.canonicalReactions(values)) else { throw OMEMOError.invalidContent }
         return normalized
     }
     static func isEmoji(_ value: String) -> Bool { MessageContent.isEmoji(value) }

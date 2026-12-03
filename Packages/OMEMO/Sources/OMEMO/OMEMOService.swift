@@ -753,7 +753,7 @@ public actor OMEMOService {
         catch MessageStoreError.invalidValue { return false }
         // Our own plain send coming back from the archive proves the server accepted it.
         if actor == account, let update = try await store.reactionUpdate(accountID: account, updateID: reaction.id), update.chatID == peer,
-           update.targetWireID == reaction.targetID, update.reactions == values.sorted(),
+           update.targetWireID == reaction.targetID, MessageContent.canonicalReactions(update.reactions) == values.sorted(),
            let wire = try await store.updateWire(accountID: account, updateID: reaction.id) {
             _ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: reaction.id, expectedWire: wire)
         }

@@ -207,7 +207,8 @@ public struct MessageContent: Sendable, Equatable {
         else if let retract = retracts.first {
             if let id = retract.attributes["id"], validIdentifier(id), retract.children.isEmpty { retraction = id } else { try ambiguous() }
         }
-        let replaces = node.children("replace", namespace: "urn:xmpp:message-correct:0")
+        // A reaction alone corrects no text.
+        let replaces = reactionNodes.count == 1 && body.isEmpty ? [] : node.children("replace", namespace: "urn:xmpp:message-correct:0")
         var correction: String?
         if replaces.count > 1 { try ambiguous() }
         else if let replace = replaces.first {
@@ -259,14 +260,14 @@ public struct MessageContent: Sendable, Equatable {
         return scalars.indices.allSatisfy { covered.contains($0) || scalars[$0].properties.isWhitespace }
     }
 
-    /// Canonical, deduplicated and sorted, so equal intentions produce equal bytes.
+    /// Deduplicated and sorted, so equal intentions produce equal bytes. Keeps each spelling, so a queued set still renders
+    /// the stanza already saved for it.
     public static func normalizedReactions(_ values: [String]) throws -> [String] {
-        let normalized = canonicalReactions(values)
-        guard values.count <= maximumReactionCount, normalized.allSatisfy(isEmoji) else { throw XMPPClientError.invalidConfiguration }
-        return normalized
+        guard values.count <= maximumReactionCount, values.allSatisfy(isEmoji) else { throw XMPPClientError.invalidConfiguration }
+        return Array(Set(values)).sorted()
     }
 
-    /// `normalizedReactions` for values already accepted once, such as stored ones.
+    /// For comparing and showing a set, whichever client spelled it.
     public static func canonicalReactions(_ values: [String]) -> [String] { Set(values.map(canonicalEmoji)).sorted() }
 
     /// Clients differ in the variation selectors they send. This is Unicode's fully-qualified spelling, the one the

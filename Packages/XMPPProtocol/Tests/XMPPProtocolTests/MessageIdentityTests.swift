@@ -88,6 +88,8 @@ func oneEmojiHasOneSpelling(sent: String, canonical: String) {
     #expect(try body("👍 and see you", fallback(reactions, "<body start='0' end='1'/>")) == "👍 and see you")
     #expect(try body("👍", fallback(reactions, "<body start='0' end='9'/>")) == "👍")
     #expect(try body("👍", fallback("urn:xmpp:reply:0", "<body/>")) == "👍")
+    let replacing = try decode(["👍"], "<replace xmlns='urn:xmpp:message-correct:0' id='m'/><body>👍</body>" + fallback(reactions, ""))
+    #expect(replacing.reaction != nil && replacing.correction == nil)
 }
 
 @Test func reactionRenderingRoundTripsThroughTheParserAndRejectsInvalidInput() throws {

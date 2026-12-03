@@ -31,6 +31,8 @@ final class ReactionEmojiMemoryTests: XCTestCase {
         XCTAssertEqual(ReactionEmojiMemory.recents(defaults), ["🎉", "🫶"])
         ReactionEmojiMemory.record("🔥", defaults)
         XCTAssertEqual(defaults.string(forKey: "recentReactions"), "🔥,🎉,🫶")
+        defaults.set("👍\u{FE0F},👍,\u{2764}", forKey: ReactionEmojiMemory.recentsKey)
+        XCTAssertEqual(ReactionEmojiMemory.recents(defaults), ["👍", "❤️"], "as reactions on messages are spelled")
     }
 
     func testPreferredToneIsRememberedPerBaseAndClearedByTheBase() {
