@@ -12,7 +12,7 @@ public actor MessageStore {
     var schemaVersion: Int
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 27
+    public static let currentSchemaVersion = 28
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -426,19 +426,11 @@ public actor MessageStore {
                     """)
                 try connection.execute("CREATE INDEX IF NOT EXISTS link_preview_cache_age ON link_preview_cache(account_id,fetched_at)")
             }
-            // v27: device-local contact links. `generation` (AUTOINCREMENT) is never reused, so a write prepared for one link
-            // never lands on the link that replaced it.
-            try connection.execute("""
-                CREATE TABLE IF NOT EXISTS contact_links (
-                    generation INTEGER PRIMARY KEY AUTOINCREMENT,
-                    account_id TEXT NOT NULL, jid TEXT NOT NULL, contact_identifier TEXT NOT NULL,
-                    source TEXT NOT NULL CHECK(source IN ('picker','im_address','created')),
-                    display_name TEXT, image_hash TEXT, use_contact_photo INTEGER NOT NULL DEFAULT 0,
-                    reachable INTEGER NOT NULL DEFAULT 0, linked_at REAL NOT NULL, checked_at REAL,
-                    UNIQUE(account_id, jid)
-                )
-                """)
-            try connection.execute("PRAGMA user_version = \(addressesMigrated ? 27 : 22)")
+            // v27: device-local contact links.
+            try ContactLink.createTable(connection)
+            // v28: unsent texts.
+            try Drafts.migrate(connection)
+            try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
 
@@ -530,7 +522,8 @@ public actor MessageStore {
     /// Atomically saves the message and queued work before any socket operation.
     /// The supplied message ID must also be the stable outgoing stanza/origin ID.
     /// Repeating an enqueue never resets an existing transport attempt.
-    @discardableResult public func enqueueOutgoing(_ message: StoredMessage) throws -> Bool {
+    /// `clearsDraft` removes the chat's draft in the same transaction, so the text is never both sent and unsent.
+    @discardableResult public func enqueueOutgoing(_ message: StoredMessage, clearsDraft: Bool = false) throws -> Bool {
         guard message.isOutgoing, !message.body.isEmpty || message.attachment != nil, message.body.utf8.count <= 65_536,
               message.attachment.map({ $0.uploadState != nil }) ?? true else { throw MessageStoreError.invalidValue }
         return try connection.transaction {
@@ -544,6 +537,7 @@ public actor MessageStore {
             if inserted {
                 try connection.execute("INSERT INTO outbox(account_id,message_id,state) VALUES(?,?,'queued')",
                                        [.text(message.accountID), .text(message.id)])
+                if clearsDraft { try saveDraft(accountID: message.accountID, chatID: message.chatID, text: nil) }
             }
             return inserted
         }

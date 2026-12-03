@@ -1,14 +1,19 @@
 import AppKit
 import ImageIO
 import MessageStore
+import MessagingCore
 import PhotosUI
 import SwiftUI
 import XMPPProtocol
 
 // Kept apart from what the timeline reads, so typing redraws the composer and never the messages. It outlives the
 // composer, so a send that fails after the user moved to another chat puts its text back where they will find it.
-@MainActor @Observable final class MacComposerState {
-    var draft = ""
+@MainActor @Observable final class MacComposerState: DraftingComposer {
+    var draft = "" {
+        didSet { recordDraft() }
+    }
+    @ObservationIgnored var chatDraft: ChatDraft?
+    @ObservationIgnored var restoredDraft: String?
     // From Send until the files and the text are queued; the tray is frozen meanwhile.
     var sending = false
     var tray: [MacTrayItem] = [] {
@@ -31,8 +36,7 @@ import XMPPProtocol
     // The text view hands marked text to the draft only once committed, so Send ends a composition first.
     func commitComposition() {
         guard let textView, textView.hasMarkedText() else { return }
-        textView.unmarkText()
-        textView.inputContext?.discardMarkedText()
+        textView.commitMarkedText()
         draft = textView.string
     }
 
@@ -48,9 +52,13 @@ import XMPPProtocol
         }
         draft = ""
     }
+
+    func restoreDraft(_ text: String) {
+        if draft.isEmpty { draft = text }
+    }
 }
 
-// In memory only, so a draft never reaches the disk, and for one account: another account's chats start empty.
+// For one account: another account's chats start with nothing but their saved drafts.
 @MainActor enum MacComposerDrafts {
     private static var account = ""
     private static var states: [String: MacComposerState] = [:]
@@ -84,9 +92,7 @@ extension MacComposer {
     static func endEditing(_ intent: MacComposerIntent, account: String, chatID: String) {
         guard intent.editing != nil else { return }
         intent.cancelEditing()
-        let state = MacComposerDrafts.state(account: account, chat: chatID)
-        state.draft = ""
-        state.loadedEdit = nil
+        MacComposerDrafts.state(account: account, chat: chatID).endEdit()
     }
 }
 
@@ -191,7 +197,8 @@ struct MacComposer: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
         .shorteningDialog(state.offers.first?.shortening) { MacAttachmentIntake.answer($0, accepted: $1, state: state, model: model) }
         .macMediaEditor(state: state, model: model)
-        .onChange(of: state.draft) { _, draft in model.draftChanged(draft, in: chatID) }
+        .onChange(of: model.drafts.revision, initial: true) { state.open(model.drafts.draft(account: model.accountID, chat: chatID)) }
+        .onChange(of: state.draft) { _, draft in if draft != state.restoredDraft { model.draftChanged(draft, in: chatID) } }
         .photosPicker(isPresented: $choosingPhotos, selection: $photoItems, maxSelectionCount: max(1, ComposerPlan.trayLimit - state.tray.count),
                       selectionBehavior: .ordered, matching: .any(of: [.images, .videos]))
         .onChange(of: photoItems) { _, items in
@@ -205,14 +212,15 @@ struct MacComposer: View {
         }
         // Also on appearing: an edit started while the composer was away (search, a blocked chat) brings its text
         // along, one still open keeps what was typed, and one that ended meanwhile leaves the field as it would have.
-        .onChange(of: intent.editing?.id, initial: true) { previous, _ in
+        .onChange(of: intent.editing?.id, initial: true) {
             if let message = intent.editing {
-                if state.loadedEdit != message.id { state.draft = message.body }
-            } else if let ended = previous ?? state.loadedEdit, state.finishedEdit != ended {
-                // A cancelled edit leaves an empty field, as on the iPhone.
-                state.clearDraft()
+                if state.loadedEdit != message.id {
+                    state.loadedEdit = message.id
+                    state.draft = message.body
+                }
+            } else if let ended = state.loadedEdit {
+                state.endEdit(saved: state.finishedEdit == ended)
             }
-            state.loadedEdit = intent.editing?.id
             state.finishedEdit = nil
         }
         .onChange(of: linkPreviewInput, initial: true) { _, input in
@@ -333,6 +341,8 @@ struct MacComposer: View {
         let text = state.draft
         let account = model.accountID
         let chatID = chatID
+        let chatDraft = intent.editing == nil ? state.chatDraft : nil
+        let taken = chatDraft?.take(text)
         // Cleared now, not once the send settles: anything typed meanwhile would otherwise leave the sent text behind.
         // A failure puts the text back if the field is still empty, also when the user has moved to another chat
         // (the state is the chat's, not this view's); a failed edit only while it is still open.
@@ -345,8 +355,8 @@ struct MacComposer: View {
                         state.finishedEdit = editing.id
                         intent.cancelEditing()
                     }
-                } else if intent.editing?.id == editing.id, state.draft.isEmpty, model.accountID == account {
-                    state.draft = text
+                } else if intent.editing?.id == editing.id, model.accountID == account {
+                    state.restoreDraft(text)
                 }
             }
             return
@@ -358,7 +368,8 @@ struct MacComposer: View {
         let plan = ComposerPlan.ReplyPlan(caption: text, reply: reply) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
         state.sending = true
         Task {
-            defer { state.sending = false }
+            defer { state.sending = false; chatDraft?.returned() }
+            await taken?.value
             let sent = await ComposerPlan.dispatch(files, caption: text, sendFile: { file in
                 guard model.accountID == account,
                       await model.sendAttachment(file.prepared, to: chatID, replyingTo: file.id == files.first?.id ? plan.firstFile : nil) else { return false }
@@ -370,8 +381,8 @@ struct MacComposer: View {
             guard model.accountID == account else { return }
             if plan.clearsReply(after: sent) {
                 if intent.replyingTo?.id == reply?.id { intent.cancelReply() }
-            } else if state.draft.isEmpty {
-                state.draft = text
+            } else {
+                state.restoreDraft(text)
             }
         }
     }
