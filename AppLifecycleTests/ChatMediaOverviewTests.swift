@@ -1,4 +1,5 @@
 import MessageStore
+import SwiftUI
 import XCTest
 @testable import HausXMPP
 
@@ -113,4 +114,72 @@ final class ChatMediaOverviewTests: XCTestCase {
         XCTAssertNil(ChatMediaGridFocus.step(from: nil, .down, columns: 3, sections: []))
         XCTAssertEqual(ChatMediaGridFocus.step(from: 1, .down, columns: 3, sections: [2, 0, 1]), 2, "an empty month is skipped")
     }
+
+    #if os(iOS)
+    // Answers at once and always has an older page, so a progress row that counts as on screen keeps asking.
+    private final class EndlessSource: ChatLibrarySource {
+        var accountID = "me@example.org"
+        private(set) var reads = 0
+
+        func chatLibraryPage(accountID: String, chatID: String, kind: ChatLibraryKind, window: ChatLibraryWindow,
+                             limit: Int) -> ChatLibraryPage {
+            reads += 1
+            let photo = StoredMessage(id: "m\(reads)", accountID: accountID, chatID: chatID, senderID: chatID, body: "",
+                                      sentAt: Date(timeIntervalSince1970: 1_000 - Double(reads)),
+                                      attachment: StoredAttachment(name: "a.jpg", mediaType: "image/jpeg", size: 1, hash: "", secret: Data([1])))
+            return ChatLibraryPage(items: [photo], older: reads < 50 ? ChatLibraryCursor(photo) : nil, newer: nil)
+        }
+    }
+
+    private struct Below<Row: View>: View {
+        let lazy: Bool
+        @ViewBuilder let row: Row
+
+        var body: some View {
+            if lazy {
+                List { ForEach(0..<200, id: \.self) { Text(verbatim: "\($0)") }; row }
+            } else {
+                ScrollView { VStack(spacing: 0) { Color.clear.frame(height: 8_000); row } }
+            }
+        }
+    }
+
+    func testOlderPagesLoadOnlyOnceTheProgressRowIsScrolledIntoSight() async throws {
+        for lazy in [false, true] {
+            let source = EndlessSource()
+            let library = ChatMediaLibrary(source: source, accountID: source.accountID, chatID: "alex@example.org", kind: .media)
+            await library.start()
+            let state = ChatMediaListState(library: library, started: true, tab: .media)
+            let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+            window.rootViewController = UIHostingController(rootView: Below(lazy: lazy) { ChatMediaProgressRow(state: state) })
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            await frames(10)
+            XCTAssertEqual(source.reads, 1, "out of sight, lazy \(lazy)")
+
+            let scroll = try XCTUnwrap(Self.scrollView(in: window))
+            for _ in 0..<100 where source.reads == 1 {
+                scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height
+                await frames(1)
+            }
+            XCTAssertGreaterThan(source.reads, 1, "in sight, lazy \(lazy)")
+        }
+    }
+
+    private func frames(_ count: Int) async {
+        for _ in 0..<count {
+            await withCheckedContinuation { done in
+                CATransaction.begin()
+                CATransaction.setCompletionBlock { DispatchQueue.main.async { done.resume() } }
+                CATransaction.commit()
+                CATransaction.flush()
+            }
+        }
+    }
+
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        (view as? UIScrollView) ?? view.subviews.lazy.compactMap(scrollView).first
+    }
+    #endif
 }

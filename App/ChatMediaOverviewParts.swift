@@ -324,12 +324,16 @@ struct ChatMediaMonthHeader: View {
 struct ChatMediaProgressRow: View {
     let state: ChatMediaListState
     @Environment(\.chatMediaTabShown) private var shown
+    // Read from the scroll view: the grid's stack builds the row at once, however far below the screen it is.
+    @State private var inSight = false
 
     var body: some View {
+        let loads = shown && inSight
         ProgressView()
             .frame(maxWidth: .infinity, minHeight: 44)
             .accessibilityLabel("Loading")
-            .task(id: shown ? state.library.items.count : -1) { if shown { await state.loadOlder() } }
+            .onScrollVisibilityChange(threshold: 0.01) { inSight = $0 }
+            .task(id: loads ? state.library.items.count : -1) { if loads { await state.loadOlder() } }
     }
 }
 
