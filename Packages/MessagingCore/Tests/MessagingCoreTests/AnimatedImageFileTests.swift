@@ -35,7 +35,15 @@ struct AnimatedImageFileTests {
         let original = try Self.file(format)
         for length in 0 ..< original.count {
             guard let file = AnimatedImageFile(original.prefix(length)) else { continue }
-            #expect(file.size <= length + 1)
+            #expect(file.size <= length + 12)
+        }
+    }
+
+    @Test func aWebPKeepsItsFramesWithStrayDataBehindThem() throws {
+        let original = try Self.file(.webp)
+        let cleaned = AnimatedImageFile(original)?.pieces
+        for stray in [Self.chunk("VP8X", []), Array("stray bytes, no chunk".utf8)] {
+            #expect(try #require(AnimatedImageFile(original + stray)).pieces == cleaned)
         }
     }
 

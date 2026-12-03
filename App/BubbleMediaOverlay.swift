@@ -99,6 +99,8 @@ final class BubbleMediaView: UIImageView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    deinit { playing?.cancel() }
+
     // The cell is configured again whenever its message changes; a file already shown keeps moving.
     func show(_ attachment: TimelineAttachment?, spinner: UIActivityIndicatorView) {
         spinner.stopAnimating()

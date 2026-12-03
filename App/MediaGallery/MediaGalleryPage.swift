@@ -181,6 +181,7 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
     private var decoding: Task<Void, Never>?
     // An animated image moves while its page is on screen; with Reduce Motion it waits for the play button.
     private var playing: Task<Void, Never>?
+    private var moves = false
     private let playButton = UIButton(configuration: .prominentGlass())
 
     override var allowsDismiss: Bool { scroll.zoomScale <= scroll.minimumZoomScale + 0.01 }
@@ -248,7 +249,12 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
         if viewIfLoaded?.window != nil { decodeFullImage(); playAnimation(asked: false) }
     }
 
-    override func togglePlayback() { if !playButton.isHidden { playAnimation(asked: true) } }
+    override func togglePlayback() {
+        if !playButton.isHidden { return playAnimation(asked: true) }
+        guard moves else { return }
+        playing?.cancel()
+        playButton.isHidden = false
+    }
 
     private func addPlayButton() {
         playButton.configuration?.image = UIImage(systemName: "play.fill")
@@ -275,8 +281,11 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
             let starts = asked || AnimatedImagePlayback.startsByItself
             self?.playButton.isHidden = starts
             guard starts else { return }
+            self?.moves = true
             self?.decoding?.cancel()
-            await AnimatedImagePlayback.play(frames, while: { asked || AnimatedImagePlayback.startsByItself },
+            // With Reduce Motion it stops again by itself, as a tap on the picture doesn't stop it.
+            await AnimatedImagePlayback.play(frames, upTo: AnimatedImagePlayback.startsByItself ? nil : AnimatedImagePlayback.timeInChat,
+                                             while: { asked || AnimatedImagePlayback.startsByItself },
                                              show: { self?.setImage(UIImage(cgImage: $0)) })
             if !Task.isCancelled { self?.playButton.isHidden = false }
         }

@@ -10,8 +10,8 @@ import AppKit
 // An animated image's frames, decoded one at a time at the size they show, so a chat of animations takes little more
 // memory than one of photos.
 actor AnimatedImageFrames {
-    // A frame is composed at full size before it is reduced, so a huge canvas stays a still.
-    static let maximumCanvas = 16_000_000
+    // A frame is composed at full size before it is reduced, so a huge canvas would keep a core busy and stays a still.
+    static let maximumCanvas = 4_000_000
     static let maximumPixels = 1024
 
     private let file: URL
@@ -83,7 +83,9 @@ actor AnimatedImageFrames {
         let start = ContinuousClock.now
         var due = start, index = 0
         while condition(), let frame = await frames.frame(index) {
-            do { try await Task.sleep(until: due) } catch { return }
+            try? await Task.sleep(until: due)
+            // Also when cancelled just after the sleep ended: the view may show something else by now.
+            if Task.isCancelled { return }
             show(frame.image)
             if index == 0, let limit, ContinuousClock.now - start >= limit { return }
             due = max(due, .now) + frame.delay

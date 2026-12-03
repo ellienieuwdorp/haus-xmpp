@@ -156,23 +156,25 @@ private struct ImageBytes {
             if chunk == "IEND" { return kept }
             position = end
         }
-        return nil
+        // Some encoders leave the end out, and decoders do without it.
+        kept.add([0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82])
+        return kept
     }
 
     func webp() -> Pieces? {
-        guard tag(at: 0) == "RIFF", tag(at: 8) == "WEBP", tag(at: 12) == "VP8X", bytes.count > 30, bytes[20] & 0x02 != 0,
-              let chunks = riffChunks(in: 12 ..< bytes.count) else { return nil }
+        guard tag(at: 0) == "RIFF", tag(at: 8) == "WEBP", tag(at: 12) == "VP8X",
+              bytes.count > 30, little(16, 4) == 10, bytes[20] & 0x02 != 0 else { return nil }
         var kept = Pieces(width: 1 + little(24, 3), height: 1 + little(27, 3))
-        for chunk in chunks {
+        for chunk in riffChunks(in: 12 ..< bytes.count) {
             switch tag(at: chunk.lowerBound) {
-            case "VP8X":
+            case "VP8X" where chunk.lowerBound == 12:
                 // Without the flags that announce EXIF and XMP.
                 kept.add(Array(bytes[chunk.prefix(8)]) + [bytes[chunk.lowerBound + 8] & ~0x0C])
                 kept.keep(chunk.dropFirst(9))
             case "ICCP", "ANIM": kept.keep(chunk)
             case "ANMF":
-                guard chunk.count > 24, let parts = riffChunks(in: chunk.dropFirst(24)) else { return nil }
-                let picture = parts.filter { ["ALPH", "VP8 ", "VP8L"].contains(tag(at: $0.lowerBound)) }
+                let picture = riffChunks(in: chunk.dropFirst(24)).filter { ["ALPH", "VP8 ", "VP8L"].contains(tag(at: $0.lowerBound)) }
+                guard let last = picture.last, tag(at: last.lowerBound) != "ALPH" else { break }
                 kept.add(Array("ANMF".utf8) + Self.little32(16 + picture.reduce(0) { $0 + $1.count }))
                 kept.keep(chunk.dropFirst(8).prefix(16))
                 picture.forEach { kept.keep($0) }
@@ -184,12 +186,12 @@ private struct ImageBytes {
         return kept
     }
 
-    // Each chunk with its header and padding.
-    private func riffChunks(in range: Range<Int>) -> [Range<Int>]? {
+    // Each whole chunk with its header and padding, up to a damaged one or stray bytes at the end.
+    private func riffChunks(in range: Range<Int>) -> [Range<Int>] {
         var chunks: [Range<Int>] = [], position = range.lowerBound
         while position + 8 <= range.upperBound {
             let size = little(position + 4, 4), end = position + 8 + size + size % 2
-            guard end <= range.upperBound else { return nil }
+            guard end <= range.upperBound else { break }
             chunks.append(position ..< end)
             position = end
         }

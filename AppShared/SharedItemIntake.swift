@@ -51,7 +51,9 @@ enum SharedItemIntake {
         let types = registeredTypes.compactMap(UTType.init)
         switch kind {
         case .video: return types.first { $0.conforms(to: .movie) }
-        case .image: return types.first { $0.conforms(to: .image) && !$0.conforms(to: .livePhoto) } ?? types.first { $0.conforms(to: .image) }
+        // An animation can come with a still of itself.
+        case .image: return types.first { [.gif, .webP].contains($0) }
+            ?? types.first { $0.conforms(to: .image) && !$0.conforms(to: .livePhoto) } ?? types.first { $0.conforms(to: .image) }
         case .file: return types.first(where: isFileType) ?? types.first { $0.conforms(to: .fileURL) }
         case .link: return .url
         case .text: return .plainText
