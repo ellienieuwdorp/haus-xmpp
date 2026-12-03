@@ -100,6 +100,17 @@ struct ConversationPresenter {
         return messages.map { timelineMessage($0, quotation: quotations[$0.id], retracted: retracted, sources: sources) }
     }
 
+    // Reads the title, so a view built on it observes the chat list and a rename updates its rows.
+    var timelineMessagesNamingContact: [TimelineMessage] {
+        guard !isGroup else { return timelineMessages }
+        let name = title
+        return timelineMessages.map { message in
+            var message = message
+            if !message.isOutgoing { message.contactName = name }
+            return message
+        }
+    }
+
     // The quotation a reply without an XEP-0461 reference opens its body with, and the text after it. In a direct chat
     // only the two people in it can be quoted, since any other author would show as the chat's title.
     static func quotation(in message: ChatMessage, accountID: String, chatID: String, isGroup: Bool) -> (author: String, quote: String, rest: String)? {

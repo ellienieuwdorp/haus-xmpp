@@ -205,4 +205,17 @@ final class MediaBubbleCellTests: XCTestCase {
         let label = try XCTUnwrap(try speaker("video").accessibilityLabel)
         XCTAssertTrue(label.hasPrefix("You, Video, \(MediaDuration.spokenLabel(seconds)), ferry.mp4"), label)
     }
+
+    // A direct chat's bubbles show no author, so only VoiceOver names the contact.
+    func testARenamedContactIsNamedAnewOnTheBubblesOnScreen() throws {
+        let photo = TimelineAttachment(name: "IMG_0001.jpg", mediaType: "image/jpeg", size: 120_000, width: 1200, height: 900)
+        for name in ["Alex", "Alex Jansen"] {
+            show([TimelineMessage(id: "text", body: "Ten it is", isOutgoing: false, isStarred: false, sentAt: sentAt, contactName: name),
+                  TimelineMessage(id: "photo", body: "", isOutgoing: false, isStarred: false, attachment: photo, sentAt: sentAt, contactName: name)])
+            for (id, opening) in [("text", "\(name): Ten it is, "), ("photo", "\(name), Photo IMG_0001.jpg")] {
+                let label = try speaker(id).accessibilityLabel ?? "no label"
+                XCTAssertTrue(label.hasPrefix(opening), label)
+            }
+        }
+    }
 }

@@ -375,7 +375,7 @@
   "file_length": [
    [
     "",
-    601
+    555
    ]
   ],
   "implicitly_unwrapped_optional": [
@@ -385,10 +385,6 @@
    ],
    [
     "private var chipHeight: NSLayoutConstraint!",
-    0
-   ],
-   [
-    "private var collapse: NSLayoutConstraint!",
     0
    ],
    [

@@ -29,6 +29,15 @@ import XCTest
         XCTAssertEqual(scrollViews(in: panel(width: 1024, height: 422, compact: false)), [])
     }
 
+    // UIKit builds a menu from a collection view and presents it in the panel's own window.
+    func testNoPartOfThePanelOpensAMenu() {
+        func menus(in view: UIView) -> [String] {
+            let opensMenu = (view as? UIButton)?.menu != nil || view.interactions.contains { $0 is UIContextMenuInteraction }
+            return (opensMenu ? [view.accessibilityIdentifier ?? String(describing: type(of: view))] : []) + view.subviews.flatMap(menus(in:))
+        }
+        XCTAssertEqual(menus(in: panel(width: 390, height: 335, compact: false)), [])
+    }
+
     func testRailStillTakesDrags() throws {
         let panel = panel(width: 390, height: 335, compact: false)
         let rail = try XCTUnwrap(descendant(of: panel, identifier: "recentPhotos"))

@@ -143,6 +143,8 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var canReact: Bool = false
     var reactionUnavailableReason: String? = nil
     var author: String? = nil
+    // Who VoiceOver names for a received message without an author line.
+    var contactName: String? = nil
     var isRetracted = false
     var isEdited = false
     var canEdit = false
@@ -171,7 +173,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     // `videoDuration` is the attached video's length once read from its file.
     func accessibilityDescription(sender: String?, videoDuration: TimeInterval? = nil) -> String {
         let shown = displayedText
-        let speaker = isOutgoing ? "You" : (sender ?? author ?? "Contact")
+        let speaker = isOutgoing ? "You" : (sender ?? author ?? contactName ?? "Contact")
         var descriptions = [shown.isEmpty ? speaker : "\(speaker): \(shown)"]
         if unreadable != nil { descriptions.append("not readable on this device") }
         if isEdited { descriptions.append("edited") }
