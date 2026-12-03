@@ -244,9 +244,10 @@ final class TimelineCellSemanticsTests: XCTestCase {
 
     // The text view takes no touches, so the bubble hit-tests links itself; a long press on a link still opens the menu.
     // The recognizers are the cell's own; only where the finger lands is chosen here.
-    func testATapOnADrawnLinkOrTheCardOpensItAndPlainTextIsLeftAlone() throws {
+    func testATapOnADrawnLinkOrTheCardOpensItAndPlainTextIsLeftAlone() async throws {
         var chats: [String] = []
-        controller.onOpenChat = { chats.append($0) }
+        let opened = expectation(description: "the link opens its chat")
+        controller.onOpenChat = { chats.append($0); opened.fulfill() }
         let card = TimelineLinkPreview(url: URL(string: "https://example.org/a")!, host: "example.org", title: "Council approves the bridge",
                                        summary: nil, variant: .text)
         show([TimelineMessage(id: "link", body: "xmpp:romeo@montague.lit\nsee you at ten", isOutgoing: false, isStarred: false, sentAt: sentAt),
@@ -267,8 +268,9 @@ final class TimelineCellSemanticsTests: XCTestCase {
         PinnedTouch.at = (onLink, textView)
         XCTAssertTrue(cell.gestureRecognizerShouldBegin(tap))
         XCTAssertTrue(cell.gestureRecognizerShouldBegin(press), "a long press on a link still opens the menu")
+        // UIKit calls a recognizer's actions in a later turn of the run loop.
         tap.state = .ended
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+        await fulfillment(of: [opened], timeout: 30)
         XCTAssertEqual(chats, ["romeo@montague.lit"])
 
         let cardBubble = try XCTUnwrap(try speaker("card").superview)
@@ -277,10 +279,10 @@ final class TimelineCellSemanticsTests: XCTestCase {
         let cardTap = try recognizer(UITapGestureRecognizer.self, on: cardBubble, of: cardCell, pinnedAs: PinnedTap.self)
         PinnedTouch.at = (CGPoint(x: cardView.bounds.midX, y: cardView.bounds.midY), cardView)
         XCTAssertTrue(cardCell.gestureRecognizerShouldBegin(cardTap))
+        let browser = sight("the card opens its link") { self.controller.presentedViewController is SFSafariViewController }
         cardTap.state = .ended
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-        let browser = try XCTUnwrap(controller.presentedViewController as? SFSafariViewController, "the card opens its link")
-        browser.dismiss(animated: false)
+        await fulfillment(of: [browser], timeout: 30)
+        controller.dismiss(animated: false)
         PinnedTouch.at = nil
     }
 
@@ -403,21 +405,30 @@ final class TimelineCellSemanticsTests: XCTestCase {
         XCTAssertFalse(replyCell.gestureRecognizerShouldBegin(tap), "the text below is not the quote's")
         PinnedTouch.at = (CGPoint(x: quote.frame.midX, y: quote.frame.midY - 21), bubble)
         XCTAssertTrue(replyCell.gestureRecognizerShouldBegin(tap), "44 pt around the quote's middle")
-        let landed = expectation(description: "the quoted message is in view and lit")
-        landed.assertForOverFulfill = false
-        let watch = collectionView.observe(\.contentOffset) { view, _ in
-            MainActor.assumeIsolated {
-                let source = view.dataSource as? UICollectionViewDiffableDataSource<Int, String>
-                guard let path = source?.indexPath(for: "m0"), let original = view.cellForItem(at: path),
-                      original.contentView.subviews.contains(where: { $0 is TimelineHighlightView && $0.alpha == 1 }),
-                      view.bounds.contains(original.frame) else { return }
-                landed.fulfill()
-            }
+        let landed = sight("the quoted message is in view and lit") {
+            self.collectionView.layoutIfNeeded()
+            guard let path = self.dataSource?.indexPath(for: "m0"), let original = self.collectionView.cellForItem(at: path) else { return false }
+            return self.collectionView.bounds.contains(original.frame)
+                && original.contentView.subviews.contains { $0 is TimelineHighlightView && $0.alpha == 1 }
         }
         tap.state = .ended
+        await fulfillment(of: [started, landed], timeout: 30)
         PinnedTouch.at = nil
-        await fulfillment(of: [started, landed], timeout: 5)
-        watch.invalidate()
+    }
+}
+
+extension TimelineCellSemanticsTests {
+    // Looks on every turn of the main queue until the test ends, so a state that only later work on that queue takes away
+    // is seen however slow the machine is.
+    private func sight(_ what: String, _ holds: @escaping @MainActor () -> Bool) -> XCTestExpectation {
+        let seen = expectation(description: what)
+        look(for: seen, holds)
+        return seen
+    }
+
+    private func look(for seen: XCTestExpectation, _ holds: @escaping @MainActor () -> Bool) {
+        guard window != nil else { return }
+        if holds() { seen.fulfill() } else { DispatchQueue.main.async { self.look(for: seen, holds) } }
     }
 }
 

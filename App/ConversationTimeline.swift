@@ -882,18 +882,19 @@ extension ConversationTimelineController {
         jump.scrollTarget = nil
         followsBottom = isNearBottom
         recordBottomEdge()
+        // Its time starts over here, so a slide that stalls cannot use it up before the message is in view.
+        highlight(id)
         guard UIAccessibility.isVoiceOverRunning, let cell = messageCell(for: id) else { return }
         UIAccessibility.post(notification: .layoutChanged, argument: cell.speakingElement)
     }
 
     private func highlight(_ id: String) {
-        jump.highlightEnd?.cancel()
         if let previous = jump.highlightedID { messageCell(for: previous)?.showHighlight(false, animated: false) }
         jump.highlightedID = id
         messageCell(for: id)?.showHighlight(true, animated: false)
         jump.highlightEnd = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(1.2)) } catch { return }
-            guard let self, jump.highlightedID == id else { return }
+            guard let self, !Task.isCancelled, jump.highlightedID == id else { return }
             jump.highlightedID = nil
             messageCell(for: id)?.showHighlight(false, animated: true)
         }
