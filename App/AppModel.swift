@@ -636,7 +636,7 @@ final class AppModel {
         engine.startEvents(connection, token: token)
         do {
             let login = SessionEngine.Login(account: account, route: endpoint.route, domain: endpoint.domain, username: username, password: password,
-                                            pin: endpoint.pin, sasl2: signInConfiguration(account, carbons: true),
+                                            pin: endpoint.pin, sasl2: signInConfiguration(account, carbons: true), rejectedPasswords: rejectedPasswords,
                                             resource: { [weak self] in SharedSession.resource(accountID: account, defaults: self?.sessionDefaults) },
                                             presence: { [weak self] in self?.bindingPresence ?? (.active, true) })
             let connectedSession = try await engine.open(connection, token: token, login: login)
@@ -3758,7 +3758,8 @@ extension AppModel: NotificationActionEnvironment {
     }
 
     func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {
-        guard let store, let encryption, let credentials = sessionAccount, credentials.accountID == account else { return false }
+        // The saved record, not the session's: that one may hold a mistyped password.
+        guard let store, let encryption, let credentials = try? NotificationAccount.load(), credentials.accountID == account else { return false }
         // In front (or still holding the live session while the scene goes): the app's own connection does the work.
         if !PlatformApplication.isInBackground || (transportWanted && !quiescing && hasTransportOwnership) {
             actionSession = NotificationActionSession(account: account, isForeground: true, budget: budget)
@@ -3799,8 +3800,7 @@ extension AppModel: NotificationActionEnvironment {
                     _ = try? await processor.process(event)
                 }
             }
-            try await client.connect(route: credentials.route, domain: credentials.domain, username: credentials.username,
-                                     password: credentials.password, pin: credentials.pin)
+            try await NotificationActionConnection.signIn(client, with: credentials, rejectedPasswords: rejectedPasswords)
             let resumed = await client.sessionResumed
             Self.syncLog.notice("notification action online resumed=\(resumed, privacy: .public)")
             guard !session.isOver else { throw CancellationError() }

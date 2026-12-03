@@ -15,14 +15,16 @@ extension SessionEngine {
         public var pin: XMPPAuthenticationPin
         /// SASL2, Bind 2 and FAST; nil signs in with RFC 6120 SASL.
         public var sasl2: XMPPSASL2Configuration?
+        public var rejectedPasswords: RejectedPasswordMemory
         public var resource: @MainActor @Sendable () -> String
         public var presence: @MainActor @Sendable () -> (availability: XMPPAvailability, clientActive: Bool)
 
         public init(account: String, route: XMPPRoute, domain: String, username: String, password: String, pin: XMPPAuthenticationPin,
-                    sasl2: XMPPSASL2Configuration? = nil, resource: @escaping @MainActor @Sendable () -> String,
+                    sasl2: XMPPSASL2Configuration? = nil, rejectedPasswords: RejectedPasswordMemory = RejectedPasswordMemory(),
+                    resource: @escaping @MainActor @Sendable () -> String,
                     presence: @escaping @MainActor @Sendable () -> (availability: XMPPAvailability, clientActive: Bool)) {
             self.account = account; self.route = route; self.domain = domain; self.username = username; self.password = password
-            self.pin = pin; self.sasl2 = sasl2; self.resource = resource; self.presence = presence
+            self.pin = pin; self.sasl2 = sasl2; self.rejectedPasswords = rejectedPasswords; self.resource = resource; self.presence = presence
         }
     }
 
@@ -54,8 +56,10 @@ extension SessionEngine {
         let presence = login.presence()
         try await connection.setAvailability(presence.availability, clientActive: presence.clientActive)
         guard generation == token else { throw Superseded() }
-        return try await connection.connect(route: login.route, domain: login.domain, username: login.username,
-                                            password: login.password, pin: login.pin)
+        return try await login.rejectedPasswords.signIn(account: account, password: login.password, unattended: false) {
+            try await connection.connect(route: login.route, domain: login.domain, username: login.username,
+                                         password: login.password, pin: login.pin)
+        }
     }
 
     /// The live consumer: one event at a time under `token`.

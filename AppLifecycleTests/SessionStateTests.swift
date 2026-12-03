@@ -77,6 +77,7 @@ final class SessionStateTests: XCTestCase {
 
     func testOnlyRejectedCredentialsStopAutomaticReconnection() {
         XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.authenticationFailed))
+        XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.serverUnverified))
         XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.authenticationUnavailable))
         XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.authenticationDowngrade))
         // A server that cannot check the password at the moment is retried with backoff, not a password prompt.

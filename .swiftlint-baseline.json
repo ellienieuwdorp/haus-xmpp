@@ -127,13 +127,13 @@
   "file_length": [
    [
     "",
-    3547
+    3546
    ]
   ],
   "function_body_length": [
    [
     "func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {",
-    64
+    63
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",

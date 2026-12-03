@@ -120,7 +120,7 @@ public enum XMPPAvailability: Sendable, Equatable, Codable {
 }
 
 public enum XMPPClientError: Error, Sendable {
-    case invalidConfiguration, alreadyConnected, notConnected, authenticationUnavailable
+    case invalidConfiguration, alreadyConnected, notConnected, authenticationUnavailable, serverUnverified
     case authenticationFailed, bindingFailed, unexpectedProtocol, connectionClosed, timedOut, eventConsumerTooSlow
     /// The server could not check the credentials right now (`temporary-auth-failure`, `aborted`): retry later.
     case authenticationRetryable
@@ -1424,7 +1424,7 @@ public actor XMPPClient {
     }
     private static func safeDescription(_ error: any Error, otherwise: String = "Connection ended") -> String {
         switch error {
-        case XMPPClientError.authenticationFailed: "Authentication failed"
+        case XMPPClientError.authenticationFailed, XMPPClientError.serverUnverified: "Authentication failed"
         case XMPPClientError.authenticationUnavailable: "Server offers no supported authentication mechanism"
         case XMPPClientError.authenticationRetryable: "Server could not authenticate now"
         case XMPPClientError.authenticationDowngrade: "Server no longer offers the sign-in this account used"
