@@ -46,6 +46,15 @@ struct OutgoingEnqueueTests {
         try FileManager.default.removeItem(at: directory)
     }
 
+    // Only the file's type reaches the upload service, in the spelling a legacy recipient's app needs to open it.
+    @Test(arguments: [("Server.PEM", "application/x-x509-ca-cert", "pem"), ("Memo.m4a", "audio/mp4", "m4a"),
+                      ("Route.gpx", "application/octet-stream", "gpx"), ("Offer for J.Smith", "application/pdf", "pdf"),
+                      ("Offer for J.Smith", "application/octet-stream", nil)] as [(String, String, String?)])
+    func theUploadExtensionIsTheTypesAndNeverPartOfTheName(name: String, mediaType: String, expected: String?) {
+        let attachment = StoredAttachment(name: name, mediaType: mediaType, size: 1, width: nil, height: nil, hash: "", secret: Data([0]))
+        #expect(attachment.uploadExtension == expected)
+    }
+
     @Test func refusesWhatTheComposerRefuses() async throws {
         let (store, directory) = try temporaryStore()
         let files = AttachmentFiles(directory: directory, account: "alice@localhost")

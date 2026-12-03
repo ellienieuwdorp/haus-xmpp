@@ -267,8 +267,7 @@ public actor ShareSession {
             let staged = files.stagingURL(messageID: message.id)
             guard let size = try? FileManager.default.attributesOfItem(atPath: staged.path)[.size] as? Int else { continue }
             do {
-                let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size,
-                                                              contentType: "application/octet-stream")
+                let slot = try await client.requestUploadSlot(service: service, fileExtension: attachment.uploadExtension, size: size)
                 guard try await upload(staged, slot, size) else { continue }
                 try await store.recordAttachmentUploaded(accountID: accountID, messageID: message.id, url: slot.get.absoluteString)
                 try? FileManager.default.removeItem(at: staged)
@@ -292,7 +291,7 @@ public actor ShareSession {
     public static let urlSessionUpload: Upload = { file, slot, size in
         var request = URLRequest(url: slot.put)
         request.httpMethod = "PUT"
-        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.setValue(XMPPUploadSlot.contentType, forHTTPHeaderField: "Content-Type")
         request.setValue(String(size), forHTTPHeaderField: "Content-Length")
         for (name, value) in slot.headers { request.setValue(value, forHTTPHeaderField: name) }
         let session = URLSession(configuration: .ephemeral)

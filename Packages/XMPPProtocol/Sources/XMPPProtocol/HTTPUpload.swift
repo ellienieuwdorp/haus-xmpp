@@ -32,6 +32,9 @@ public enum XMPPUploadError: Error, Sendable, Equatable {
 }
 
 public struct XMPPUploadSlot: Sendable, Equatable {
+    /// Of every upload, in the slot request and the PUT alike: a service may refuse a PUT whose type differs.
+    public static let contentType = "application/octet-stream"
+
     public let put: URL
     /// Only the headers XEP-0363 permits; anything else from the server is dropped.
     public let headers: [String: String]
@@ -141,11 +144,15 @@ extension XMPPClient {
         } catch { return .failure(error) }
     }
 
-    /// Throws `XMPPUploadError` for a refusal XEP-0363 names.
-    public func requestUploadSlot(service: XMPPUploadService, filename: String, size: Int, contentType: String) async throws -> XMPPUploadSlot {
-        guard !filename.isEmpty, filename.utf8.count <= 255, !filename.contains("/"), MessageContent.validXMLText(filename),
-              size > 0, !contentType.isEmpty, contentType.utf8.count <= 128, MessageContent.validXMLText(contentType) else { throw XMPPClientError.invalidConfiguration }
-        let payload = "<request xmlns='\(XMPPUploadService.namespace)' filename='\(xmlEscaped(filename))' size='\(size)' content-type='\(xmlEscaped(contentType))'/>"
+    /// The service learns a random name, never the file's own. `fileExtension` ends the download URL, which is all a
+    /// legacy OMEMO recipient has to tell the file's type by. Throws `XMPPUploadError` for a refusal XEP-0363 names.
+    public func requestUploadSlot(service: XMPPUploadService, fileExtension: String?, size: Int) async throws -> XMPPUploadSlot {
+        let filename = UUID().uuidString + (fileExtension.map { "." + $0 } ?? "")
+        guard filename.utf8.count <= 255, !filename.contains("/"), MessageContent.validXMLText(filename), size > 0 else {
+            throw XMPPClientError.invalidConfiguration
+        }
+        let payload = "<request xmlns='\(XMPPUploadService.namespace)' filename='\(xmlEscaped(filename))' size='\(size)'"
+            + " content-type='\(XMPPUploadSlot.contentType)'/>"
         return try XMPPUploadSlot.decode(try await requestIQ(type: "get", to: service.jid, payload: payload, returnsError: true))
     }
 }
