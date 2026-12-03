@@ -24,6 +24,10 @@ public struct LifecycleSignals: Sendable, Equatable {
 
     public func readingChat(openChatID: String?) -> String? { readsOpenChat ? openChatID : nil }
 
+    /// Someone is at the device who was not, or brought the app forward. A Mac waking with nobody there holds the
+    /// transport again without this.
+    public func userReturned(from old: LifecycleSignals, activated: Bool) -> Bool { present && (activated || !old.present) }
+
     public func reading(_ chatID: String, openChatID: String?) -> Bool { readingChat(openChatID: openChatID) == chatID }
 
     /// A stream that binds while the transport is going away binds with the defaults: the quiesce that closes it

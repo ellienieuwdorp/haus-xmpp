@@ -70,6 +70,7 @@ extension SessionEngine {
         quiescing = true
         backgroundExpired = false
         backgroundPhase = grace ? .grace : .quiescing
+        pathProbe?.cancel()
         Self.lifecycleLog.notice("background requested, grace allowed \(grace, privacy: .public)")
     }
 
@@ -130,7 +131,10 @@ extension SessionEngine {
         quiescing = false
         backgroundExpired = false
         delegate?.unsentNotice(false)
-        return returning && streamOnline && hasTransportOwnership && client != nil
+        let kept = returning && streamOnline && hasTransportOwnership && client != nil
+        // The path may have changed during the grace, where nothing probes.
+        if kept { networkPathChanged(usable: pathUsable) }
+        return kept
     }
 
     /// Waits until nothing is sendable and everything written is acknowledged, at most `limit`, starting a pass first.

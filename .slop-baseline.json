@@ -541,7 +541,6 @@
     "unsafe.discarded-try" : [
       "_ = try? await requestIQ(type: \"get\", to: nil, payload: \"<ping xmlns='urn:xmpp:ping'/>\", timeout: Self.farewellRoundTripLimit)",
       "else { Task { [weak self] in _ = try? await self?.requestIQ(type: \"get\", to: nil, payload: \"<ping xmlns='urn:xmpp:ping'/>\") } }",
-      "else { Task { [weak self] in _ = try? await self?.requestIQ(type: \"get\", to: nil, payload: \"<ping xmlns='urn:xmpp:ping'/>\") } }",
       "try? await Task.sleep(until: held.until, clock: .continuous)",
       "try? await withFarewellDeadline {",
       "try? await withFarewellDeadline { try await self.writeAcknowledgement(detaching: true) }"

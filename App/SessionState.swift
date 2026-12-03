@@ -1,5 +1,6 @@
 import Foundation
 import MessagingCore
+import XMPPProtocol
 
 // Chat-level trust is separate: it comes from stored device trust.
 enum SessionState: Equatable {
@@ -39,6 +40,10 @@ struct ReconnectPolicy {
     private var alerted: String?
     private var onlineSince: ContinuousClock.Instant?
     private var settled = false
+    // The server ended the stream for a reason of its own; a new network path does not shorten this.
+    private var notBefore: ContinuousClock.Instant?
+    // After a conflict: two installs sharing a resource would otherwise take the session from each other for ever.
+    private(set) var awaitsUser = false
 
     static func delay(attempt: Int) -> Duration {
         guard attempt > 0 else { return .zero }
@@ -46,13 +51,33 @@ struct ReconnectPolicy {
         return .seconds(base * Double.random(in: 1.0...1.25))
     }
 
-    var nextDelay: Duration { Self.delay(attempt: attempt) }
+    private static func pause(after condition: XMPPStreamError.Condition) -> Duration? {
+        switch condition {
+        case .systemShutdown: .seconds(5)
+        case .policyViolation, .resourceConstraint, .seeOtherHost: .seconds(30)
+        case .hostGone, .hostUnknown: .seconds(60)
+        default: nil
+        }
+    }
+
+    func nextDelay(at now: ContinuousClock.Instant = .now) -> Duration {
+        max(Self.delay(attempt: attempt), notBefore.map { $0 - now } ?? .zero)
+    }
+
+    // The server asked for time, so a message it pushed cannot be fetched at once.
+    var isPaused: Bool { notBefore.map { $0 > .now } ?? false }
+
+    mutating func refused(_ error: XMPPStreamError, at now: ContinuousClock.Instant = .now) {
+        if error.condition == .conflict { awaitsUser = true }
+        if let pause = Self.pause(after: error.condition) { notBefore = now + pause * Double.random(in: 1.0...1.25) }
+    }
 
     mutating func attemptStarted() { attempt += 1 }
 
     mutating func online(at now: ContinuousClock.Instant = .now) {
         onlineSince = now
         settled = false
+        notBefore = nil
     }
 
     mutating func observe(_ event: ConnectionSetup.Event) {
@@ -66,6 +91,8 @@ struct ReconnectPolicy {
     }
 
     mutating func retryNow() { attempt = 0 }
+
+    mutating func userReturned() { attempt = 0; notBefore = nil; awaitsUser = false }
 
     mutating func shouldAlert(_ detail: String, at now: ContinuousClock.Instant = .now) -> Bool {
         forgiveIfHealthy(now)

@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3595
+    3594
    ]
   ],
   "function_body_length": [
@@ -330,10 +330,6 @@
     0
    ],
    [
-    "if case .needsAttention = session {} else { session = .offline(reason: reason) }",
-    0
-   ],
-   [
     "lifecycleTask = Task { await previous?.value; for await _ in gate {} }",
     0
    ],
@@ -351,7 +347,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3127
+    3126
    ]
   ]
  },
@@ -5176,10 +5172,6 @@
   ],
   "line_length": [
    [
-    "case .state, .omemoDevices, .avatarMetadata, .streamAcknowledged, .streamManagementBarrier, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break",
-    0
-   ],
-   [
     "guard let submission = try await store.claimNextOutgoing(accountID: credentials.jid), submission.message.id == message.id else { throw Failure.unexpectedState }",
     0
    ],
@@ -5799,7 +5791,7 @@
   "file_length": [
    [
     "",
-    405
+    403
    ]
   ],
   "force_unwrapping": [
@@ -5835,18 +5827,10 @@
    ],
    [
     "static func run() async throws {",
-    83
+    82
    ]
   ],
   "line_length": [
-   [
-    "case .state, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break",
-    0
-   ],
-   [
-    "case .state, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break",
-    0
-   ],
    [
     "let id = try await client.sendMessage(to: to, body: env[\"HAUS_LAB_BODY\"] ?? \"Local protocol smoke test\", id: env[\"HAUS_LAB_ID\"] ?? UUID().uuidString)",
     0
@@ -5985,7 +5969,7 @@
   "type_body_length": [
    [
     "@main struct Lab {",
-    376
+    374
    ]
   ]
  },
@@ -6293,7 +6277,7 @@
   "file_length": [
    [
     "",
-    1192
+    1168
    ]
   ],
   "force_unwrapping": [
@@ -6365,7 +6349,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1079
+    1054
    ]
   ]
  },

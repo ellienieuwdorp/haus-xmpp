@@ -170,6 +170,22 @@ struct QuickstartTests {
         await server.stop()
     }
 
+    // The early data did not cause this, so the endpoint is neither dialled again at once nor kept in the plain order; and
+    // the host the server names is not followed.
+    @Test func aServerThatSendsTheClientElsewhereEndsTheConnect() async throws {
+        let server = try await LoopbackServer.start()
+        let (client, store, _) = try await Self.client(server, profile: Self.profile(server, ["SCRAM-SHA-256"]))
+        let connecting = Task { try await Self.connect(client, server) }
+        try await server.expectOpening()
+        #expect(try await server.next().name == "auth")
+        try await server.send(LoopbackServer.header
+            + "<stream:error><see-other-host xmlns='urn:ietf:params:xml:ns:xmpp-streams'>127.0.0.1:\(server.port)</see-other-host></stream:error>")
+        await #expect(throws: XMPPStreamError(.seeOtherHost)) { try await connecting.value }
+        #expect(await server.connections == 1)
+        #expect(store.saves.isEmpty)
+        await server.stop()
+    }
+
     // The early `<enable/>` needs stream management; features without it send the client back to the plain order,
     // which binds without enabling.
     @Test func aServerThatDroppedStreamManagementIsRetriedWithoutTheEarlyEnable() async throws {

@@ -80,6 +80,8 @@ public struct XMPPRetraction: Sendable, Equatable {
 
 public enum XMPPEvent: Sendable, Equatable {
     case state(XMPPConnectionState)
+    /// Why the server ended the stream, just before `.disconnected`.
+    case streamError(XMPPStreamError)
     case message(XMPPMessage)
     case reaction(XMPPReaction)
     case retraction(XMPPRetraction)
@@ -145,7 +147,7 @@ public actor XMPPClient {
     private var deadline: Task<Void, Never>?
     private var liveness: Task<Void, Never>?
     // A liveness probe that does not move this counter means the socket is dead.
-    private var inboundActivity: UInt64 = 0
+    private(set) var inboundActivity: UInt64 = 0
     #if DEBUG
     private var silencedGeneration: UUID?
     // The stream that answers no `<r/>` until the deadline; its one answer at the end is already scheduled.
@@ -614,13 +616,14 @@ public actor XMPPClient {
             }
         } catch {
             guard generation == token, attempt == attemptID else { return }
-            if pipelined, pipeliningAllowed { abandonAttempt(attemptID, error: error, retry: true) }
+            let mayBlameEarlyData = (error as? XMPPStreamError)?.mayBlameEarlyData ?? true
+            if pipelined, pipeliningAllowed, mayBlameEarlyData { abandonAttempt(attemptID, error: error, retry: true) }
             else if committed { finish(Self.safeDescription(error), error: error) } else { abandonAttempt(attemptID, error: error) }
         }
     }
 
     private func handle(_ node: XMLNode, token: UUID) async throws {
-        if node.name == "error", node.namespace == "http://etherx.jabber.org/streams" { throw XMPPClientError.unexpectedProtocol }
+        if let error = XMPPStreamError(node) { throw error.logged() }
         switch phase {
         case .features: try await handleFeatures(node)
         case .authentication, .sasl2: try await phase == .sasl2 ? handleSASL2(node, token: token) : handleSASL(node)
@@ -871,38 +874,6 @@ public actor XMPPClient {
         }
     }
 
-    /// Asks the server for proof of life now, for a caller with reason to doubt the socket (a server push means an
-    /// overdue acknowledgement). Any inbound bytes within `limit` answer it; otherwise the stream ends so the owner
-    /// reconnects. True when the stream answered.
-    public func probeLiveness(within limit: Duration) async -> Bool {
-        guard phase == .online else { return false }
-        let token = generation, seen = inboundActivity, deadline = ContinuousClock.now + limit
-        // Started before the write: a send stuck on a dead socket holds the probe no longer than `limit`, and ending
-        // the stream cancels the socket, which completes the stuck send.
-        let watchdog = Task { [weak self] in
-            guard (try? await Task.sleep(until: deadline, clock: .continuous)) != nil else { return }
-            await self?.endUnansweredProbe(token, seen: seen)
-        }
-        defer { watchdog.cancel() }
-        do {
-            if smOffered, streamManagement != nil { try await write("<r xmlns='urn:xmpp:sm:3'/>") }
-            else { Task { [weak self] in _ = try? await self?.requestIQ(type: "get", to: nil, payload: "<ping xmlns='urn:xmpp:ping'/>") } }
-        } catch {
-            // A send that failed on this stream will not carry an answer either; a cancelled caller ends nothing.
-            if !Task.isCancelled { endUnansweredProbe(token, seen: seen) }
-            return false
-        }
-        while generation == token, phase == .online {
-            if inboundActivity != seen { return true }
-            guard ContinuousClock.now < deadline else {
-                endUnansweredProbe(token, seen: seen)
-                return false
-            }
-            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return false }
-        }
-        return false
-    }
-
     #if DEBUG
     /// Debug builds only: the online stream reads and writes nothing from now on, as when the network path dies without
     /// an error. Only liveness probing notices. False when no stream is online.
@@ -927,11 +898,6 @@ public actor XMPPClient {
         catch { if generation == token { finish("Acknowledgement failed", error: error) } }
     }
     #endif
-
-    private func endUnansweredProbe(_ token: UUID, seen: UInt64) {
-        guard generation == token, phase == .online, inboundActivity == seen else { return }
-        finish("Connection lost", error: XMPPClientError.timedOut)
-    }
 
     func groupAccount() throws -> String {
         guard phase == .online, let account = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
@@ -1370,7 +1336,9 @@ public actor XMPPClient {
         for refresh in roomRefreshes.values { refresh.task.cancel() }
         roomRefreshes.removeAll()
         let pending = iqRequests; iqRequests.removeAll()
-        for request in pending.values { request.timeout.cancel(); request.continuation.resume(throwing: error) }
+        // To a request the stream's end is a lost connection, whatever the server's reason.
+        let lost: any Error = error is XMPPStreamError ? XMPPClientError.connectionClosed : error
+        for request in pending.values { request.timeout.cancel(); request.continuation.resume(throwing: lost) }
         boundJID = ""; stampWindow = nil
         handshake?.resume(throwing: error); handshake = nil
         connection?.cancel(); connection = nil
@@ -1380,6 +1348,7 @@ public actor XMPPClient {
         deadline?.cancel(); deadline = nil
         liveness?.cancel(); liveness = nil
         password = ""; sasl = nil; signIn.attempt = nil; phase = .idle; csiOffered = false; bindRetried = false
+        if let error = error as? XMPPStreamError { continuation.yield(.streamError(error)) }
         if case .dropped = continuation.yield(.state(.disconnected(reason))) { continuation.finish() }
     }
     func write(_ xml: String, groupSnapshot: XMPPGroupRoomSnapshot? = nil) async throws {
@@ -1465,6 +1434,7 @@ public actor XMPPClient {
         case XMPPClientError.serviceNotOffered: "Domain offers no XMPP client service"
         case XMPPClientError.bindingFailed: "Resource binding failed"
         case XMPPClientError.eventConsumerTooSlow: "Event consumer could not keep up"
+        case let error as XMPPStreamError: error.summary
         case is XMLStreamError: "Invalid or oversized server XML"
         default: otherwise
         }

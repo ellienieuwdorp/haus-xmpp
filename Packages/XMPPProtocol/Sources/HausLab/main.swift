@@ -80,14 +80,13 @@ import XMPPProtocol
                     return
                 }
             case .avatarMetadata(let owner, let metadata): print("AVATAR \(owner) \(metadata?.id ?? "removed")")
-            case .encryptedMessage, .omemoDevices, .encryptionFailure, .messageError, .streamAcknowledged: break
-            case .state, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break
             case .message(let message):
                 if let expected = env["HAUS_LAB_EXPECT_BODY"], message.body != expected { throw XMPPClientError.unexpectedProtocol }
                 if let expectedID = env["HAUS_LAB_ID"], message.id != expectedID || message.originID != expectedID { throw XMPPClientError.unexpectedProtocol }
                 receivedCount += 1
                 print("RECEIVED \(message.id) bytes=\(message.body.utf8.count)")
                 await client.disconnectAndWait()
+            default: break
             }
         }
     }
@@ -333,8 +332,7 @@ import XMPPProtocol
                                                  reply: XMPPReply(id: sourceID, to: message.from, body: source))
             case .state(.disconnected): throw XMPPClientError.connectionClosed
             case .avatarMetadata(let owner, let metadata): print("AVATAR \(owner) \(metadata?.id ?? "removed")")
-            case .encryptedMessage, .omemoDevices, .encryptionFailure, .messageError, .streamAcknowledged: break
-            case .state, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break
+            default: break
             }
         }
         throw XMPPClientError.connectionClosed
