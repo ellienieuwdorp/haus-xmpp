@@ -49,6 +49,8 @@ struct LastSeenTracker {
     // A missing roster item means "not in the roster" only once the roster was fetched on this connection.
     private(set) var rosterLoaded = false
     private var asked: Set<String> = []
+    // Contacts whose request to see our presence waits on the server for the user to accept their chat.
+    private var unanswered: Set<String> = []
 
     enum AskStep: Equatable { case nothing, subscribe, queryLastActivity }
     enum SubscribeAnswer: Equatable {
@@ -58,7 +60,7 @@ struct LastSeenTracker {
     }
 
     mutating func resetConnection() {
-        roster = [:]; rosterLoaded = false; asked = []
+        roster = [:]; rosterLoaded = false; asked = []; unanswered = []
         for key in contacts.keys {
             guard var state = contacts[key] else { continue }
             if !state.available.isEmpty { state.heldAvailable = state.available }
@@ -140,11 +142,13 @@ struct LastSeenTracker {
     // Strangers stay pending on the server.
     mutating func answerSubscribe(from contact: String, sharesLastSeen: Bool, inAcceptedChat: Bool) -> SubscribeAnswer {
         guard sharesLastSeen else { return .deny }
-        guard inAcceptedChat || isContact(contact) else { return .leavePending }
+        guard inAcceptedChat || isContact(contact) else { unanswered.insert(contact); return .leavePending }
         let askBack = rosterLoaded && !holdsSubscription(to: contact) && roster[contact]?.askPending != true && !asked.contains(contact)
         if askBack { asked.insert(contact) }
         return .approve(alsoSubscribe: askBack)
     }
+
+    mutating func takeUnanswered(_ contact: String) -> Bool { unanswered.remove(contact) != nil }
 
     func lastSeen(for contact: String) -> LastSeen? { contacts[contact].flatMap(Self.derive) }
 

@@ -68,6 +68,7 @@ func receive(_ store: MessageStore, chat: String = "bob@example.org", body: Stri
     let revision = try #require(try await store.encryptionStateRevision(accountID: account))
     try await store.commitEncryptedIncoming(accountID: account, sender: chat, digest: message.id, expectedRevision: revision,
                                             state: Data([UInt8(revision % 250 + 1)]), message: message)
+    try await store.acceptRequests(accountID: account, chatIDs: [chat])
     return message
 }
 

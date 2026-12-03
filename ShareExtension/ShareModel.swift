@@ -137,7 +137,7 @@ import AppKit
             uploadService = uploads.load(account: accountID)
             filesAccepted = uploads.hasAnswer(account: accountID) ? uploadService != nil : nil
             roomMembers = (try? await encryption.knownGroupRooms(account: accountID)) ?? [:]
-            let stored = try await store.chats(accountID: accountID).filter { $0.id != accountID }
+            let stored = try await store.chats(accountID: accountID).filter { $0.id != accountID && $0.request == nil }
             let links = (try? await store.contactLinks(accountID: accountID)) ?? []
             contactLinks = Dictionary(links.map { ($0.jid, $0) }, uniquingKeysWith: { first, _ in first })
             chats = stored.map { chat in

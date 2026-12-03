@@ -30,6 +30,7 @@ final class ReadStateServiceTests: XCTestCase {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
         let (secondStore, second) = try await f.addSecondAliceDevice()
+        try await secondStore.createChatIfMissing(accountID: f.alice, chatID: f.bob, title: f.bob)
         try await f.bStore.upsertChat(accountID: f.bob, chatID: f.alice, title: "Alice")
         let sent = StoredMessage(id: UUID().uuidString, accountID: f.bob, chatID: f.alice, senderID: f.bob, body: "Read me", isOutgoing: true)
         _ = try await f.bStore.enqueueOutgoing(sent)

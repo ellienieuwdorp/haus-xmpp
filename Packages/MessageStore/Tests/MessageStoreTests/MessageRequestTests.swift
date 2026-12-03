@@ -55,6 +55,32 @@ struct MessageRequestTests {
         }
     }
 
+    @Test func receiptsWaitForAcceptance() async throws {
+        try await withEncryptedStore(account: account) { store, _ in
+            try await deliver(store, "first", at: 1, queuesReceipt: true)
+            _ = try await store.enqueueReceipt(accountID: account, chatID: stranger, targetMessageID: "first", kind: .marker)
+            #expect(try await store.queuedReceipts(accountID: account).isEmpty)
+            try await store.acceptRequests(accountID: account, chatIDs: [stranger])
+            #expect(try await store.queuedReceipts(accountID: account).map(\.kind) == [.receipt, .marker])
+        }
+    }
+
+    @Test func decliningLastsUntilTheSenderWritesAgain() async throws {
+        for retained in [false, true] {
+            try await withEncryptedStore(account: account) { store, _ in
+                try await deliver(store, "first", at: 1)
+                let first = try await store.pendingNotifications(accountID: account)
+                #expect(first.candidates.map(\.isRequest) == [true])
+                try await store.declineRequest(accountID: account, chatID: stranger, at: at(10))
+                #expect(try await store.pendingNotifications(accountID: account).candidates.isEmpty)
+                try await deliver(store, "history", at: 5)
+                #expect(try await store.messageRequests(accountID: account) == [stranger: .declined], "older history leaves it declined")
+                if retained { try await retain(store, "again", at: 11) } else { try await deliver(store, "again", at: 11) }
+                #expect(try await store.messageRequests(accountID: account) == [stranger: .pending])
+            }
+        }
+    }
+
     // v29: a chat from before is a request only when nothing in it came from the user.
     @Test func upgradingKeepsChatsTheUserWroteInAndGroups() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "requests-\(UUID())")

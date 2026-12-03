@@ -64,6 +64,7 @@ struct ChatRow: View {
 
     private var preview: Text {
         if isBlocked { return Text("Blocked") }
+        if chat.isRequest { return Text("Message request") }
         let text = chat.preview.isEmpty ? "Start a conversation" : chat.preview
         guard let status = lastStatus else { return Text(text) }
         // A label on the glyph alone is dropped when the row's button combines its text.

@@ -535,8 +535,7 @@ final class AppModel {
                                                                 sentAt: morning.addingTimeInterval(60 + Double(index)), isOutgoing: false))
                 }
             }
-            #endif
-            #if DEBUG
+            try await DemoSamples.writeRequest(to: store, morning: morning)
             // Failing them takes the store's lease as the foreground does; nothing is sent, since the outbox never runs
             // for the samples.
             if ProcessInfo.processInfo.arguments.contains("-demo-failed") {
@@ -2022,7 +2021,7 @@ final class AppModel {
     // Once per session: XEP-0084 metadata, bytes only when the hash changed, vCard when PEP has nothing. Bytes are
     // hash-verified and decoded within a pixel budget before anything shows.
     func loadAvatar(for chatID: String) async {
-        guard !isDemo, !isGroup(chatID), session.isReady, transportWanted, let client, let store, let storageRoot,
+        guard !isDemo, !isGroup(chatID), !isMessageRequest(chatID), session.isReady, transportWanted, let client, let store, let storageRoot,
               !avatarChecked.contains(chatID) else { return }
         let account = accountID
         let token = generation
@@ -2474,7 +2473,7 @@ final class AppModel {
             return message.accountID == accountID && message.chatID == openChatID && message.wireID != nil && message.unreadableReason == nil
         }
         #endif
-        guard message.accountID == accountID, message.chatID == openChatID,
+        guard message.accountID == accountID, message.chatID == openChatID, !isMessageRequest(message.chatID),
               message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return false }
         if isGroup(message.chatID) { return message.encryptionProfile == "modern" && canSend(to: message.chatID) && reactableGroupMessages.contains(message.id) }
         if encryptionOverview?.profile == .modern { return message.wireIDAuthenticated && message.wireID != nil }
@@ -2675,7 +2674,8 @@ final class AppModel {
         await refresh()
         syncOpenChatLastSeen()
         if openChatID == chatID { requestLastSeen(for: chatID) }
-        if !isDemo { await loadEncryptionDetails(for: chatID) }
+        // Fetching a stranger's devices would tell their server that the request was opened.
+        if !isDemo { await loadEncryptionDetails(for: chatID, refreshFromServer: !isMessageRequest(chatID)) }
     }
 
     // Stored devices publish at once, offline too; the server fetch runs at most once per connection unless forced or
@@ -3656,7 +3656,7 @@ final class AppModel {
         await contactLinks.load(store: store, account: account, root: storageRoot)
         guard accountID == account else { return }
         let reviewPreview = "Encrypted message needs attention"
-        var summaries = storedChats.map { ChatSummary(id: $0.id, title: $0.title,
+        var summaries = storedChats.filter { $0.request != .declined }.map { ChatSummary(id: $0.id, title: $0.title,
             preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
                 last.isRetracted ? "Message unsent"
                     : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
@@ -3688,7 +3688,7 @@ final class AppModel {
         guard !accountID.isEmpty else { return }
         setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max),
                                             settings: Dictionary(summaries.map { ($0.id, $0.notification) }, uniquingKeysWith: { first, _ in first }),
-                                            blocklist: blocklist))
+                                            blocklist: blocklist, requests: Set(summaries.filter(\.isRequest).map(\.id))))
     }
 
     private func setAppBadge(_ count: Int) {

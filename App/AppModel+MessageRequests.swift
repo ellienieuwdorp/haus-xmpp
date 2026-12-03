@@ -5,6 +5,9 @@ import XMPPProtocol
 extension AppModel {
     func isMessageRequest(_ chatID: String) -> Bool { chats.contains { $0.id == chatID && $0.isRequest } }
 
+    func showsDeviceReview(_ chatID: String) -> Bool { !isMessageRequest(chatID) && (encryptionNeedsReview || encryptionIncomingReview) }
+
+    // Presence is asked for, shared and shown only here.
     func isDirectChat(_ chatID: String) -> Bool {
         chatID != accountID && !isGroup(chatID) && chats.contains { $0.id == chatID && !$0.isRequest }
     }
@@ -17,6 +20,35 @@ extension AppModel {
         guard !contacts.isEmpty else { return stored }
         try await store.acceptRequests(accountID: account, chatIDs: contacts)
         return try await store.chats(accountID: account)
+    }
+
+    func acceptRequest(_ chatID: String) async {
+        let account = accountID
+        guard let store else { return }
+        do { try await store.acceptRequests(accountID: account, chatIDs: [chatID]) } catch {
+            self.error = "Couldn’t accept the request. Try again."
+            return
+        }
+        guard accountID == account else { return }
+        await refresh(.chats)
+        guard accountID == account else { return }
+        startOutbox()
+        if lastSeenTracker.takeUnanswered(chatID) { await answerSubscription(XMPPSubscriptionEvent(from: chatID, kind: .subscribe)) }
+        guard accountID == account, shownChatID == chatID else { return }
+        await openChat(chatID)
+    }
+
+    // Stays on this device: the sender isn't told and may write again, which brings the request back.
+    func declineRequest(_ chatID: String) async {
+        let account = accountID
+        guard let store else { return }
+        do { try await store.declineRequest(accountID: account, chatID: chatID, at: .now) } catch {
+            self.error = "Couldn’t decline the request. Try again."
+            return
+        }
+        await DeliveredNotificationCleaner.removeThread(accountID: account, chatID: chatID)
+        guard accountID == account else { return }
+        await refresh(.chats)
     }
 
     func answerSubscription(_ event: XMPPSubscriptionEvent) async {

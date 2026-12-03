@@ -976,7 +976,7 @@ public actor MessageStore {
                 return false
             }
             try connection.execute("INSERT INTO pending_encrypted_inbox(account_id,sender,digest,wire,reason) VALUES(?,?,?,?,?)", [.text(accountID), .text(sender), .text(digest), .blob(wire), .text(reason.rawValue)])
-            if let notification { try openChat(accountID: accountID, chatID: notification.chatID, senderID: sender, isOutgoing: false) }
+            if let alert = notification { try openChat(accountID: accountID, chatID: alert.chatID, senderID: sender, isOutgoing: false, sentAt: alert.sentAt) }
             if let notification, try queuesPendingNotification(accountID: accountID, sender: sender, digest: digest, context: notification) {
                 try connection.execute("INSERT OR IGNORE INTO pending_notification_candidates(account_id,sender,digest,chat_id,sent_at) VALUES(?,?,?,?,?)",
                                        [.text(accountID), .text(sender), .text(digest), .text(notification.chatID), .real(notification.sentAt.timeIntervalSince1970)])
@@ -1078,7 +1078,8 @@ public actor MessageStore {
             // Already decided: an authenticated message, or an earlier placeholder. Never overwrite or repeat it.
             return false
         }
-        try openChat(accountID: placeholder.accountID, chatID: placeholder.chatID, senderID: placeholder.senderID, isOutgoing: placeholder.isOutgoing)
+        try openChat(accountID: placeholder.accountID, chatID: placeholder.chatID, senderID: placeholder.senderID, isOutgoing: placeholder.isOutgoing,
+                     sentAt: placeholder.sentAt)
         try connection.execute("""
             INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,reply_json,encryption_profile,wire_id,wire_id_authenticated,unreadable_reason)
             VALUES(?,?,?,?,'',?,?,0,NULL,?,NULL,0,?) ON CONFLICT(account_id,id) DO NOTHING
@@ -1621,6 +1622,7 @@ public actor MessageStore {
                                      senderID: senderID, senderTitle: sender?.title, senderAvatarHash: sender?.avatarHash,
                                      senderContactIdentifier: isGroup ? sender?.contactIdentifier : chat.contactIdentifier, isGroup: isGroup,
                                      sentAt: when, content: content, earlierCount: earlierCount,
+                                     isRequest: try messageRequests(accountID: accountID)[chatID] != nil,
                                      groupMembers: isGroup ? try groupMembers(accountID: accountID, room: chatID, excluding: senderID) : [])
     }
 
@@ -2405,10 +2407,6 @@ public actor MessageStore {
         return id
     }
 
-    public func queuedReceipts(accountID: String) throws -> [StoredUpdate] {
-        try connection.query("SELECT \(Self.updateColumns) FROM outgoing_updates WHERE account_id=? AND kind IN ('receipt','marker') AND state='queued' ORDER BY sequence LIMIT 1000", [.text(accountID)]).map(Self.decodeUpdate)
-    }
-
     public func queuedReactions(accountID: String) throws -> [StoredReactionUpdate] {
         try connection.query("SELECT \(Self.reactionColumns) FROM outgoing_updates WHERE account_id=? AND kind='reaction' AND state='queued' ORDER BY sequence LIMIT 1000", [.text(accountID)]).map(Self.decodeReaction)
     }
@@ -2582,8 +2580,8 @@ public actor MessageStore {
                              reactions: try JSONDecoder().decode([String].self, from: Data(row[5].string.utf8)),
                              createdAt: Date(timeIntervalSince1970: row[6].double), transportState: OutgoingTransportState(rawValue: row[7].string))
     }
-    private static let updateColumns = "account_id,id,kind,chat_id,state,target_message_id,target_wire_id,reactions_json"
-    private static func decodeUpdate(_ row: [Value]) throws -> StoredUpdate {
+    static let updateColumns = "account_id,id,kind,chat_id,state,target_message_id,target_wire_id,reactions_json"
+    static func decodeUpdate(_ row: [Value]) throws -> StoredUpdate {
         guard let kind = StoredUpdate.Kind(rawValue: row[2].string) else { throw MessageStoreError.invalidValue }
         func text(_ value: Value) -> String? { if case .null = value { nil } else { value.string } }
         return StoredUpdate(id: row[1].string, accountID: row[0].string, kind: kind, chatID: row[3].string, transportState: OutgoingTransportState(rawValue: row[4].string),
@@ -2952,7 +2950,7 @@ extension MessageStore {
             try insertEvent(accountID: accountID, event: event)
         }
         if let message {
-            try openChat(accountID: accountID, chatID: message.chatID, senderID: message.senderID, isOutgoing: message.isOutgoing)
+            try openChat(accountID: accountID, chatID: message.chatID, senderID: message.senderID, isOutgoing: message.isOutgoing, sentAt: message.sentAt)
             let inserted = try insertMessageInTransaction(message)
             if let groupRoom {
                 try connection.execute("INSERT INTO group_ciphertext_messages VALUES(?,?,?,?)", [.text(accountID), .text(sender), .text(digest), .text(message.id)])

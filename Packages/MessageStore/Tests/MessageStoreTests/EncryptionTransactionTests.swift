@@ -155,6 +155,7 @@ private func encryptedStoreURL() throws -> URL {
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let store = try MessageStore(url: url)
     try await store.acquireTransportOwnership()
+    try await store.upsertChat(accountID: "a", chatID: "b", title: "B")
     try await store.saveEncryptionState(accountID: "a", expectedRevision: nil, data: Data([1]))
     func message(_ id: String) -> StoredMessage {
         StoredMessage(id: id, accountID: "a", chatID: "b", senderID: "b", body: "secret \(id)", encryptionProfile: "legacy", wireID: "wire-\(id)")
@@ -188,6 +189,7 @@ private func encryptedStoreURL() throws -> URL {
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let store = try MessageStore(url: url)
     try await store.acquireTransportOwnership()
+    try await store.upsertChat(accountID: "a", chatID: "b", title: "B")
     try await store.saveEncryptionState(accountID: "a", expectedRevision: nil, data: Data([1]))
     // No wire ID: nothing a receipt could refer to.
     let unaddressable = StoredMessage(id: "m1", accountID: "a", chatID: "b", senderID: "b", body: "one", encryptionProfile: "legacy")

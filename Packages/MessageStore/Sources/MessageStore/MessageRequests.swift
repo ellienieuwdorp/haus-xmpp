@@ -3,10 +3,12 @@ import Foundation
 /// What the user decided about a chat someone else started. A chat the user started or wrote in has none.
 public enum MessageRequest: Sendable, Equatable {
     case pending
+    /// Out of the chat list until the sender writes again.
+    case declined
 }
 
 extension MessageRequest {
-    // `chats.request` is NULL for a chat the user takes part in and 0 for a pending request.
+    // `chats.request` is NULL for a chat the user takes part in, 0 for a pending request, else when the user declined it.
     static func migrate(_ connection: Connection) throws {
         guard try connection.query("SELECT 1 FROM pragma_table_info('chats') WHERE name='request'").isEmpty else { return }
         try connection.execute("ALTER TABLE chats ADD COLUMN request REAL")
@@ -22,9 +24,32 @@ extension MessageRequest {
 }
 
 extension MessageStore {
+    /// Those of a message request wait until the user accepts it.
+    public func queuedReceipts(accountID: String) throws -> [StoredUpdate] {
+        try connection.query("""
+            SELECT \(Self.updateColumns) FROM outgoing_updates WHERE account_id=?1 AND kind IN ('receipt','marker') AND state='queued'
+            AND chat_id NOT IN (SELECT id FROM chats WHERE account_id=?1 AND request IS NOT NULL) ORDER BY sequence LIMIT 1000
+            """, [.text(accountID)]).map(Self.decodeUpdate)
+    }
+
     public func messageRequests(accountID: String) throws -> [String: MessageRequest] {
-        let rows = try connection.query("SELECT id FROM chats WHERE account_id=? AND request IS NOT NULL", [.text(accountID)])
-        return Dictionary(uniqueKeysWithValues: rows.map { ($0[0].string, .pending) })
+        let rows = try connection.query("SELECT id,request FROM chats WHERE account_id=? AND request IS NOT NULL", [.text(accountID)])
+        return Dictionary(uniqueKeysWithValues: rows.map { ($0[0].string, $0[1].double == 0 ? .pending : .declined) })
+    }
+
+    /// Ends the request without telling the sender; what it still owed a notification goes with it. A message sent after
+    /// `date` opens it again.
+    public func declineRequest(accountID: String, chatID: String, at date: Date) throws {
+        let values: [Value] = [.text(accountID), .text(chatID)]
+        try connection.transaction {
+            try connection.execute("UPDATE chats SET request=?3 WHERE account_id=?1 AND id=?2 AND request=0", values + [.real(date.timeIntervalSince1970)])
+            guard try connection.query("SELECT changes()").first?[0].integer == 1 else { return }
+            try connection.execute("""
+                DELETE FROM notification_candidates WHERE account_id=?1
+                AND message_id IN (SELECT id FROM messages WHERE account_id=?1 AND chat_id=?2)
+                """, values)
+            try connection.execute("DELETE FROM pending_notification_candidates WHERE account_id=?1 AND chat_id=?2", values)
+        }
     }
 
     /// The user takes part in these chats from now on. Needs no transport lease.
@@ -36,12 +61,14 @@ extension MessageStore {
         try connection.execute("UPDATE chats SET request=NULL WHERE account_id=? AND id=? AND request IS NOT NULL", [.text(accountID), .text(chatID)])
     }
 
-    // Adds the chat a received or copied message belongs to. What someone else sends to a new direct chat is a message
-    // request; our own message, from any device, takes the chat up.
-    func openChat(accountID: String, chatID: String, senderID: String, isOutgoing: Bool) throws {
+    /// Adds the chat a received or copied message belongs to. What someone else sends to a new direct chat, or to one
+    /// declined before, is a message request; our own message, from any device, takes the chat up.
+    public func openChat(accountID: String, chatID: String, senderID: String, isOutgoing: Bool, sentAt: Date) throws {
         let isRequest = !isOutgoing && senderID == chatID && senderID != accountID
-        try connection.execute("INSERT INTO chats(account_id,id,title,request) VALUES(?1,?2,?2,?3) ON CONFLICT(account_id,id) DO NOTHING",
-                               [.text(accountID), .text(chatID), isRequest ? .real(0) : .null])
+        try connection.execute("""
+            INSERT INTO chats(account_id,id,title,request) VALUES(?1,?2,?2,?3)
+            ON CONFLICT(account_id,id) DO UPDATE SET request=0 WHERE request>0 AND request<?4 AND excluded.request IS NOT NULL
+            """, [.text(accountID), .text(chatID), isRequest ? .real(0) : .null, .real(sentAt.timeIntervalSince1970)])
         if isOutgoing { try acceptRequest(accountID: accountID, chatID: chatID) }
     }
 }
