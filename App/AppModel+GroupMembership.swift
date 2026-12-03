@@ -6,9 +6,10 @@ import XMPPProtocol
 extension AppModel {
     func isRemovedFromGroup(_ chatID: String) -> Bool { groupChats[chatID]?.removal != nil }
 
-    // A blocked chat, or a group that does not let us in, shows a bar in the composer's place and sends nothing.
+    // A blocked chat, a message request, or a group that does not let us in, shows a bar in the composer's place and
+    // sends nothing.
     func composerless(_ chatID: String) -> Bool {
-        isBlocked(chatID) || isRemovedFromGroup(chatID) || groupChats[chatID]?.joinFailure != nil
+        isBlocked(chatID) || isMessageRequest(chatID) || isRemovedFromGroup(chatID) || groupChats[chatID]?.joinFailure != nil
     }
 
     func saveNickname(_ nickname: String, in room: String, account: String) {

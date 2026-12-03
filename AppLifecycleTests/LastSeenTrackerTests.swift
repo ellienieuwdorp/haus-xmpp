@@ -152,19 +152,28 @@ final class LastSeenTrackerTests: XCTestCase {
 
     func testSharingApprovesChatContactsAndAsksBackOnce() {
         var tracker = loaded()
-        XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, isDirectChat: true), .approve(alsoSubscribe: true))
-        XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, isDirectChat: true), .approve(alsoSubscribe: false))
+        XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, inAcceptedChat: true), .approve(alsoSubscribe: true))
+        XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, inAcceptedChat: true), .approve(alsoSubscribe: false))
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .nothing, "asking back counts as this connection's subscribe")
     }
 
     func testSharingLeavesStrangersPending() {
         var tracker = loaded()
-        XCTAssertEqual(tracker.answerSubscribe(from: "stranger@x", sharesLastSeen: true, isDirectChat: false), .leavePending)
+        XCTAssertEqual(tracker.answerSubscribe(from: "stranger@x", sharesLastSeen: true, inAcceptedChat: false), .leavePending)
+        let roster: [(XMPPRosterItem, LastSeenTracker.SubscribeAnswer)] = [
+            (XMPPRosterItem(jid: alex, subscription: .from), .leavePending),
+            (XMPPRosterItem(jid: alex, subscription: .to), .approve(alsoSubscribe: false)),
+            (XMPPRosterItem(jid: alex, subscription: .none, askPending: true), .approve(alsoSubscribe: false)),
+        ]
+        for (item, answer) in roster {
+            var tracker = loaded([item])
+            XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, inAcceptedChat: false), answer, "\(item)")
+        }
     }
 
     func testNotSharingDeniesEveryone() {
         var tracker = loaded()
-        XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: false, isDirectChat: true), .deny)
-        XCTAssertEqual(tracker.answerSubscribe(from: "stranger@x", sharesLastSeen: false, isDirectChat: false), .deny)
+        XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: false, inAcceptedChat: true), .deny)
+        XCTAssertEqual(tracker.answerSubscribe(from: "stranger@x", sharesLastSeen: false, inAcceptedChat: false), .deny)
     }
 }

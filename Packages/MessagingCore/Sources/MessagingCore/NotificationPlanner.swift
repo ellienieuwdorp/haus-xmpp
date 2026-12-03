@@ -95,6 +95,8 @@ public enum NotificationPlanner {
     /// Retained ciphertext waiting for trust or keys.
     public static let reviewBody = "Sent an encrypted message. Open the chat to review."
     public static let unreadableBody = "Sent a message this device can't read"
+    /// A message request, whatever was sent.
+    public static let requestBody = "Wants to message you"
     /// Every body when previews are off.
     public static let hiddenBody = "New message"
 
@@ -142,7 +144,8 @@ public enum NotificationPlanner {
             let authenticated: Bool
             switch candidate.content {
             case let .message(message):
-                destination = NotificationDestination(accountID: candidate.accountID, messageID: message.id); reference = nil; authenticated = true
+                destination = NotificationDestination(accountID: candidate.accountID, messageID: message.id)
+                reference = nil; authenticated = !candidate.isRequest
             case let .unreadable(messageID):
                 destination = nil; reference = .placeholder(accountID: candidate.accountID, messageID: messageID); authenticated = false
             case .pendingEncrypted:
@@ -152,7 +155,7 @@ public enum NotificationPlanner {
             let chatName = clean(displayName(candidate.chatID, title: candidate.chatTitle), limit: 80, maximumBytes: 320)
             timed.append((candidate.sentAt, PlannedNotification(
                 identifier: identifier(for: candidate), threadIdentifier: thread,
-                categoryIdentifier: destination == nil ? NotificationIdentity.noticeCategory : NotificationIdentity.messageCategory,
+                categoryIdentifier: destination == nil || candidate.isRequest ? NotificationIdentity.noticeCategory : NotificationIdentity.messageCategory,
                 title: previews ? chatName : "", body: body, playsSound: false, destination: destination,
                 communication: previews && authenticated ? communication(accountID: candidate.accountID, thread: thread, chatName: chatName, chatAvatarHash: candidate.chatAvatarHash,
                                                         isGroup: candidate.isGroup, sender: NotificationParticipant(id: candidate.senderID, title: candidate.senderTitle,
@@ -230,9 +233,10 @@ public enum NotificationPlanner {
 
     // Nil for an unsent message: it is claimed, never shown.
     private static func text(for candidate: NotificationCandidate) -> String? {
+        guard !candidate.isRetracted else { return nil }
+        if candidate.isRequest { return requestBody }
         switch candidate.content {
         case let .message(message):
-            guard !message.isRetracted else { return nil }
             let text = clean(shownBody(message), limit: 240)
             return text.isEmpty ? (message.attachment?.kindLabel ?? hiddenBody) : text
         case .unreadable: return unreadableBody

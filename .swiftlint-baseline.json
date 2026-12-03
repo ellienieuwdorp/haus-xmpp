@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3591
+    3568
    ]
   ],
   "function_body_length": [
@@ -141,7 +141,7 @@
    ],
    [
     "func loadDemo() async {",
-    88
+    87
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -343,7 +343,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3123
+    3099
    ]
   ]
  },
@@ -3217,7 +3217,7 @@
   "closure_body_length": [
    [
     "try connection.transaction {",
-    330
+    331
    ]
   ],
   "cyclomatic_complexity": [
@@ -3229,7 +3229,7 @@
   "file_length": [
    [
     "",
-    2393
+    2395
    ]
   ],
   "force_unwrapping": [
@@ -3257,7 +3257,7 @@
   "function_body_length": [
    [
     "private static func migrate(_ connection: Connection) throws {",
-    333
+    334
    ]
   ],
   "function_parameter_count": [
@@ -3556,10 +3556,6 @@
     0
    ],
    [
-    "try connection.execute(\"INSERT INTO chats(account_id,id,title) VALUES(?,?,?) ON CONFLICT(account_id,id) DO NOTHING\", [.text(accountID), .text(message.chatID), .text(message.chatID)])",
-    0
-   ],
-   [
     "try connection.execute(\"INSERT INTO group_ciphertext_messages VALUES(?,?,?,?)\", [.text(accountID), .text(sender), .text(digest), .text(message.id)])",
     0
    ],
@@ -3652,10 +3648,6 @@
     0
    ],
    [
-    "try connection.query(\"SELECT \\(Self.updateColumns) FROM outgoing_updates WHERE account_id=? AND kind IN ('receipt','marker') AND state='queued' ORDER BY sequence LIMIT 1000\", [.text(accountID)]).map(Self.decodeUpdate)",
-    0
-   ],
-   [
     "try connection.query(\"SELECT \\(Self.updateColumns) FROM outgoing_updates WHERE account_id=? AND kind=? AND state='queued' ORDER BY sequence LIMIT 1000\", [.text(accountID), .text(kind.rawValue)]).map(Self.decodeUpdate)",
     0
    ],
@@ -3679,7 +3671,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2118
+    2120
    ]
   ]
  },

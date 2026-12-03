@@ -24,6 +24,7 @@ struct ChatSummary: Identifiable {
     var lastMessageReceipt: MessageEventKind? = nil
     var notification = ChatNotificationSetting()
     var unreadCount = 0
+    var isRequest = false
     var contactName: String? = nil
     var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
 }
@@ -53,7 +54,7 @@ final class AppModel {
     private(set) var openChatTyping: [String]?
     private(set) var openChatLastSeen: LastSeen?
     // Presence and the roster stay in memory; never stored.
-    @ObservationIgnored private var lastSeenTracker = LastSeenTracker()
+    @ObservationIgnored var lastSeenTracker = LastSeenTracker()
     @ObservationIgnored private var typingTracker = TypingTracker()
     @ObservationIgnored private var typingExpiry: Task<Void, Never>?
     @ObservationIgnored private var ownTyping: (chat: String, sender: TypingSender)?
@@ -529,8 +530,7 @@ final class AppModel {
                                                                 sentAt: morning.addingTimeInterval(60 + Double(index)), isOutgoing: false))
                 }
             }
-            #endif
-            #if DEBUG
+            try await DemoSamples.writeRequest(to: store, morning: morning)
             // Failing them takes the store's lease as the foreground does; nothing is sent, since the outbox never runs
             // for the samples.
             if ProcessInfo.processInfo.arguments.contains("-demo-failed") {
@@ -1976,6 +1976,7 @@ final class AppModel {
         case .rosterItems(let items, let replacesAll):
             guard !isDemo else { return }
             lastSeenTracker.applyRoster(items, replacesAll: replacesAll)
+            if items.contains(where: { isMessageRequest($0.jid) }) { refreshSoon(.chats) }
             // While the account does not share last seen, every presence subscription in the roster is revoked on each
             // connection, so a switch turned off offline or elsewhere takes effect.
             if !accountPreferences.lastSeen { await revokePresenceSharing(items.filter { $0.subscription == .from || $0.subscription == .both }.map(\.jid), token: token) }
@@ -2014,27 +2015,12 @@ final class AppModel {
         }
     }
 
-    private func answerSubscription(_ event: XMPPSubscriptionEvent) async {
-        let account = accountID
-        guard event.kind == .subscribe, !isDemo, event.from != account, let client else { return }
-        // Unsubscribe/unsubscribed need no answer; the roster push that follows records the change.
-        switch lastSeenTracker.answerSubscribe(from: event.from, sharesLastSeen: accountPreferences.lastSeen, isDirectChat: isDirectChat(event.from)) {
-        case .approve(let alsoSubscribe):
-            try? await client.sendSubscription(.subscribed, to: event.from)
-            if alsoSubscribe { try? await client.sendSubscription(.subscribe, to: event.from) }
-        case .deny:
-            try? await client.sendSubscription(.unsubscribed, to: event.from)
-        case .leavePending:
-            break // A stranger's request waits on the server; it is redelivered on every login.
-        }
-    }
-
     func isGroup(_ chatID: String) -> Bool { groupChats[chatID] != nil }
 
     // Once per session: XEP-0084 metadata, bytes only when the hash changed, vCard when PEP has nothing. Bytes are
     // hash-verified and decoded within a pixel budget before anything shows.
     func loadAvatar(for chatID: String) async {
-        guard !isDemo, !isGroup(chatID), session.isReady, transportWanted, let client, let store, let storageRoot,
+        guard !isDemo, !isGroup(chatID), !isMessageRequest(chatID), session.isReady, transportWanted, let client, let store, let storageRoot,
               !avatarChecked.contains(chatID) else { return }
         let account = accountID
         let token = generation
@@ -2474,7 +2460,7 @@ final class AppModel {
             return message.accountID == accountID && message.chatID == openChatID && message.wireID != nil && message.unreadableReason == nil
         }
         #endif
-        guard message.accountID == accountID, message.chatID == openChatID,
+        guard message.accountID == accountID, message.chatID == openChatID, !isMessageRequest(message.chatID),
               message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return false }
         if isGroup(message.chatID) { return message.encryptionProfile == "modern" && canSend(to: message.chatID) && reactableGroupMessages.contains(message.id) }
         if encryptionOverview?.profile == .modern { return message.wireIDAuthenticated && message.wireID != nil }
@@ -2702,7 +2688,8 @@ final class AppModel {
                 encryptionAttention.note(Self.storedDevicesUnreadable)
             }
         }
-        guard refreshFromServer else { return }
+        // Fetching a stranger's devices would tell their server that the request was opened.
+        guard refreshFromServer, !isMessageRequest(chatID) else { return }
         if !force, profile == nil, let fence = refreshFence[chatID], fence.generation == token {
             encryptionAttention.note(fence.note)
             return
@@ -3089,10 +3076,6 @@ final class AppModel {
             isDemo ? DemoSamples.lastSeen(chat) : isDirectChat(chat) ? lastSeenTracker.lastSeen(for: chat) : nil
         }
         if open != openChatLastSeen { openChatLastSeen = open }
-    }
-
-    private func isDirectChat(_ chatID: String) -> Bool {
-        chatID != accountID && !isGroup(chatID) && chats.contains(where: { $0.id == chatID })
     }
 
     // The last departure and last-activity answer stay so the header does not blank across a reconnect.
@@ -3627,7 +3610,6 @@ final class AppModel {
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
         let fromOwnDevices = try await store.newestFromOwnDevices(accountID: account)
-        let storedChats = try await store.chats(accountID: account)
         guard accountID == account else { return }
         try await drafts.load(from: store, account: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
@@ -3638,12 +3620,7 @@ final class AppModel {
             // Unreadable own devices only hide the account-level review; sealing still refuses undecided devices.
             own = (try? await encryption.ownDevices(account: account)) ?? []
         } else { rooms = [:] }
-        let existingChatIDs = Set(storedChats.map(\.id))
-        for peer in pending.keys where !existingChatIDs.contains(peer) {
-            // A retained first-contact message needs a discoverable review entry and a durable conversation for pinning
-            // or queuing a reply before approval.
-            try await store.upsertChat(accountID: account, chatID: peer, title: peer)
-        }
+        let storedChats = try await chatsAcceptingContacts(store: store, account: account, retained: Set(pending.keys), rooms: Set(rooms.keys))
         guard accountID == account else { return }
         accountPreferences = try await store.accountPreferences(accountID: account)
         notificationPreviewsEnabled = accountPreferences.notificationPreviews
@@ -3658,12 +3635,11 @@ final class AppModel {
             value.members = members
             groupChats[room] = value
         }
-        let known = Set(storedChats.map(\.id))
         loadStoredAvatars(storedChats)
         await contactLinks.load(store: store, account: account, root: storageRoot)
         guard accountID == account else { return }
         let reviewPreview = "Encrypted message needs attention"
-        var summaries = storedChats.map { ChatSummary(id: $0.id, title: $0.title,
+        let summaries = storedChats.filter { $0.request != .declined }.map { ChatSummary(id: $0.id, title: $0.title,
             preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
                 last.isRetracted ? "Message unsent"
                     : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
@@ -3671,10 +3647,7 @@ final class AppModel {
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            contactName: contactLinks.links[$0.id]?.name) }
-        summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
-            ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
-        }
+            isRequest: $0.request != nil, contactName: contactLinks.links[$0.id]?.name) }
         // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat or retained ciphertext
         // was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)
@@ -3694,7 +3667,7 @@ final class AppModel {
         guard !accountID.isEmpty else { return }
         setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max),
                                             settings: Dictionary(summaries.map { ($0.id, $0.notification) }, uniquingKeysWith: { first, _ in first }),
-                                            blocklist: blocklist))
+                                            blocklist: blocklist, requests: Set(summaries.filter(\.isRequest).map(\.id))))
     }
 
     private func setAppBadge(_ count: Int) {

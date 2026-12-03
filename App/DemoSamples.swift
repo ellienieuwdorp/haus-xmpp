@@ -50,6 +50,16 @@ enum DemoSamples {
         }
     }
 
+    #if DEBUG
+    static func writeRequest(to store: MessageStore, morning: Date) async throws {
+        guard ProcessInfo.processInfo.arguments.contains("-demo-request") else { return }
+        let robin = "robin@preview.local", sentAt = morning.addingTimeInterval(90)
+        try await store.openChat(accountID: account, chatID: robin, senderID: robin, isOutgoing: false, sentAt: sentAt)
+        try await store.insertMessage(StoredMessage(id: "sample-request", accountID: account, chatID: robin, senderID: robin,
+                                                    body: "Hi! We met at the trail day. Is this you?", sentAt: sentAt, isOutgoing: false))
+    }
+    #endif
+
     static func write(to store: MessageStore, files: AttachmentFiles?, avatarRoot: URL?, morning: Date) async throws -> String? {
         func minutes(_ value: Double) -> Date { morning.addingTimeInterval(value * 60) }
         func message(_ id: String, in chat: String, outgoing: Bool, _ body: String, at date: Date, starred: Bool = false, reply: MessageReply? = nil,

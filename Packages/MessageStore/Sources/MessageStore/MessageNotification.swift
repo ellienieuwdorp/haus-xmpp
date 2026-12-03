@@ -108,10 +108,14 @@ public struct NotificationCandidate: Sendable, Equatable, CustomStringConvertibl
     /// Older candidates of this chat that this run represents with an "and N more" line instead of their own request.
     /// Set on the chat's oldest selected candidate only.
     public let earlierCount: Int
+    /// The user has not accepted the sender: the notification shows none of the message.
+    public let isRequest: Bool
 
     public init(key: NotificationCandidateKey, accountID: String, chatID: String, chatTitle: String?, chatAvatarHash: String? = nil,
                 senderID: String, senderTitle: String? = nil, senderAvatarHash: String? = nil, senderContactIdentifier: String? = nil,
-                isGroup: Bool, sentAt: Date, content: Content, earlierCount: Int = 0, groupMembers: [NotificationParticipant] = []) {
+                isGroup: Bool, sentAt: Date, content: Content, earlierCount: Int = 0, isRequest: Bool = false,
+                groupMembers: [NotificationParticipant] = []) {
+        self.isRequest = isRequest
         self.key = key; self.accountID = accountID; self.chatID = chatID; self.chatTitle = chatTitle; self.chatAvatarHash = chatAvatarHash
         self.senderID = senderID; self.senderTitle = senderTitle; self.senderAvatarHash = senderAvatarHash ?? (isGroup ? nil : chatAvatarHash)
         self.senderContactIdentifier = senderContactIdentifier
@@ -126,7 +130,7 @@ public struct NotificationCandidate: Sendable, Equatable, CustomStringConvertibl
         NotificationCandidate(key: key, accountID: accountID, chatID: chatID, chatTitle: chatTitle, chatAvatarHash: chatAvatarHash,
                               senderID: senderID, senderTitle: senderTitle, senderAvatarHash: senderAvatarHash,
                               senderContactIdentifier: senderContactIdentifier, isGroup: isGroup, sentAt: sentAt,
-                              content: content, earlierCount: count, groupMembers: groupMembers)
+                              content: content, earlierCount: count, isRequest: isRequest, groupMembers: groupMembers)
     }
 }
 

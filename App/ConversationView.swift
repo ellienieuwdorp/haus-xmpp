@@ -380,7 +380,7 @@ struct ConversationView: View {
         model.requestRoute(route)
     }
 
-    private var showsReview: Bool { !model.isDemo && (model.encryptionNeedsReview || model.encryptionIncomingReview) && !reviewDismissed }
+    private var showsReview: Bool { !model.isDemo && !reviewDismissed && model.showsDeviceReview(chatID) }
     private var bannerState: [Bool] { [showingSearch, starredOnly, showsReview] }
     private var bannerTransition: AnyTransition {
         reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)

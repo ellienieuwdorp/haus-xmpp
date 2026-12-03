@@ -12,7 +12,7 @@ public actor MessageStore {
     var schemaVersion: Int
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 28
+    public static let currentSchemaVersion = 29
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -430,6 +430,8 @@ public actor MessageStore {
             try ContactLink.createTable(connection)
             // v28: unsent texts.
             try Drafts.migrate(connection)
+            // v29: chats someone else started, until the user accepts.
+            try MessageRequest.migrate(connection)
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -442,10 +444,11 @@ public actor MessageStore {
             """, [.text(accountID), .text(chatID), .text(title)])
     }
 
-    /// Adds the chat under `title` unless it exists; an existing chat keeps its title and settings, as `upsertChat` would not.
+    /// The user starts this chat: added under `title` unless it exists. An existing one keeps its title and settings, as
+    /// `upsertChat` would not, and is no longer a message request.
     public func createChatIfMissing(accountID: String, chatID: String, title: String) throws {
         guard !accountID.isEmpty, !chatID.isEmpty else { throw MessageStoreError.invalidValue }
-        try connection.execute("INSERT INTO chats(account_id,id,title) VALUES(?,?,?) ON CONFLICT(account_id,id) DO NOTHING",
+        try connection.execute("INSERT INTO chats(account_id,id,title) VALUES(?,?,?) ON CONFLICT(account_id,id) DO UPDATE SET request=NULL",
                                [.text(accountID), .text(chatID), .text(title)])
     }
 
@@ -492,6 +495,7 @@ public actor MessageStore {
                   .text(message.body), .real(message.sentAt.timeIntervalSince1970),
                   .integer(message.isOutgoing ? 1 : 0), .integer(message.isStarred ? 1 : 0), replyJSON, message.encryptionProfile.map(Value.text) ?? .null,
                   message.wireID.map(Value.text) ?? .null, .integer(message.wireIDAuthenticated ? 1 : 0)])
+        if message.isOutgoing { try acceptRequest(accountID: message.accountID, chatID: message.chatID) }
         if let attachment = message.attachment {
             try connection.execute("""
                 INSERT INTO attachments(account_id,message_id,name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id)
@@ -728,6 +732,7 @@ public actor MessageStore {
     public func chats(accountID: String) throws -> [StoredChat] {
         let notifications = try chatNotificationSettings(accountID: accountID)
         let unread = try unreadCounts(accountID: accountID)
+        let requests = try messageRequests(accountID: accountID)
         return try connection.query(Self.chatListSQL, [.text(accountID)]).map { row in
             var last: StoredMessage? = nil
             let message = Array(row[Self.chatListPrefix...])           // Self.columns order
@@ -753,7 +758,7 @@ public actor MessageStore {
             return StoredChat(id: row[0].string, accountID: accountID, title: row[1].string, isPinned: row[2].integer != 0,
                               lastMessage: last, avatarHash: row[3].optionalString, lastMessageReceipt: receipt,
                               notification: notifications[row[0].string] ?? ChatNotificationSetting(),
-                              unreadCount: unread[row[0].string] ?? 0)
+                              unreadCount: unread[row[0].string] ?? 0, request: requests[row[0].string])
         }
     }
 
@@ -975,6 +980,7 @@ public actor MessageStore {
                 return false
             }
             try connection.execute("INSERT INTO pending_encrypted_inbox(account_id,sender,digest,wire,reason) VALUES(?,?,?,?,?)", [.text(accountID), .text(sender), .text(digest), .blob(wire), .text(reason.rawValue)])
+            if let alert = notification { try openChat(accountID: accountID, chatID: alert.chatID, senderID: sender, isOutgoing: false, sentAt: alert.sentAt) }
             if let notification, try queuesPendingNotification(accountID: accountID, sender: sender, digest: digest, context: notification) {
                 try connection.execute("INSERT OR IGNORE INTO pending_notification_candidates(account_id,sender,digest,chat_id,sent_at) VALUES(?,?,?,?,?)",
                                        [.text(accountID), .text(sender), .text(digest), .text(notification.chatID), .real(notification.sentAt.timeIntervalSince1970)])
@@ -1076,8 +1082,8 @@ public actor MessageStore {
             // Already decided: an authenticated message, or an earlier placeholder. Never overwrite or repeat it.
             return false
         }
-        try connection.execute("INSERT INTO chats(account_id,id,title) VALUES(?,?,?) ON CONFLICT(account_id,id) DO NOTHING",
-                               [account, .text(placeholder.chatID), .text(placeholder.chatID)])
+        try openChat(accountID: placeholder.accountID, chatID: placeholder.chatID, senderID: placeholder.senderID, isOutgoing: placeholder.isOutgoing,
+                     sentAt: placeholder.sentAt)
         try connection.execute("""
             INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,reply_json,encryption_profile,wire_id,wire_id_authenticated,unreadable_reason)
             VALUES(?,?,?,?,'',?,?,0,NULL,?,NULL,0,?) ON CONFLICT(account_id,id) DO NOTHING
@@ -1399,12 +1405,12 @@ public actor MessageStore {
         return try chatNotificationAllows(accountID: accountID, message: message, groupMembers: groupMembers)
     }
 
-    // A muted chat queues nothing; a mentions-only chat queues a message whose decrypted body mentions this account.
+    // A muted chat or a declined request queues nothing; a mentions-only chat queues a message whose decrypted body mentions this account.
     private func chatNotificationAllows(accountID: String, message: StoredMessage, groupMembers: [String], now: Date = Date()) throws -> Bool {
-        guard let row = try connection.query("SELECT notification_level,muted_until,room_nickname FROM chats WHERE account_id=? AND id=?",
+        guard let row = try connection.query("SELECT notification_level,muted_until,room_nickname,request FROM chats WHERE account_id=? AND id=?",
                                              [.text(accountID), .text(message.chatID)]).first else { return true }
         let setting = Self.notificationSetting(level: row[0], mutedUntil: row[1])
-        if setting.isMuted(at: now) { return false }
+        if setting.isMuted(at: now) || row[3].double > 0 { return false }
         switch setting.level {
         case .all: return true
         case .mentions: return Mention.mentions(message.body, account: accountID, nickname: row[2].optionalString, members: groupMembers)
@@ -1620,6 +1626,7 @@ public actor MessageStore {
                                      senderID: senderID, senderTitle: sender?.title, senderAvatarHash: sender?.avatarHash,
                                      senderContactIdentifier: isGroup ? sender?.contactIdentifier : chat.contactIdentifier, isGroup: isGroup,
                                      sentAt: when, content: content, earlierCount: earlierCount,
+                                     isRequest: try messageRequests(accountID: accountID)[chatID] != nil,
                                      groupMembers: isGroup ? try groupMembers(accountID: accountID, room: chatID, excluding: senderID) : [])
     }
 
@@ -2404,10 +2411,6 @@ public actor MessageStore {
         return id
     }
 
-    public func queuedReceipts(accountID: String) throws -> [StoredUpdate] {
-        try connection.query("SELECT \(Self.updateColumns) FROM outgoing_updates WHERE account_id=? AND kind IN ('receipt','marker') AND state='queued' ORDER BY sequence LIMIT 1000", [.text(accountID)]).map(Self.decodeUpdate)
-    }
-
     public func queuedReactions(accountID: String) throws -> [StoredReactionUpdate] {
         try connection.query("SELECT \(Self.reactionColumns) FROM outgoing_updates WHERE account_id=? AND kind='reaction' AND state='queued' ORDER BY sequence LIMIT 1000", [.text(accountID)]).map(Self.decodeReaction)
     }
@@ -2581,8 +2584,8 @@ public actor MessageStore {
                              reactions: try JSONDecoder().decode([String].self, from: Data(row[5].string.utf8)),
                              createdAt: Date(timeIntervalSince1970: row[6].double), transportState: OutgoingTransportState(rawValue: row[7].string))
     }
-    private static let updateColumns = "account_id,id,kind,chat_id,state,target_message_id,target_wire_id,reactions_json"
-    private static func decodeUpdate(_ row: [Value]) throws -> StoredUpdate {
+    static let updateColumns = "account_id,id,kind,chat_id,state,target_message_id,target_wire_id,reactions_json"
+    static func decodeUpdate(_ row: [Value]) throws -> StoredUpdate {
         guard let kind = StoredUpdate.Kind(rawValue: row[2].string) else { throw MessageStoreError.invalidValue }
         func text(_ value: Value) -> String? { if case .null = value { nil } else { value.string } }
         return StoredUpdate(id: row[1].string, accountID: row[0].string, kind: kind, chatID: row[3].string, transportState: OutgoingTransportState(rawValue: row[4].string),
@@ -2951,7 +2954,7 @@ extension MessageStore {
             try insertEvent(accountID: accountID, event: event)
         }
         if let message {
-            try connection.execute("INSERT INTO chats(account_id,id,title) VALUES(?,?,?) ON CONFLICT(account_id,id) DO NOTHING", [.text(accountID), .text(message.chatID), .text(message.chatID)])
+            try openChat(accountID: accountID, chatID: message.chatID, senderID: message.senderID, isOutgoing: message.isOutgoing, sentAt: message.sentAt)
             let inserted = try insertMessageInTransaction(message)
             if let groupRoom {
                 try connection.execute("INSERT INTO group_ciphertext_messages VALUES(?,?,?,?)", [.text(accountID), .text(sender), .text(digest), .text(message.id)])

@@ -185,10 +185,11 @@ final class ServiceFixture {
         try await b.initialize(account: bob, transport: bTransport)
         let aOverview = try await a.refreshDevices(account: alice, peer: bob, profile: profile, transport: aTransport)
         let bOverview = try await b.refreshDevices(account: bob, peer: alice, profile: profile, transport: bTransport)
-        if trust {
-            for device in aOverview.devices where device.active { try await a.setTrust(account: alice, deviceID: device.id, trust: .accepted) }
-            for device in bOverview.devices where device.active { try await b.setTrust(account: bob, deviceID: device.id, trust: .accepted) }
-        }
+        guard trust else { return }
+        // Neither is a message request to the other, whose receipts would wait.
+        for (store, me, peer) in [(aStore, alice, bob), (bStore, bob, alice)] { try await store.createChatIfMissing(accountID: me, chatID: peer, title: peer) }
+        for device in aOverview.devices where device.active { try await a.setTrust(account: alice, deviceID: device.id, trust: .accepted) }
+        for device in bOverview.devices where device.active { try await b.setTrust(account: bob, deviceID: device.id, trust: .accepted) }
     }
     func queue(_ body: String = "Hello encrypted world 👋", id: String = UUID().uuidString, reply: MessageReply? = nil,
                linkPreview: StoredLinkPreview? = nil) async throws -> StoredMessage {

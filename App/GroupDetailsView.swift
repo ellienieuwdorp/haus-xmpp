@@ -113,7 +113,7 @@ private struct GroupLocalFingerprintView: View {
     }
 }
 
-// In the composer's place: unblocking, or rejoining a group, brings the composer back.
+// In the composer's place: unblocking, accepting a message request or rejoining a group brings the composer back.
 struct ComposerStandIn: View {
     @Bindable var model: AppModel
     let chatID: String
@@ -122,6 +122,8 @@ struct ComposerStandIn: View {
     var body: some View {
         if model.isBlocked(chatID) {
             BlockedChatBar(model: model, chatID: chatID, name: name)
+        } else if model.isMessageRequest(chatID) {
+            MessageRequestBar(model: model, chatID: chatID, name: name)
         } else {
             GroupRemovedBar(model: model, room: chatID)
         }

@@ -51,6 +51,11 @@ struct RootView: View {
         .id(model.accountID)
         // An Account page left open would show the account that just went.
         .onChange(of: model.accountID) { _, _ in chatPath.removeAll(); settingsPath.removeAll() }
+        // A declined message request leaves the screen with its row.
+        .onChange(of: model.chats.map(\.id)) { old, new in
+            let gone = Set(old).subtracting(new)
+            if chatPath.contains(where: { gone.contains($0.chatID) }) { chatPath.removeAll { gone.contains($0.chatID) } }
+        }
         // The chat under its pages stays open but off screen; a jump past them and the chat closes it, as leaving the
         // chat itself would.
         .onChange(of: chatPath) { old, new in
