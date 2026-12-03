@@ -54,18 +54,18 @@ struct KeyRecoveryView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
             .disabled(working)
+            .confirmationDialog("Set up encryption again?", isPresented: $confirming, titleVisibility: .visible) {
+                Button("Set Up Encryption Again", role: .destructive) {
+                    working = true
+                    Task { await model.startEncryptionOver(); working = false }
+                }
+            } message: {
+                Text(Self.confirmation(plan))
+            }
             .padding(.horizontal, 24)
             .padding(.bottom, 16)
             .frame(maxWidth: 520)
             .accessibilityIdentifier("setUpEncryptionAgain")
-        }
-        .confirmationDialog("Set up encryption again?", isPresented: $confirming, titleVisibility: .visible) {
-            Button("Set Up Encryption Again", role: .destructive) {
-                working = true
-                Task { await model.startEncryptionOver(); working = false }
-            }
-        } message: {
-            Text(Self.confirmation(plan))
         }
     }
 
