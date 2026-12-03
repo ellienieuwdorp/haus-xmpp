@@ -11,15 +11,16 @@ import SwiftUI
 
 extension AppModel: ComposerIntakeHost {}
 
-// Fills the composer's tray in the order things were picked. A video too long to send whole becomes an offer to send
-// its start; the job that found it prepares that start, so its source is still at hand. `reset` stops what is still
-// preparing, which deletes what it wrote.
+// Fills the composer's tray in the order things were picked, and prepares an edited item again in its place. A video
+// too long to send whole becomes an offer to send its start; the job that found it prepares that start, so its source
+// is still at hand. `reset` stops what is still preparing, which deletes what it wrote.
 @MainActor @Observable final class ComposerIntake {
-    typealias Job = (_ keepingFirst: Int?) async throws -> PreparedAttachment
-    // What prepares the start once it is taken: the same job, or the same rail pick.
+    typealias Job = (_ keepingFirst: Int?) async throws -> PickedMedia
+    // What prepares the start once it is taken: the same job, the same rail pick, or the same edit.
     enum Source {
         case job(Job)
         case asset(PHAsset)
+        case edit(UUID, MediaEdit?)
     }
     struct Offer {
         let shortening: AttachmentPreparer.Shortening
@@ -47,11 +48,11 @@ extension AppModel: ComposerIntakeHost {}
             if jobs.count > room, !Task.isCancelled { model.error = "You can attach up to \(ComposerPlan.trayLimit) files at a time." }
             for job in jobs.prefix(max(0, room)) {
                 guard !Task.isCancelled else { return }
-                guard let prepared = await prepare({ try await job(nil) }, model: model, account: account, source: .job(job)) else { continue }
-                let preview = await AttachmentThumbnails.preview(of: prepared)
+                guard let picked = await prepare({ try await job(nil) }, model: model, account: account, source: .job(job)) else { continue }
+                let preview = await AttachmentThumbnails.preview(of: picked.prepared)
                 // Send took the tray, or the account changed, while this file prepared.
                 guard !Task.isCancelled, state.sends == sends, model.accountID == account else { continue }
-                state.tray.append(PendingAttachment(prepared: prepared, preview: preview))
+                state.tray.append(PendingAttachment(picked, preview: preview))
             }
         }
     }
@@ -68,15 +69,51 @@ extension AppModel: ComposerIntakeHost {}
                 model.error = "You can attach up to \(ComposerPlan.trayLimit) files at a time."
                 return
             }
-            let job = { try await AttachmentPreparer.prepare(asset: asset, limit: limit, keepingFirst: first) }
-            guard let prepared = await prepare(job, model: model, account: account, fallback: "This photo could not be attached.", source: .asset(asset))
+            let original = PickedOriginal(MediaSource(kind: asset.mediaType == .video ? .video : .image, origin: .library(asset),
+                                                      name: asset.mediaType == .video ? "video" : "photo"))
+            let job = { try await original.prepare(keepingFirst: first, limit: limit) }
+            guard let picked = await prepare(job, model: model, account: account, fallback: "This photo could not be attached.", source: .asset(asset))
             else { return }
-            let preview = await AttachmentThumbnails.preview(of: prepared)
+            let preview = await AttachmentThumbnails.preview(of: picked.prepared)
             guard !Task.isCancelled, state.sends == sends, model.accountID == account else { return }
-            state.tray.append(PendingAttachment(prepared: prepared, preview: preview, assetIdentifier: asset.localIdentifier))
+            var item = PendingAttachment(picked, preview: preview)
+            item.assetIdentifier = asset.localIdentifier
+            state.tray.append(item)
         }
         assetPicks = pick
         await pick.value
+    }
+
+    // Prepares the item again from its original with `edit` (nil for the whole original), in its place. The edit the
+    // item first came with needs no new encode.
+    func edit(_ id: UUID, to edit: MediaEdit?, state: ComposerState, model: any ComposerIntakeHost) {
+        guard let index = state.tray.firstIndex(where: { $0.id == id }), let editable = state.tray[index].editable else { return }
+        guard edit != editable.baseline else { return revert(id, state: state) }
+        guard edit != editable.edit else { return }
+        let account = model.accountID, sends = state.sends, limit = model.attachmentLimit, source = editable.source
+        let previous = batches
+        running += 1
+        state.tray[index].reworking = true
+        batches = track { [self] in
+            defer {
+                running -= 1
+                state.tray.firstIndex { $0.id == id }.map { state.tray[$0].reworking = false }
+            }
+            await previous?.value
+            guard !Task.isCancelled, state.tray.contains(where: { $0.id == id }) else { return }
+            let job = { PickedMedia(try await AttachmentPreparer.prepare(source, edit: edit, limit: limit), source: source, edit: edit) }
+            guard let picked = await prepare(job, model: model, account: account, fallback: "This edit could not be saved.", source: .edit(id, edit))
+            else { return }
+            let preview = await AttachmentThumbnails.preview(of: picked.prepared)
+            guard !Task.isCancelled, state.sends == sends, model.accountID == account,
+                  let index = state.tray.firstIndex(where: { $0.id == id }) else { return }
+            state.tray[index].apply(picked, preview: preview)
+        }
+    }
+
+    func revert(_ id: UUID, state: ComposerState) {
+        guard let index = state.tray.firstIndex(where: { $0.id == id }), !state.tray[index].reworking else { return }
+        state.tray[index].revert()
     }
 
     func answer(_ shortening: AttachmentPreparer.Shortening, accepted: Bool, state: ComposerState, model: any ComposerIntakeHost) {
@@ -86,6 +123,9 @@ extension AppModel: ComposerIntakeHost {}
         switch offer.source {
         case .job(let job): add([{ _ in try await job(shortening.seconds) }], to: state, model: model)
         case .asset(let asset): Task { await attach(asset: asset, keepingFirst: shortening.seconds, to: state, model: model) }
+        case .edit(let id, let edit):
+            let trim = edit?.trim ?? VideoTrim.first(shortening.seconds)
+            self.edit(id, to: .video(trim.keepingFirst(shortening.seconds)), state: state, model: model)
         }
     }
 
@@ -112,11 +152,11 @@ extension AppModel: ComposerIntakeHost {}
         return task
     }
 
-    private func prepare(_ job: () async throws -> PreparedAttachment, model: any ComposerIntakeHost, account: String,
-                         fallback: String = "This file could not be attached.", source: Source) async -> PreparedAttachment? {
+    private func prepare(_ job: () async throws -> PickedMedia, model: any ComposerIntakeHost, account: String,
+                         fallback: String = "This file could not be attached.", source: Source) async -> PickedMedia? {
         do {
-            let prepared = try await job()
-            return model.accountID == account && !Task.isCancelled ? prepared : nil
+            let picked = try await job()
+            return model.accountID == account && !Task.isCancelled ? picked : nil
         } catch AttachmentPreparer.Failure.tooLong(let seconds) {
             guard model.accountID == account, !Task.isCancelled else { return nil }
             offers.append(Offer(shortening: .init(seconds: seconds), source: source))

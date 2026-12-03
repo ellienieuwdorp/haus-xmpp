@@ -18,6 +18,23 @@ final class PreviewSource: NSObject, QLPreviewControllerDataSource, @preconcurre
     func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> any QLPreviewItem {
         item ?? Item(url: URL(fileURLWithPath: "/"), title: nil)
     }
+
+    func present(_ url: URL, title: String?, from presenter: UIViewController) {
+        guard presenter.presentedViewController == nil else { return }
+        item = Item(url: url, title: title)
+        let viewer = QLPreviewController()
+        viewer.dataSource = self
+        viewer.delegate = self
+        presenter.present(viewer, animated: true)
+    }
+}
+
+extension UICollectionView {
+    // The view when any of it shows inside the area not covered by bars, banners or the composer.
+    func shown(_ view: UIView?) -> UIView? {
+        guard let view, view.window != nil, view.convert(view.bounds, to: self).intersects(bounds.inset(by: adjustedContentInset)) else { return nil }
+        return view
+    }
 }
 
 final class LoadingEarlierCell: UICollectionViewCell {
@@ -326,10 +343,9 @@ struct FieldAnchor: UIViewRepresentable {
 }
 
 extension UICornerConfiguration {
-    static func bubbleMedia(bubbleRadius: CGFloat, belowQuote: Bool) -> UICornerConfiguration {
-        let radii = BubbleInsetCorners.media(bubbleRadius: bubbleRadius, belowQuote: belowQuote)
-        return .corners(topLeftRadius: .fixed(radii.top), topRightRadius: .fixed(radii.top),
-                        bottomLeftRadius: .fixed(radii.bottom), bottomRightRadius: .fixed(radii.bottom))
+    static func bubbleMedia(_ corners: BubbleMediaCorners) -> UICornerConfiguration {
+        .corners(topLeftRadius: .fixed(corners.topLeading), topRightRadius: .fixed(corners.topTrailing),
+                 bottomLeftRadius: .fixed(corners.bottomLeading), bottomRightRadius: .fixed(corners.bottomTrailing))
     }
 }
 

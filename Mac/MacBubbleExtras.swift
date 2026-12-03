@@ -52,8 +52,8 @@ struct MacBubbleExtrasContent: View {
                 Button(action: openAttachment) {
                     if attachment.showsPreview {
                         MacMediaPreview(attachment: attachment, tint: metaColor, width: contentWidth + 2 * MacMediaPreview.edge,
-                                        belowQuote: message.reply != nil)
-                            // Framed by the bubble colour, as on the iPhone: 3 pt to the bubble's edges.
+                                        belowQuote: message.reply != nil, reachesBottom: MacRowInput.Extras.footerOverMedia(message))
+                            // Edge to edge, as on the iPhone: out to the bubble's sides, and its top unless a quote is there.
                             .padding(.horizontal, -MacMediaPreview.edge)
                             .padding(.top, message.reply == nil ? -MacMediaPreview.top : 0)
                     } else {
@@ -218,41 +218,47 @@ struct MacBubbleExtras: View {
 }
 
 // Sized as on the iPhone, narrower only where the bubble cap is; until the file is here the frame keeps that size and
-// says where the download stands.
+// says where the download stands. The bubble's layer does not clip, so the preview takes the bubble's curve itself on
+// the corners it reaches.
 struct MacMediaPreview: View {
     let attachment: TimelineAttachment
     let tint: Color
     let width: CGFloat
     let belowQuote: Bool
+    let reachesBottom: Bool
     @State private var image: NSImage?
+    @State private var duration: TimeInterval?
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
-    // Inside the 280 pt bubble's frame.
-    nonisolated static let widest: CGFloat = 280 - 2 * BubbleInsetCorners.mediaFrame
-    // From the bubble's content edge to its outer edge, less the frame.
-    nonisolated static let edge = MacTimelineMetrics.bubblePaddingH - BubbleInsetCorners.mediaFrame
-    nonisolated static let top = MacTimelineMetrics.bubbleTop - BubbleInsetCorners.mediaFrame
+    // The 280 pt bubble's full width.
+    nonisolated static let widest: CGFloat = 280
+    // From the bubble's content edge to its outer edge.
+    nonisolated static let edge = MacTimelineMetrics.bubblePaddingH
+    nonisolated static let top = MacTimelineMetrics.bubbleTop
 
     nonisolated static func height(for attachment: TimelineAttachment, width: CGFloat) -> CGFloat {
-        min(334, max(114, (width / attachment.aspectRatio).rounded()))
+        MediaOverlay.height(width: width, aspectRatio: attachment.aspectRatio)
     }
 
-    init(attachment: TimelineAttachment, tint: Color, width: CGFloat, belowQuote: Bool) {
+    init(attachment: TimelineAttachment, tint: Color, width: CGFloat, belowQuote: Bool, reachesBottom: Bool) {
         self.attachment = attachment
         self.tint = tint
         self.width = width
         self.belowQuote = belowQuote
+        self.reachesBottom = reachesBottom
         // A still decoded before shows in the first frame, so a row that comes back never blinks.
         _image = State(initialValue: attachment.localURL.flatMap(AttachmentThumbnails.cached(for:)))
+        _duration = State(initialValue: attachment.isVideo ? attachment.localURL.flatMap(AttachmentThumbnails.cachedDuration(for:)) : nil)
     }
+
+    private var scrim: Color { .black.opacity(MediaOverlay.opacity(strong: reduceTransparency || contrast == .increased)) }
 
     var body: some View {
         ZStack {
             Rectangle().fill(.quaternary)
             if let image {
                 Image(nsImage: image).resizable().scaledToFill()
-                if attachment.isVideo {
-                    Image(systemName: "play.circle.fill").font(.system(size: 40)).foregroundStyle(.white).shadow(radius: 4)
-                }
             } else if attachment.localURL == nil, attachment.download != .loading {
                 VStack(spacing: 6) {
                     Image(systemName: attachment.download == .failed ? "arrow.clockwise.circle"
@@ -264,11 +270,19 @@ struct MacMediaPreview: View {
                 .padding(8)
             } else if attachment.localURL == nil {
                 ProgressView().controlSize(.small)
-            } else {
-                Image(systemName: attachment.isVideo ? "video" : "photo").font(.title).foregroundStyle(tint)
+            } else if !attachment.isVideo {
+                Image(systemName: "photo").font(.title).foregroundStyle(tint)
+            }
+            if attachment.isVideo, attachment.localURL != nil {
+                // A mark only: a click anywhere on the video opens it.
+                Image(systemName: "play.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
+                    .offset(x: 2)
+                    .frame(width: MediaOverlay.playDiameter, height: MediaOverlay.playDiameter)
+                    .background(scrim, in: Circle())
             }
         }
         .frame(width: width, height: Self.height(for: attachment, width: width))
+        .overlay(alignment: .bottomLeading) { durationBadge }
         .clipShape(shape)
         .contentShape(Rectangle())
         .task(id: attachment.localURL) {
@@ -276,12 +290,38 @@ struct MacMediaPreview: View {
             let decoded = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
             if !Task.isCancelled { image = decoded }
         }
+        .task(id: attachment.localURL) {
+            guard attachment.isVideo, duration == nil, let url = attachment.localURL else { return }
+            let seconds = await AttachmentThumbnails.duration(for: url)
+            if !Task.isCancelled { duration = seconds }
+        }
+    }
+
+    // On the footer's line when the footer lies over the video: the same type, height and insets, mirrored.
+    @ViewBuilder private var durationBadge: some View {
+        if attachment.isVideo, let duration {
+            let metrics = MacTimelineMetrics.shared
+            let padding = MediaOverlay.padding
+            HStack(spacing: 3) {
+                Image(systemName: "video.fill").imageScale(.small)
+                Text(MediaDuration.label(duration))
+            }
+            .font(Font(metrics.caption2))
+            .foregroundStyle(.white)
+            .frame(height: metrics.footerHeight)
+            .padding(.horizontal, padding.width)
+            .padding(.vertical, padding.height)
+            .background(scrim, in: Capsule())
+            .padding(.leading, MacTimelineMetrics.bubblePaddingH - padding.width)
+            .padding(.bottom, MediaOverlay.bottomInset - padding.height)
+        }
     }
 
     private var shape: UnevenRoundedRectangle {
-        let radii = BubbleInsetCorners.media(bubbleRadius: MacTimelineMetrics.cornerRadius, belowQuote: belowQuote)
-        return UnevenRoundedRectangle(topLeadingRadius: radii.top, bottomLeadingRadius: radii.bottom, bottomTrailingRadius: radii.bottom,
-                                      topTrailingRadius: radii.top, style: .continuous)
+        let radius = MacTimelineMetrics.cornerRadius
+        let corners = BubbleMediaCorners(top: radius, bottomLeading: radius, bottomTrailing: radius, belowQuote: belowQuote, reachesBottom: reachesBottom)
+        return UnevenRoundedRectangle(topLeadingRadius: corners.topLeading, bottomLeadingRadius: corners.bottomLeading,
+                                      bottomTrailingRadius: corners.bottomTrailing, topTrailingRadius: corners.topTrailing, style: .continuous)
     }
 }
 

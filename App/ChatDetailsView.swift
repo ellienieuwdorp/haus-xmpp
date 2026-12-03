@@ -64,6 +64,7 @@ struct ChatDetailsView: View {
                     }
                 }
                 .accessibilityIdentifier("encryptionDetails")
+                ChatMediaRow(model: model, chatID: chatID)
                 ChatNotificationRow(model: model, chatID: chatID)
                 // Rooms and the account itself are never linked to a contact.
                 if !isGroup, chatID != model.accountID {
@@ -124,6 +125,7 @@ struct ChatDetailsView: View {
         .padding(.vertical, 10)
     }
 
+    // On iPhone the details pop back to the chat, which acts on the intent once it is on top.
     private func leave(with intent: ConversationIntent) {
         model.conversationIntent = intent
         dismiss()
@@ -150,6 +152,48 @@ struct ChatDetailsView: View {
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+    }
+}
+
+extension EnvironmentValues {
+    // Off while the Mac keeps the details built in a closed inspector.
+    @Entry var chatDetailsOnScreen = true
+}
+
+private struct ChatMediaRow: View {
+    let model: AppModel
+    let chatID: String
+    @State private var count: ChatLibraryCount?
+    @ScaledMetric(relativeTo: .body) private var countWidth: CGFloat = 20
+    @Environment(\.chatDetailsOnScreen) private var onScreen
+
+    private struct Subject: Equatable { let account: String, chatID: String, onScreen: Bool }
+
+    var body: some View {
+        NavigationLink(value: ChatRoute.media(chatID)) {
+            HStack {
+                Label {
+                    Text("Media, Links and Docs").foregroundStyle(.primary)
+                } icon: {
+                    DetailsIconTile(systemName: "photo.on.rectangle")
+                }
+                .layoutPriority(1)
+                // The number's place is there before the number, so the label never moves; one too wide for it shrinks.
+                Text(verbatim: " ").accessibilityHidden(true)
+                    .frame(minWidth: countWidth, maxWidth: .infinity)
+                    .overlay(alignment: .trailing) {
+                        if let rows = count?.shown(account: model.accountID, chat: chatID) {
+                            Text(rows, format: .number).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.4)
+                                .accessibilityLabel(Text("\(rows, format: .number) \(rows == 1 ? "item" : "items")"))
+                        }
+                    }
+            }
+        }
+        .accessibilityIdentifier("chatMedia")
+        .task(id: Subject(account: model.accountID, chatID: chatID, onScreen: onScreen), priority: .utility) {
+            guard onScreen else { return }
+            await model.followChatLibraryCount(of: chatID) { count = $0 }
+        }
     }
 }
 

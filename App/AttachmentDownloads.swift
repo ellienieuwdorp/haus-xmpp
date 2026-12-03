@@ -329,8 +329,9 @@ final class AttachmentDownloadCenter {
         start()
     }
 
-    func request(_ message: StoredMessage, files: AttachmentFiles, account: String) {
-        guard states[message.id]?.canRequest == true, let attachment = message.attachment else { return }
+    // `unseen`: a message outside the loaded window, which `load` never gave a state.
+    func request(_ message: StoredMessage, files: AttachmentFiles, account: String, unseen: Bool = false) {
+        guard states[message.id]?.canRequest ?? unseen, let attachment = message.attachment else { return }
         states[message.id] = .loading
         deferred[message.id] = nil
         enqueue(AttachmentDownloadJob(messageID: message.id, sentAt: message.sentAt, attachment: attachment, account: account,

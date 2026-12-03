@@ -9,17 +9,48 @@ typealias ChatMessage = StoredMessage
 // centre, so the gap stays even round it; one beside a straight side, the footer, a caption or a quote has no curve
 // to follow and keeps a slight rounding.
 enum BubbleInsetCorners {
-    // The bubble-coloured frame around a photo or video.
-    static let mediaFrame: CGFloat = 3
     static let besideStraightEdge: CGFloat = 4
 
     static func concentric(outerRadius: CGFloat, inset: CGFloat) -> CGFloat {
         max(besideStraightEdge, outerRadius - inset)
     }
+}
 
-    // The footer or a caption always follows a photo or video; a quote above it takes the bubble's top curves.
-    static func media(bubbleRadius: CGFloat, belowQuote: Bool) -> (top: CGFloat, bottom: CGFloat) {
-        (belowQuote ? besideStraightEdge : concentric(outerRadius: bubbleRadius, inset: mediaFrame), besideStraightEdge)
+// A photo or video fills its bubble edge to edge. It takes the bubble's own curve on each corner it reaches and is
+// square where a quote above or a caption below meets it, so its shape is the part of the bubble it covers.
+struct BubbleMediaCorners: Equatable {
+    var topLeading: CGFloat
+    var topTrailing: CGFloat
+    var bottomLeading: CGFloat
+    var bottomTrailing: CGFloat
+
+    // From the bubble's own corner radii.
+    init(top: CGFloat, bottomLeading: CGFloat, bottomTrailing: CGFloat, belowQuote: Bool, reachesBottom: Bool) {
+        topLeading = belowQuote ? 0 : top
+        topTrailing = topLeading
+        self.bottomLeading = reachesBottom ? bottomLeading : 0
+        self.bottomTrailing = reachesBottom ? bottomTrailing : 0
+    }
+}
+
+// White ink over a photo or video (the footer, a video's length, the play glyph) sits on a dark translucent backing,
+// more opaque under Increase Contrast or Reduce Transparency. A captionless photo's footer keeps the bubble's usual
+// insets, so it stays where a caption's footer would be.
+enum MediaOverlay {
+    static let scrimOpacity: CGFloat = 0.42
+    static let strongScrimOpacity: CGFloat = 0.72
+    static func opacity(strong: Bool) -> CGFloat { strong ? strongScrimOpacity : scrimOpacity }
+    // Round the ink inside each capsule.
+    static let padding = CGSize(width: 6, height: 2.5)
+    // From the bubble's bottom edge to the ink, on the iPhone and the Mac.
+    static let bottomInset: CGFloat = 8
+    static let playDiameter: CGFloat = 56
+    // The tallest a photo or video is shown, and the shortest, so one tall shot never fills the screen.
+    static let tallest: CGFloat = 340
+    static let shortest: CGFloat = 120
+
+    static func height(width: CGFloat, aspectRatio: CGFloat) -> CGFloat {
+        min(tallest, max(shortest, (width / aspectRatio).rounded()))
     }
 }
 
@@ -137,13 +168,18 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
 
     var accessibilityDescription: String { accessibilityDescription(sender: nil) }
 
-    func accessibilityDescription(sender: String?) -> String {
+    // `videoDuration` is the attached video's length once read from its file.
+    func accessibilityDescription(sender: String?, videoDuration: TimeInterval? = nil) -> String {
         let shown = displayedText
         let speaker = isOutgoing ? "You" : (sender ?? author ?? "Contact")
         var descriptions = [shown.isEmpty ? speaker : "\(speaker): \(shown)"]
         if unreadable != nil { descriptions.append("not readable on this device") }
         if isEdited { descriptions.append("edited") }
-        if !showsPlaceholder, let attachment { descriptions.append("\(attachment.kindLabel) \(attachment.name)" + (attachment.localURL == nil ? ", " + attachment.downloadAccessibility : "")) }
+        if !showsPlaceholder, let attachment {
+            let length = attachment.isVideo ? videoDuration.map { ", " + MediaDuration.spokenLabel($0) + "," } ?? "" : ""
+            let download = attachment.localURL == nil ? ", " + attachment.downloadAccessibility : ""
+            descriptions.append("\(attachment.kindLabel)\(length) \(attachment.name)\(download)")
+        }
         if !showsPlaceholder, let linkPreview { descriptions.append(linkPreview.accessibilityDescription) }
         if let quote = reply { descriptions.append(quote.author.isEmpty ? "Quoting: \(quote.body)" : "Replying to \(quote.author): \(quote.body)") }
         if isStarred { descriptions.append("starred") }

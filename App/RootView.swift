@@ -3,9 +3,6 @@ import SwiftUI
 struct RootView: View {
     @Bindable var model: AppModel
     @State private var chatPath: [ChatRoute] = []
-    @State private var chatDetails: ChatDetailsRequest?
-    // Kept until the sheet has gone, not cleared as it starts to leave.
-    @State private var chatBehindDetails: String?
     @State private var showingConnection = false
     @State private var showingSettings = false
     @State private var settingsPath: [SettingsPage] = []
@@ -22,8 +19,14 @@ struct RootView: View {
                 else if model.upgradeState != .none { UpgradeBlockingView(model: model) } else { KeyRecoveryView(model: model) }
             }
             // The transfer started from Settings: when the chats come back (a fresh install after Delete Data, or the
-            // data taken back), they come back without that sheet, or a chat's details.
-            .onAppear { closeSheets(); chatBehindDetails = nil }
+            // data taken back), they come back without that sheet, or a chat's pages. The chats are off screen, so
+            // nothing watches the path meanwhile: the chat that stayed open under its pages closes here.
+            .onAppear {
+                closeSheets()
+                if let chatID = ChatRoute.chatUnderPages(in: chatPath) { model.closeChat(chatID) }
+                chatPath = ChatRoute.withoutPages(chatPath)
+                model.coverChat(nil)
+            }
             .alert("Something needs attention", isPresented: Binding(
                 get: { model.error != nil }, set: { if !$0 { model.error = nil } }
             )) {
@@ -44,10 +47,16 @@ struct RootView: View {
                 showingSettings = true
             }
         }
-        .environment(\.chatBehindDetails, chatBehindDetails)
+        .environment(\.chatBehindDetails, ChatRoute.chatUnderPages(in: chatPath))
         .id(model.accountID)
         // An Account page left open would show the account that just went.
-        .onChange(of: model.accountID) { _, _ in chatPath.removeAll(); settingsPath.removeAll(); chatDetails = nil }
+        .onChange(of: model.accountID) { _, _ in chatPath.removeAll(); settingsPath.removeAll() }
+        // The chat under its pages stays open but off screen; a jump past them and the chat closes it, as leaving the
+        // chat itself would.
+        .onChange(of: chatPath) { old, new in
+            if let chatID = ChatRoute.chatUnderPages(in: old), !new.contains(.chat(chatID)) { model.closeChat(chatID) }
+            model.coverChat(ChatRoute.chatUnderPages(in: new))
+        }
         .onChange(of: model.notificationRoute, initial: true) { _, route in
             guard let route else { return }
             model.consumeNotificationRoute(route.id)
@@ -55,26 +64,16 @@ struct RootView: View {
             closeSheets()
             chatPath = [.chat(route.chatID)]
         }
-        // A chat's details and the pages under them open in a sheet over the chat; a chat is pushed.
         .onChange(of: model.requestedRoute) { _, route in
             guard let route else { return }
             model.requestedRoute = nil
-            if let details = ChatDetailsRequest(route) {
-                chatBehindDetails = details.chatID
-                chatDetails = details
-            } else {
-                chatDetails = nil
-                chatPath.append(route)
-            }
+            let path = ChatRoute.path(chatPath, opening: route)
+            if path != chatPath { chatPath = path }
         }
         .onChange(of: model.signInRequested) { _, requested in
             guard requested else { return }
             model.signInRequested = false
-            chatDetails = nil
             if showingSettings { settingsSignIn = true } else { showingConnection = true }
-        }
-        .sheet(item: $chatDetails, onDismiss: { chatBehindDetails = chatDetails?.chatID }) { details in
-            ChatDetailsSheet(model: model, request: details).themedRoot()
         }
         .sheet(isPresented: $showingConnection) { SignInView(model: model).themedRoot() }
         .alert("Transfer restored", isPresented: $model.transferRestored) {
@@ -103,7 +102,6 @@ struct RootView: View {
     }
 
     private func closeSheets() {
-        chatDetails = nil
         showingConnection = false
         settingsSignIn = false
         showingSettings = false
@@ -111,58 +109,9 @@ struct RootView: View {
     }
 }
 
-// A shortcut to encryption or group details opens the chat's details with that page already pushed, so Back leads to
-// the details and the close button to the chat.
-struct ChatDetailsRequest: Identifiable {
-    let id = UUID()
-    let chatID: String
-    let path: [ChatRoute]
-
-    init?(_ route: ChatRoute) {
-        switch route {
-        case .chat: return nil
-        case .details(let chatID), .encryption(let chatID), .groupDetails(let chatID): self.chatID = chatID
-        }
-        path = route == .details(chatID) ? [] : [route]
-    }
-}
-
-// The chat stays on screen under the sheet, which keeps its own stack.
-struct ChatDetailsSheet: View {
-    let model: AppModel
-    let chatID: String
-    @State private var path: [ChatRoute]
-    @Environment(\.dismiss) private var dismiss
-
-    init(model: AppModel, request: ChatDetailsRequest) {
-        self.model = model
-        chatID = request.chatID
-        _path = State(initialValue: request.path)
-    }
-
-    var body: some View {
-        NavigationStack(path: $path) {
-            ChatDetailsView(model: model, chatID: chatID)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button(role: .close) { dismiss() }
-                            .accessibilityIdentifier("closeChatDetails")
-                    }
-                }
-                .navigationDestination(for: ChatRoute.self) { route in
-                    switch route {
-                    case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID)
-                    case .groupDetails(let room): GroupDetailsView(model: model, room: room)
-                    // The chat is under the sheet; its details never link back to it.
-                    case .chat, .details: EmptyView()
-                    }
-                }
-        }
-        .presentationDetents([.large])
-    }
-}
-
 extension EnvironmentValues {
-    // The chat under a details sheet, so it reads nothing meanwhile and opens search only once the sheet has gone.
+    // The chat under its own pages (details, and the pages they lead to), so it reads nothing meanwhile and opens
+    // search only once it is on top again. It stays open there, so the media page's downloads and gallery keep the
+    // chat's attachment state.
     @Entry var chatBehindDetails: String?
 }

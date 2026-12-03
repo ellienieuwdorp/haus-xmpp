@@ -11,26 +11,29 @@ enum VideoTranscoder {
 
     static let keyFrameSeconds = 2.0
 
-    static func source(of asset: AVAsset, keepingFirst first: Int?) async throws -> VideoSizePlan.Source {
+    // `range` limits the length to what of it lies inside the asset.
+    static func source(of asset: AVAsset, range: CMTimeRange?) async throws -> VideoSizePlan.Source {
         guard let track = try await asset.loadTracks(withMediaType: .video).first else { throw AttachmentPreparer.Failure.unreadable }
         let (size, transform, rate, dataRate) = try await track.load(.naturalSize, .preferredTransform, .nominalFrameRate, .estimatedDataRate)
-        let duration = try await asset.load(.duration).seconds
+        let duration = try await asset.load(.duration)
         let hasAudio = try await !asset.loadTracks(withMediaType: .audio).isEmpty
         let display = CGRect(origin: .zero, size: size).applying(transform)
-        let seconds = min(duration, first.map(Double.init) ?? .infinity)
+        let kept = range.map { CMTimeRangeGetIntersection($0, otherRange: CMTimeRange(start: .zero, duration: duration)) }
+        let seconds = kept.map { $0.isValid && !$0.isEmpty ? $0.duration.seconds : 0 } ?? duration.seconds
         guard seconds.isFinite, seconds > 0, abs(display.width) >= 2, abs(display.height) >= 2 else { throw AttachmentPreparer.Failure.unreadable }
         return VideoSizePlan.Source(width: Int(abs(display.width).rounded()), height: Int(abs(display.height).rounded()), frameRate: Double(rate),
                                     seconds: seconds, videoBitRate: dataRate > 0 ? Int(dataRate) : nil, hasAudio: hasAudio)
     }
 
     // The deadline bounds a stalled decoder or encoder; reading and writing stop as soon as the task is cancelled.
-    static func transcode(_ asset: AVAsset, plan: VideoSizePlan, keepingFirst first: Int?, to url: URL,
+    // The output starts at the start of `range`, so a trimmed clip begins at zero.
+    static func transcode(_ asset: AVAsset, plan: VideoSizePlan, range: CMTimeRange?, to url: URL,
                           deadline: Duration) async throws {
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let composition = try await self.composition(for: asset, plan: plan)
         let reader = try AVAssetReader(asset: asset)
-        if let first { reader.timeRange = CMTimeRange(start: .zero, duration: CMTime(seconds: Double(first), preferredTimescale: 600)) }
+        if let range { reader.timeRange = range }
         let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
         writer.shouldOptimizeForNetworkUse = true
 
@@ -57,7 +60,7 @@ enum VideoTranscoder {
         do {
             try reader.start()
             try writer.start()
-            writer.startSession(atSourceTime: .zero)
+            writer.startSession(atSourceTime: range?.start ?? .zero)
             try await withThrowingTaskGroup(of: Bool.self) { group in
                 for pump in pumps { group.addTask { try await pump.run(); return true } }
                 group.addTask { try await Task.sleep(for: deadline); return false }

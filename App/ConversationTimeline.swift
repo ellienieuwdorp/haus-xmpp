@@ -38,6 +38,8 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     var onOpenChat: (String) -> Void = { _ in }
     var onOpenGroup: (String) -> Bool = { _ in false }
     var attachmentKeyboard: AttachmentKeyboard? = nil
+    // Opens photos and videos in the chat's media gallery; without it they open in Quick Look.
+    var media: AppModel? = nil
     // A sheet over the chat: its messages are not being read meanwhile.
     var covered = false
     var dialogs: MessageDialogs? = nil
@@ -58,6 +60,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.onOpenChat = onOpenChat
         controller.onOpenGroup = onOpenGroup
         controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
+        controller.media = media
         controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
                           onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
         controller.setCovered(covered)
@@ -104,7 +107,9 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var revision = 0
     private var followsBottom = true { didSet { updateJumpToNewest() } }
     private let newestJump = JumpToNewestControl()
-    private var covered = false
+    private var covered = false { didSet { if covered != oldValue { displayUncovered() } } }
+    // The media gallery covers the chat as a sheet does, though it is presented over it.
+    var galleryCovers = false { didSet { displayUncovered() } }
     private let composerHost = UIHostingController(rootView: AnyView(EmptyView()))
     private let composerDock = ComposerDock()
     var onRestoreComposerFocus: () -> Void = {}
@@ -114,6 +119,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     var onLinkPreviewDisplayed: (String) -> Void = { _ in }
     var onOpenChat: (String) -> Void = { _ in }
     var onOpenGroup: (String) -> Bool = { _ in false }
+    var media: AppModel?
     // While the long-press menu is up the timeline holds still: the snapshot sits at the bubble's captured frame.
     private var actionsVisible = false
     private var heldUpdate: (() -> Void)?
@@ -216,7 +222,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
                            edit: { [weak self] in self?.onEdit(id) }, unsend: { [weak self] in self?.onUnsend(id) }, report: { [weak self] in self?.onReport(id) },
                            openEncryption: { [weak self] in self?.onOpenEncryption() },
                            presentActions: { [weak self] context in self?.presentActions(context) ?? false
-                           }, openAttachment: { [weak self] url in self?.preview(url, title: row.message.attachment?.name, isImage: row.message.attachment?.isImage == true) },
+                           }, openAttachment: { [weak self] url in self?.open(url, of: row.message) },
                            download: { [weak self] in self?.onDownloadAttachment(id) },
                            handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) },
                            showQuote: row.message.reply?.messageID.map { reference in { [weak self] in self?.showQuotedMessage(reference) } })
@@ -226,17 +232,15 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     }
 
     private let previewSource = PreviewSource()
-    private func preview(_ url: URL, title: String?, isImage: Bool) {
-        guard presentedViewController == nil else { return }
-        if isImage, let image = UIImage(contentsOfFile: url.path) {
-            present(ImageViewer(image: image, url: url), animated: true)
-            return
+    // Photos and videos open in the chat's media gallery, other files in Quick Look; each only while nothing else is up.
+    private func open(_ url: URL, of message: TimelineMessage) {
+        guard let media, message.attachment?.showsPreview == true else { return previewSource.present(url, title: message.attachment?.name, from: self) }
+        // The gallery zooms from and back into the media of the bubble showing its item, while that is on screen.
+        MediaGallery.present(model: media, chatID: jump.chatID, messageID: message.id, from: self,
+                             covering: { [weak self] in self?.galleryCovers = $0 }) { [weak self] id in
+            guard let self, let path = dataSource.indexPath(for: id) else { return nil }
+            return collectionView.shown((collectionView.cellForItem(at: path) as? MessageBubbleCell)?.galleryZoomSource)
         }
-        previewSource.item = .init(url: url, title: title)
-        let viewer = QLPreviewController()
-        viewer.dataSource = previewSource
-        viewer.delegate = previewSource
-        present(viewer, animated: true)
     }
 
     // A tap on a phone number asks first (Call, Send Message, Copy); the menu's Call calls directly.
@@ -522,7 +526,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         guard let id = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[id] else { return }
         if row.message.wantsLinkPreview { onLinkPreviewDisplayed(id) }
         if let attachment = row.message.attachment, attachment.localURL == nil, !row.message.showsPlaceholder { onAttachmentDisplayed(id) }
-        guard !row.message.isOutgoing, !covered else { return }
+        guard !row.message.isOutgoing, !covered, !galleryCovers else { return }
         onDisplayed(id)
     }
 
@@ -751,10 +755,10 @@ extension ConversationTimelineController {
     }
 
     // Nothing counts as read while another screen covers the chat; what is on screen when it uncovers does.
-    func setCovered(_ covered: Bool) {
-        guard covered != self.covered else { return }
-        self.covered = covered
-        guard !covered, isViewLoaded else { return }
+    func setCovered(_ covered: Bool) { self.covered = covered }
+
+    private func displayUncovered() {
+        guard !covered, !galleryCovers, isViewLoaded else { return }
         for path in collectionView.indexPathsForVisibleItems.sorted() {
             guard let id = dataSource.itemIdentifier(for: path), rowsByID[id]?.message.isOutgoing == false else { continue }
             onDisplayed(id)
@@ -908,7 +912,7 @@ extension ConversationTimelineController {
 
 @MainActor
 private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {
-    private static let footerInset: CGFloat = 8
+    private static let footerInset: CGFloat = MediaOverlay.bottomInset
     static let pillHeight = ReactionPill.height
     // Reaches into the footer's bottom padding only, so the pill never covers the time row at any text size.
     private static let pillHang: CGFloat = 4
@@ -933,14 +937,13 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let fileIcon = UIImageView(image: UIImage(systemName: "doc.fill"))
     private let fileName = UILabel()
     private let fileDetail = UILabel()
+    private let mediaOverlay = BubbleMediaOverlay()
     private var attachmentHeight: NSLayoutConstraint!
     private var plainAttachmentTop: NSLayoutConstraint!
     private var replyAttachmentTop: NSLayoutConstraint!
     private var textHeight: NSLayoutConstraint!
     private var footerAfterText: NSLayoutConstraint!
-    private var footerAfterMedia: NSLayoutConstraint!
     private static let cornerRadius: CGFloat = 20
-    private static let mediaFooterGap: CGFloat = 2
     private var toggleStar: () -> Void = {}
     private var retry: () -> Void = {}
     private var replyAction: () -> Void = {}
@@ -1076,7 +1079,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         media.translatesAutoresizingMaskIntoConstraints = false
         media.contentMode = .scaleAspectFill
         media.clipsToBounds = true
-        // Framed by the bubble colour so a white photo keeps an edge on a white canvas; `configureAttachment` rounds it.
+        // Edge to edge: the bubble clips it, and `configureAttachment` gives it the same corners for its own shape.
         media.backgroundColor = .quaternarySystemFill
         media.accessibilityIgnoresInvertColors = true
         attachmentArea.addSubview(media)
@@ -1110,10 +1113,10 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         fileLabels.spacing = 1
         attachmentArea.addSubview(fileLabels)
         NSLayoutConstraint.activate([
-            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor, constant: BubbleInsetCorners.mediaFrame),
-            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor, constant: -BubbleInsetCorners.mediaFrame),
-            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor, constant: BubbleInsetCorners.mediaFrame),
-            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: -BubbleInsetCorners.mediaFrame),
+            media.leadingAnchor.constraint(equalTo: attachmentArea.leadingAnchor),
+            media.trailingAnchor.constraint(equalTo: attachmentArea.trailingAnchor),
+            media.topAnchor.constraint(equalTo: attachmentArea.topAnchor),
+            media.bottomAnchor.constraint(equalTo: attachmentArea.bottomAnchor),
             mediaSpinner.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaSpinner.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaStatus.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),
             mediaStatus.leadingAnchor.constraint(greaterThanOrEqualTo: attachmentArea.leadingAnchor, constant: 12),
@@ -1178,8 +1181,8 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         plainTextTop.isActive = true
         textHeight = textView.heightAnchor.constraint(equalToConstant: 0)
         footerAfterText = footer.topAnchor.constraint(equalTo: textView.bottomAnchor)
-        footerAfterMedia = footer.topAnchor.constraint(equalTo: attachmentArea.bottomAnchor, constant: Self.mediaFooterGap)
         footerAfterText.isActive = true
+        mediaOverlay.install(in: attachmentArea, media: media, bubble: bubble, footer: footer, radius: Self.cornerRadius)
         NSLayoutConstraint.activate([
             bubbleWidth, attachmentHeight,
             attachmentArea.leadingAnchor.constraint(equalTo: bubble.leadingAnchor),
@@ -1242,10 +1245,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         var width = min(maximumTextWidth + 24, max(quoteWidth, max(metadataWidth, max(44, ceil(measured.width) + 25))))
         if let attachment = message?.attachment {
             if attachment.showsPreview {
-                // A fixed preview width per chat; height follows the photo, bounded so one tall shot never fills the screen.
+                // A fixed preview width per chat, edge to edge; height follows the photo.
                 width = min(maximumTextWidth + 24, 280)
-                let frame = 2 * BubbleInsetCorners.mediaFrame
-                attachmentHeight.constant = frame + min(340 - frame, max(120 - frame, ((width - frame) / attachment.aspectRatio).rounded()))
+                attachmentHeight.constant = MediaOverlay.height(width: width, aspectRatio: attachment.aspectRatio)
             } else {
                 width = max(width, min(maximumTextWidth + 24, 240))
                 attachmentHeight.constant = 62
@@ -1316,10 +1318,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         if let url = attachment.localURL { openAttachment(url) } else if attachment.download.canRequest { download() }
     }
 
-    private func configureAttachment(_ attachment: TimelineAttachment?, isOutgoing: Bool, textColor: UIColor) {
+    private func configureAttachment(_ attachment: TimelineAttachment?, textColor: UIColor) {
         attachmentArea.isHidden = attachment == nil
         media.isHidden = attachment?.showsPreview != true
-        media.cornerConfiguration = .bubbleMedia(bubbleRadius: Self.cornerRadius, belowQuote: message?.reply != nil)
         let showsCard = attachment != nil && attachment?.showsPreview != true
         fileIcon.isHidden = !showsCard
         fileName.isHidden = !showsCard
@@ -1327,6 +1328,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         media.image = nil
         mediaSpinner.stopAnimating()
         mediaStatus.isHidden = true
+        mediaOverlay.show(video: attachment?.isVideo == true ? attachment?.localURL : nil, of: messageID) { [weak self] seconds in
+            if let self, let message { speakingElement.accessibilityLabel = message.accessibilityDescription(sender: nil, videoDuration: seconds) }
+        }
         guard let attachment else { return }
         if showsCard {
             fileIcon.tintColor = textColor
@@ -1719,11 +1723,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         (message.reply == nil || message.attachment != nil || card != nil ? plainTextTop : replyTextTop)?.isActive = true
         textHeight.isActive = message.body.isEmpty && message.attachment != nil
         textView.isHidden = textHeight.isActive
-        // A caption keeps its usual 10pt inset from the photo itself, not from the frame below it.
         let showsPreview = !message.showsPlaceholder && message.attachment?.showsPreview == true
-        plainTextTop.constant = showsPreview ? -BubbleInsetCorners.mediaFrame : 0
-        NSLayoutConstraint.deactivate([footerAfterText, footerAfterMedia])
-        (showsPreview && textHeight.isActive ? footerAfterMedia : footerAfterText)?.isActive = true
+        let mediaReachesBottom = showsPreview && textHeight.isActive
+        mediaOverlay.place(reachingBottom: mediaReachesBottom, footerAfterText: footerAfterText, bubbleBottom: corners, belowQuote: message.reply != nil)
         leading.isActive = !message.isOutgoing
         trailing.isActive = message.isOutgoing
         reactionLeading.isActive = !message.isOutgoing
@@ -1737,15 +1739,17 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         quoteBody.textColor = text
         quoteThumbnail.tintColor = meta
         quoteThumbnail.backgroundColor = quote.backgroundColor
-        time.textColor = meta
-        star.tintColor = meta
+        // White over a photo or video, on the scrim behind the footer.
+        let footerInk: UIColor = mediaReachesBottom ? .white : meta
+        time.textColor = footerInk
+        star.tintColor = footerInk
         replyIndicator.tintColor = theme.tint
         let shown = message.displayedText
         if textView.text != shown { textView.text = shown }
         let bodyDescriptor = UIFontDescriptor.preferredFontDescriptor(withTextStyle: .body)
         textView.font = message.showsPlaceholder ? UIFont(descriptor: bodyDescriptor.withSymbolicTraits(.traitItalic) ?? bodyDescriptor, size: 0) : .preferredFont(forTextStyle: .body)
         textView.textColor = message.showsPlaceholder ? meta : text
-        configureAttachment(message.showsPlaceholder ? nil : message.attachment, isOutgoing: message.isOutgoing, textColor: text)
+        configureAttachment(message.showsPlaceholder ? nil : message.attachment, textColor: text)
         configureLinkCard(card, belowQuote: message.reply != nil, fill: quote.backgroundColor ?? .clear, textColor: text, metaColor: meta)
         links = message.links
         drawLinks(base: message.showsPlaceholder ? meta : text, link: message.isOutgoing ? text : theme.tint)
@@ -1754,12 +1758,12 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             reactionRow.addArrangedSubview(ReactionPill(reaction, onTap: message.canReact ? { [weak self] in self?.reactionAction(reaction.emoji) } : nil))
         }
         configureAccessibility(for: message, showsPreview: showsPreview)
-        star.alpha = message.isStarred ? 1 : 0
+        mediaOverlay.show(star: star, starred: message.isStarred)
         time.text = message.footerText
         time.isHidden = !message.showsFooterText
         status.isHidden = message.statusGlyph == nil
         // Neutral like the time: read is told by the filled rings and failure by the filled exclamation, never by colour.
-        status.tintColor = meta
+        status.tintColor = footerInk
         status.show(message.statusGlyph)
         setNeedsLayout()
     }
@@ -1885,7 +1889,7 @@ extension MessageBubbleCell {
         attachmentArea.isAccessibilityElement = textView.isHidden
         attachmentArea.accessibilityTraits = textView.isHidden && showsPreview ? .image : .none
         for view in [textView, attachmentArea] as [UIView] {
-            view.accessibilityLabel = view === speaksForMessage ? message.accessibilityDescription : nil
+            view.accessibilityLabel = view === speaksForMessage ? message.accessibilityDescription(sender: nil, videoDuration: mediaOverlay.duration) : nil
             view.accessibilityCustomActions = view === speaksForMessage ? customActions : nil
         }
         textView.accessibilityCustomRotors = textView === speaksForMessage && !links.isEmpty ? [linkRotor()] : nil
@@ -1903,3 +1907,6 @@ extension MessageBubbleCell {
         footerAfterText.constant = textView.isHidden ? 0 : min(0, Self.textBottomInset - leading)
     }
 }
+
+// The photo or video in the bubble, which the media gallery zooms from and back into.
+extension MessageBubbleCell { var galleryZoomSource: UIView? { media.isHidden || attachmentArea.isHidden ? nil : media } }

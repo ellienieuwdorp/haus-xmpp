@@ -295,7 +295,8 @@ final class MacTimelineCellTests: XCTestCase {
         }
     }
 
-    // One preview width for photos and link cards, within the cap in the narrowest pane, the photo's height following it.
+    // One preview width for photos and link cards, within the cap in the narrowest pane, the photo's height following it
+    // and the photo filling the bubble edge to edge.
     func testLinkCardsAndPhotosShareOneWidthWithinTheCap() throws {
         var link = message("l", body: "Coffee? https://example.org/cafe", outgoing: false)
         link.linkPreview = TimelineLinkPreview(url: try XCTUnwrap(URL(string: "https://example.org/cafe")), host: "example.org",
@@ -307,8 +308,10 @@ final class MacTimelineCellTests: XCTestCase {
             let cap = MacTimelineMetrics.cap(contentWidth: width - 2 * side)
             XCTAssertEqual(card.bubbleFrame.width, picture.bubbleFrame.width, "at \(width)")
             XCTAssertEqual(picture.bubbleFrame.width, min(280, cap), "at \(width)")
-            let shown = MacMediaPreview.height(for: try XCTUnwrap(photo.attachment), width: picture.key.contentWidth + 2 * MacMediaPreview.edge)
-            XCTAssertEqual(try XCTUnwrap(picture.extrasFrame).height, MacTimelineMetrics.bubbleTop + shown - MacMediaPreview.top)
+            XCTAssertEqual(picture.key.contentWidth + 2 * MacMediaPreview.edge, picture.bubbleFrame.width, "edge to edge at \(width)")
+            let shown = MacMediaPreview.height(for: try XCTUnwrap(photo.attachment), width: picture.bubbleFrame.width)
+            XCTAssertEqual(try XCTUnwrap(picture.extrasFrame), picture.bubbleFrame, "at \(width)")
+            XCTAssertEqual(picture.bubbleFrame.height, shown, "at \(width)")
         }
     }
 

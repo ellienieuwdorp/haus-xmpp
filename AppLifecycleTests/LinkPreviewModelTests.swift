@@ -50,4 +50,30 @@ final class LinkPreviewModelTests: XCTestCase {
         message.isRetracted = true
         XCTAssertNil(message.linkPreviewCandidate(uploadHosts: []))
     }
+
+    func testRestoringShowsAFreshCachedPreviewAndFetchesNothing() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "LinkPreviewModelTests-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let cache = try MessageStore(url: folder.appending(path: "messages.sqlite"))
+        let now = Date(timeIntervalSince1970: 1_789_380_000), account = "me@example.org"
+        for (name, age) in [("kept", 60), ("stale", LinkPreviewCacheEntry.successLifetime)] {
+            try await cache.saveLinkPreviewCacheEntry(LinkPreviewCacheEntry(accountID: account, url: "https://\(name).example/", fetchedAt: now - age,
+                                                                             status: .ok, title: name))
+        }
+        let resolver = RecordingResolver()
+        let center = LinkPreviewCenter(fetcher: LinkPreviewFetcher(resolver: resolver))
+        center.use(account: account, folder: nil, cache: cache)
+        for name in ["kept", "stale", "unknown"] {
+            await center.restore(try XCTUnwrap(URL(string: "https://\(name).example/")), at: now)?.value
+        }
+        XCTAssertEqual(center.results.mapValues(\.title), ["https://kept.example/": "kept"])
+        let asked = await resolver.hosts
+        XCTAssertEqual(asked, [])
+    }
+}
+
+private actor RecordingResolver: HostResolving {
+    private(set) var hosts: [String] = []
+    func addresses(of host: String) -> [[UInt8]] { hosts.append(host); return [] }
 }

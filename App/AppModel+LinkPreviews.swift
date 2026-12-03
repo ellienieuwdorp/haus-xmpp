@@ -29,12 +29,17 @@ extension AppModel: ComposerLinkPreviewSource {
 
     // Never called at insert time, so archive catch-up causes no fetch burst.
     func linkPreviewDisplayed(_ messageID: String) {
-        guard let message = messages.first(where: { $0.id == messageID }),
-              let url = message.linkPreviewCandidate(uploadHosts: linkPreviewUploadHosts), LinkDetection.isFetchable(url),
-              // A preview that came with the message shows instead.
-              message.linkPreview?.url != url.absoluteString, mayFetchLinkPreview(for: message) else { return }
+        guard let message = messages.first(where: { $0.id == messageID }), let url = linkPreviewToFetch(for: message) else { return }
         useLinkPreviewAccount()
         linkPreviewCenter.request(url)
+    }
+
+    // A link in the chat's list of links, whose message can be outside the loaded timeline window. A link the timeline
+    // fetches nothing for shows what the cache already holds.
+    func linkDisplayed(_ url: URL, in message: StoredMessage) {
+        guard message.accountID == accountID, linkPreview(for: url, in: message) == nil, mayFetchLinkPreview(for: message) else { return }
+        useLinkPreviewAccount()
+        if url == linkPreviewToFetch(for: message) { linkPreviewCenter.request(url) } else { linkPreviewCenter.restore(url) }
     }
 
     func mayFetchLinkPreview(for message: StoredMessage) -> Bool {

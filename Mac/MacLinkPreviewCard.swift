@@ -1,5 +1,4 @@
 import CoreGraphics
-import ImageIO
 import SwiftUI
 
 // The large image's height follows its stored aspect, so the card is laid out before the image decodes. The row's
@@ -85,22 +84,13 @@ struct MacLinkPreviewCard: View {
     // NSCache is thread-safe; the annotation only tells the compiler so.
     nonisolated(unsafe) private static let decoded = NSCache<NSString, CGImage>()
 
-    // Never inflated beyond what the widest card shows at 2x; a header declaring more than `LinkScan.imagePixelBudget`
-    // pixels is never decoded.
+    // Never inflated beyond what the widest card shows at 2x.
     private static func decode(_ source: TimelineLinkPreview.Image?) async -> CGImage? {
         guard let source else { return nil }
-        let key = switch source {
-        case .file(let url): "file:" + url.path
-        case .data(let data): "data:" + LinkScan.digest(of: data)
-        }
+        let key = source.cacheKey
         if let hit = decoded.object(forKey: key as NSString) { return hit }
         return await Task.detached(priority: .userInitiated) { () -> CGImage? in
-            let options = [kCGImageSourceShouldCache: false] as CFDictionary
-            let imageSource: CGImageSource? = switch source {
-            case .file(let url): CGImageSourceCreateWithURL(url as CFURL, options)
-            case .data(let data): CGImageSourceCreateWithData(data as CFData, options)
-            }
-            guard let imageSource, let image = LinkScan.thumbnail(of: imageSource, maxPixelSize: 1120) else { return nil }
+            guard let image = source.thumbnail(maxPixelSize: 1120) else { return nil }
             decoded.setObject(image, forKey: key as NSString)
             return image
         }.value

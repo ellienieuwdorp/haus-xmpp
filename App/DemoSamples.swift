@@ -56,7 +56,7 @@ enum DemoSamples {
         if let files, !photo.isEmpty { try files.write(photo, to: files.cacheURL(attachment, messageID: "sample-alex-photo")) }
         let cafe = "https://example.org/cafe"
         let thumbnail = DemoArt.cafeThumbnailJPEG()
-        let alexMessages = [
+        let alexMessages = try await mediaMessages(files: files, morning: morning) + [
             message("sample-alex-0", in: alex, outgoing: false, "Found a quiet spot by the water 🌅", at: minutes(-57)),
             message("sample-alex-photo", in: alex, outgoing: false, "", at: minutes(-56.8), attachment: photo.isEmpty ? nil : attachment),
             message("sample-alex-1", in: alex, outgoing: true, "Is that the old boathouse? It looks so calm.", at: minutes(-51),

@@ -53,6 +53,17 @@ final class LinkPreviewCenter {
 
     func request(_ url: URL) { _ = start(url) }
 
+    // Publishes a preview the cache still holds; never fetches.
+    @discardableResult func restore(_ url: URL, at now: Date = .now) -> Task<Void, Never>? {
+        let key = LinkDetection.cacheKey(for: url), account = account, folder = folder, epoch = epoch
+        guard !account.isEmpty, let cache, results[key] == nil else { return nil }
+        return Task { [weak self] in
+            guard let entry = try? await cache.linkPreviewCacheEntry(accountID: account, url: key), entry.isFresh(at: now), entry.status == .ok,
+                  let self, self.epoch == epoch, results[key] == nil else { return }
+            results[key] = Self.fetched(entry, folder: folder)
+        }
+    }
+
     func preview(for url: URL) async -> FetchedLinkPreview? {
         if let known = results[LinkDetection.cacheKey(for: url)] { return known }
         return await start(url)?.value

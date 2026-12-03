@@ -2315,48 +2315,6 @@ public actor MessageStore {
     }
     private static func senderOnly(_ kind: MessageEventKind) -> Bool { kind == .retraction || kind == .correction }
 
-    /// One bounded query for a displayed timeline: every kind, latest per actor. Ambiguity is
-    /// checked against the entire conversation, including colliding message IDs outside the page.
-    public func eventsForChat(accountID: String, chatID: String,
-                              messageIDs: Set<String>) throws -> [String: [MessageEvent]] {
-        guard messageIDs.count <= 1000 else { throw MessageStoreError.invalidValue }
-        guard !messageIDs.isEmpty else { return [:] }
-        let ids = messageIDs.sorted()
-        let placeholders = ids.map { _ in "?" }.joined(separator: ",")
-        let rows = try connection.query("""
-            WITH valid_references AS (
-                SELECT account_id,chat_id,id,wire_id,wire_id_authenticated AS authenticated FROM messages WHERE account_id=? AND chat_id=? AND wire_id IS NOT NULL
-                UNION ALL
-                SELECT r.account_id,r.room,r.message_id,r.stanza_id,0 FROM group_message_references r JOIN messages m
-                ON m.account_id=r.account_id AND m.id=r.message_id AND m.chat_id=r.room AND m.encryption_profile='modern'
-                WHERE r.account_id=? AND r.room=?
-            ), requested AS (
-                SELECT id,wire_id,authenticated FROM valid_references
-                WHERE account_id=? AND chat_id=? AND id IN (\(placeholders))
-            ), unique_targets AS (
-                -- Same rule as reactionTarget: authenticated wins, unauthenticated must be alone.
-                SELECT r.id,r.wire_id FROM requested r WHERE (
-                    SELECT COUNT(*) FROM valid_references m WHERE m.account_id=? AND m.chat_id=?
-                    AND m.wire_id=r.wire_id AND m.authenticated>=r.authenticated
-                )=1
-            ), latest AS (
-                SELECT t.id AS message_id,e.id,e.chat_id,e.actor_id,e.target_wire_id,e.kind,e.payload_json,e.updated_at,
-                ROW_NUMBER() OVER (PARTITION BY t.id,e.actor_id,e.kind ORDER BY e.updated_at DESC,e.id DESC) AS position
-                FROM unique_targets t JOIN message_events e
-                ON e.account_id=? AND e.chat_id=? AND e.target_wire_id=t.wire_id
-                JOIN messages m ON m.account_id=e.account_id AND m.chat_id=e.chat_id AND m.id=t.id
-                -- Only the sender may unsend or rewrite a message.
-                WHERE e.kind NOT IN ('retraction','correction') OR e.actor_id=m.sender_id
-            )
-            SELECT message_id,id,chat_id,actor_id,target_wire_id,kind,payload_json,updated_at
-            FROM latest WHERE position=1 ORDER BY message_id,actor_id,kind
-            """, [.text(accountID), .text(chatID), .text(accountID), .text(chatID), .text(accountID), .text(chatID)] + ids.map(Value.text) +
-                 [.text(accountID), .text(chatID), .text(accountID), .text(chatID)])
-        var result: [String: [MessageEvent]] = [:]
-        for row in rows { result[row[0].string, default: []].append(try Self.decodeEvent(Array(row.dropFirst()))) }
-        return result
-    }
-
     @discardableResult public func enqueueReaction(_ update: StoredReactionUpdate, groupRoom: String? = nil) throws -> Bool {
         guard update.actorID == update.accountID else { throw MessageStoreError.invalidValue }
         return try connection.transaction {
@@ -2615,7 +2573,7 @@ public actor MessageStore {
         }
     }
     private static let eventColumns = "id,chat_id,actor_id,target_wire_id,kind,payload_json,updated_at"
-    private static func decodeEvent(_ row: [Value]) throws -> MessageEvent {
+    static func decodeEvent(_ row: [Value]) throws -> MessageEvent {
         guard let kind = MessageEventKind(rawValue: row[4].string) else { throw MessageStoreError.invalidValue }
         return MessageEvent(id: row[0].string, chatID: row[1].string, actorID: row[2].string, targetWireID: row[3].string,
                             kind: kind, payload: row[5].string, updatedAt: Date(timeIntervalSince1970: row[6].double))
@@ -2637,7 +2595,7 @@ public actor MessageStore {
                             targetMessageID: text(row[5]), targetWireID: text(row[6]), payload: text(row[7]))
     }
 
-    private static let columns = """
+    static let columns = """
         account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,
         (SELECT state FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id),reply_json,encryption_profile,wire_id,wire_id_authenticated,
         unreadable_reason,
@@ -2650,7 +2608,7 @@ public actor MessageStore {
               reply.wireID.map({ !$0.isEmpty && $0.utf8.count <= 1_024 }) ?? true else { throw MessageStoreError.invalidValue }
     }
 
-    private func decodeRow(_ row: [Value]) throws -> StoredMessage {
+    func decodeRow(_ row: [Value]) throws -> StoredMessage {
         var message = try Self.decode(row)
         if let attachment = try connection.query("SELECT name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id,sealed_account FROM attachments WHERE account_id=? AND message_id=?",
                                                  [.text(message.accountID), .text(message.id)]).first {

@@ -56,7 +56,7 @@ private struct MacChatsPresenter: View {
                 model.requestedRoute = nil
                 switch route {
                 case .chat(let chatID): window.selection = chatID
-                case .details(let chatID), .encryption(let chatID), .groupDetails(let chatID):
+                case .details(let chatID), .encryption(let chatID), .groupDetails(let chatID), .media(let chatID):
                     window.selection = chatID
                     window.inspectorShown = true
                     window.inspectorPath = route == .details(chatID) ? [] : [route]
@@ -94,7 +94,7 @@ private struct MacChatsPresenter: View {
 
     private static func route(_ route: ChatRoute, isFor chatID: String?) -> Bool {
         switch route {
-        case .chat(let id), .details(let id), .encryption(let id), .groupDetails(let id): id == chatID
+        case .chat(let id), .details(let id), .encryption(let id), .groupDetails(let id), .media(let id): id == chatID
         }
     }
 }
@@ -171,6 +171,7 @@ struct MacInspectorPane: View {
     var body: some View {
         if let chatID = window.selection, presence.onScreen || presence.shownChat == chatID {
             MacChatInspector(model: model, chatID: chatID, path: $window.inspectorPath)
+                .environment(\.chatDetailsOnScreen, presence.onScreen)
                 .id(chatID)
         }
     }
@@ -188,6 +189,7 @@ struct MacChatInspector: View {
                     switch route {
                     case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID).macInspectorPage("Devices & Encryption")
                     case .groupDetails(let room): GroupDetailsView(model: model, room: room).macInspectorPage("Group details")
+                    case .media(let chatID): MacChatMediaPage(model: model, chatID: chatID).macInspectorPage("Media, Links and Docs")
                     // The conversation is already the split view's content; details never link back to it.
                     case .chat, .details: EmptyView()
                     }

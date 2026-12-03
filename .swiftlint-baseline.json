@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3606
+    3595
    ]
   ],
   "function_body_length": [
@@ -141,7 +141,7 @@
    ],
    [
     "func loadDemo() async {",
-    89
+    88
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -351,7 +351,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3138
+    3127
    ]
   ]
  },
@@ -411,18 +411,6 @@
   "line_length": [
    [
     "NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidChangeFrame(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)",
-    0
-   ]
-  ]
- },
- "App/Attachments.swift": {
-  "line_length": [
-   [
-    "let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + \".\" + (received.file.pathExtension.isEmpty ? \"mov\" : received.file.pathExtension))",
-    0
-   ],
-   [
-    "saveButton.configuration?.image = UIImage(systemName: saved ? \"checkmark\" : \"exclamationmark.triangle\")?.withTintColor(.white, renderingMode: .alwaysOriginal)",
     0
    ]
   ]
@@ -499,10 +487,6 @@
   "line_length": [
    [
     "header = calendar.isDateInToday(date) ? \"Today\" : calendar.isDateInYesterday(date) ? \"Yesterday\" : date.formatted(date: .abbreviated, time: .omitted)",
-    0
-   ],
-   [
-    "if !showsPlaceholder, let attachment { descriptions.append(\"\\(attachment.kindLabel) \\(attachment.name)\" + (attachment.localURL == nil ? \", \" + attachment.downloadAccessibility : \"\")) }",
     0
    ]
   ]
@@ -603,10 +587,6 @@
    ],
    [
     "private var dateTop: NSLayoutConstraint!",
-    0
-   ],
-   [
-    "private var footerAfterMedia: NSLayoutConstraint!",
     0
    ],
    [
@@ -738,16 +718,12 @@
    [
     "textView.font = message.showsPlaceholder ? UIFont(descriptor: bodyDescriptor.withSymbolicTraits(.traitItalic) ?? bodyDescriptor, size: 0) : .preferredFont(forTextStyle: .body)",
     0
-   ],
-   [
-    "}, openAttachment: { [weak self] url in self?.preview(url, title: row.message.attachment?.name, isImage: row.message.attachment?.isImage == true) },",
-    0
    ]
   ],
   "type_body_length": [
    [
     "final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {",
-    547
+    545
    ],
    [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
@@ -759,14 +735,10 @@
   "file_length": [
    [
     "",
-    703
+    652
    ]
   ],
   "line_length": [
-   [
-    "Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.data.count), countStyle: .file)).font(.caption2).foregroundStyle(.secondary)",
-    0
-   ],
    [
     "Text(isEdit ? \"Editing message\" : \"Replying to \\(authorName(reply.senderID))\").font(.footnote.weight(.semibold)).foregroundStyle(.tint)",
     0
@@ -3279,7 +3251,7 @@
   "file_length": [
    [
     "",
-    2441
+    2402
    ]
   ],
   "force_unwrapping": [
@@ -3347,10 +3319,6 @@
    ],
    [
     "INSERT INTO outgoing_updates(account_id,id,kind,chat_id,target_message_id,target_wire_id,reactions_json,created_at,state,attempt_id,wire)",
-    0
-   ],
-   [
-    "SELECT account_id,chat_id,id,wire_id,wire_id_authenticated AS authenticated FROM messages WHERE account_id=? AND chat_id=? AND wire_id IS NOT NULL",
     0
    ],
    [
@@ -3733,7 +3701,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2164
+    2125
    ]
   ]
  },

@@ -95,6 +95,7 @@ final class AppModel {
                 loadBlocklist()
                 // At once: the previous account's fetches stop and record nothing.
                 useLinkPreviewAccount()
+                chatLibraries.accountChanged(to: accountID)
             }
             ForegroundNotificationState.shared.accountID = isDemo ? "" : accountID
         }
@@ -214,8 +215,11 @@ final class AppModel {
     @ObservationIgnored private var backfillResumesAt: ContinuousClock.Instant?
     var client: XMPPClient? { engine.client }
     @ObservationIgnored private var openChatID: String? {
-        didSet { syncOpenChatTyping(); syncOpenChatLastSeen(); syncForegroundNotificationChat() }
+        didSet { syncOpenChatTyping(); syncOpenChatLastSeen(); syncShownChat() }
     }
+    @ObservationIgnored var chatCover = ChatCover()
+    // The open chat while it is on screen. Reading, banner suppression and clearing delivered notifications follow this.
+    var shownChatID: String? { chatCover.shown(openChatID) }
     @ObservationIgnored private var encryptionDetailsChatID: String?
     private var encryptionShownChatID: String? { openChatID ?? encryptionOverviewChatID }
     private var generation: UUID { get { engine.generation } set { engine.generation = newValue } }
@@ -241,6 +245,7 @@ final class AppModel {
     @ObservationIgnored private var publishingReadState = false
     @ObservationIgnored private var readStateChangedWhilePublishing = false
     private(set) var attachmentFiles: [String: URL] = [:]
+    @ObservationIgnored let chatLibraries = ChatLibraryRegistry()
     var attachmentDownloads: [String: AttachmentDownloadState] { downloads.states }
     // Persisted per account so the attach button survives launch and reconnect.
     var uploadService: XMPPUploadService?
@@ -249,7 +254,7 @@ final class AppModel {
     }
     @ObservationIgnored private var uploadReconciliation = UploadReconciliation()
     private var serverProfiles: ServerProfileMemory { ServerProfileMemory(defaults: preferences, streamProfiles: sessionDefaults) }
-    private var files: AttachmentFiles? { storageDirectory.map { AttachmentFiles(directory: $0, account: accountID) } }
+    var files: AttachmentFiles? { storageDirectory.map { AttachmentFiles(directory: $0, account: accountID) } }
     let linkPreviewCenter = LinkPreviewCenter()
     let contactLinks = ContactLinkCenter()
     // Hosts serving the account's own files never get a preview: our upload slots' GET hosts and received-file hosts.
@@ -265,7 +270,7 @@ final class AppModel {
     @ObservationIgnored private var storageDirectory: URL?
     @ObservationIgnored private lazy var uploadPasses = RerunningPass { [weak self] in self?.uploadPass() }
     @ObservationIgnored lazy var uploadHolds = UploadHolds(resume: { [weak self] in self?.startUploads() }, notify: { [weak self] in self?.error = $0 })
-    @ObservationIgnored private let downloads = AttachmentDownloadCenter(configuration: .ephemeral)
+    @ObservationIgnored let downloads = AttachmentDownloadCenter(configuration: .ephemeral)
     var attachmentLimit: Int { AttachmentTransfer.plaintextLimit(serverMaximum: uploadService?.maximumFileSize) }
     // Never gated on the socket: a file is sealed and queued offline and uploads once the session is ready.
     var canSendAttachments: Bool { isDemo || uploadService != nil }
@@ -558,8 +563,7 @@ final class AppModel {
             if ProcessInfo.processInfo.arguments.contains("-demo-group") {
                 let room = OwnDeviceReview.sampleRoom
                 try await store.upsertChat(accountID: account, chatID: room, title: "Trail crew")
-                try await store.insertMessage(StoredMessage(id: "sample-group-1", accountID: account, chatID: room, senderID: room + "/Alex",
-                                                            body: "Who’s bringing the map?", sentAt: morning.addingTimeInterval(-600), isOutgoing: false))
+                try await DemoSamples.writeGroupMessages(to: store, files: files, room: room, morning: morning)
                 try await store.markChatRead(accountID: account, chatID: room)
                 guard generation == token else { return }
                 var group = GroupChatState(members: [account, DemoSamples.alex, DemoSamples.maya], devices: OwnDeviceReview.sampleGroupDevices(account: account))
@@ -818,7 +822,7 @@ final class AppModel {
         }
         lifecycle = signals
         syncForegroundNotificationChat()
-        if Self.attention.startsReading(from: old, to: signals), let chatID = openChatID { startedReading(chatID) }
+        if Self.attention.startsReading(from: old, to: signals), let chatID = shownChatID { startedReading(chatID) }
         appBadge = nil
         let protection = beginTransition(transition)
         let previous = lifecycleTask
@@ -867,10 +871,6 @@ final class AppModel {
                 if transition.resumesTransport, self.transportWanted { self.refreshSoon() }
             }
         }
-    }
-
-    private func syncForegroundNotificationChat() {
-        ForegroundNotificationState.shared.openChatID = Self.attention.bannerHiddenChat(lifecycle, openChatID: openChatID)
     }
 
     private func startedReading(_ chatID: String) {
@@ -1357,7 +1357,7 @@ final class AppModel {
 
     // An extension run that held the lease may have posted for the chat already on screen; every such run is over.
     private func dismissOpenChatNotifications(store: MessageStore, account: String) async {
-        guard let chatID = openChatID, Self.attention.clearsNotifications(of: chatID, lifecycle, openChatID: openChatID),
+        guard let chatID = shownChatID, Self.attention.clearsNotifications(of: chatID, lifecycle, openChatID: shownChatID),
               !isDemo, accountID == account, hasTransportOwnership else { return }
         try? await store.dismissReactionNotifications(accountID: account, chatID: chatID)
         await DeliveredNotificationCleaner.removeThread(accountID: account, chatID: chatID)
@@ -1708,6 +1708,7 @@ final class AppModel {
         attachmentFiles = [:]
         downloads.reset()
         openChatID = nil
+        chatCover = ChatCover()
         requestedRoute = nil
         encryptionOverviewChatID = nil; encryptionOverview = nil; encryptionDetailsChatID = nil
         refreshFence = [:]; encryptionAttention = EncryptionAttention(); ownDevices = []
@@ -1845,16 +1846,6 @@ final class AppModel {
         guard let files else { return }
         downloads.load(storedMessages, known: isGroup(chat) || chats.first { $0.id == chat }?.isPinned == true, files: files, account: accountID,
                        onDisk: { attachmentFiles[$0] != nil })
-    }
-
-    func attachmentDisplayed(_ messageID: String) {
-        guard let files else { return }
-        downloads.displayed(messageID, attachment: messages.first { $0.id == messageID }?.attachment, files: files)
-    }
-
-    func downloadAttachment(_ messageID: String) {
-        guard let files, let message = messages.first(where: { $0.id == messageID }) else { return }
-        downloads.request(message, files: files, account: accountID)
     }
 
     // The engine has rotated the generation and cancelled its tasks; what was shown for the connection goes.
@@ -2686,16 +2677,7 @@ final class AppModel {
 
     func openChat(_ chatID: String) async {
         prepareChat(chatID)
-        // A Mac clears them only once the chat is read (`startedReading`).
-        let onScreen = Self.attention.clearsNotifications(of: chatID, lifecycle, openChatID: openChatID)
-        if !isDemo, onScreen { let account = accountID; Task { await DeliveredNotificationCleaner.removeThread(accountID: account, chatID: chatID) } }
-        // Reactions have no read state, so an opened chat clears their alerts. Only under the transport lease: without
-        // it an extension run may be posting them, and lease acquisition repeats this
-        // (`dismissOpenChatNotifications`).
-        if onScreen, transportWanted, hasTransportOwnership, !quiescing, let store {
-            let account = accountID
-            Task { try? await store.dismissReactionNotifications(accountID: account, chatID: chatID) }
-        }
+        clearShownChatNotifications()
         // Keep the same chat's devices across pop-back and reconnect; another chat starts pending until its store read.
         if encryptionOverviewChatID != chatID { encryptionOverviewChatID = chatID; encryptionOverview = nil }
         encryptionDetailsChatID = chatID
@@ -3280,7 +3262,7 @@ final class AppModel {
     // allows.
     func markDisplayed(_ messageID: String) async {
         guard !quiescing, let store, let message = messages.first(where: { $0.id == messageID }), !message.isOutgoing,
-              lifecycle.reading(message.chatID, openChatID: openChatID) else { return }
+              lifecycle.reading(message.chatID, openChatID: shownChatID) else { return }
         let account = accountID, token = generation
         // Local-first and independent of the read-receipts switch, which governs only what the peer is told.
         if (try? await store.markRead(accountID: account, chatID: message.chatID, throughMessageID: messageID)) == true, generation == token {
@@ -3605,6 +3587,7 @@ final class AppModel {
         messageReceipts = page.receipts
         reactableGroupMessages = page.reactableGroupMessages
         loadAttachments(page.messages, chat: chat)
+        chatLibraries.chatChanged(chat, account: accountID)
     }
 
     // One chat at a time so an open waits on at most one read. Counted as an operation so a background transition joins
@@ -4097,7 +4080,7 @@ extension AppModel: NotificationActionEnvironment {
         let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.isReady && catchUp == nil
             && sessionAccount?.accountID == account
         let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
-            .presentForeground(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: openChatID), presents: presents,
+            .presentForeground(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents,
                                blocklist: blocklist)
         if posted > 0 { Self.syncLog.notice("foreground notifications posted=\(posted, privacy: .public)") }
     }
@@ -4109,7 +4092,7 @@ extension AppModel: NotificationActionEnvironment {
         let token = generation
         let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.isReady && sessionAccount?.accountID == account
         let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
-            .presentCaughtUp(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: openChatID), presents: presents)
+            .presentCaughtUp(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents)
         if generation == token, catchUpBanners == .due { catchUpBanners = .live }
         Self.syncLog.notice("caught-up notifications posted=\(posted, privacy: .public)")
     }

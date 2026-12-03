@@ -91,9 +91,9 @@ final class ConversationUITests: XCTestCase {
         }
     }
 
-    // On sample data: far up in history a button returns to the newest message, and the details open in a sheet over
-    // the chat, with encryption pushed inside it.
-    @MainActor func testJumpToNewestAndTheDetailsSheet() {
+    // On sample data: far up in history a button returns to the newest message, and the details are a page pushed over
+    // the chat, with encryption pushed over them.
+    @MainActor func testJumpToNewestAndTheDetailsPage() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-demo", "-demo-long"]
@@ -121,37 +121,70 @@ final class ConversationUITests: XCTestCase {
             XCTAssertTrue(newest.isHittable)
         }
 
-        let close = app.buttons["closeChatDetails"]
-        XCTContext.runActivity(named: "The header opens the details as a sheet; encryption pushes inside it") { _ in
-            app.buttons["chatDetails"].tap()
-            XCTAssertTrue(close.waitForExistence(timeout: 5))
-            capture(app, "Chat details sheet")
-            app.buttons["encryptionDetails"].tap()
+        detailsPageSteps(app)
+        captureTheDetailsPagesInDark(app)
+    }
+
+    // The details are pushed over the chat, and encryption over them; Back, the edge swipe and Search lead to the chat.
+    @MainActor private func detailsPageSteps(_ app: XCUIApplication) {
+        let header = app.buttons["chatDetails"]
+        let detailsRow = app.buttons["encryptionDetails"]
+        let back = app.navigationBars.buttons["BackButton"].firstMatch
+        XCTContext.runActivity(named: "The header pushes the details; encryption pushes over them; Back goes one page at a time") { _ in
+            header.tap()
+            XCTAssertTrue(detailsRow.waitForExistence(timeout: 5))
+            XCTAssertTrue(back.isHittable, "the details are pushed, with Back")
+            XCTAssertFalse(header.isHittable, "the details cover the chat")
+            capture(app, "Chat details page", settle: 0.5)
+            detailsRow.tap()
             let page = app.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["Devices & Encryption", "Group details"])).firstMatch
             XCTAssertTrue(page.waitForExistence(timeout: 5))
-            app.navigationBars.buttons["BackButton"].firstMatch.tap()
-            XCTAssertTrue(close.waitForExistence(timeout: 5))
-            close.tap()
-            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            capture(app, "Devices and encryption over the details", settle: 0.5)
+            back.tap()
+            XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(detailsRow.waitForExistence(timeout: 5), "Back leads to the details")
+            back.tap()
+            XCTAssertTrue(detailsRow.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(header.waitForExistence(timeout: 5))
+            XCTAssertTrue(header.isHittable, "then to the chat")
             XCTAssertTrue(composer(in: app).exists)
         }
 
-        XCTContext.runActivity(named: "A swipe down closes the sheet") { _ in
-            app.buttons["chatDetails"].tap()
-            XCTAssertTrue(close.waitForExistence(timeout: 5))
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
-                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)))
-            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTContext.runActivity(named: "A swipe from the leading edge goes back to the chat") { _ in
+            header.tap()
+            XCTAssertTrue(detailsRow.waitForExistence(timeout: 5))
+            XCTAssertTrue(back.waitForExistence(timeout: 5))
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)))
+            XCTAssertTrue(detailsRow.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(header.isHittable)
         }
 
-        XCTContext.runActivity(named: "Search in the details closes the sheet, then searches the chat") { _ in
-            app.buttons["chatDetails"].tap()
-            XCTAssertTrue(close.waitForExistence(timeout: 5))
+        XCTContext.runActivity(named: "Search in the details goes back to the chat, then searches it") { _ in
+            header.tap()
+            XCTAssertTrue(detailsRow.waitForExistence(timeout: 5))
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Search")).firstMatch.tap()
-            XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+            XCTAssertTrue(detailsRow.waitForNonExistence(timeout: 5))
             XCTAssertTrue(app.searchFields["messageSearch"].waitForExistence(timeout: 5))
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field takes the keyboard once the sheet has gone")
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the field takes the keyboard once the chat is on top")
         }
+    }
+
+    @MainActor private func captureTheDetailsPagesInDark(_ app: XCUIApplication) {
+        guard ProcessInfo.processInfo.environment["HAUS_UI_CAPTURES"] == "1" else { return }
+        app.terminate()
+        app.launchArguments = ["-demo", "-appearanceMode", "dark"]
+        app.launch()
+        let alex = app.buttons["chat.alex@preview.local"]
+        XCTAssertTrue(alex.waitForExistence(timeout: 15))
+        alex.tap()
+        app.buttons["chatDetails"].tap()
+        let row = app.buttons["encryptionDetails"]
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        capture(app, "Chat details page, dark", settle: 0.5)
+        row.tap()
+        XCTAssertTrue(app.navigationBars["Devices & Encryption"].waitForExistence(timeout: 5))
+        capture(app, "Devices and encryption over the details, dark", settle: 0.5)
     }
 
     // One accessibility snapshot; querying each element's frame costs a round trip.

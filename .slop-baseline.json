@@ -49,7 +49,6 @@
     "unsafe.discarded-try" : [
       "Task { try? await client.sendSubscription(.subscribe, to: chatID) }",
       "Task { try? await store.dismissReactionNotifications(accountID: account, chatID: chatID) }",
-      "Task { try? await store.dismissReactionNotifications(accountID: account, chatID: chatID) }",
       "_ = try? await ReadSync(store: store).push(account: session.account, client: client)",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
@@ -85,11 +84,6 @@
       "try? await store.recordReceipt(accountID: accountID, event: MessageEvent(id: UUID().uuidString, chatID: message.chatID, actorID: message.chatID,",
       "try? await store.releaseTransportOwnership()",
       "try? await store.releaseTransportOwnership()"
-    ]
-  },
-  "App/Attachments.swift" : {
-    "unsafe.discarded-try" : [
-      "try? await Task.sleep(for: .seconds(2))"
     ]
   },
   "App/ChatListView.swift" : {

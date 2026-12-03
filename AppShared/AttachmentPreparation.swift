@@ -41,6 +41,15 @@ enum AttachmentPreparer {
     private static let log = Logger(subsystem: "haus.xmpp.ios", category: "attachments")
 
     static func prepare(fileURL: URL, name: String, type: UTType?, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
+        try await prepare(fileURL: fileURL, name: name, type: type, limit: limit, range: first.map(firstSeconds))
+    }
+
+    // A "Send first m:ss" answer is the range from the start.
+    static func firstSeconds(_ seconds: Int) -> CMTimeRange {
+        CMTimeRange(start: .zero, duration: CMTime(seconds: Double(seconds), preferredTimescale: 600))
+    }
+
+    static func prepare(fileURL: URL, name: String, type: UTType?, limit: Int, range: CMTimeRange?) async throws -> PreparedAttachment {
         let scoped = fileURL.startAccessingSecurityScopedResource()
         defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
         let type = type ?? UTType(filenameExtension: fileURL.pathExtension) ?? .data
@@ -49,7 +58,7 @@ enum AttachmentPreparer {
             return try prepareImage(source, name: name, limit: limit)
         }
         if type.conforms(to: .movie) {
-            return try await prepareVideo(fileURL, name: name, limit: limit, keepingFirst: first)
+            return try await prepareVideo(AVURLAsset(url: fileURL), name: name, limit: limit, range: range)
         }
         // Mapped from a copy of our own: a file someone else keeps (a file provider, another app) could shrink while
         // mapped, which would crash the reader. The copy is usually an APFS clone, and its name goes at once.
@@ -67,12 +76,22 @@ enum AttachmentPreparer {
     }
 
     static func prepareImage(_ source: CGImageSource, name: String, limit: Int) throws -> PreparedAttachment {
+        try prepareImage(name: name, limit: limit) { pixels in
+            CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: pixels, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        }
+    }
+
+    // An image already decoded and upright, such as an edited photo, down the same ladder.
+    static func prepareImage(_ image: CGImage, name: String, limit: Int) throws -> PreparedAttachment {
+        try prepareImage(name: name, limit: limit) { pixels in scaled(image, toFit: pixels) }
+    }
+
+    private static func prepareImage(name: String, limit: Int, decode: (_ pixels: Int) -> CGImage?) throws -> PreparedAttachment {
         let base = (name as NSString).deletingPathExtension
         for step in photoSteps {
-            guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                      kCGImageSourceThumbnailMaxPixelSize: step.pixels, kCGImageSourceShouldCacheImmediately: true] as CFDictionary),
-                  let jpeg = jpegData(image, quality: step.quality) else { throw Failure.unreadable }
+            guard let image = decode(step.pixels), let jpeg = jpegData(image, quality: step.quality) else { throw Failure.unreadable }
             guard jpeg.count <= limit else { continue }
             return PreparedAttachment(data: jpeg, name: (base.isEmpty ? "photo" : base) + ".jpg", mediaType: "image/jpeg",
                                       width: image.width, height: image.height)
@@ -89,15 +108,29 @@ enum AttachmentPreparer {
         return data as Data
     }
 
+    // At most `pixels` on the longer side; an image already that small comes back as it is.
+    static func scaled(_ image: CGImage, toFit pixels: Int) -> CGImage? {
+        let longest = max(image.width, image.height)
+        guard longest > pixels else { return image }
+        let scale = Double(pixels) / Double(longest)
+        let width = max(1, Int((Double(image.width) * scale).rounded())), height = max(1, Int((Double(image.height) * scale).rounded()))
+        let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)
+        guard let space, let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        context.interpolationQuality = .high
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return context.makeImage()
+    }
+
     static func prepareVideo(_ url: URL, name: String, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
-        try await prepareVideo(AVURLAsset(url: url), name: name, limit: limit, keepingFirst: first)
+        try await prepareVideo(AVURLAsset(url: url), name: name, limit: limit, range: first.map(firstSeconds))
     }
 
     // Takes any asset, as slow-motion library videos arrive as compositions. An overshoot gets one more try at a bitrate
     // scaled by the miss; the encoder's floor can still overshoot hard content, so a last miss offers the start that
-    // fits at the rate it measured.
-    static func prepareVideo(_ asset: AVAsset, name: String, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
-        let source = try await VideoTranscoder.source(of: asset, keepingFirst: first)
+    // fits at the rate it measured. A too-long answer counts from the start of `range`.
+    static func prepareVideo(_ asset: AVAsset, name: String, limit: Int, range: CMTimeRange? = nil) async throws -> PreparedAttachment {
+        let source = try await VideoTranscoder.source(of: asset, range: range)
         var plan: VideoSizePlan
         switch VideoSizePlan.plan(source, limit: limit) {
         case .encode(let planned): plan = planned
@@ -110,7 +143,7 @@ enum AttachmentPreparer {
             // The mapping keeps the bytes readable after the name is gone.
             defer { try? FileManager.default.removeItem(at: output) }
             do {
-                try await VideoTranscoder.transcode(asset, plan: plan, keepingFirst: first, to: output, deadline: deadline)
+                try await VideoTranscoder.transcode(asset, plan: plan, range: range, to: output, deadline: deadline)
             } catch is VideoTranscoder.TimedOut {
                 throw Failure.unreadable
             }

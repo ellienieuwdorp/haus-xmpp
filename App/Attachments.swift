@@ -13,70 +13,56 @@ import UIKit
 import UniformTypeIdentifiers
 import XMPPProtocol
 
-extension AttachmentPreparer {
-    static func prepare(photo item: PhotosPickerItem, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
+extension MediaSourceStore {
+    // A picker item's original as a file of the tray's own: a movie as a file, so a large clip never sits in memory twice.
+    func keep(photo item: PhotosPickerItem) async throws -> MediaSource {
         if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
-            guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw Failure.unreadable }
-            defer { try? FileManager.default.removeItem(at: movie.url) }
-            return try await prepareVideo(movie.url, name: "video", limit: limit, keepingFirst: first)
-        }
-        guard let data = try await item.loadTransferable(type: Data.self) else { throw Failure.unreadable }
-        return try prepareImage(data, name: "photo", limit: limit)
-    }
-
-    // Originals kept only in iCloud download on demand.
-    static func prepare(asset: PHAsset, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
-        if asset.mediaType == .video {
-            let options = PHVideoRequestOptions()
-            options.isNetworkAccessAllowed = true
-            options.deliveryMode = .highQualityFormat
-            options.version = .current
-            let video: LibraryVideo = try await withCheckedThrowingContinuation { continuation in
-                PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
-                    if let video { continuation.resume(returning: LibraryVideo(asset: video)) } else { continuation.resume(throwing: Failure.unreadable) }
-                }
-            }
-            return try await prepareVideo(video.asset, name: "video", limit: limit, keepingFirst: first)
-        }
-        let options = PHImageRequestOptions()
-        options.isNetworkAccessAllowed = true
-        options.deliveryMode = .highQualityFormat
-        options.version = .current
-        let data: Data = try await withCheckedThrowingContinuation { continuation in
-            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
-                if let data { continuation.resume(returning: data) } else { continuation.resume(throwing: Failure.unreadable) }
+            guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw AttachmentPreparer.Failure.unreadable }
+            do {
+                return try adopt(movie.url, kind: .video, name: "video")
+            } catch {
+                // The copy is in the temporary folder, which the system empties anyway.
+                try? FileManager.default.removeItem(at: movie.url)
+                throw error
             }
         }
-        return try prepareImage(data, name: "photo", limit: limit)
+        guard let data = try await item.loadTransferable(type: Data.self) else { throw AttachmentPreparer.Failure.unreadable }
+        let type = item.supportedContentTypes.first { $0.conforms(to: .image) }
+        return try keep(data, kind: .image, name: "photo", fileExtension: type?.preferredFilenameExtension ?? "jpg")
     }
-}
 
-#if os(iOS)
-// Owns the camera's movie until nothing can prepare it again, so a clip too long to send whole keeps it for its start.
-final class CameraJob: Sendable {
-    let capture: CameraCapture
-    init(_ capture: CameraCapture) { self.capture = capture }
-    // The movie is in our temporary folder, which the system empties anyway; a failed delete loses nothing.
-    deinit { if case .movie(let url) = capture { try? FileManager.default.removeItem(at: url) } }
-
-    func prepare(limit: Int, keepingFirst first: Int?) async throws -> PreparedAttachment {
+    #if os(iOS)
+    // Taken at once, so a capture the tray never accepts is deleted with its source.
+    func keep(capture: CameraCapture) throws -> MediaSource {
         switch capture {
-        case .image(let data): try AttachmentPreparer.prepareImage(data, name: "photo", limit: limit)
-        case .movie(let url): try await AttachmentPreparer.prepareVideo(url, name: "video", limit: limit, keepingFirst: first)
+        case .image(let data): try keep(data, kind: .image, name: "photo", fileExtension: "jpg")
+        case .movie(let url): try adopt(url, kind: .video, name: "video")
         }
     }
+    #endif
 }
-#endif
 
-// Photos hands the asset over on its own queue; nothing mutates it, and the transcoder only reads it.
-private struct LibraryVideo: @unchecked Sendable { let asset: AVAsset }
+extension PickedOriginal {
+    // A photo or video file keeps a copy as its original; anything else prepares straight from where it is.
+    static func job(file url: URL, limit: Int, store: MediaSourceStore) -> @Sendable (_ keepingFirst: Int?) async throws -> PickedMedia {
+        let type = UTType(filenameExtension: url.pathExtension)
+        guard let kind = MediaSource.kind(of: type) else {
+            return { first in
+                PickedMedia(try await AttachmentPreparer.prepare(fileURL: url, name: url.lastPathComponent, type: type, limit: limit, keepingFirst: first))
+            }
+        }
+        let original = PickedOriginal { try store.keep(copyOf: url, kind: kind, name: url.lastPathComponent) }
+        return { first in try await original.prepare(keepingFirst: first, limit: limit) }
+    }
+}
 
 // A file, so a large clip never sits in memory twice.
 private struct PickedMovie: Transferable {
     let url: URL
     static var transferRepresentation: some TransferRepresentation {
         FileRepresentation(contentType: .movie) { SentTransferredFile($0.url) } importing: { received in
-            let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "." + (received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension))
+            let name = UUID().uuidString + "." + (received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension)
+            let copy = FileManager.default.temporaryDirectory.appending(path: name)
             try FileManager.default.copyItem(at: received.file, to: copy)
             return PickedMovie(url: copy)
         }
@@ -243,130 +229,3 @@ private final class UploadSessionEvents: NSObject, URLSessionTaskDelegate, @unch
     // A proxy in front of the upload service may cap bodies below the advertised `max-file-size`.
     static func tooLarge(_ task: URLSessionTask) -> Bool { (task.response as? HTTPURLResponse)?.statusCode == 413 }
 }
-
-#if os(iOS)
-final class ImageViewer: UIViewController, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-    private let url: URL
-    private let scroll = UIScrollView()
-    private let imageView: UIImageView
-    private let saveButton = UIButton(configuration: .glass())
-
-    init(image: UIImage, url: URL) {
-        self.url = url
-        imageView = UIImageView(image: image)
-        super.init(nibName: nil, bundle: nil)
-        modalPresentationStyle = .overFullScreen
-        modalTransitionStyle = .crossDissolve
-    }
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        view.backgroundColor = .black
-        scroll.frame = view.bounds
-        scroll.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        scroll.delegate = self
-        scroll.maximumZoomScale = 4
-        scroll.showsVerticalScrollIndicator = false
-        scroll.showsHorizontalScrollIndicator = false
-        scroll.contentInsetAdjustmentBehavior = .never
-        imageView.frame = scroll.bounds
-        imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        imageView.contentMode = .scaleAspectFit
-        imageView.isAccessibilityElement = true
-        imageView.accessibilityLabel = "Photo"
-        scroll.addSubview(imageView)
-        view.addSubview(scroll)
-        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan))
-        pan.delegate = self
-        scroll.addGestureRecognizer(pan)
-
-        let close = button("xmark", label: "Close", action: #selector(close))
-        let share = button("square.and.arrow.up", label: "Share", action: #selector(share))
-        configure(saveButton, "square.and.arrow.down", label: "Save to Photos", action: #selector(save))
-        let trailing = UIStackView(arrangedSubviews: [saveButton, share])
-        trailing.spacing = 12
-        for item in [close, trailing] as [UIView] {
-            item.translatesAutoresizingMaskIntoConstraints = false
-            view.addSubview(item)
-            item.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 8).isActive = true
-        }
-        NSLayoutConstraint.activate([
-            close.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 16),
-            trailing.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -16)
-        ])
-    }
-
-    private func button(_ symbol: String, label: String, action: Selector) -> UIButton {
-        let button = UIButton(configuration: .glass())
-        configure(button, symbol, label: label, action: action)
-        return button
-    }
-
-    private func configure(_ button: UIButton, _ symbol: String, label: String, action: Selector) {
-        button.configuration?.image = UIImage(systemName: symbol)
-        button.configuration?.cornerStyle = .capsule
-        button.tintColor = .white
-        button.accessibilityLabel = label
-        button.addTarget(self, action: action, for: .touchUpInside)
-        button.widthAnchor.constraint(equalToConstant: 44).isActive = true
-        button.heightAnchor.constraint(equalToConstant: 44).isActive = true
-    }
-
-    func viewForZooming(in scrollView: UIScrollView) -> UIView? { imageView }
-
-    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-        guard let pan = gesture as? UIPanGestureRecognizer, scroll.zoomScale == scroll.minimumZoomScale else { return false }
-        let velocity = pan.velocity(in: view)
-        return velocity.y > abs(velocity.x)
-    }
-
-    @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
-        let offset = max(0, pan.translation(in: view).y)
-        let progress = min(1, offset / 300)
-        switch pan.state {
-        case .changed:
-            imageView.transform = CGAffineTransform(translationX: pan.translation(in: view).x, y: offset).scaledBy(x: 1 - progress * 0.3, y: 1 - progress * 0.3)
-            view.backgroundColor = UIColor.black.withAlphaComponent(1 - progress)
-        case .ended, .cancelled:
-            if pan.state == .ended, offset > 100 || pan.velocity(in: view).y > 800 { dismiss(animated: true); return }
-            UIView.animate(springDuration: 0.3) { self.imageView.transform = .identity; self.view.backgroundColor = .black }
-        default: break
-        }
-    }
-
-    override func accessibilityPerformEscape() -> Bool { close(); return true }
-    @objc private func close() { dismiss(animated: true) }
-
-    @objc private func share(_ sender: UIButton) {
-        let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-        sheet.popoverPresentationController?.sourceView = sender
-        present(sheet, animated: true)
-    }
-
-    @objc private func save() {
-        // Not isEnabled: a disabled glass button dims the confirmation glyph to near invisible.
-        saveButton.isUserInteractionEnabled = false
-        let url = url
-        Task {
-            var saved = false
-            if await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized {
-                // The cache file's exact bytes, so a saved photo keeps its format and metadata.
-                // PhotoKit runs the block on its own queue, so it must not inherit the main actor.
-                saved = (try? await PHPhotoLibrary.shared().performChanges { @Sendable in
-                    PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: url, options: nil)
-                }) != nil
-            }
-            UINotificationFeedbackGenerator().notificationOccurred(saved ? .success : .error)
-            // Pinned white: the glass configuration renders a swapped-in template glyph dark.
-            saveButton.configuration?.image = UIImage(systemName: saved ? "checkmark" : "exclamationmark.triangle")?.withTintColor(.white, renderingMode: .alwaysOriginal)
-            saveButton.accessibilityLabel = saved ? "Saved to Photos" : "Could not save. Allow adding photos in Settings."
-            UIAccessibility.post(notification: .announcement, argument: saveButton.accessibilityLabel)
-            try? await Task.sleep(for: .seconds(2))
-            saveButton.configuration?.image = UIImage(systemName: "square.and.arrow.down")
-            saveButton.accessibilityLabel = "Save to Photos"
-            saveButton.isUserInteractionEnabled = true
-        }
-    }
-}
-#endif

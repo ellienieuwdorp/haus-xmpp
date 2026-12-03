@@ -164,6 +164,26 @@ final class TimelinePositionTests: XCTestCase {
         XCTAssertFalse(displayed.contains("m3"), "an own message is never marked")
     }
 
+    func testNothingCountsAsDisplayedWhileTheMediaGalleryIsOpen() throws {
+        var displayed: Set<String> = []
+        var shown = messages(1...3)
+        let show = { self.controller.update(messages: shown, onToggleStar: { _ in }, onDisplayed: { displayed.insert($0) }) }
+        show()
+        collectionView.layoutIfNeeded()
+
+        controller.galleryCovers = true
+        displayed = []
+        shown.append(TimelineMessage(id: "arrived", body: "While the gallery was open", isOutgoing: false, isStarred: false))
+        show()
+        collectionView.layoutIfNeeded()
+        let arrived = try XCTUnwrap(dataSource?.indexPath(for: "arrived"))
+        XCTAssertTrue(collectionView.indexPathsForVisibleItems.contains(arrived))
+        XCTAssertTrue(displayed.isEmpty, "\(displayed)")
+
+        controller.galleryCovers = false
+        XCTAssertTrue(displayed.contains("arrived"))
+    }
+
     func testOnlyAnOwnSendReturnsFromHistoryToTheNewestMessage() throws {
         var shown = messages(1...100)
         controller.update(messages: shown, onToggleStar: { _ in })

@@ -94,8 +94,8 @@ import XCTest
         var error: String?
     }
 
-    private static func file(_ name: String) -> PreparedAttachment {
-        PreparedAttachment(data: Data(), name: name, mediaType: "application/octet-stream", width: nil, height: nil)
+    private static func file(_ name: String) -> PickedMedia {
+        PickedMedia(PreparedAttachment(data: Data(), name: name, mediaType: "application/octet-stream", width: nil, height: nil))
     }
 
     private static func video(_ name: String, fitting seconds: Int) -> ComposerIntake.Job {
@@ -140,7 +140,7 @@ import XCTest
 
     func testResetStopsWhatIsStillPreparing() async {
         let host = Host(), state = ComposerState(), intake = state.intake, gates = WorkGates()
-        intake.add([{ _ in try await gates.run("video") }, { _ in Self.file("photo") }], to: state, model: host)
+        intake.add([{ _ in PickedMedia(try await gates.run("video")) }, { _ in Self.file("photo") }], to: state, model: host)
         await gates.waitForStarted(1)
         intake.reset()
         await intake.settled()

@@ -40,6 +40,19 @@ enum AttachmentThumbnails {
         return image
     }
 
+    // NSCache is thread-safe; the annotation only tells the compiler so.
+    nonisolated(unsafe) private static let durations = NSCache<NSString, NSNumber>()
+
+    static func cachedDuration(for url: URL) -> TimeInterval? { durations.object(forKey: url.path as NSString)?.doubleValue }
+
+    // Nil for a file without a readable, finite length.
+    static func duration(for url: URL) async -> TimeInterval? {
+        if let hit = cachedDuration(for: url) { return hit }
+        guard let time = try? await AVURLAsset(url: url).load(.duration), time.isNumeric, time.seconds.isFinite, time.seconds >= 0 else { return nil }
+        durations.setObject(NSNumber(value: time.seconds), forKey: url.path as NSString)
+        return time.seconds
+    }
+
     // The decoder reads files, so the bytes pass through a temporary one.
     static func preview(of prepared: PreparedAttachment) async -> PlatformImage? {
         guard prepared.mediaType.hasPrefix("image/") || prepared.mediaType.hasPrefix("video/") else { return nil }
@@ -49,5 +62,23 @@ enum AttachmentThumbnails {
         let image = await image(for: url, mediaType: prepared.mediaType, maxPixels: 240)
         cache.removeObject(forKey: url.path as NSString)
         return image
+    }
+}
+
+// A video's length as players show it: "0:08", "12:34", "1:02:03", to the nearest second.
+enum MediaDuration {
+    static func label(_ seconds: TimeInterval) -> String {
+        let total = seconds.isFinite ? Int(min(max(0, seconds.rounded()), Double(Int32.max))) : 0
+        let (hours, minutes, rest) = (total / 3600, total / 60 % 60, total % 60)
+        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, rest) : String(format: "%d:%02d", minutes, rest)
+    }
+
+    // VoiceOver's reading of the same length, such as "1 minute, 2 seconds".
+    static func spokenLabel(_ seconds: TimeInterval) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.zeroFormattingBehavior = .dropAll
+        return formatter.string(from: seconds.isFinite ? max(0, seconds.rounded()) : 0) ?? ""
     }
 }
