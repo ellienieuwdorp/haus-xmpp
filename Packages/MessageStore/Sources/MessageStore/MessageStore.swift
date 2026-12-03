@@ -1399,7 +1399,7 @@ public actor MessageStore {
     }
 
     // Runs inside the commit transaction. `groupMembers` (bare JIDs at decryption) feed the mass-mention rule.
-    private func queuesNotification(accountID: String, message: StoredMessage, groupMembers: [String] = []) throws -> Bool {
+    func queuesNotification(accountID: String, message: StoredMessage, groupMembers: [String] = []) throws -> Bool {
         guard !message.isOutgoing, message.senderID != accountID else { return false }
         guard try isAfterReadPointer(accountID: accountID, message: message) else { return false }
         return try chatNotificationAllows(accountID: accountID, message: message, groupMembers: groupMembers)
@@ -2964,11 +2964,7 @@ extension MessageStore {
                 if let roomStanzaID { try bindGroupReference(accountID: accountID, room: groupRoom, messageID: message.id, stanzaID: roomStanzaID) }
             }
             if let archiveStanzaID { try bindDirectStanzaID(accountID: accountID, messageID: message.id, stanzaID: archiveStanzaID) }
-            // A room correction is still stored as its own row (the group decoder cannot resolve its target yet),
-            // but it edits a message the user was already alerted about: it never alerts as a new message.
-            if inserted, !correctsEarlierMessage, try queuesNotification(accountID: accountID, message: message, groupMembers: groupMembers) {
-                try connection.execute("INSERT INTO notification_candidates(account_id,message_id) VALUES(?,?)", [.text(accountID), .text(message.id)])
-            }
+            if inserted { try updateNotifications(for: message, groupMembers: groupMembers, correctsEarlierMessage: correctsEarlierMessage) }
         }
         try connection.execute("INSERT INTO encrypted_inbox(account_id,sender,digest,message_id) VALUES(?,?,?,?)",
                                [.text(accountID), .text(sender), .text(digest), message.map { .text($0.id) } ?? .null])

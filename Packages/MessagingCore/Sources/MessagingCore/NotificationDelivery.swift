@@ -389,7 +389,7 @@ public struct NotificationPresenter: Sendable {
         if let removed { progress.update { $0.removedFallbacks = removed.fallbacks; $0.removedStale = removed.messages } }
     }
 
-    // Removes every fallback (whatever its collapse identifier), messages retracted, missing or read, review
+    // Removes every fallback (whatever its collapse identifier), messages retracted, missing, read or answered, review
     // notifications no longer retained, withdrawn reactions, and a summary this run did not repost.
     func removeStaleDelivered(store: MessageStore, accountID: String, summaryPosted: Bool) async throws -> (fallbacks: Int, messages: Int) {
         let delivered = await posting.deliveredNotifications()
@@ -403,7 +403,8 @@ public struct NotificationPresenter: Sendable {
         let bounded = Array(owned.prefix(1000))
         let stale = try await store.staleNotificationMessageIDs(accountID: accountID, messageIDs: bounded)
         let read = try await store.readNotificationMessageIDs(accountID: accountID, messageIDs: Set(bounded))
-        var messages = stale.union(read).map { NotificationIdentity.message(accountID: accountID, messageID: $0) }
+        let answered = try await store.answeredNotificationMessageIDs(accountID: accountID, messageIDs: Set(bounded))
+        var messages = stale.union(read).union(answered).map { NotificationIdentity.message(accountID: accountID, messageID: $0) }
         messages += try await RetainedNotificationCleanup.staleIdentifiers(store: store, accountID: accountID, delivered: mine)
         messages += try await ReactionNotificationCleanup.staleIdentifiers(store: store, accountID: accountID, delivered: delivered)
         let summary = NotificationIdentity.overflow(accountID: accountID)

@@ -33,8 +33,7 @@ final class AppModel {
     private(set) var chats: [ChatSummary] = []
     // A cold start must not flash the empty state before the stored rows arrive.
     private(set) var hasLoadedChats = false
-    // Retained ciphertext per chat at the last load, so a resolved review can clear its notification.
-    @ObservationIgnored private var reviewCounts: [String: Int] = [:]
+    @ObservationIgnored private var notificationCleanup = DeliveredNotificationCleaner.Trigger()
     private(set) var messages: [ChatMessage] = []
     private(set) var messagesLoadedFor: String?
     @ObservationIgnored private var timelineWindow = AppModel.timelinePage
@@ -3639,6 +3638,7 @@ final class AppModel {
 
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
+        let fromOwnDevices = try await store.newestFromOwnDevices(accountID: account)
         let storedChats = try await store.chats(accountID: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
         let rooms: [String: [String]]
@@ -3685,14 +3685,13 @@ final class AppModel {
         summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
             ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
         }
-        // A pointer moved (here, elsewhere, or before this launch) or retained ciphertext was resolved: its chat's
-        // notifications, or its review notification, may go.
+        // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat or retained ciphertext
+        // was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)
-        if !hasLoadedChats || summaries.contains(where: { $0.unreadCount < (previousUnread[$0.id] ?? 0) })
-            || reviewCounts.contains(where: { pending[$0.key, default: 0] < $0.value }) {
+        let changed = notificationCleanup.fires(reviews: pending, fromOwnDevices: fromOwnDevices)
+        if !hasLoadedChats || changed || summaries.contains(where: { $0.unreadCount < (previousUnread[$0.id] ?? 0) }) {
             removeReadNotifications(account: account, store: store)
         }
-        reviewCounts = pending
         // List animates a reorder only inside an explicit transaction.
         withAnimation(summaries.map(\.id) == chats.map(\.id) ? nil : .default) { chats = summaries }
         hasLoadedChats = true
