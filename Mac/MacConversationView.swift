@@ -285,7 +285,7 @@ struct MacConversationView: View {
         // screen counts as seen now.
         .onChange(of: model.readingStarts) { _, _ in
             let shownIDs = timeline.table.visibleMessageIDs
-            guard let shown = timeline.rows.last(where: { shownIDs.contains($0.message.id) && presenter.marksDisplayed($0.message.id) }) else { return }
+            guard let shown = timeline.rows.last(where: { shownIDs.contains($0.message.id) && !$0.message.isOutgoing }) else { return }
             markIfReading(shown.message.id)
         }
     }
@@ -293,8 +293,7 @@ struct MacConversationView: View {
     // The model marks only while the user reads this chat (`LifecycleSignals.readsOpenChat`), so a row appearing in a
     // window behind other apps marks nothing until reading starts.
     private func markIfReading(_ id: String) {
-        guard presenter.marksDisplayed(id) else { return }
-        Task { await model.markDisplayed(id) }
+        if timeline?.filtered(presenter).showsWholeChat != false { model.messageSeen(id) }
     }
 }
 

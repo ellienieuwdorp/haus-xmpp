@@ -21,11 +21,12 @@ extension AppModel {
 
     func syncShownChat() {
         if chatCover.clearedFor != shownChatID { chatCover.clearedFor = nil }
-        syncForegroundNotificationChat()
+        syncShownChatAttention()
     }
 
-    func syncForegroundNotificationChat() {
+    func syncShownChatAttention() {
         ForegroundNotificationState.shared.openChatID = Self.attention.bannerHiddenChat(lifecycle, openChatID: shownChatID)
+        syncReading()
     }
 
     func clearShownChatNotifications() {

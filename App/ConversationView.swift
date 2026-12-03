@@ -234,8 +234,7 @@ struct ConversationView: View {
                 composerState.focused = false
                 blockRequest = BlockRequest(kind: .report, chatID: chatID, name: title, messageID: id)
             }, onOpenEncryption: { showDetails(encryptionRoute) }, onDisplayed: { id in
-                guard presenter.marksDisplayed(id) else { return }
-                Task { await model.markDisplayed(id) }
+                if presenter.showsWholeChat { model.messageSeen(id) }
             }, onRestoreComposerFocus: { composerState.showKeyboard() }, onReachTop: { Task { await model.loadOlderMessages() } },
             onAttachmentDisplayed: { model.attachmentDisplayed($0) }, onDownloadAttachment: { model.downloadAttachment($0) },
             onLinkPreviewDisplayed: { model.linkPreviewDisplayed($0) }, onShowQuote: { showingSearch = false; query = ""; starredOnly = false },
