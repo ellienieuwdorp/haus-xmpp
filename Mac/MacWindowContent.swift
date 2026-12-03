@@ -189,7 +189,7 @@ struct MacChatInspector: View {
                     switch route {
                     case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID).macInspectorPage("Devices & Encryption")
                     case .groupDetails(let room): GroupDetailsView(model: model, room: room).macInspectorPage("Group details")
-                    case .media(let chatID): MacChatMediaPage(model: model, chatID: chatID).macInspectorPage("Media, Links and Docs")
+                    case .media(let chatID): MacChatMediaPage(model: model, chatID: chatID)
                     // The conversation is already the split view's content; details never link back to it.
                     case .chat, .details: EmptyView()
                     }
@@ -201,28 +201,26 @@ struct MacChatInspector: View {
 
 // Its own Back button: the system's sits in the toolbar's leading area beside the conversation's title, where it reads
 // as the conversation's own.
-struct MacInspectorPage: ViewModifier {
+struct MacInspectorHeader: View {
     let title: String
     @Environment(\.dismiss) private var dismiss
 
-    func body(content: Content) -> some View {
-        content
-            .navigationBarBackButtonHidden()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: 6) {
-                    Button { dismiss() } label: { Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly) }
-                        .buttonStyle(.borderless)
-                        .help("Back")
-                    Text(title).font(.headline).lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(.bar)
-            }
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { dismiss() } label: { Label("Back", systemImage: "chevron.left").labelStyle(.iconOnly) }
+                .buttonStyle(.borderless)
+                .help("Back")
+            Text(title).font(.headline).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
     }
 }
 
 extension View {
-    func macInspectorPage(_ title: String) -> some View { modifier(MacInspectorPage(title: title)) }
+    func macInspectorPage(_ title: String) -> some View {
+        navigationBarBackButtonHidden()
+            .safeAreaInset(edge: .top, spacing: 0) { MacInspectorHeader(title: title).background(.bar) }
+    }
 }

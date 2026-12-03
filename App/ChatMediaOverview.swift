@@ -74,18 +74,25 @@ struct ChatMediaOverview: View {
     }
 
     var body: some View {
-        ChatMediaTabs(model: model, chatID: chatID, selection: selection)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle("Media, Links and Docs")
-            #if os(iOS)
+        #if os(iOS)
+        tabs
             .toolbarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { ChatMediaTabPicker(selection: selection) } }
             .background(Color(uiColor: .systemGroupedBackground))
-            #else
-            .safeAreaInset(edge: .top, spacing: 0) {
-                ChatMediaTabPicker(selection: selection).padding(.horizontal, 16).padding(.vertical, 8).background(.bar)
-            }
-            #endif
+        #else
+        // Above the list, not a bar over it: a bar's material differs from the column's, and the scroll edge effect draws
+        // a line under it.
+        VStack(spacing: 0) {
+            ChatMediaTabPicker(selection: selection).padding(.horizontal, 16).padding(.vertical, 8)
+            tabs
+        }
+        #endif
+    }
+
+    private var tabs: some View {
+        ChatMediaTabs(model: model, chatID: chatID, selection: selection)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle("Media, Links and Docs")
     }
 }
 
@@ -132,7 +139,6 @@ private struct ChatMediaTabPicker: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .accessibilityLabel("Category")
         .accessibilityIdentifier("chatMedia.tabs")
     }
 }
