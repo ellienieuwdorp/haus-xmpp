@@ -753,9 +753,10 @@ extension ConversationTimelineController {
     // out synchronously: the overlay's snapshot never depended on where the timeline settles.
     private func putKeyboardAwayForActions() {
         attachmentKeyboard?.menuWillPresent() // attachment panel: remember it was up; endEditing below puts it away too
-        restoresKeyboard = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 100
-        guard restoresKeyboard else { return }
-        view.endEditing(true)
+        guard view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 100 else { return }
+        // The search field, which hides the composer, is outside this view.
+        restoresKeyboard = !composerHost.view.isHidden
+        view.window?.endEditing(true)
     }
 
     // The keyboard comes back only when nothing takes its place (reply and edit focus the composer; selection and the
@@ -1445,7 +1446,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             var context = actionsContext(link: link)
             context?.sourceScale = Self.squeezedScale
             MenuMotion.curve(Self.squeezeDuration, .curveEaseInOut) {
-                self.squeeze(Self.squeezedScale)
+                self.lift.squeeze(Self.squeezedScale)
             } completion: { [weak self] _ in
                 guard let self, generation == pressGeneration, press.state == .began || press.state == .changed else { return }
                 presentMenu(context)
@@ -1465,20 +1466,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         }
     }
 
-    private func squeeze(_ scale: CGFloat) {
-        bubble.transform = CGAffineTransform(scaleX: scale, y: scale)
-        let offset = CGPoint(x: (1 - scale) * (bubble.center.x - reactionRow.center.x), y: (1 - scale) * (bubble.center.y - reactionRow.center.y))
-        reactionRow.transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: offset.x, ty: offset.y)
-    }
-
     private func releaseSqueeze() {
         guard bubble.transform.a != 1 else { return }
-        MenuMotion.spring(0.25, bounce: 0.2) { self.squeeze(1) }
-    }
-
-    private func unsqueezedFrame(_ view: UIView) -> CGRect {
-        let centre = contentView.convert(view.center, to: nil)
-        return CGRect(x: centre.x - view.bounds.width / 2, y: centre.y - view.bounds.height / 2, width: view.bounds.width, height: view.bounds.height)
+        MenuMotion.spring(0.25, bounce: 0.2) { self.lift.squeeze(1) }
     }
 
     // The timeline moves the keyboard only after the overlay covers it.
@@ -1493,23 +1483,26 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         if !presentActions(context) { releaseSqueeze() }
     }
 
+    private var lift: BubbleLift { BubbleLift(bubble: bubble, reactions: reactionRow) }
+
     private func actionsContext(link: URL? = nil) -> MessageActionsContext? {
-        guard let message, window != nil, let bubbleSnapshot = bubble.snapshotView(afterScreenUpdates: false) else { return nil }
-        let reactions = message.reactions.isEmpty ? nil : reactionRow.snapshotView(afterScreenUpdates: false)
-        let id = message.id
-        return MessageActionsContext(message: message, bubble: bubbleSnapshot, bubbleFrame: unsqueezedFrame(bubble),
-                                             bubbleShape: bubblePath(in: bubble.bounds).cgPath, sourceScale: bubble.transform.a,
-                                             reactions: reactions, reactionsFrame: unsqueezedFrame(reactionRow),
+        let part = lift.part, id = message?.id
+        let shape = bubblePath(in: CGRect(origin: .zero, size: part.size)).cgPath
+        guard let message, window != nil, let picture = lift.picture(of: part, shape: shape) else { return nil }
+        return MessageActionsContext(message: message, bubble: picture, bubbleFrame: lift.frame(of: part),
+                                             bubbleShape: shape, sourceScale: bubble.transform.a,
+                                             reactions: message.reactions.isEmpty ? nil : lift.reactionsPicture(with: part),
+                                             reactionsFrame: BubbleLift.restingFrame(of: reactionRow),
                                              actions: actions(link: link), react: reactionAction,
                                              setSourceHidden: { [weak self] hidden in
                                                  guard let self else { return }
                                                  // Hidden, it drops the squeeze so the menu closes onto its resting size.
-                                                 if hidden { squeeze(1) }
+                                                 if hidden { lift.squeeze(1) }
                                                  bubble.alpha = hidden ? 0 : 1
                                                  reactionRow.alpha = hidden ? 0 : 1
                                              },
                                              currentBubbleFrame: { [weak self] in
-                                                 self.flatMap { $0.messageID == id && $0.window != nil ? $0.unsqueezedFrame($0.bubble) : nil } })
+                                                 self.flatMap { $0.messageID == id && $0.window != nil ? $0.lift.frame(of: part) : nil } })
     }
 
     func ownsReplySwipe(at point: CGPoint) -> Bool {
@@ -1596,7 +1589,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         resetReplySwipe(animated: false)
         // A cell recycled while its bubble hid under the menu, or mid-squeeze, must come back whole.
         pressGeneration += 1
-        squeeze(1)
+        lift.squeeze(1)
         bubble.alpha = 1
         reactionRow.alpha = 1
         _ = textView.resignFirstResponder()

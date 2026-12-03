@@ -162,6 +162,7 @@ targets:
           - JumpToNewestButton.swift
           - ConversationSearchBar.swift
           - DateChipView.swift
+          - MessageActionsMotion.swift
           - MessageActionsOverlay.swift
           - MessageActionsParts.swift
           - EmojiPickerSheet.swift
