@@ -19,51 +19,6 @@ struct MessageActionsContext {
     let currentBubbleFrame: () -> CGRect?
 }
 
-// Every animation of the press, the menu and its dismissal goes through here. UIView animations run in the render
-// server at a rate Core Animation picks, which on ProMotion can stay below 120 Hz; a display link asking for 120 Hz
-// holds the display there until the longest animation's deadline, and its callback only ends the hold.
-@MainActor
-enum MenuMotion {
-    private static var link: CADisplayLink?
-    private static var deadline: CFTimeInterval = 0
-
-    // A spring settles in about twice its perceptual duration.
-    static func spring(_ duration: TimeInterval, bounce: CGFloat = 0, velocity: CGFloat = 0, _ changes: @escaping () -> Void,
-                       completion: ((Bool) -> Void)? = nil) {
-        hold(2 * duration)
-        UIView.animate(springDuration: duration, bounce: bounce, initialSpringVelocity: velocity, options: [.beginFromCurrentState, .allowUserInteraction],
-                       animations: changes, completion: completion)
-    }
-
-    static func curve(_ duration: TimeInterval, delay: TimeInterval = 0, _ options: UIView.AnimationOptions, _ changes: @escaping () -> Void,
-                      completion: ((Bool) -> Void)? = nil) {
-        hold(delay + duration)
-        UIView.animate(withDuration: duration, delay: delay, options: options.union([.beginFromCurrentState, .allowUserInteraction]),
-                       animations: changes, completion: completion)
-    }
-
-    static func hold(_ duration: TimeInterval) {
-        deadline = max(deadline, CACurrentMediaTime() + duration)
-        guard link == nil else { return }
-        let link = CADisplayLink(target: MenuMotionTick.shared, selector: #selector(MenuMotionTick.tick(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
-        link.add(to: .main, forMode: .common)
-        self.link = link
-    }
-
-    fileprivate static func tick(_ link: CADisplayLink) {
-        guard link.timestamp >= deadline else { return }
-        link.invalidate()
-        self.link = nil
-    }
-}
-
-@MainActor
-private final class MenuMotionTick: NSObject {
-    static let shared = MenuMotionTick()
-    @objc func tick(_ link: CADisplayLink) { MenuMotion.tick(link) }
-}
-
 // Replaces UIContextMenuInteraction, which cannot host a tappable accessory above its preview. Attached to the window,
 // not presented: a presentation resigns the composer at once, snapping the keyboard away without animation, and defers
 // the first render by a runloop turn.
@@ -79,7 +34,7 @@ enum MessageActionsOverlay {
         guard current == nil else { return }
         let preparing = signposter.beginInterval("prepare")
         defer { signposter.endInterval("prepare", preparing) }
-        let view = MessageActionsView(context: context, frame: window.bounds, safeArea: window.safeAreaInsets)
+        let view = MessageActionsView(context: context, frame: window.bounds, safeArea: window.safeAreaInsets, traits: window.traitCollection)
         prepared = (context.message.id, ObjectIdentifier(window), view)
     }
 
@@ -135,6 +90,7 @@ private final class MessageActionsView: UIView {
         let groupTop: CGFloat
         let bubbleTop: CGFloat
         let menuTop: CGFloat
+        let menuHeight: CGFloat
         var shifts: Bool { abs(bubbleTop - block.minY) > 1 || fitScale < 1 }
     }
 
@@ -149,16 +105,19 @@ private final class MessageActionsView: UIView {
 
     private static let gap: CGFloat = 14
     private static let pillHeight: CGFloat = 52
+    private static let shortestMenu: CGFloat = 88
     private static let liftScale: CGFloat = 1.03
     private static let menuStartScale: CGFloat = 0.2
     private static let menuStartOpacity: CGFloat = 0.3
-    private static var rowHeight: CGFloat { max(44, ceil(UIFont.preferredFont(forTextStyle: .body).lineHeight) + 22) }
 
     var willDismiss: (MessageAction.Kind?) -> Bool = { _ in false }
     var finish: (MessageAction?) -> Void = { _ in }
     weak var presenter: UIViewController?
     private var context: MessageActionsContext
     private let safeArea: UIEdgeInsets
+    private let openedSize: CGSize
+    // Where a bubble may be, across the screen.
+    private var column: CGRect { bounds.inset(by: UIEdgeInsets(top: 0, left: safeArea.left + 16, bottom: 0, right: safeArea.right + 16)) }
     private let blur = BlurScrimView()
     private let dismissTarget = UIView()
     private let group = PassThroughView()
@@ -178,9 +137,10 @@ private final class MessageActionsView: UIView {
     private var message: TimelineMessage { context.message }
     private var selected: Set<String> { Set(message.reactions.filter(\.isSelected).map(\.emoji)) }
 
-    init(context: MessageActionsContext, frame: CGRect, safeArea: UIEdgeInsets) {
+    init(context: MessageActionsContext, frame: CGRect, safeArea: UIEdgeInsets, traits: UITraitCollection) {
         self.context = context
         self.safeArea = safeArea
+        openedSize = frame.size
         super.init(frame: frame)
         autoresizingMask = [.flexibleWidth, .flexibleHeight]
         accessibilityViewIsModal = true
@@ -193,13 +153,15 @@ private final class MessageActionsView: UIView {
         dismissTarget.accessibilityLabel = "Dismiss"
         dismissTarget.accessibilityTraits = .button
         dismissTarget.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tappedOutside)))
-        addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(dragged(_:))))
-        buildGroup()
+        buildGroup(traits: traits)
         snapshots.append(makeSnapshot(context.bubble, frame: context.bubbleFrame, shadow: context.bubbleShape))
         if let reactions = context.reactions { snapshots.append(makeSnapshot(reactions, frame: context.reactionsFrame, shadow: nil)) }
-        let menu = MessageActionMenuView(context.actions, rowHeight: Self.rowHeight, width: 250) { [weak self] in self?.dismiss($0) }
+        let menu = MessageActionMenuView(context.actions, widest: column.width, traits: traits) { [weak self] in self?.dismiss($0) }
         menu.alpha = Self.menuStartOpacity
         addSubview(menu)
+        let drag = UIPanGestureRecognizer(target: self, action: #selector(dragged(_:)))
+        drag.require(toFail: menu.scroller.panGestureRecognizer)
+        addGestureRecognizer(drag)
         self.menu = menu
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillChange(_:)),
                                                name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
@@ -212,15 +174,18 @@ private final class MessageActionsView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    private func buildGroup() {
-        let pill = makePill()
+    private func buildGroup(traits: UITraitCollection) {
         group.alpha = 0
+        addSubview(group)
+        // A placeholder is a notice, not content: nothing to react to.
+        guard !message.showsPlaceholder else { return }
+        let pill = makePill()
         group.addSubview(pill)
         self.pill = pill
-        addSubview(group)
         guard let text = message.reactionUnavailableReason else { return }
         reason.text = text
-        reason.font = .preferredFont(forTextStyle: .caption1)
+        reason.numberOfLines = 0
+        reason.font = .preferredFont(forTextStyle: .caption1, compatibleWith: traits)
         reason.textColor = .secondaryLabel
         reason.textAlignment = .center
         reason.accessibilityIdentifier = "reactionUnavailableReason"
@@ -270,33 +235,37 @@ private final class MessageActionsView: UIView {
         return snapshot
     }
 
+    // The bubble shrinks before the menu scrolls.
     private func layout() -> Layout {
-        let menuHeight = CGFloat(context.actions.count) * Self.rowHeight
-        let reasonHeight: CGFloat = message.reactionUnavailableReason == nil ? 0 : 22
-        let header = Self.pillHeight + reasonHeight
+        let header = group.bounds.height == 0 ? 0 : group.bounds.height + Self.gap
         let block = context.reactions == nil ? context.bubbleFrame : context.bubbleFrame.union(context.reactionsFrame)
         let top = safeArea.top + 8
         let bottom = bounds.height - max(safeArea.bottom, keyboardHeight) - 8
-        let fitScale = min(1, max(0.3, (bottom - top - header - menuHeight - 2 * Self.gap) / block.height))
-        let groupHeight = header + Self.gap + block.height * fitScale + Self.gap + menuHeight
-        let groupTop = min(max(top, block.minY - Self.pillHeight - reasonHeight - Self.gap), max(top, bottom - groupHeight))
-        let bubbleTop = groupTop + header + Self.gap
-        return Layout(block: block, fitScale: fitScale, groupTop: groupTop, bubbleTop: bubbleTop, menuTop: bubbleTop + block.height * fitScale + Self.gap)
+        let room = bottom - top - header - Self.gap
+        let wholeMenu = menu?.contentHeight ?? 0
+        let smallest = min(0.3, max(0.1, (room - Self.shortestMenu) / block.height))
+        let fitScale = min(1, max(smallest, (room - wholeMenu) / block.height))
+        let menuHeight = min(wholeMenu, max(Self.shortestMenu, room - block.height * fitScale))
+        let height = header + block.height * fitScale + Self.gap + menuHeight
+        let groupTop = min(max(top, block.minY - header), max(top, bottom - height))
+        let bubbleTop = groupTop + header
+        return Layout(block: block, fitScale: fitScale, groupTop: groupTop, bubbleTop: bubbleTop,
+                      menuTop: bubbleTop + block.height * fitScale + Self.gap, menuHeight: menuHeight)
     }
 
     // Puts every moving part where the stage and the layout want it; inside an animation block, that moves them.
     private func place() {
-        let layout = layout()
-        let width = bounds.width - 32
+        let width = column.width
         var groupHeight: CGFloat = 0
         UIView.performWithoutAnimation { groupHeight = arrangeGroup(width: width) }
+        group.bounds = CGRect(x: 0, y: 0, width: width, height: groupHeight)
+        let layout = layout()
         let ride: CGFloat = switch stage {
         case .source: layout.block.minY - layout.bubbleTop
         case .open, .closing(.none): 0
         case .closing(.some(let moved)): layout.block.minY + moved.height - layout.bubbleTop
         }
-        group.bounds = CGRect(x: 0, y: 0, width: width, height: groupHeight)
-        group.center = CGPoint(x: 16 + width / 2, y: layout.groupTop + groupHeight / 2)
+        group.center = CGPoint(x: column.midX, y: layout.groupTop + groupHeight / 2)
         group.transform = CGAffineTransform(translationX: 0, y: ride)
         for snapshot in snapshots {
             snapshot.mover.transform = transform(of: snapshot, layout: layout)
@@ -304,8 +273,9 @@ private final class MessageActionsView: UIView {
         }
         guard let menu else { return }
         let outgoing = message.isOutgoing
+        menu.bounds.size.height = layout.menuHeight
         let size = menu.bounds.size
-        menu.center = CGPoint(x: outgoing ? bounds.width - 16 - size.width / 2 : 16 + size.width / 2, y: layout.menuTop + size.height / 2)
+        menu.center = CGPoint(x: outgoing ? column.maxX - size.width / 2 : column.minX + size.width / 2, y: layout.menuTop + size.height / 2)
         let corner = CGPoint(x: (outgoing ? 1 : -1) * size.width / 2, y: -size.height / 2)
         let menuTop: CGFloat = switch stage {
         case .source: layout.block.maxY + Self.gap
@@ -333,15 +303,12 @@ private final class MessageActionsView: UIView {
 
     // Stacks the pill and the reason 6 points apart against the bubble's side; returns the height.
     private func arrangeGroup(width: CGFloat) -> CGFloat {
-        let views: [UIView?] = [pill, message.reactionUnavailableReason == nil ? nil : reason]
-        var y: CGFloat = 0
-        for view in views.compactMap({ $0 }) {
-            let fitted = CGSize(width: min(width, reason.intrinsicContentSize.width + 24), height: reason.intrinsicContentSize.height)
-            let size = view === reason ? fitted : view.bounds.size
-            view.frame = CGRect(x: message.isOutgoing ? width - size.width : 0, y: y, width: size.width, height: size.height)
-            y += size.height + 6
-        }
-        return y - 6
+        guard let pill else { return 0 }
+        pill.frame.origin = CGPoint(x: message.isOutgoing ? width - pill.bounds.width : 0, y: 0)
+        guard reason.superview != nil else { return pill.bounds.height }
+        let text = reason.sizeThatFits(CGSize(width: width - 24, height: .greatestFiniteMagnitude))
+        reason.frame = CGRect(x: message.isOutgoing ? width - text.width - 24 : 0, y: pill.bounds.height + 6, width: text.width + 24, height: text.height)
+        return reason.frame.maxY
     }
 
     func enter(sourceScale: CGFloat) {
@@ -356,6 +323,7 @@ private final class MessageActionsView: UIView {
         MenuMotion.curve(0.15, delay: pillDelay, .curveEaseOut) { [self] in group.alpha = 1 }
         MenuMotion.curve(0.25, .curveEaseOut) { [self] in menu?.alpha = 1 }
         fadeShadow(to: 0.18)
+        menu?.scroller.flashScrollIndicators()
         let buttons = pill?.buttons ?? []
         if reduceMotion {
             place()
@@ -445,6 +413,12 @@ private final class MessageActionsView: UIView {
     @objc private func dragged(_ pan: UIPanGestureRecognizer) {
         let moved = pan.translation(in: self)
         if pan.state == .ended, hypot(moved.x, moved.y) >= 30 { dismiss(nil) }
+    }
+
+    // Everything is placed for the size and safe area the menu opened with.
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if entered, picker == nil, bounds.size != openedSize { dismiss(nil) }
     }
 
     // The bubble is a picture taken at the press; in a new appearance it would stay in the old one.
