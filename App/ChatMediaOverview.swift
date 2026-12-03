@@ -358,8 +358,9 @@ struct ChatLinkList: View {
             ForEach(months) { month in
                 Section {
                     ForEach(month.items) { item in
-                        ForEach(Array(item.links.enumerated()), id: \.offset) { _, url in
-                            ChatLinkRow(item: item, url: url)
+                        ForEach(item.links, id: \.self) { url in
+                            ChatLinkRow(model: model, item: item, url: url)
+                                .onAppearInShownTab { model.linkDisplayed(url, in: item.message) }
                         }
                     }
                 } header: {

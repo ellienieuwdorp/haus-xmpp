@@ -80,12 +80,14 @@ final class ChatMediaOverviewUITests: XCTestCase {
             XCTAssertTrue(tab("Media", in: app).isHittable)
         }
 
-        XCTContext.runActivity(named: "Links lists both links, the café by its preview's title") { _ in
+        XCTContext.runActivity(named: "Links lists both links, the café with its preview") { _ in
             tab("Links", in: app).tap()
             XCTAssertTrue(element("chatMedia.link.https://example.org/ferry/timetable", in: app).waitForExistence(timeout: 10))
             let cafe = element("chatMedia.link.https://example.org/cafe", in: app)
             XCTAssertTrue(cafe.exists)
-            XCTAssertTrue(cafe.label.contains("The Boathouse Café"), cafe.label)
+            for line in ["The Boathouse Café", "Coffee and cardamom buns.", "example.org"] {
+                XCTAssertTrue(cafe.label.contains(line), cafe.label)
+            }
         }
 
         XCTContext.runActivity(named: "Docs lists the timetable") { _ in
@@ -113,6 +115,7 @@ final class ChatMediaOverviewUITests: XCTestCase {
 
         captureEachTab(app, "light")
         captureEachTabInDark(app)
+        captureLinkPreviews()
     }
 
     @MainActor private func captureEachTabInDark(_ app: XCUIApplication) {
@@ -124,6 +127,22 @@ final class ChatMediaOverviewUITests: XCTestCase {
         openOverview(in: app)
         XCTAssertTrue(element("chatMedia.item.sample-alex-sunset", in: app).waitForExistence(timeout: 10))
         captureEachTab(app, "dark")
+    }
+
+    @MainActor private func captureLinkPreviews() {
+        guard ProcessInfo.processInfo.environment["HAUS_UI_CAPTURES"] == "1" else { return }
+        for (name, arguments) in [("light", []), ("dark", ["-appearanceMode", "dark"]),
+                                  ("large text", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"])] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-demo"] + arguments
+            app.isolateMessageStorage()
+            app.launch()
+            openChat("sam@preview.local", in: app)
+            openOverview(in: app)
+            tab("Links", in: app).tap()
+            XCTAssertTrue(element("chatMedia.link.https://example.net/recipes/plum-cake", in: app).waitForExistence(timeout: 10))
+            capture(app, "Link previews, \(name)", settle: 0.5)
+        }
     }
 
     @MainActor func testAGroupsOverviewOpensWithEmptyTabs() {

@@ -123,13 +123,13 @@ enum ChatMediaFormat {
         return "doc"
     }
 
-    // A link's row: the preview's title over the host, or the address alone.
-    static func linkLines(_ url: URL, previewTitle: String?) -> (title: String, detail: String?) {
-        let host = url.host(percentEncoded: false).map { $0.hasPrefix("www.") ? String($0.dropFirst(4)) : $0 }
-        if let title = previewTitle?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-            return (title, host ?? url.absoluteString)
+    // A link's row: the preview's title and summary over the host, or the address, which names the host itself.
+    static func linkLines(_ url: URL, preview: TimelineLinkPreview?) -> (title: String, summary: String?, host: String?) {
+        func text(_ value: String?) -> String? {
+            value.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         }
-        return (url.absoluteString, nil)
+        guard let title = text(preview?.title) else { return (url.absoluteString, text(preview?.summary), nil) }
+        return (title, text(preview?.summary), preview?.host)
     }
 }
 

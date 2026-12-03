@@ -1,4 +1,3 @@
-import ImageIO
 import MessageStore
 import QuickLook
 import SwiftUI
@@ -172,27 +171,14 @@ struct ChatMediaCell: View {
 }
 
 struct ChatLinkRow: View {
+    let model: AppModel
     let item: ChatLibraryItem
     let url: URL
     @Environment(\.showInChat) private var showInChat
 
-    private var preview: StoredLinkPreview? {
-        guard let preview = item.linkPreview, preview.url == url.absoluteString else { return nil }
-        return preview
-    }
-
     var body: some View {
-        let lines = ChatMediaFormat.linkLines(url, previewTitle: preview?.title)
         Button { ChatMediaPresentation.open(url) } label: {
-            HStack(spacing: 12) {
-                ChatLinkThumbnail(messageID: item.id, data: preview?.imageData)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(lines.title).foregroundStyle(.primary).lineLimit(2)
-                    if let detail = lines.detail { Text(detail).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
+            ChatLinkLabel(url: url, preview: model.linkPreview(for: url, in: item.message))
         }
         .buttonStyle(.plain)
         .listRowButton()
@@ -207,40 +193,69 @@ struct ChatLinkRow: View {
     }
 }
 
-// The sender's embedded preview image, else a link tile. Decoded off the main thread and bounded, once per message.
+private struct ChatLinkLabel: View {
+    let url: URL
+    let preview: TimelineLinkPreview?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let lines = ChatMediaFormat.linkLines(url, preview: preview)
+        // At accessibility sizes the text needs the row's whole width.
+        let large = typeSize.isAccessibilitySize
+        let layout = large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            ChatLinkThumbnail(source: preview?.image)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(lines.title).foregroundStyle(.primary).lineLimit(2)
+                if let summary = lines.summary { Text(summary).font(.footnote).foregroundStyle(.secondary).lineLimit(large ? 3 : 1) }
+                if let host = lines.host { Text(host).font(.footnote).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+// A preview's image, else a link tile. Decoded off the main thread and bounded, once per image.
 private struct ChatLinkThumbnail: View {
-    let messageID: String
-    let data: Data?
+    let source: TimelineLinkPreview.Image?
     @State private var image: PlatformImage?
-    @ScaledMetric(relativeTo: .body) private var side: CGFloat = 44
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var scaledSide: CGFloat = 56
+    #else
+    @ScaledMetric(relativeTo: .body) private var scaledSide: CGFloat = 44
+    #endif
 
     // NSCache is thread-safe; the annotation only tells the compiler so.
     nonisolated(unsafe) private static let decoded = NSCache<NSString, PlatformImage>()
 
     var body: some View {
+        let side = min(scaledSide, 80)
         Group {
-            if let image = image ?? Self.decoded.object(forKey: messageID as NSString) {
+            if let source, let image = image ?? Self.decoded.object(forKey: source.cacheKey as NSString) {
                 Image(platformImage: image).resizable().scaledToFill()
-                    .frame(width: side, height: side)
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityIgnoresInvertColors()
             } else {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.tint)
-                    .frame(width: side, height: side)
+                Rectangle().fill(.tint)
                     .overlay { Image(systemName: "link").font(.title3).foregroundStyle(.white) }
             }
         }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityHidden(true)
-        .task(id: messageID) {
-            guard let data, Self.decoded.object(forKey: messageID as NSString) == nil else { return }
-            let decoded: PlatformImage? = await Task.detached(priority: .userInitiated) {
-                guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-                      let cg = LinkScan.thumbnail(of: source, maxPixelSize: 160) else { return nil }
-                return PlatformImage(cgImage: cg)
-            }.value
-            guard let decoded else { return }
-            Self.decoded.setObject(decoded, forKey: messageID as NSString)
-            image = decoded
-        }
+        .task(id: source) { image = await Self.decode(source) }
+    }
+
+    // Wide enough for a wide image to fill the square at 3x.
+    private static func decode(_ source: TimelineLinkPreview.Image?) async -> PlatformImage? {
+        guard let source else { return nil }
+        return await Task.detached(priority: .userInitiated) { () -> PlatformImage? in
+            let key = source.cacheKey as NSString
+            if let hit = decoded.object(forKey: key) { return hit }
+            guard let image = source.thumbnail(maxPixelSize: 400).map(PlatformImage.init(cgImage:)) else { return nil }
+            decoded.setObject(image, forKey: key)
+            return image
+        }.value
     }
 }
 

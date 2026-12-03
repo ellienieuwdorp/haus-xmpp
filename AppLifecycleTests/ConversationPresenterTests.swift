@@ -242,6 +242,36 @@ final class ConversationPresenterTests: XCTestCase {
         }
     }
 
+    // The chat's list of links gives a message of its own, not one in the loaded window, and shows every link in it. A
+    // further link shows our fetch when another message led to one, but causes none.
+    func testEachLinkOfAListedMessageShowsItsOwnPreviewAndOnlyTheFirstIsFetched() throws {
+        let first = try XCTUnwrap(URL(string: "https://example.org/a")), second = try XCTUnwrap(URL(string: "https://news.example/b"))
+        source.linkPreviews = [second.absoluteString: FetchedLinkPreview(title: "Fetched", summary: nil)]
+        func titles(_ message: StoredMessage) -> [String?] { [first, second].map { source.linkPreview(for: $0, in: message)?.title } }
+        let body = "see \(first) and \(second)"
+
+        let bare = message("bare", body: body)
+        XCTAssertEqual(titles(bare), [nil, "Fetched"])
+        XCTAssertEqual(source.linkPreviewToFetch(for: bare), first)
+
+        var carried = bare
+        carried.linkPreview = StoredLinkPreview(url: second.absoluteString, title: "Carried", source: .sender)
+        XCTAssertEqual(titles(carried), [nil, "Carried"])
+        XCTAssertNil(source.linkPreviewToFetch(for: carried), "the timeline shows the carried preview and fetches nothing")
+
+        let own = message("own", from: Self.account, body: body, transport: .serverAccepted)
+        let stranger = message("stranger", from: "stranger@example.org", body: body)
+        for message in [own, stranger] {
+            XCTAssertEqual(titles(message), [nil, nil], message.id)
+            XCTAssertNil(source.linkPreviewToFetch(for: message), message.id)
+        }
+
+        XCTAssertNil(source.linkPreviewToFetch(for: message("http", body: "http://example.org/a")))
+        source.accountID = "other@example.org"
+        XCTAssertEqual(titles(carried), [nil, nil], "another account's message shows nothing")
+        XCTAssertNil(source.linkPreviewToFetch(for: bare))
+    }
+
     // A few kilobytes can declare a canvas that takes hundreds of megabytes to inflate, so the header is judged before
     // decoding. A correction keeps the message ID, so an image swapped for one of the same byte count is read afresh.
     func testACarriedImageDeclaringAHugeCanvasLeavesATextCard() throws {

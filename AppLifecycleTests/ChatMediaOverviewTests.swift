@@ -54,12 +54,18 @@ final class ChatMediaOverviewTests: XCTestCase {
                        "Video, from Alex, December 1, 2026", "a video not yet downloaded has no known length")
     }
 
-    func testLinksShowThePreviewTitleOverTheHostOrTheAddressAlone() {
+    func testLinksShowTheirPreviewOverTheHostOrTheAddressAlone() {
         let url = URL(string: "https://www.example.org/ferry/timetable")!
-        XCTAssertEqual(ChatMediaFormat.linkLines(url, previewTitle: "Ferry timetable").title, "Ferry timetable")
-        XCTAssertEqual(ChatMediaFormat.linkLines(url, previewTitle: "Ferry timetable").detail, "example.org")
-        XCTAssertEqual(ChatMediaFormat.linkLines(url, previewTitle: "  ").title, url.absoluteString)
-        XCTAssertNil(ChatMediaFormat.linkLines(url, previewTitle: nil).detail)
+        func lines(_ title: String?, _ summary: String? = nil) -> [String?] {
+            let preview = TimelineLinkPreview(url: url, host: "example.org", title: title, summary: summary, variant: .text)
+            let lines = ChatMediaFormat.linkLines(url, preview: preview)
+            return [lines.title, lines.summary, lines.host]
+        }
+        XCTAssertEqual(lines("Ferry timetable", "Every half hour\n"), ["Ferry timetable", "Every half hour", "example.org"])
+        XCTAssertEqual(lines("Ferry timetable", " "), ["Ferry timetable", nil, "example.org"])
+        XCTAssertEqual(lines("  "), [url.absoluteString, nil, nil], "the address names the host itself")
+        let plain = ChatMediaFormat.linkLines(url, preview: nil)
+        XCTAssertEqual([plain.title, plain.summary, plain.host], [url.absoluteString, nil, nil])
     }
 
     func testATapOpensADownloadedFileDownloadsAMissingOneAndWaitsForARunningOne() {
