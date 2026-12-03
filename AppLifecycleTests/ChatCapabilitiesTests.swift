@@ -84,13 +84,12 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertFalse(member.mayRejoin, "nothing to rejoin without a removal")
     }
 
-    // Groups never show the attach button.
     func testAttachFollowsRememberedUploadsNotTheSocket() {
         XCTAssertFalse(direct(.stored(verified), uploads: false, ready: true).canAttach)
         XCTAssertTrue(direct(.stored(verified), uploads: true, ready: false).canAttach)
         XCTAssertTrue(direct(.stored(verified), ready: false).canSend, "a 1:1 message is queued offline")
         XCTAssertTrue(direct(.pending, uploads: true, ready: false).canAttach)
-        XCTAssertFalse(group(.stored(verified), joined: true, ready: true).canAttach)
+        XCTAssertTrue(group(.stored(verified), joined: false, ready: false).canAttach)
         let demo = ChatCapabilities.derive(isDemo: true, isGroup: false, knowledge: .pending, reviewPending: false, uploadAvailable: false, sessionReady: false)
         XCTAssertTrue(demo.canAttach)
     }

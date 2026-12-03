@@ -59,7 +59,7 @@ struct ChatCapabilities: Equatable {
 
     static func derive(isDemo: Bool, isGroup: Bool, knowledge: EncryptionKnowledge, reviewPending: Bool,
                        groupJoined: Bool = false, groupIssue: String? = nil, uploadAvailable: Bool, sessionReady: Bool) -> ChatCapabilities {
-        let canAttach = !isGroup && (isDemo || uploadAvailable)
+        let canAttach = isDemo || uploadAvailable
         if isDemo { return ChatCapabilities(encryption: .encrypted(verified: false), canAttach: canAttach, canSend: true, deviceCount: nil) }
         // A 1:1 message is queued and sealed later, so it is always accepted; a group send needs our own room presence.
         let canSend = isGroup ? sessionReady && groupJoined : true

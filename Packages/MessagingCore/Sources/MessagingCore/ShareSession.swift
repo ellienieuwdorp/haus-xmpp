@@ -97,9 +97,11 @@ public actor ShareSession {
             try await withTaskCancellationHandler {
                 try await connect(rooms: rooms, deadline: deadline)
                 await progress(await states(messageIDs))
-                try await uploadFiles(inChatsOf: Set(messageIDs))
                 guard let client else { throw CancellationError() }
-                let joined = await joinedRooms(rooms, client: client)
+                // Beside the uploads: a session that ends during one is in its rooms for the extension that resumes it.
+                async let joining = joinedRooms(rooms, client: client)
+                try await uploadFiles(inChatsOf: Set(messageIDs))
+                let joined = await joining
                 // Past the deadline nothing more is sealed.
                 try Task.checkCancellation()
                 _ = try await OutboxDrain(account: account.accountID, client: client, encryption: encryption, store: store,

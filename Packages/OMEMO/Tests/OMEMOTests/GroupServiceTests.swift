@@ -5,7 +5,7 @@ import XMPPProtocol
 import OMEMOCrypto
 @testable import OMEMO
 
-private actor RoomFixture {
+actor RoomFixture {
     let room = "private@conference.localhost"
     var members = ["alice@localhost", "bob@localhost"]
     func setMembers(_ values: [String]) { members = values }
@@ -14,7 +14,7 @@ private actor RoomFixture {
         return try .init(room: room, members: members, revision: 1, joined: true)
     }
 }
-private struct GroupTransport: OMEMOGroupTransport {
+struct GroupTransport: OMEMOGroupTransport {
     let base: TestTransport
     let room: RoomFixture
     var log: TransportLog? = nil

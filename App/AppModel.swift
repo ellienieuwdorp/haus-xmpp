@@ -1727,7 +1727,7 @@ final class AppModel {
     // regenerated. Never with a caption: Conversations shows a file only when the body is exactly its link.
     func sendAttachment(_ prepared: PreparedAttachment, to chatID: String, replyingTo source: ChatMessage? = nil) async -> Bool {
         guard !isSending, let store, let files, !accountID.isEmpty else { return false }
-        guard !isGroup(chatID) else { error = "Files can't be sent to groups yet."; return false }
+        if isGroup(chatID), !canSend(to: chatID) { error = "Wait until this account has joined the group before sending."; return false }
         if let source, !canReplyWithFilesAlone(to: source, in: chatID) {
             // The chat's encryption changed after Send was pressed; nothing was queued.
             error = "This reply can't be sent with files alone in this chat. Add a caption to send it."; return false
@@ -1844,8 +1844,8 @@ final class AppModel {
     // Verified before they exist locally; `downloads` decides which wait for a tap.
     private func loadAttachments(_ storedMessages: [StoredMessage], chat: String) {
         guard let files else { return }
-        downloads.load(storedMessages, known: isGroup(chat) || chats.first { $0.id == chat }?.isPinned == true, files: files, account: accountID,
-                       onDisk: { attachmentFiles[$0] != nil })
+        downloads.load(storedMessages, known: isGroup(chat) || chats.first { $0.id == chat }?.isPinned == true, blocked: blocklist,
+                       files: files, account: accountID, onDisk: { attachmentFiles[$0] != nil })
     }
 
     // The engine has rotated the generation and cancelled its tasks; what was shown for the connection goes.

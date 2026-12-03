@@ -149,6 +149,19 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(try shown("kept").reply?.messageID, "source")
     }
 
+    func testAQuoteOfOneOfSeveralFilesNamesNoneOfThem() throws {
+        let files = ["one", "two"].map { id in
+            var file = message(id, body: "")
+            file.attachment = StoredAttachment(name: id + ".jpg", mediaType: "image/jpeg", size: 1, hash: "", secret: Data([0]))
+            return file
+        }
+        let answer = message("answer", from: Self.account, body: ReplyQuotation.text(author: Self.peer, quoting: files[0].quoteText) + "Nice")
+        source.messages = [files[0], answer]
+        XCTAssertEqual(try shown("answer").reply?.messageID, "one")
+        source.messages = files + [answer]
+        XCTAssertEqual(try shown("answer").reply, TimelineReply(author: "Alex", body: files[0].quoteText))
+    }
+
     // A plain quote names no author, so it takes the author of the message whose words it copied, if one is loaded.
     func testAConversationsQuoteShowsAsAQuoteOfTheMessageItCopied() throws {
         let ours = ReplyQuotation.text(author: Self.peer, quoting: "Saturday?") + "Forgot the thing"

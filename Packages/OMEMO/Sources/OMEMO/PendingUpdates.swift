@@ -46,14 +46,17 @@ extension OMEMOService {
             // Editing a caption re-sends the same file reference: a peer that replaces the whole message keeps the attachment.
             var attachment: StoredAttachment?
             if let id = update.targetMessageID { attachment = try await store.message(accountID: account, messageID: id)?.attachment }
-            let file = try attachment.map { try fileSharing(for: $0, account: account) }
             queued.append(PendingUpdate(id: update.id, chatID: update.chatID, kind: .correction, plain: nil,
-                                        plaintext: { modern in try EncryptedContent.encode(body: body, reply: nil, sender: account, recipient: update.chatID,
-                                                                                           modern: modern, originID: update.id, fileSharing: file,
-                                                                                           correction: target, linkMetadata: linkMetadata) },
-                                        dropsLinkPreview: { modern in
+                                        plaintext: { [attachment] modern in
+                                            // A file that can't be shared again holds only this edit.
+                                            let file = try attachment.map { try self.fileSharing(for: $0, account: account) }
+                                            return try EncryptedContent.encode(body: body, reply: nil, sender: account, recipient: update.chatID,
+                                                                               modern: modern, originID: update.id, fileSharing: file,
+                                                                               correction: target, linkMetadata: linkMetadata)
+                                        },
+                                        dropsLinkPreview: { [attachment] modern in
                                             linkMetadata.map {
-                                                !EncryptedContent.linkMetadataRides($0, body: body, modern: modern, fileSharing: file != nil)
+                                                !EncryptedContent.linkMetadataRides($0, body: body, modern: modern, fileSharing: attachment != nil)
                                             } ?? false
                                         }))
         }
