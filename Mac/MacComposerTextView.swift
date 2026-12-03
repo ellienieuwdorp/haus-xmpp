@@ -197,19 +197,22 @@ final class MacComposerTextView: NSTextView {
 
     override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
         super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
-        let text = string as? NSAttributedString
-        marksSuggestion = text.map { $0.length > 0 && $0.attribute(Self.completion, at: $0.length - 1, effectiveRange: nil) != nil } ?? false
+        marksSuggestion = Self.isSuggestion(string)
+    }
+
+    static func isSuggestion(_ marked: Any) -> Bool {
+        guard let text = marked as? NSAttributedString, text.length > 0 else { return false }
+        return text.attribute(completion, at: text.length - 1, effectiveRange: nil) != nil
     }
 
     // Keeps the composed text, but never a suggestion nobody accepted.
     func commitMarkedText() {
-        let marked = markedRange()
-        if isComposing {
-            unmarkText()
-        } else if hasMarkedText() {
-            let typed = NSRange(location: marked.location, length: max(0, selectedRange().location - marked.location))
-            insertText((string as NSString).substring(with: typed), replacementRange: marked)
+        if marksSuggestion, hasMarkedText() {
+            let start = markedRange().location, typed = NSRange(location: start, length: max(0, selectedRange().location - start))
+            setMarkedText((string as NSString).substring(with: typed), selectedRange: NSRange(location: typed.length, length: 0),
+                          replacementRange: NSRange(location: NSNotFound, length: 0))
         }
+        unmarkText()
         inputContext?.discardMarkedText()
     }
 
