@@ -109,7 +109,7 @@
    ],
    [
     "func loadDemo() async {",
-    19
+    17
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3595
+    3578
    ]
   ],
   "function_body_length": [
@@ -141,7 +141,7 @@
    ],
    [
     "func loadDemo() async {",
-    88
+    82
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -244,10 +244,6 @@
     0
    ],
    [
-    "if messagesLoadedFor != chatID, let store, let page = try? await loadTimeline(store: store, account: account, chat: chatID, isGroup: isGroup(chatID), limit: timelineWindow),",
-    0
-   ],
-   [
     "lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,",
     0
    ],
@@ -261,10 +257,6 @@
    ],
    [
     "let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size, contentType: \"application/octet-stream\")",
-    0
-   ],
-   [
-    "let unread = [(DemoSamples.maya, \"Also, bring the map \ud83d\uddfa\ufe0f\"), (DemoSamples.maya, \"The trail opens at nine.\"), (DemoSamples.alex, \"Bringing pastries \ud83e\udd50\")]",
     0
    ],
    [
@@ -342,16 +334,10 @@
     0
    ]
   ],
-  "redundant_nil_coalescing": [
-   [
-    "let queued = (try? await encryption.queueReceipt(account: account, chatID: message.chatID, messageID: messageID, kind: .marker)) ?? nil",
-    0
-   ]
-  ],
   "type_body_length": [
    [
     "final class AppModel {",
-    3127
+    3109
    ]
   ]
  },
@@ -735,7 +721,7 @@
   "file_length": [
    [
     "",
-    652
+    651
    ]
   ],
   "line_length": [
@@ -3251,7 +3237,7 @@
   "file_length": [
    [
     "",
-    2402
+    2388
    ]
   ],
   "force_unwrapping": [
@@ -3701,7 +3687,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2125
+    2111
    ]
   ]
  },
