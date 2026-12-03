@@ -2335,7 +2335,7 @@ public actor MessageStore {
         switch kind { case .retraction: eventKind = .retraction; case .correction: eventKind = .correction; default: throw MessageStoreError.invalidValue }
         guard let target = try message(accountID: accountID, messageID: targetMessageID), target.chatID == chatID,
               target.isOutgoing, target.senderID == accountID,
-              let wireID = try reactionReference(accountID: accountID, messageID: targetMessageID) ?? target.wireID,
+              let wireID = try updateReference(to: target, kind: eventKind),
               try reactionTarget(accountID: accountID, chatID: chatID, wireID: wireID)?.id == targetMessageID else { throw MessageStoreError.invalidValue }
         guard linkPreview == nil || eventKind == .correction else { throw MessageStoreError.invalidValue }
         let payload = eventKind == .correction ? try MessageEvent.correctionPayload(body, linkPreview: linkPreview) : "{}"

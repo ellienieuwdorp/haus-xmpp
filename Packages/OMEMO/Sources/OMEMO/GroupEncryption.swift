@@ -367,14 +367,17 @@ extension OMEMOService {
         return update.id
     }
 
-    public func prepareGroupReaction(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws {
-        try await gate.run { try await self.prepareGroupReactionLocked(account: account, updateID: updateID, room: room, transport: transport) }
+    /// Seals a queued reaction, retraction or correction for the room's current members.
+    public func prepareGroupUpdate(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws {
+        try await gate.run { try await self.prepareGroupUpdateLocked(account: account, updateID: updateID, room: room, transport: transport) }
     }
-    private func prepareGroupReactionLocked(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws {
+    private func prepareGroupUpdateLocked(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws {
         let overview = try await refreshGroupLocked(account: account, room: room, transport: transport)
         guard overview.room.joined else { throw XMPPGroupError.notJoined }
-        guard let update = try await store.reactionUpdate(accountID: account, updateID: updateID), update.chatID == room, update.actorID == account,
-              try await store.reactionTarget(accountID: account, chatID: room, wireID: update.targetWireID)?.id == update.targetMessageID else { throw OMEMOError.unsupportedEncryptedReactions }
+        guard let update = try await store.update(accountID: account, updateID: updateID), update.chatID == room,
+              [.reaction, .retraction, .correction].contains(update.kind), let reference = update.targetWireID, let target = update.targetMessageID,
+              try await store.reactionTarget(accountID: account, chatID: room, wireID: reference)?.id == target
+        else { throw OMEMOError.unsupportedMessageUpdate }
         let (revision, old) = try await load(account)
         var state = old
         let recipients = try groupRecipients(state: state, members: overview.room.members, account: account)
@@ -384,16 +387,17 @@ extension OMEMOService {
                   saved.recipientIdentities.sorted() == recipients.map(\.id).sorted() else { throw OMEMOError.recipientSetChanged }
             return
         }
-        let plaintext = try EncryptedContent.encodeReaction(targetWireID: update.targetWireID, reactions: update.reactions,
-            sender: account, recipient: room, originID: update.id, modern: true)
-        var saved = try sealForRecipients(plaintext, profile: .modern, accepted: recipients, state: &state)
+        guard let pending = try await pendingUpdates(account: account, deferringReceipts: true).first(where: { $0.id == updateID })
+        else { throw OMEMOError.unavailable }
+        var saved = try sealForRecipients(pending.plaintext(true), profile: .modern, accepted: recipients, state: &state)
         saved.groupMembers = overview.room.members
-        try await store.sealQueuedUpdate(accountID: account, updateID: update.id, expectedRevision: revision,
-            state: encode(state, account: account), wire: JSONEncoder().encode(saved))
+        try await store.sealQueuedUpdate(accountID: account, updateID: updateID, expectedRevision: revision, state: encode(state, account: account),
+                                         wire: JSONEncoder().encode(saved), clearLinkPreview: pending.dropsLinkPreview(true))
     }
-    func outgoingGroupReactionEnvelope(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws -> PreparedGroupMessage {
+    func outgoingGroupUpdateEnvelope(account: String, updateID: String, room: String,
+                                     transport: any OMEMOGroupTransport) async throws -> PreparedGroupMessage {
         try await gate.run {
-            try await self.prepareGroupReactionLocked(account: account, updateID: updateID, room: room, transport: transport)
+            try await self.prepareGroupUpdateLocked(account: account, updateID: updateID, room: room, transport: transport)
             guard let wire = try await self.store.updateWire(accountID: account, updateID: updateID) else { throw OMEMOError.unavailable }
             let saved = try JSONDecoder().decode(PreparedEnvelope.self, from: wire)
             guard let members = saved.groupMembers else { throw OMEMOError.invalidContent }
@@ -402,8 +406,8 @@ extension OMEMOService {
     }
 
     private func reconcileGroupEcho(account: String, message: XMPPEncryptedGroupMessage) async throws -> Bool {
-        if let update = try await store.reactionUpdate(accountID: account, updateID: message.id), update.chatID == message.room,
-           update.actorID == account, let wire = try await store.updateWire(accountID: account, updateID: message.id) {
+        if let update = try await store.update(accountID: account, updateID: message.id), update.chatID == message.room,
+           let wire = try await store.updateWire(accountID: account, updateID: message.id) {
             let saved = try JSONDecoder().decode(PreparedEnvelope.self, from: wire)
             guard saved.groupMembers != nil, saved.envelope == message.envelope else { return false }
             _ = try await store.reconcileArchivedUpdate(accountID: account, updateID: message.id, expectedWire: wire)

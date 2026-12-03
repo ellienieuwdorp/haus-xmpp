@@ -2539,11 +2539,9 @@ final class AppModel {
     }
 
     func canRevise(_ message: StoredMessage) -> Bool {
-        guard message.accountID == accountID, message.chatID == openChatID, message.isOutgoing, !message.isRetracted, message.unreadableReason == nil,
-              !isGroup(message.chatID) else { return false }
-        if isDemo { return true }
-        // Mirrors the direct-chat half of canReact.
-        return canReact(to: message)
+        guard message.accountID == accountID, message.chatID == openChatID, message.isOutgoing, !message.isRetracted,
+              message.unreadableReason == nil else { return false }
+        return isDemo || canReact(to: message)
     }
 
     func unsend(messageID: String) async { await revise(messageID: messageID, body: nil) }

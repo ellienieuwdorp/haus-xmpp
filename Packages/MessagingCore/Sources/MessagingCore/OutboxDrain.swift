@@ -88,9 +88,11 @@ public struct OutboxDrain: Sendable {
         let updates = try await encryption.prepareAvailableUpdates(account: account, transport: client, deferringReceipts: defersReceipts)
         heldForTrust.formUnion(await hooks.hold(updates.blockedChats))
         var updateIDs = updates.messageIDs
-        for update in try await store.queuedReactions(accountID: account) where joinedGroups.contains(update.chatID) {
+        var groupUpdates: [StoredUpdate] = []
+        for kind in [StoredUpdate.Kind.reaction, .retraction, .correction] { groupUpdates += try await store.queuedUpdates(accountID: account, kind: kind) }
+        for update in groupUpdates where joinedGroups.contains(update.chatID) {
             do {
-                try await encryption.prepareGroupReaction(account: account, updateID: update.id, room: update.chatID, transport: client)
+                try await encryption.prepareGroupUpdate(account: account, updateID: update.id, room: update.chatID, transport: client)
                 updateIDs.insert(update.id)
             } catch {
                 if error is CancellationError { throw error }

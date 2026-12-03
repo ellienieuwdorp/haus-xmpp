@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3595
+    3594
    ]
   ],
   "function_body_length": [
@@ -351,7 +351,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3127
+    3126
    ]
   ]
  },
@@ -4998,10 +4998,6 @@
     0
    ],
    [
-    "func outgoingGroupReactionEnvelope(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws -> PreparedGroupMessage {",
-    0
-   ],
-   [
     "guard let members = state.groupRooms[message.room], members.contains(account), (message.provenance != .liveOccupant || members.contains(message.sender)) else { throw XMPPGroupError.incompleteMembership }",
     0
    ],
@@ -5019,10 +5015,6 @@
    ],
    [
     "try await store.reactionTarget(accountID: account, chatID: room, wireID: reference)?.id == messageID else { throw OMEMOError.unsupportedEncryptedReactions }",
-    0
-   ],
-   [
-    "try await store.reactionTarget(accountID: account, chatID: room, wireID: update.targetWireID)?.id == update.targetMessageID else { throw OMEMOError.unsupportedEncryptedReactions }",
     0
    ]
   ]
@@ -5049,7 +5041,7 @@
   "file_length": [
    [
     "",
-    1111
+    1092
    ]
   ],
   "function_body_length": [
@@ -5122,10 +5114,6 @@
     0
    ],
    [
-    "let group = try await outgoingGroupReactionEnvelope(account: account, updateID: claim.update.id, room: claim.update.chatID, transport: groupTransport)",
-    0
-   ],
-   [
     "localFingerprint: try OMEMOEngine.fingerprintBytes(for: local.identityKey, profile: profile.crypto).map { String(format: \"%02x\", $0) }.joined(),",
     0
    ],
@@ -5145,7 +5133,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    1062
+    1043
    ]
   ]
  },

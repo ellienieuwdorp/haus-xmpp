@@ -524,28 +524,6 @@ public actor OMEMOService {
         try await gate.run { try await self.queueMessageUpdateLocked(account: account, chatID: chatID, messageID: messageID, kind: .correction, body: body) }
     }
 
-    private func queueMessageUpdateLocked(account: String, chatID: String, messageID: String, kind: StoredUpdate.Kind, body: String) async throws -> String {
-        let (_, state) = try await load(account)
-        guard state.groupRooms[chatID] == nil, let profile = state.profiles[chatID],
-              let target = try await store.message(accountID: account, messageID: messageID),
-              target.chatID == chatID, target.isOutgoing, target.senderID == account, let wireID = target.wireID,
-              profile == .legacy || (target.encryptionProfile == XMPPOMEMOProfile.modern.rawValue && target.wireIDAuthenticated),
-              try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID)?.id == target.id
-        else { throw OMEMOError.unsupportedMessageUpdate }
-        let id = UUID().uuidString
-        // An edit sends the whole message: the shown preview goes along only while its link stays in the text and the
-        // chat is modern; otherwise the correction removes it on both sides.
-        var preview: StoredLinkPreview?
-        if kind == .correction, profile == .modern,
-           let shown = try await target.applying(store.events(accountID: account, chatID: chatID, messageID: messageID)).linkPreview,
-           EncryptedContent.linkMetadataRides(shown.metadata, body: body, modern: true, fileSharing: target.attachment != nil) {
-            preview = StoredLinkPreview(shown.metadata, source: .own)
-        }
-        _ = try await store.enqueueMessageUpdate(accountID: account, id: id, kind: kind, chatID: chatID, targetMessageID: messageID, body: body,
-                                                 linkPreview: preview)
-        return id
-    }
-
     /// Nil when there is nothing to send: receipts are switched off, the chat is a group, or the target has no
     /// usable identity.
     @discardableResult
@@ -700,16 +678,16 @@ public actor OMEMOService {
     }
 
     private func preparedUpdate(account: String, claim: UpdateSubmission, groupTransport: (any OMEMOGroupTransport)?) async throws -> PreparedUpdate {
+        if let saved = try? JSONDecoder().decode(PreparedEnvelope.self, from: claim.wire), saved.groupMembers != nil {
+            guard let groupTransport else { throw OMEMOError.unavailable }
+            let group = try await outgoingGroupUpdateEnvelope(account: account, updateID: claim.update.id, room: claim.update.chatID, transport: groupTransport)
+            return .group(room: claim.update.chatID, envelope: group.envelope, members: group.members)
+        }
         switch claim.update.kind {
         case .keyTransport:
             return .encrypted(to: claim.update.chatID, envelope: try JSONDecoder().decode(XMPPOMEMOEnvelope.self, from: claim.wire))
         case .reaction, .receipt, .marker:
-            if let saved = try? JSONDecoder().decode(PreparedEnvelope.self, from: claim.wire) {
-                if saved.groupMembers != nil {
-                    guard claim.update.kind == .reaction, let groupTransport else { throw OMEMOError.unavailable }
-                    let group = try await outgoingGroupReactionEnvelope(account: account, updateID: claim.update.id, room: claim.update.chatID, transport: groupTransport)
-                    return .group(room: claim.update.chatID, envelope: group.envelope, members: group.members)
-                }
+            if (try? JSONDecoder().decode(PreparedEnvelope.self, from: claim.wire)) != nil {
                 return .encrypted(to: claim.update.chatID, envelope: try await outgoingUpdateEnvelope(account: account, updateID: claim.update.id))
             }
             let xml = String(decoding: claim.wire, as: UTF8.self)

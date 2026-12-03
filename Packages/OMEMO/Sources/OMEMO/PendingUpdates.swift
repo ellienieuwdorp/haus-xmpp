@@ -12,7 +12,7 @@ extension OMEMOService {
         var dropsLinkPreview: (_ modern: Bool) -> Bool = { _ in false }
     }
 
-    // Every queued direct update a pass may seal: reactions, receipts and markers (unless deferred), retractions, then
+    // Every queued update a pass may seal: reactions, receipts and markers (unless deferred), retractions, then
     // corrections.
     func pendingUpdates(account: String, deferringReceipts: Bool) async throws -> [PendingUpdate] {
         var queued: [PendingUpdate] = try await store.queuedReactions(accountID: account).map { update in
@@ -52,7 +52,7 @@ extension OMEMOService {
                                             let file = try attachment.map { try self.fileSharing(for: $0, account: account) }
                                             return try EncryptedContent.encode(body: body, reply: nil, sender: account, recipient: update.chatID,
                                                                                modern: modern, originID: update.id, fileSharing: file,
-                                                                               correction: target, linkMetadata: linkMetadata)
+                                                                               correction: MessageEvent.wireID(of: target), linkMetadata: linkMetadata)
                                         },
                                         dropsLinkPreview: { [attachment] modern in
                                             linkMetadata.map {
@@ -61,5 +61,33 @@ extension OMEMOService {
                                         }))
         }
         return queued
+    }
+
+    func queueMessageUpdateLocked(account: String, chatID: String, messageID: String, kind: StoredUpdate.Kind,
+                                  body: String) async throws -> String {
+        let (_, state) = try await load(account)
+        let isGroup = state.groupRooms[chatID] != nil
+        guard let profile = isGroup ? .modern : state.profiles[chatID],
+              let target = try await store.message(accountID: account, messageID: messageID),
+              target.chatID == chatID, target.isOutgoing, target.senderID == account,
+              profile == .legacy || (target.encryptionProfile == XMPPOMEMOProfile.modern.rawValue && target.wireIDAuthenticated != isGroup),
+              // Until a room returns the message, nobody in it can tell which one an update means.
+              let wireID = isGroup ? try await store.reactionReference(accountID: account, messageID: messageID) : target.wireID,
+              try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID)?.id == target.id
+        else { throw OMEMOError.unsupportedMessageUpdate }
+        let id = UUID().uuidString
+        // An edit sends the whole message: the shown preview goes along only while its link stays in the text and the
+        // chat is modern; otherwise the correction removes it on both sides.
+        var preview: StoredLinkPreview?
+        if kind == .correction, profile == .modern,
+           let shown = try await target.applying(store.events(accountID: account, chatID: chatID, messageID: messageID)).linkPreview,
+           EncryptedContent.linkMetadataRides(shown.metadata, body: body, modern: true, fileSharing: target.attachment != nil) {
+            preview = StoredLinkPreview(shown.metadata, source: .own)
+        }
+        do {
+            _ = try await store.enqueueMessageUpdate(accountID: account, id: id, kind: kind, chatID: chatID, targetMessageID: messageID, body: body,
+                                                     linkPreview: preview)
+        } catch MessageStoreError.invalidValue { throw OMEMOError.unsupportedMessageUpdate }
+        return id
     }
 }
