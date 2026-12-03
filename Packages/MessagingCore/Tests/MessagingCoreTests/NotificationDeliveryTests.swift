@@ -290,6 +290,24 @@ struct NotificationPresenterTests {
         }
     }
 
+    // In a muted chat too: its delivered notifications outlive the mute.
+    @Test func cleanupRemovesNotificationsTheUserAnsweredFromAnotherClient() async throws {
+        try await withStore { store in
+            let answered = try await receive(store, at: 1), newer = try await receive(store, at: 3)
+            let posting = FakePosting(), presenter = NotificationPresenter(posting: posting)
+            try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress())
+            try await store.setChatNotificationSetting(accountID: account, chatID: answered.chatID,
+                                                       ChatNotificationSetting(mutedUntil: ChatNotificationSetting.always))
+            let reply = StoredMessage(id: "reply", accountID: account, chatID: answered.chatID, senderID: account, body: "Synthetic",
+                                      sentAt: Date(timeIntervalSince1970: 2), isOutgoing: true, encryptionProfile: "modern")
+            let revision = try #require(try await store.encryptionStateRevision(accountID: account))
+            try await store.commitEncryptedIncoming(accountID: account, sender: account, digest: "reply", expectedRevision: revision,
+                                                    state: Data([9]), message: reply)
+            try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress())
+            #expect(await posting.delivered.map(\.identifier) == [NotificationIdentity.message(accountID: account, messageID: newer.id)])
+        }
+    }
+
     @Test func readingOrMutingAChatDropsItsRetainedReviewCandidate() async throws {
         try await withStore { store in
             let context = PendingNotificationContext(chatID: "bob@example.org", sentAt: Date(timeIntervalSince1970: 1))
