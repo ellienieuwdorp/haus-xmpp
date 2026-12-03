@@ -80,6 +80,64 @@ final class BubbleMediaOverlay {
     }
 }
 
+// A bubble's photo or video. An animated image moves while its cell is on screen; one that rests carries the play mark,
+// and a tap opens it playing.
+@MainActor
+final class BubbleMediaView: UIImageView {
+    private let playGlyph = MediaPlayGlyph()
+    private var attachment: TimelineAttachment?
+    private var playing: Task<Void, Never>?
+    // Set as the cell comes on screen and leaves it.
+    var isOnScreen = false { didSet { if isOnScreen != oldValue { play() } } }
+
+    init() {
+        super.init(frame: .zero)
+        playGlyph.isHidden = true
+        addSubview(playGlyph)
+        NSLayoutConstraint.activate([playGlyph.centerXAnchor.constraint(equalTo: centerXAnchor), playGlyph.centerYAnchor.constraint(equalTo: centerYAnchor)])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // The cell is configured again whenever its message changes; a file already shown keeps moving.
+    func show(_ attachment: TimelineAttachment?, spinner: UIActivityIndicatorView) {
+        spinner.stopAnimating()
+        let url = attachment?.showsPreview == true ? attachment?.localURL : nil
+        guard url != self.attachment?.localURL || image == nil else { return }
+        self.attachment = url == nil ? nil : attachment
+        image = nil
+        playGlyph.isHidden = true
+        play()
+        guard let url, let attachment else { return }
+        if let hit = AttachmentThumbnails.cached(for: url) { return showStill(hit, of: attachment) }
+        spinner.startAnimating()
+        Task { [weak self] in
+            let still = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
+            guard let self, self.attachment?.localURL == url else { return }
+            spinner.stopAnimating()
+            // An animation may have started meanwhile.
+            if image == nil { showStill(still, of: attachment) }
+        }
+    }
+
+    private func showStill(_ still: UIImage?, of attachment: TimelineAttachment) {
+        image = still ?? UIImage(systemName: attachment.isVideo ? "video" : "photo")
+        contentMode = still == nil ? .center : .scaleAspectFill
+    }
+
+    private func play() {
+        playing?.cancel()
+        playing = nil
+        guard isOnScreen, let attachment else { return }
+        playing = Task { [weak self] in
+            await AnimatedImagePlayback.playInChat(attachment, resting: { self?.playGlyph.isHidden = !$0 }, show: { frame in
+                self?.contentMode = .scaleAspectFill
+                self?.image = frame
+            })
+        }
+    }
+}
+
 // The dark translucent backing under white ink drawn over a photo or video: a capsule, or a circle when square.
 @MainActor
 final class MediaScrimView: UIView {

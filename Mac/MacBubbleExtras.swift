@@ -228,6 +228,8 @@ struct MacMediaPreview: View {
     let reachesBottom: Bool
     @State private var image: NSImage?
     @State private var duration: TimeInterval?
+    // An animated image that stands still.
+    @State private var resting = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -273,8 +275,8 @@ struct MacMediaPreview: View {
             } else if !attachment.isVideo {
                 Image(systemName: "photo").font(.title).foregroundStyle(tint)
             }
-            if attachment.isVideo, attachment.localURL != nil {
-                // A mark only: a click anywhere on the video opens it.
+            if attachment.isVideo || resting, attachment.localURL != nil {
+                // A mark only: a click anywhere on it opens it.
                 Image(systemName: "play.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                     .offset(x: 2)
                     .frame(width: MediaOverlay.playDiameter, height: MediaOverlay.playDiameter)
@@ -286,9 +288,12 @@ struct MacMediaPreview: View {
         .clipShape(shape)
         .contentShape(Rectangle())
         .task(id: attachment.localURL) {
-            guard image == nil, let url = attachment.localURL else { return }
-            let decoded = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
-            if !Task.isCancelled { image = decoded }
+            guard let url = attachment.localURL else { return }
+            if image == nil {
+                let decoded = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
+                if !Task.isCancelled { image = decoded }
+            }
+            await AnimatedImagePlayback.playInChat(attachment, resting: { resting = $0 }, show: { image = $0 })
         }
         .task(id: attachment.localURL) {
             guard attachment.isVideo, duration == nil, let url = attachment.localURL else { return }

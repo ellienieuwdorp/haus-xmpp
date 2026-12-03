@@ -2,8 +2,10 @@ import AVFoundation
 import CoreGraphics
 import CoreText
 import Foundation
+import ImageIO
 import MessageStore
 import MessagingCore
+import UniformTypeIdentifiers
 import XMPPProtocol
 
 extension DemoSamples {
@@ -29,6 +31,8 @@ extension DemoSamples {
         let timetable = try cached(DemoMedia.timetablePDF(), "ferry-timetable.pdf", "application/pdf", size: nil, for: "sample-alex-timetable")
         let sunsetFile = try cached(await sunset, "sunset.mp4", "video/mp4", size: (360, 640), for: "sample-alex-sunset")
         let ferryFile = try cached(await ferry, "ferry.mp4", "video/mp4", size: (640, 360), for: "sample-alex-ferry", outgoing: true)
+        let moves = ProcessInfo.processInfo.arguments.contains("-demo-animation")
+        let waves = try cached(moves ? DemoMedia.animationGIF() : nil, "waves.gif", "image/gif", size: (240, 320), for: "sample-alex-waves")
         return [
             pier.map { message("sample-alex-pier", outgoing: false, "The pier at golden hour", at: 18, 2, file: $0) },
             sunsetFile.map { message("sample-alex-sunset", outgoing: false, "Wait for the sun to touch the water 🌅", at: 18, 4, file: $0) },
@@ -36,6 +40,7 @@ extension DemoSamples {
             timetable.map { message("sample-alex-timetable", outgoing: false, "", at: 18, 12, file: $0) },
             message("sample-alex-ferry-link", outgoing: false, "It’s online too: https://example.org/ferry/timetable", at: 18, 13),
             message("sample-alex-evening", outgoing: true, "Perfect, saving these for the weekend.", at: 18, 20),
+            waves.map { message("sample-alex-waves", outgoing: false, "", at: 18, 22, file: $0) },
         ].compactMap { $0 }
         #else
         return []
@@ -102,6 +107,25 @@ enum DemoMedia {
         guard let clip = try? DemoClip(url: url, scene: scene, width: width, height: height, frames: seconds * frameRate, rate: frameRate),
               await clip.write() else { return nil }
         return try? Data(contentsOf: url)
+    }
+
+    static let animationFrames = 12
+
+    // Ten frames a second.
+    static func animationGIF() -> Data? {
+        let data = NSMutableData(), (width, height) = (240, 320)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let c = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue),
+              let file = CGImageDestinationCreateWithData(data, UTType.gif.identifier as CFString, animationFrames, nil) else { return nil }
+        c.translateBy(x: 0, y: CGFloat(height)); c.scaleBy(x: 1, y: -1)
+        let timing = [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.1]] as CFDictionary
+        for frame in 0 ..< animationFrames {
+            draw(.sunset, in: c, width: Double(width), height: Double(height), progress: Double(frame) / Double(animationFrames))
+            guard let image = c.makeImage() else { return nil }
+            CGImageDestinationAddImage(file, image, timing)
+        }
+        return CGImageDestinationFinalize(file) ? data as Data : nil
     }
 
     // A one-page timetable.

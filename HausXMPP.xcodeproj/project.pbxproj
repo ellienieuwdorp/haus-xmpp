@@ -243,6 +243,7 @@
 		57E01F5E2D729748617674EA /* LastMessageTargets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02074F192C97A041BF61815C /* LastMessageTargets.swift */; };
 		589C4B810CBF1252A0B45616 /* Blocking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52494E5FB5E0C728DAC3BAB6 /* Blocking.swift */; };
 		58ED12F4B6921CCCC5C6F78B /* MediaBubbleUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA51255A823C3D15DC4D91EB /* MediaBubbleUITests.swift */; };
+		59E264580ED8B7EFEDA0A87E /* AnimatedImagePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1043FCA75D6A4F52D74D247D /* AnimatedImagePlayback.swift */; };
 		5A0AEDF4D388E900A141FCF5 /* PreUpgradeSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D3CC60EB867FA8C2ED3BA522 /* PreUpgradeSnapshot.swift */; };
 		5A2E885224FE2BE143B4C48D /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 535BE8A1F1E6F1BDCA72435B /* Theme.swift */; };
 		5ADD5937F6624242EFB05E75 /* AccountIdentityMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36AF6AA9413439022B1456D1 /* AccountIdentityMigration.swift */; };
@@ -260,6 +261,7 @@
 		5F780B4C5EC3E9380C74CF1A /* LinkPreviewFetcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACBF37A7C95EEC298914703E /* LinkPreviewFetcher.swift */; };
 		5FD69FBA803AE2C9C278541B /* ChatDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4749F05E18328FC50A0611E5 /* ChatDetailsView.swift */; };
 		607853D0DAACB8AC1B32875D /* ShareViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99685CE5EFACB75D12ED9168 /* ShareViews.swift */; };
+		60BEEF640E6642B48E71BC27 /* AnimatedImagePlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1043FCA75D6A4F52D74D247D /* AnimatedImagePlayback.swift */; };
 		60F1C45DEA2871F831BEFE92 /* AttachmentThumbnails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C83D6DFC068590E56650891 /* AttachmentThumbnails.swift */; };
 		616A12EE27893BF18D827676 /* HausXMPPApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2816754130CFCCD50BC0B19E /* HausXMPPApp.swift */; };
 		61C0E7505FC9C539AE274A1B /* EncryptionKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68FF6093D4D7789019FDED79 /* EncryptionKeychain.swift */; };
@@ -787,6 +789,7 @@
 		0F2C755607B4E88953748B70 /* LastSeenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LastSeenTests.swift; sourceTree = "<group>"; };
 		0FCEF145F68E5B6408B485C0 /* VideoEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoEditor.swift; sourceTree = "<group>"; };
 		0FFCB3D8FD152957C8B28EB7 /* SharedItemIntake.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedItemIntake.swift; sourceTree = "<group>"; };
+		1043FCA75D6A4F52D74D247D /* AnimatedImagePlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnimatedImagePlayback.swift; sourceTree = "<group>"; };
 		10716E4570CF3CAC0AAA0C6D /* NotificationServiceMac.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationServiceMac.entitlements; sourceTree = "<group>"; };
 		132B9351B59DDEBBAE7E1A1A /* ShorteningDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShorteningDialog.swift; sourceTree = "<group>"; };
 		132E8AF2B3DAEEFB92B03C03 /* BlockingViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockingViews.swift; sourceTree = "<group>"; };
@@ -1589,6 +1592,7 @@
 				5DC13F1CD67EAB10694EABB6 /* AccountResources.swift */,
 				C6E2E0AF2FF9955674E0E317 /* AccountTransfer.swift */,
 				0344FF2618C4B55317EC1CAA /* AccountView.swift */,
+				1043FCA75D6A4F52D74D247D /* AnimatedImagePlayback.swift */,
 				ECB57CE3D62350BCA14A7C97 /* App.entitlements */,
 				926773F781198BFF2F0E2AEC /* AppearanceView.swift */,
 				0F0E44F860DD39928F7313B2 /* AppModel.swift */,
@@ -2197,6 +2201,7 @@
 				9A8585C2CE3FCFD9DE144EDC /* AccountResources.swift in Sources */,
 				3E6CEC18EBB4E37377DFEDD4 /* AccountTransfer.swift in Sources */,
 				64C2AA8F2F0126238D7C8A43 /* AccountView.swift in Sources */,
+				60BEEF640E6642B48E71BC27 /* AnimatedImagePlayback.swift in Sources */,
 				978A1720D0A722FE4826517C /* AppLiveness.swift in Sources */,
 				1CA1000EF46FA041BC470F18 /* AppModel+Background.swift in Sources */,
 				CE9AC01D60535E2DED14C579 /* AppModel+ChatMedia.swift in Sources */,
@@ -2659,6 +2664,7 @@
 				D0995F1F0D71373A9813753C /* AccountResources.swift in Sources */,
 				CC62A29D90943B7ABD6BA877 /* AccountTransfer.swift in Sources */,
 				EB93233E2ADAE2C289C66E6A /* AccountView.swift in Sources */,
+				59E264580ED8B7EFEDA0A87E /* AnimatedImagePlayback.swift in Sources */,
 				A857EDFA9218840DBC55C043 /* AppLiveness.swift in Sources */,
 				87BE1452ADE169ED3DB53712 /* AppModel+Background.swift in Sources */,
 				00F8FF0E4FF14871C093F9B9 /* AppModel+ChatMedia.swift in Sources */,

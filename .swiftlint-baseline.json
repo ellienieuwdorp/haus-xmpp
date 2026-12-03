@@ -503,7 +503,7 @@
   "file_length": [
    [
     "",
-    1669
+    1658
    ]
   ],
   "force_unwrapping": [
@@ -722,12 +722,8 @@
   ],
   "type_body_length": [
    [
-    "final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {",
-    545
-   ],
-   [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    783
+    766
    ]
   ]
  },
@@ -2165,14 +2161,6 @@
    ],
    [
     "case .lime: return .dynamic(light: PlatformColor(red: 0.22, green: 0.47, blue: 0.05, alpha: 1), dark: PlatformColor(red: 0.65, green: 0.88, blue: 0.39, alpha: 1))",
-    0
-   ]
-  ]
- },
- "AppShared/AttachmentPreparation.swift": {
-  "line_length": [
-   [
-    "guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { throw Failure.unreadable }",
     0
    ]
   ]
