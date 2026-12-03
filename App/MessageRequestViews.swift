@@ -6,14 +6,17 @@ struct MessageRequestBar: View {
     let chatID: String
     let name: String
     @State private var blocking: BlockRequest?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         VStack(spacing: 10) {
             Text("\(name) wants to message you.").font(.subheadline).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
-            HStack(spacing: 8) {
+            buttons {
                 button("Block", role: .destructive) { blocking = BlockRequest(kind: .block, chatID: chatID, name: name) }
+                    .tint(.red)
                     .disabled(!model.blockingAvailability.isAvailable)
                     .accessibilityIdentifier("blockRequest")
                 button("Decline") { Task { await model.declineRequest(chatID) } }
@@ -26,6 +29,7 @@ struct MessageRequestBar: View {
             .buttonBorderShape(.capsule)
         }
         .padding(14)
+        .frame(maxWidth: 440)
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("messageRequestBar")
