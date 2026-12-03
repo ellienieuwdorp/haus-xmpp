@@ -18,6 +18,8 @@ final class MessageActionMenuTests: XCTestCase {
                              isEdited: true, canEdit: true, canUnsend: true), reading + ["Edit", "Unsend"], #line),
             (TimelineMessage(id: "failed", body: "Lost", isOutgoing: true, isStarred: false, sentAt: sentAt, status: .failed), reading + ["Retry message"], #line),
             (TimelineMessage(id: "unconfirmed", body: "Maybe", isOutgoing: true, isStarred: false, sentAt: sentAt, status: .unconfirmed), reading + ["Retry message"], #line),
+            (TimelineMessage(id: "returned", body: "Still here", isOutgoing: true, isStarred: false, sentAt: sentAt, status: .failed,
+                             returned: ReturnedRevision(body: nil, rejection: "gone")), reading + ["Retry unsend"], #line),
             // A placeholder is a notice: only why it is unreadable, or for an unsent one, the star.
             (TimelineMessage(id: "unreadable", body: "", isOutgoing: false, isStarred: false, sentAt: sentAt, unreadable: .decryptFailed), ["Encryption details"], #line),
             (TimelineMessage(id: "unsent", body: "", isOutgoing: true, isStarred: true, sentAt: sentAt, status: .serverAccepted, isRetracted: true,

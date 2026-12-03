@@ -100,7 +100,7 @@ enum MessageActionMenu {
             Item(kind: .selectText, title: "Select text", symbol: "text.cursor"),
         ]
         if message.isOutgoing, message.status?.canRetry == true {
-            items.append(Item(kind: .retry, title: "Retry message", symbol: "arrow.clockwise"))
+            items.append(Item(kind: .retry, title: message.returned?.retryTitle ?? "Retry message", symbol: "arrow.clockwise"))
         }
         if message.canEdit { items.append(Item(kind: .edit, title: "Edit", symbol: "pencil")) }
         if message.canUnsend { items.append(Item(kind: .unsend, title: "Unsend", symbol: "trash")) }

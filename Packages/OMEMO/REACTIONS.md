@@ -11,6 +11,7 @@
 - Outgoing OMEMO 2 messages carry their origin ID inside SCE as well as outside. A modern reaction may target only a message whose reference is authenticated and unique within the account and chat; ambiguous references select nothing, and received outer IDs never authorize a target.
 - A legacy reaction names its target by the stored wire ID, outside the ciphertext. An incoming plain reaction has a server-authenticated sender and an unauthenticated target, which must still resolve to one stored message.
 - Reactions have their own durable intentions, ciphertext and events and never create chat bubbles. Ratchets and ciphertext commit together; the drain claims only prepared IDs, replays only the exact saved bytes after rechecking trust, and treats a written stanza as uncertain until the server accepts it.
+- A reaction a server returns stops showing, and the previous set shows again, until a retry. Edits and unsends do the same.
 - Each actor's latest set is projected independently. Reactions to a missing target wait for it. Ciphertext replay or a repeated event ID cannot rewrite earlier events.
 - Archive delay times order history (server metadata, not cryptographic ordering). Future times are capped at local receipt. An authenticated SCE time must lie within five minutes of the archive or live time; outgoing reactions omit it so a delayed resend of the exact ciphertext stays valid.
 - At most 12 emoji per set, 64 UTF-8 bytes and one extended grapheme cluster each.

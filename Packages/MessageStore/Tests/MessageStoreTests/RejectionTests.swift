@@ -79,7 +79,87 @@ private func withSentMessages(_ ids: [String], _ operation: (MessageStore) async
         #expect(try await store.rejectOutgoing(accountID: "self", chatID: "peer", wireID: "reaction", rejection: "blocked")
                 == RejectedOutgoing(chatID: "peer", messageID: nil, rejection: "blocked"))
         #expect(try await store.reactionUpdate(accountID: "self", updateID: "reaction")?.transportState == .failed)
+        #expect(try await store.reactions(accountID: "self", chatID: "peer", messageID: "target").isEmpty)
         #expect(try await !store.reconcileArchivedUpdate(accountID: "self", updateID: "reaction", expectedWire: Data([9])))
         #expect(try await store.message(accountID: "self", messageID: "m")?.transportState == .unconfirmed)
+    }
+}
+
+private func revise(_ store: MessageStore, _ id: String, _ kind: StoredUpdate.Kind, _ target: String, body: String = "", at: TimeInterval) async throws {
+    try await store.enqueueMessageUpdate(accountID: "self", id: id, kind: kind, chatID: "peer", targetMessageID: target, body: body,
+                                         createdAt: Date(timeIntervalSince1970: at))
+    try await store.sealQueuedUpdate(accountID: "self", updateID: id, wire: Data(id.utf8))
+    let claim = try #require(await store.claimNextUpdate(accountID: "self", updateIDs: [id]))
+    try await store.finishUpdateSubmission(accountID: "self", updateID: id, attemptID: claim.attemptID)
+}
+
+private func reject(_ store: MessageStore, _ id: String) async throws -> RejectedOutgoing? {
+    try await store.rejectOutgoing(accountID: "self", chatID: "peer", wireID: id, rejection: "service-unavailable")
+}
+
+private func shown(_ store: MessageStore, _ id: String) async throws -> StoredMessage {
+    try #require(await store.message(accountID: "self", messageID: id))
+        .applying(try await store.events(accountID: "self", chatID: "peer", messageID: id),
+                  returned: try await store.returnedRevisions(accountID: "self", chatID: "peer")[id])
+}
+
+private func accept(_ store: MessageStore, _ ids: String...) async throws {
+    try await store.saveStreamManagement(accountID: "self", expectedRevision: nil, data: Data([1]), acknowledgedMessageIDs: ids)
+}
+
+@Test func aReturnedUnsendShowsTheMessageAgainUntilARetry() async throws {
+    try await withSentMessages(["m"]) { store in
+        try await accept(store, "m")
+        try await revise(store, "unsend", .retraction, "m", at: 200)
+        #expect(try await shown(store, "m").isRetracted)
+        #expect(try await reject(store, "unsend") != nil)
+        let returned = try await shown(store, "m")
+        #expect(returned.body == "m" && !returned.isRetracted)
+        #expect(returned.returnedRevision == ReturnedRevision(body: nil, rejection: "service-unavailable"))
+        #expect(try await store.chats(accountID: "self").first?.lastMessage?.body == "m")
+        // Our own archive kept the unsend before the server returned it.
+        try await store.recordEvent(accountID: "self", event: MessageEvent(id: "unsend", chatID: "peer", actorID: "self", targetWireID: "m",
+                                                                           kind: .retraction, payload: "{}", updatedAt: Date(timeIntervalSince1970: 200)))
+        #expect(try await !shown(store, "m").isRetracted)
+        try await revise(store, "again", .retraction, "m", at: 300)
+        #expect(try await shown(store, "m").isRetracted)
+        #expect(try await reject(store, "again")?.revision == ReturnedRevision(body: nil, rejection: "service-unavailable"))
+        try await store.retryUpdate(accountID: "self", updateID: "unsend")
+        #expect(try await shown(store, "m").isRetracted)
+        #expect(try await shown(store, "m").returnedRevision == nil)
+        #expect(try await store.chats(accountID: "self").first?.lastMessage?.isRetracted == true)
+    }
+}
+
+@Test func onlyTheReturnedUpdateGoesAway() async throws {
+    try await withSentMessages(["edited", "elsewhere", "confirmed", "never"]) { store in
+        try await accept(store, "edited", "elsewhere", "confirmed")
+        try await revise(store, "first", .correction, "edited", body: "First", at: 200)
+        try await revise(store, "second", .correction, "edited", body: "Second", at: 210)
+        #expect(try await reject(store, "first") != nil)
+        #expect(try await shown(store, "edited").body == "Second")
+        #expect(try await reject(store, "second") != nil)
+        #expect(try await shown(store, "edited").body == "edited")
+        #expect(try await shown(store, "edited").returnedRevision?.body == "Second")
+
+        // The same unsend from another of our devices is its own update.
+        try await revise(store, "here", .retraction, "elsewhere", at: 200)
+        try await store.recordEvent(accountID: "self", event: MessageEvent(id: "there", chatID: "peer", actorID: "self", targetWireID: "elsewhere",
+                                                                           kind: .retraction, payload: "{}", updatedAt: Date(timeIntervalSince1970: 190)))
+        #expect(try await reject(store, "here") != nil)
+        #expect(try await shown(store, "elsewhere").isRetracted)
+
+        // A peer that confirmed the update has it, whatever a late bounce says.
+        try await revise(store, "read", .correction, "confirmed", body: "Read", at: 200)
+        try await store.recordReceipt(accountID: "self", event: MessageEvent(id: "r", chatID: "peer", actorID: "peer", targetWireID: "read",
+                                                                             kind: .delivered, payload: "{}", updatedAt: Date()))
+        #expect(try await reject(store, "read") == nil)
+        #expect(try await shown(store, "confirmed").body == "Read")
+
+        // Nobody has a message that was returned itself, so it stays unsent here.
+        #expect(try await reject(store, "never") != nil)
+        try await revise(store, "gone", .retraction, "never", at: 200)
+        #expect(try await reject(store, "gone") != nil)
+        #expect(try await shown(store, "never").isRetracted)
     }
 }

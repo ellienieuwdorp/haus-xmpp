@@ -79,7 +79,8 @@ extension MessageStore {
                                [.text(accountID), .text(target.id)])
         try connection.execute("DELETE FROM reaction_notifications_posted WHERE account_id=? AND target_message_id=?",
                                [.text(accountID), .text(target.id)])
-        // An unsent message keeps no preview: the sender took the link back.
+        // An unsent message keeps no preview: the sender took the link back. A server may still return our own unsend.
+        guard event.actorID != accountID else { return }
         try connection.execute("DELETE FROM message_link_previews WHERE account_id=? AND message_id=?",
                                [.text(accountID), .text(target.id)])
     }

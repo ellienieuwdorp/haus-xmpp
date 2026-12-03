@@ -157,3 +157,23 @@ private func permutations<T>(_ values: [T]) -> [[T]] {
         #expect(try await store.pendingNotifications(accountID: "self").candidates.allSatisfy(\.isRetracted))
     }
 }
+
+// In a room an unsend names the message by the room's ID and an edit by the sender's.
+@Test func aNewerRoomEditReplacesAReturnedUnsend() async throws {
+    try await withGroupStore { store in
+        try await store.saveEncryptionState(accountID: "self", expectedRevision: nil, data: Data([1]))
+        let own = StoredMessage(id: "own", accountID: "self", chatID: "room", senderID: "self", body: "First", isOutgoing: true, encryptionProfile: "modern",
+                                wireID: MessageEvent.roomReference(sender: "self", id: "origin"))
+        try await store.commitEncryptedIncoming(accountID: "self", sender: "self", digest: "1", expectedRevision: 1, state: Data([2]), message: own,
+                                                groupRoom: "room", roomStanzaID: "stanza")
+        for (id, kind, body, at) in [("unsend", StoredUpdate.Kind.retraction, "", 200.0), ("edit", .correction, "Second", 300)] {
+            try await store.enqueueMessageUpdate(accountID: "self", id: id, kind: kind, chatID: "room", targetMessageID: "own", body: body,
+                                                 createdAt: Date(timeIntervalSince1970: at))
+            guard kind == .retraction else { continue }
+            try await store.sealQueuedUpdate(accountID: "self", updateID: id, wire: Data(id.utf8))
+            _ = try #require(await store.claimNextUpdate(accountID: "self", updateIDs: [id]))
+            #expect(try await store.rejectOutgoing(accountID: "self", chatID: "room", wireID: id, rejection: "forbidden")?.revision?.rejection == "forbidden")
+        }
+        #expect(try await store.returnedRevisions(accountID: "self", chatID: "room").isEmpty)
+    }
+}

@@ -137,6 +137,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var sentAt: Date? = nil
     var status: Status? = nil
     var failure: String? = nil
+    var returned: ReturnedRevision? = nil
     var reply: TimelineReply? = nil
     var securityNotice: String? = nil
     var reactions: [TimelineReaction] = []
@@ -166,9 +167,10 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var links: [DetectedLink] { showsPlaceholder ? [] : LinkScan.links(in: body) }
 
     var footerText: String {
-        [isEdited ? "Edited" : nil, securityNotice, sentAt?.formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · ")
+        [returned?.notice, isEdited ? "Edited" : nil, securityNotice, sentAt?.formatted(date: .omitted, time: .shortened)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
-    var showsFooterText: Bool { sentAt != nil || securityNotice != nil || isEdited }
+    var showsFooterText: Bool { sentAt != nil || returned != nil || securityNotice != nil || isEdited }
     var statusGlyph: MessageStatusGlyph? { isOutgoing ? status.map(MessageStatusGlyph.glyph(for:)) : nil }
 
     var accessibilityDescription: String { accessibilityDescription(sender: nil) }
@@ -190,7 +192,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
         if isStarred { descriptions.append("starred") }
         if let date = sentAt { descriptions.append(date.formatted(date: .abbreviated, time: .shortened)) }
         if isOutgoing, let state = status {
-            descriptions.append(failure.flatMap { state == .failed ? "Not delivered: \($0)" : nil } ?? state.accessibilityDescription)
+            descriptions.append(failure.flatMap { state == .failed ? "\(returned?.notice ?? "Not delivered"): \($0)" : nil } ?? state.accessibilityDescription)
         }
         if let notice = securityNotice { descriptions.append(notice) }
         if !reactions.isEmpty { descriptions.append(reactions.map(\.accessibilityDescription).joined(separator: ", ")) }

@@ -538,19 +538,7 @@ final class AppModel {
             if ProcessInfo.processInfo.arguments.contains("-demo-failed") {
                 do {
                     try await acquireForegroundOwnership(store, token: token)
-                    let file = StoredAttachment(name: "boathouse-plan.pdf", mediaType: "application/pdf", size: 48_213, hash: String(repeating: "0", count: 64),
-                                                secret: Data([0]), url: "https://upload.example.org/boathouse-plan.pdf", uploadState: .uploaded)
-                    let failed = [(StoredMessage(id: "sample-failed-0", accountID: account, chatID: DemoSamples.alex, senderID: account, body: "Did the photo come through?",
-                                                 sentAt: morning.addingTimeInterval(10), isOutgoing: true, wireID: "sample-failed-0"), "service-unavailable"),
-                                  (StoredMessage(id: "sample-failed-1", accountID: account, chatID: DemoSamples.alex, senderID: account, body: "",
-                                                 sentAt: morning.addingTimeInterval(11), isOutgoing: true, wireID: "sample-failed-1", attachment: file),
-                                   MessageStore.encryptionResetRejection)]
-                    for (message, rejection) in failed {
-                        try await store.enqueueOutgoing(message)
-                        guard let submission = try await store.claimNextOutgoing(accountID: account, messageIDs: [message.id]) else { continue }
-                        try await store.finishOutgoingSubmission(submission)
-                        try await store.rejectOutgoing(accountID: account, chatID: message.chatID, wireID: message.id, rejection: rejection)
-                    }
+                    try await DemoSamples.writeFailures(to: store, account: account, morning: morning)
                 } catch { Self.syncLog.error("demo failed sends not added: \(String(describing: error), privacy: .public)") }
             }
             #endif
@@ -1928,12 +1916,12 @@ final class AppModel {
                 : "An encrypted message could not be read; it is shown as a placeholder.")
             refreshSoon()
         case .rejected(let rejected):
-            guard rejected.messageID != nil else { refreshSoon(); break }
+            guard rejected.showsFailure else { refreshSoon(); break }
             await refresh()
             // Only where it can be seen: iOS in front; a Mac with a window on screen.
             guard generation == token, Self.attention.showsDeliveryAlert(lifecycle) else { return }
             let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
-            self.error = "A message to \(name) wasn't delivered. \(RejectionCopy.reason(rejected.rejection, isGroup: isGroup(rejected.chatID))) You can retry it from the message."
+            self.error = rejected.alert(name: name, isGroup: isGroup(rejected.chatID))
         case .acknowledged, .ignored: break
         }
     }
@@ -2426,7 +2414,9 @@ final class AppModel {
     }
 
     func retryMessage(_ id: String) async {
-        guard let store else { return }
+        let returned = messages.first { $0.id == id }?.returnedRevision
+        if let returned, await revise(messageID: id, body: returned.body) { return }
+        guard returned == nil, let store else { self.error = error ?? "This message could not be queued again."; return }
         do {
             try await store.retryOutgoing(accountID: accountID, messageID: id)
             uploadHolds.reset(id)
@@ -3504,8 +3494,9 @@ final class AppModel {
                 }
             }
         }
-        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []).quoting(from: groupTargets) }, reactions: reactions,
-                            receipts: receipts, reactableGroupMessages: Set(groupTargets.values.map(\.id)))
+        let returned = try await store.returnedRevisions(accountID: account, chatID: chat)
+        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? [], returned: returned[$0.id]).quoting(from: groupTargets) },
+                            reactions: reactions, receipts: receipts, reactableGroupMessages: Set(groupTargets.values.map(\.id)))
     }
 
     // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
