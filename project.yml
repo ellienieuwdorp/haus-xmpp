@@ -155,6 +155,7 @@ targets:
           - ConversationTimelineLinks.swift
           - ConversationTimelineParts.swift
           - ConversationTimelineUnread.swift
+          - ConversationTimelineView.swift
           - BubbleMediaOverlay.swift
           - ComposerDock.swift
           - JumpToNewestButton.swift

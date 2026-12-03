@@ -91,6 +91,11 @@ enum TimelineScrollPolicy {
         }
     }
 
+    // A tall row may never end on screen, so one that reaches into the upper half is read too.
+    static func reads(_ row: (top: CGFloat, bottom: CGFloat), visibleHeight: CGFloat) -> Bool {
+        row.bottom <= visibleHeight + 0.5 || row.top <= visibleHeight / 2
+    }
+
     enum JumpTarget: Equatable { case unread, newest }
 
     static func jumpTarget(unreadTop: CGFloat?, visibleHeight: CGFloat) -> JumpTarget {

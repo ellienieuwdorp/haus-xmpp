@@ -62,8 +62,12 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
         #expect(try await unread() == UnreadMessages(count: 3, firstMessageID: "a"))
         #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "a"))
         #expect(try await unread() == UnreadMessages(count: 2, firstMessageID: "b"))
-        let oldest = try await store.oldestMessage(accountID: account, chatID: peer, among: ["c", "mine", "unknown"])
-        #expect(oldest == MessagePosition(messageID: "mine", newerCount: 3))
+        for (boundary, oldest) in [("mine", MessagePosition(messageID: "mine", newerCount: 3)), ("unknown", MessagePosition(messageID: "b", newerCount: 1))] {
+            let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: boundary) { $0?.newerCount ?? 0 }
+            #expect(page.oldest == oldest)
+            #expect(page.unread?.firstMessageID == "b")
+            #expect(page.messages.count == oldest.newerCount)
+        }
         #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "c"))
         #expect(try await unread() == nil)
     }

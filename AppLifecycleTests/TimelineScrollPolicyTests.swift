@@ -27,6 +27,12 @@ final class TimelineScrollPolicyTests: XCTestCase {
         XCTAssertEqual(visible(900...960), 720...720, "below the composer's top edge")
     }
 
+    func testARowIsReadOnceItEndsOnScreenOrReachesTheUpperHalf() {
+        XCTAssertTrue(TimelineScrollPolicy.reads((540, 600), visibleHeight: 600))
+        XCTAssertFalse(TimelineScrollPolicy.reads((590, 650), visibleHeight: 600), "only its top edge shows")
+        XCTAssertTrue(TimelineScrollPolicy.reads((200, 1500), visibleHeight: 600), "taller than the screen")
+    }
+
     func testEachUpdateFollowsTheBottomOnlyWhenTheReaderWasThereOrSent() {
         let cases: [(update: Update, placement: Update.Placement, follows: Bool, line: UInt)] = [
             // A chat opens at its newest message, wherever the list was.

@@ -14,7 +14,26 @@ public struct MessagePosition: Sendable, Equatable {
     public let newerCount: Int
 }
 
+/// A chat's newest messages and what is unread, as of one moment.
+public struct OpenChatPage: Sendable {
+    public let unread: UnreadMessages?
+    /// The older of the boundary asked for and the first unread message.
+    public let oldest: MessagePosition?
+    public let messages: [StoredMessage]
+}
+
 extension MessageStore {
+    /// One snapshot: a message another task or process stores meanwhile is in all of it or in none. `limit` sizes the
+    /// page from where the oldest boundary is.
+    public func openChatPage(accountID: String, chatID: String, boundary: String?,
+                             limit: @Sendable (MessagePosition?) -> Int) throws -> OpenChatPage {
+        try connection.transaction(begin: "BEGIN") {
+            let unread = try unreadMessages(accountID: accountID, chatID: chatID)
+            let oldest = try oldestMessage(accountID: accountID, chatID: chatID, among: [boundary, unread?.firstMessageID].compactMap(\.self))
+            return OpenChatPage(unread: unread, oldest: oldest, messages: try messages(accountID: accountID, chatID: chatID, limit: limit(oldest)))
+        }
+    }
+
     /// Incoming messages after each chat's read pointer and newer than its archive's history baseline, by chat; chats
     /// with none are absent. A chat never read counts every incoming message since this device joined. One index range
     /// per chat. Placeholders whose reason never `alerts` (a blocked device, a retention limit) are left out, so neither
@@ -32,8 +51,8 @@ extension MessageStore {
         try unreadMessages(accountID: accountID).mapValues(\.count)
     }
 
-    /// The oldest of `messageIDs` in a chat, with the number of messages after it; unknown IDs are ignored.
-    public func oldestMessage(accountID: String, chatID: String, among messageIDs: [String]) throws -> MessagePosition? {
+    // Unknown IDs are ignored.
+    private func oldestMessage(accountID: String, chatID: String, among messageIDs: [String]) throws -> MessagePosition? {
         guard !messageIDs.isEmpty else { return nil }
         let marks = messageIDs.map { _ in "?" }.joined(separator: ",")
         return try connection.query("""

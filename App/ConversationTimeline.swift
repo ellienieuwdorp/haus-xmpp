@@ -7,87 +7,8 @@ import UIKit.UIGestureRecognizerSubclass
 import XMPPProtocol
 import os
 
-struct ConversationTimeline: UIViewControllerRepresentable {
-    let messages: [TimelineMessage]
-    var typing: TimelineTyping? = nil
-    // Where a tap on a quote looks for the quoted message, and in which chat.
-    var history: (any TimelineHistory)? = nil
-    var chatID = ""
-    var loadingEarlier = false
-    // UIKit only sees the navigation bar as safe area, so this adds the SwiftUI banners' height.
-    var topBannerHeight: CGFloat = 0
-    var composer: AnyView? = nil
-    var onToggleStar: (String) -> Void
-    var onRetryMessage: (String) -> Void = { _ in }
-    var onReply: (String) -> Void = { _ in }
-    var onReaction: (String, String) -> Void = { _, _ in }
-    var onEdit: (String) -> Void = { _ in }
-    var onUnsend: (String) -> Void = { _ in }
-    var onReport: (String) -> Void = { _ in }
-    var onOpenEncryption: () -> Void = {}
-    var onDisplayed: (String) -> Void = { _ in }
-    var onRestoreComposerFocus: () -> Void = {}
-    var onReachTop: () -> Void = {}
-    var onAttachmentDisplayed: (String) -> Void = { _ in }
-    var onDownloadAttachment: (String) -> Void = { _ in }
-    // Fires as a bubble comes on screen or is about to, never at insert time.
-    var onLinkPreviewDisplayed: (String) -> Void = { _ in }
-    // Clears what would filter the quoted message out.
-    var onShowQuote: () -> Void = {}
-    var onOpenChat: (String) -> Void = { _ in }
-    var onOpenGroup: (String) -> Bool = { _ in false }
-    var attachmentKeyboard: AttachmentKeyboard? = nil
-    // Opens photos and videos in the chat's media gallery; without it they open in Quick Look.
-    var media: AppModel? = nil
-    // A sheet over the chat: its messages are not being read meanwhile.
-    var covered = false
-    var dialogs: MessageDialogs? = nil
-    // The open chat's, while the whole chat shows rather than what a filter finds.
-    var unread: OpenChatUnread? = nil
-    // Observed so the messages already on screen count as seen once reading starts again.
-    var readingStarts = 0
-    // Observed so a stored accent change re-renders visible bubbles.
-    private var accent: String { AccentTheme.current.rawValue }
-
-    func makeUIViewController(context: Context) -> ConversationTimelineController {
-        ConversationTimelineController()
-    }
-
-    func updateUIViewController(_ controller: ConversationTimelineController, context: Context) {
-        if controller.additionalSafeAreaInsets.top != topBannerHeight { controller.additionalSafeAreaInsets.top = topBannerHeight }
-        controller.setComposer(composer)
-        // Before the update: its snapshot displays cells, which report their files.
-        controller.onAttachmentDisplayed = onAttachmentDisplayed
-        controller.onDownloadAttachment = onDownloadAttachment
-        controller.onLinkPreviewDisplayed = onLinkPreviewDisplayed
-        controller.onOpenChat = onOpenChat
-        controller.onOpenGroup = onOpenGroup
-        controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
-        controller.media = media
-        controller.unread = unread
-        controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
-                          onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
-        controller.setCovered(covered)
-        controller.placeDialogs(dialogs)
-        controller.onRestoreComposerFocus = onRestoreComposerFocus
-        controller.onReachTop = onReachTop
-        controller.attachmentKeyboard = attachmentKeyboard
-    }
-
-    // Uninstalling the panel lets go of the composer's actions: they hold the composer state that owns the keyboard, so
-    // the chat would otherwise never be freed.
-    static func dismantleUIViewController(_ controller: ConversationTimelineController, coordinator: ()) {
-        controller.attachmentKeyboard = nil
-    }
-}
-
 @MainActor
 final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
-    private struct Anchor {
-        let id: String
-        let distanceFromTop: CGFloat
-    }
-
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
     private var rows: [TimelineRow] = []
@@ -111,7 +32,8 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     var unread: OpenChatUnread? { didSet { newestJump.countsUnread(of: unread) } }
     // The row the list keeps in place through layout changes: the unread divider until the chat it opened in is on
     // screen, and the reader's first row while the phone turns.
-    private var heldRow: Anchor?
+    private var heldRow: TimelineAnchor?
+    private var filterPlace = TimelineFilterPlace()
     private var appeared = false
     private var placing = false
     private var covered = false { didSet { if covered != oldValue { reportSeen() } } }
@@ -270,16 +192,20 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         self.onOpenEncryption = onOpenEncryption
         self.onDisplayed = onDisplayed
         let uniqueRows = TimelineItems.rows(for: incoming, firstUnreadID: unread?.firstID)
+        let unfiltered = filterPlace.shows(wholeChat: unread != nil) { rows.isEmpty ? nil : followsBottom ? .newest : readerRow.map { .row($0) } }
         let accentChanged = accent != self.accent
         let typingChanged = typing != self.typing
         let loadingChanged = loadingEarlier != self.loadingEarlier
-        guard uniqueRows != rows || accentChanged || typingChanged || loadingChanged else { return reportSeen() }
+        guard uniqueRows != rows || accentChanged || typingChanged || loadingChanged else { return rowsUnchanged() }
         self.accent = accent
         self.loadingEarlier = loadingEarlier
         let typingLeft = self.typing != nil && typing == nil
         typingArrived = self.typing == nil && typing != nil
         self.typing = typing
-        let plan = TimelineScrollPolicy.Update(previousTailID: rows.last?.message.id, rows: uniqueRows, wasNearBottom: isNearBottom,
+        let tail = unfiltered || reopens(with: uniqueRows) ? nil : rows.last?.message.id
+        // A list that stopped just short of the newest message moves on for an arrival only.
+        let plan = TimelineScrollPolicy.Update(previousTailID: tail, rows: uniqueRows,
+                                               wasNearBottom: isNearBottom && (followsBottom || tail != uniqueRows.last?.message.id),
                                                typingChanged: typingChanged, typingLeft: typingLeft,
                                                canAnimate: view.window != nil && !UIAccessibility.isReduceMotionEnabled,
                                                holdsNewest: unread?.holdsNewest == true)
@@ -614,22 +540,22 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     private var isNearBottom: Bool { viewport.isNearBottom }
 
-    private func visibleAnchor(where holds: (String, CGRect) -> Bool) -> Anchor? {
+    private func visibleAnchor(where holds: (String, CGRect) -> Bool) -> TimelineAnchor? {
         finishJumpScroll()
         let visible = collectionView.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
             guard let id = dataSource.itemIdentifier(for: path), TimelineScrollPolicy.canAnchor(on: id) else { return nil }
             return collectionView.layoutAttributesForItem(at: path).map { (id, $0.frame) }
         }
         return (visible.first { holds($0.id, $0.frame) } ?? visible.first).map {
-            Anchor(id: $0.id, distanceFromTop: $0.frame.minY - collectionView.contentOffset.y)
+            TimelineAnchor(id: $0.id, distanceFromTop: $0.frame.minY - collectionView.contentOffset.y)
         }
     }
 }
 
 extension ConversationTimelineController {
-    private func apply(_ snapshot: NSDiffableDataSourceSnapshot<Int, String>, _ plan: TimelineScrollPolicy.Update, keeping anchor: Anchor?) {
+    private func apply(_ snapshot: NSDiffableDataSourceSnapshot<Int, String>, _ plan: TimelineScrollPolicy.Update, keeping anchor: TimelineAnchor?) {
         // A shrinking content size clamps the offset during the apply, so a slide back down starts from here.
-        let offsetBefore = collectionView.contentOffset.y
+        let offsetBefore = collectionView.contentOffset.y, stopsShort = isNearBottom && !followsBottom
         // Every offset decision happens in this call, before the next frame: waiting for an apply's completion let a
         // frame show a first load at the top of its window, or a prepend at the old offset.
         if plan.placement == .newestAtOnce {
@@ -649,8 +575,24 @@ extension ConversationTimelineController {
             collectionView.contentOffset.y = offset
         }
         if plan.placement != .keepAnchor { move(plan, from: plan.slidesFromPreviousOffset ? offsetBefore : collectionView.contentOffset.y) }
-        followsBottom = plan.followsAfterwards(distanceFromBottom: viewport.distanceFromBottom)
-        recordBottomEdge()
+        followsBottom = plan.followsAfterwards(distanceFromBottom: viewport.distanceFromBottom) && !(stopsShort && plan.placement == .keepAnchor)
+        switch filterPlace.take() {
+        case .newest: scrollToBottom()
+        case .row(let row): scroll(to: row)
+        case nil: return recordBottomEdge()
+        }
+        followsBottom = viewport.distanceFromBottom < 1
+    }
+
+    private func rowsUnchanged() {
+        _ = filterPlace.take()
+        reportSeen()
+    }
+
+    // Until a chat that opened at the divider is on screen, a divider that moves opens it afresh.
+    private func reopens(with rows: [TimelineRow]) -> Bool {
+        guard !appeared, let heldRow else { return false }
+        return !rows.contains { $0.showsUnreadDivider && $0.message.id == heldRow.id }
     }
 
     private func move(_ plan: TimelineScrollPolicy.Update, from start: CGFloat) {
@@ -702,25 +644,30 @@ extension ConversationTimelineController {
         reportSeen()
     }
 
-    private var unreadRow: Anchor? { rows.last(where: \.showsUnreadDivider).map { Anchor(id: $0.message.id, distanceFromTop: 0) } }
+    // The first row that starts on screen, from below the bars.
+    private var readerRow: TimelineAnchor? {
+        let top = collectionView.adjustedContentInset.top, visibleTop = collectionView.contentOffset.y + top
+        return visibleAnchor { _, frame in frame.minY >= visibleTop - 0.5 }.map { TimelineAnchor(id: $0.id, distanceFromTop: $0.distanceFromTop - top) }
+    }
+
+    private var unreadRow: TimelineAnchor? { rows.last(where: \.showsUnreadDivider).map { TimelineAnchor(id: $0.message.id, distanceFromTop: 0) } }
 
     private var unreadTop: CGFloat? { unreadRow.flatMap(offset(of:)).map { $0 - collectionView.contentOffset.y } }
 
     // Puts the row that far below the bars.
-    private func offset(of row: Anchor) -> CGFloat? {
+    private func offset(of row: TimelineAnchor) -> CGFloat? {
         dataSource.indexPath(for: row.id).flatMap { collectionView.layoutAttributesForItem(at: $0) }
             .map { $0.frame.minY - row.distanceFromTop - collectionView.adjustedContentInset.top }
     }
 
-    private func scroll(to row: Anchor) {
+    private func scroll(to row: TimelineAnchor) {
         settle { offset(of: row) }
         recordBottomEdge()
     }
 
     override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
         if isViewLoaded, !followsBottom, heldRow == nil {
-            let top = collectionView.adjustedContentInset.top, visibleTop = collectionView.contentOffset.y + top
-            heldRow = visibleAnchor { _, frame in frame.minY >= visibleTop - 0.5 }.map { Anchor(id: $0.id, distanceFromTop: $0.distanceFromTop - top) }
+            heldRow = readerRow
         }
         super.viewWillTransition(to: size, with: coordinator)
         coordinator.animate(alongsideTransition: nil) { [weak self] _ in

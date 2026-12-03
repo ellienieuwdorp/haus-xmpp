@@ -40,7 +40,7 @@ final class AppModel {
     private(set) var messagesLoadedFor: String?
     @ObservationIgnored private var timelineWindow = AppModel.timelinePage
     @ObservationIgnored private var loadingOlder = false
-    private static let timelinePage = 100, timelineCeiling = 1000
+    private nonisolated static let timelinePage = 100, timelineCeiling = 1000
     private static let backfillPagesPerScroll = 5, opportunisticBackfillPages = 3
     // Newest pages of recently seen chats, so pushing one shows its tail in the first frame.
     @ObservationIgnored private var timelinePages = TimelinePageCache()
@@ -1348,16 +1348,12 @@ final class AppModel {
         guard await settleSignOut(store, connecting: accountID) else { throw SignOutCleanup.Owed() }
     }
 
-    func ownershipReady(store: MessageStore, account: String) async {
-        await dismissOpenChatNotifications(store: store, account: account)
-    }
-
     private func stopTransportWork() async {
         await engine.stopTransportWork()
     }
 
     // An extension run that held the lease may have posted for the chat already on screen; every such run is over.
-    private func dismissOpenChatNotifications(store: MessageStore, account: String) async {
+    func dismissOpenChatNotifications(store: MessageStore, account: String) async {
         guard let chatID = shownChatID, Self.attention.clearsNotifications(of: chatID, lifecycle, openChatID: shownChatID),
               !isDemo, accountID == account, hasTransportOwnership else { return }
         try? await store.dismissReactionNotifications(accountID: account, chatID: chatID)
@@ -3519,8 +3515,7 @@ final class AppModel {
         private mutating func touch(_ id: String) { order.removeAll { $0 == id }; order.append(id) }
     }
 
-    private func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, limit: Int) async throws -> TimelinePage {
-        let storedMessages = try await store.messages(accountID: account, chatID: chat, limit: limit)
+    private func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, storedMessages: [StoredMessage]) async throws -> TimelinePage {
         var reactions: [String: [AuthenticatedReaction]] = [:], receipts: [String: MessageEventKind] = [:]
         // One bounded query: reactions, receipts, retractions and corrections together.
         let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
@@ -3543,19 +3538,19 @@ final class AppModel {
                             reactableGroupMessages: groupReactionTargets)
     }
 
-    // Asks for the unread boundary first, so the window reaches it and nothing on this page is marked read before it.
+    // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
     private func loadOpenChat(store: MessageStore, account: String, chat: String, unlessLoaded: Bool = false) async throws {
         let catchUp = unreadCatchUp, starts = readingStarts, asked = openUnread.boundary
-        let unread = try await store.unreadMessages(accountID: account, chatID: chat)
-        let reach = try await store.oldestMessage(accountID: account, chatID: chat, among: [asked, unread?.firstMessageID].compactMap(\.self))
+        let stored = try await store.openChatPage(accountID: account, chatID: chat, boundary: asked) { [timelineWindow] in
+            OpenChatUnread.window(timelineWindow, reaching: $0, ceiling: AppModel.timelineCeiling)
+        }
         guard accountID == account, openChatID == chat else { return }
-        timelineWindow = OpenChatUnread.window(timelineWindow, reaching: reach, ceiling: AppModel.timelineCeiling)
-        let page = try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), limit: timelineWindow)
+        timelineWindow = OpenChatUnread.window(timelineWindow, reaching: stored.oldest, ceiling: AppModel.timelineCeiling)
+        let page = try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), storedMessages: stored.messages)
         guard accountID == account, openChatID == chat, !unlessLoaded || messagesLoadedFor != chat else { return }
         // A load from before reading started again cannot end the catch-up that reading waits for.
-        openUnread.loaded(OpenChatUnread.Load(asked: asked, oldest: reach?.messageID, firstUnread: unread?.firstMessageID, messages: page.messages,
-                                              catchUp: starts == readingStarts ? catchUp : .running,
-                                              uptime: .seconds(ProcessInfo.processInfo.systemUptime)))
+        openUnread.loaded(.init(asked: asked, oldest: stored.oldest?.messageID, firstUnread: stored.unread?.firstMessageID, messages: page.messages,
+                                catchUp: starts == readingStarts ? catchUp : .running, uptime: .seconds(ProcessInfo.processInfo.systemUptime)))
         publishTimeline(page, chat: chat)
     }
 
@@ -3582,7 +3577,8 @@ final class AppModel {
             defer { prefetchingPages = false; activeEncryptionOperations -= 1 }
             for chat in wanted {
                 guard transportWanted, !quiescing, accountID == account, openChatID != chat.id else { continue }
-                guard let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), limit: AppModel.timelinePage),
+                guard let messages = try? await store.messages(accountID: account, chatID: chat.id, limit: AppModel.timelinePage),
+                      let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), storedMessages: messages),
                       accountID == account else { continue }
                 timelinePages.store(page, for: chat, account: account)
                 // The newest photos and videos too, so their bubbles are not placeholders in the first frame.

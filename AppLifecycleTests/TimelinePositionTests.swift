@@ -182,6 +182,7 @@ final class TimelinePositionTests: XCTestCase {
     }
 
     func testMessagesThatCameInWhileAwayAreNotJumpedPast() throws {
+        controller.unread = OpenChatUnread()
         controller.update(messages: messages(1...60), onToggleStar: { _ in })
         controller.unread = unread(from: "m61", count: 40)
         let arrived = (61...100).map { TimelineMessage(id: "m\($0)", body: "While away \($0)", isOutgoing: false, isStarred: false) }
@@ -191,6 +192,41 @@ final class TimelinePositionTests: XCTestCase {
         controller.additionalSafeAreaInsets.bottom = 40
         controller.view.layoutIfNeeded()
         XCTAssertLessThan(collectionView.contentOffset.y, bottomOffset - 500, "a layout change does not take the list to the newest")
+    }
+
+    // The divider's row is at the top, with less than the follow distance left below.
+    func testAnUpdateWithNoArrivalKeepsAListThatStoppedJustShortOfTheNewest() throws {
+        controller = ConversationTimelineController()
+        controller.unread = unread(from: "m70", count: 31)
+        controller.update(messages: messages(1...100), onToggleStar: { _ in })
+        window.rootViewController = controller
+        controller.view.layoutIfNeeded()
+        // The first resize also changes the safe area.
+        for _ in 0..<2 {
+            window.frame.size.height += bottomOffset - collectionView.contentOffset.y - 40
+            controller.view.layoutIfNeeded()
+        }
+        controller.viewDidAppear(false)
+        XCTAssertEqual(bottomOffset - collectionView.contentOffset.y, 40, accuracy: 1)
+        var starred = messages(1...100)
+        starred[89] = TimelineMessage(id: "m90", body: starred[89].body, isOutgoing: starred[89].isOutgoing, isStarred: true)
+        controller.update(messages: starred, onToggleStar: { _ in })
+        XCTAssertEqual(try distance(of: "m70"), collectionView.adjustedContentInset.top, accuracy: 0.5)
+    }
+
+    func testLeavingAFilterReturnsToTheReadersPlace() throws {
+        var displayed: [String] = []
+        func show(_ range: ClosedRange<Int>, filtered: Bool) {
+            controller.unread = filtered ? nil : whole
+            controller.update(messages: messages(range), onToggleStar: { _ in }, onDisplayed: { displayed.append($0) })
+        }
+        let whole = unread(from: "m50", count: 51)
+        show(1...100, filtered: false)
+        show(20...22, filtered: true)
+        displayed = []
+        show(1...100, filtered: false)
+        XCTAssertEqual(try distance(of: "m50"), collectionView.adjustedContentInset.top, accuracy: 0.5)
+        XCTAssertFalse(displayed.contains("m100"), "the newest was never on screen")
     }
 
     func testTheJumpButtonStopsAtTheDividerAndThenGoesToTheNewest() throws {

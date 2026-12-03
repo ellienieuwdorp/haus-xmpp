@@ -32,6 +32,15 @@ import XCTest
         XCTAssertNil(unread.firstID)
     }
 
+    func testTheFirstLoadCorrectsAChatListThatWasBehind() {
+        open(firstUnread: "a")
+        load(["a", "b", "c"], first: "c")
+        XCTAssertEqual(unread.firstID, "c", "the rest was read on another device")
+        open(firstUnread: "a")
+        load(["a", "b"], first: nil)
+        XCTAssertNil(unread.firstID)
+    }
+
     // The chat list was behind: the boundary comes with the catch-up, which holds the list at it. Afterwards a live
     // message gets no divider.
     func testACatchUpCapturesWhatItBringsAndALiveMessageIsNotUnread() {
@@ -62,7 +71,7 @@ import XCTest
 
     func testMessagesThatCameWhileNotReadingMoveTheDividerToThem() {
         open(firstUnread: "a")
-        load(["a", "b"], first: nil)
+        load(["a", "b"], first: "a")
         XCTAssertFalse(unread.setReading(false, newestReceived: "b"))
         load(["a", "b"], first: nil)
         XCTAssertEqual(unread.firstID, "a", "nothing came in")
@@ -74,14 +83,16 @@ import XCTest
         XCTAssertEqual(unread.firstID, "c")
     }
 
-    func testOwnMessageTakesTheDividerAwayForGood() {
+    func testOwnMessageTakesTheDividerAwayFromWhatCameBeforeIt() {
         open(firstUnread: "b")
         load(["a", "b"], first: "b", .running)
         unread.messageSent()
         XCTAssertEqual(unread.firstID, "b", "gone in the update that shows the message")
         load(["a", "b"], first: "b", .running)
-        load(["a", "b"], first: "b", .finished)
+        load(["a", "b"], first: "b", .running)
         XCTAssertNil(unread.firstID)
+        load(["a", "b", "c"], first: "c", .finished)
+        XCTAssertEqual(unread.firstID, "c", "what the catch-up still brings was not read")
     }
 
     // A model with its own store: 150 unread messages, more than a page, opened, read in part and closed.

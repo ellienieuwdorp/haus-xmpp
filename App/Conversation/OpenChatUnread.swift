@@ -21,7 +21,7 @@ import Observation
 
     // A catch-up that never finishes stops holding the newest messages back this long after the stream came online.
     static let catchUpLimit: Duration = .seconds(60)
-    private static let context = 50
+    private nonisolated static let context = 50
 
     private(set) var firstID: String?
     // The timeline follows the newest only until the divider reaches the top: what came in was not read live.
@@ -37,12 +37,13 @@ import Observation
     @ObservationIgnored private var left: Left?
     @ObservationIgnored private var sent = false
     @ObservationIgnored private var seenID: String?
+    @ObservationIgnored private var isLoaded = false
 
     // Before the first frame, from the chat list, which may be behind the store.
     func opened(firstUnread: String?, count: Int) {
         capture(firstUnread, holds: firstUnread != nil)
         counted(count)
-        (catchingUp, catchUpEnds, left, sent, seenID) = (true, nil, nil, false, nil)
+        (catchingUp, catchUpEnds, left, sent, seenID, isLoaded) = (true, nil, nil, false, nil, false)
     }
 
     func closed() {
@@ -62,7 +63,6 @@ import Observation
 
     var isBeingRead: Bool { isReading == true }
 
-    // Only a message newer than the last one seen moves anything.
     func sees(_ id: String, in messages: [ChatMessage], at index: Int) -> Bool {
         if let seenID, let last = messages.lastIndex(where: { $0.id == seenID }), last >= index { return false }
         seenID = id
@@ -72,10 +72,7 @@ import Observation
     func forgetSeen() { seenID = nil }
 
     // The divider goes in the update that shows the message.
-    func messageSent() {
-        sent = true
-        endCatchUp()
-    }
+    func messageSent() { sent = true }
 
     func counted(_ unread: Int) {
         if unread != count { count = unread }
@@ -85,18 +82,24 @@ import Observation
         let reading = isReading == true
         expireCatchUp(load, reading: reading)
         let capturing = !reading || catchingUp
+        let newest = load.messages.last { !$0.isOutgoing }?.id
+        let opening = !isLoaded && seenID == nil
+        isLoaded = true
         var next = boundary
         if sent {
             next = nil
             sent = false
+            // What the catch-up still brings gets a divider of its own.
+            left = capturing ? Left(newestReceived: newest) : nil
         } else if load.asked == boundary {
-            let newest = load.messages.last { !$0.isOutgoing }?.id
             if let left, left.newestReceived != newest {
                 next = load.firstUnread
                 self.left = nil
+            } else if opening {
+                next = load.firstUnread
             } else if boundary != nil {
                 next = load.oldest
-            } else if capturing {
+            } else if capturing, left == nil {
                 next = load.firstUnread
             }
         }
@@ -105,7 +108,7 @@ import Observation
     }
 
     // The newest messages to load so the window reaches the boundary and some of what precedes it.
-    static func window(_ window: Int, reaching position: MessagePosition?, ceiling: Int) -> Int {
+    nonisolated static func window(_ window: Int, reaching position: MessagePosition?, ceiling: Int) -> Int {
         min(ceiling, max(window, position.map { $0.newerCount + 1 + context } ?? 0))
     }
 

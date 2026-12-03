@@ -1818,12 +1818,11 @@ extension MacTimelineTableController {
         guard !opening, view.window != nil else { return }
         let visible = table.rows(in: visibleFrame)
         for row in visible.location..<min(entries.count, NSMaxRange(visible)) {
-            guard case .message(let newest) = entries[row], !newest.message.isOutgoing else { continue }
-            if newest.message.id != seen.id {
-                seen.id = newest.message.id
-                timeline?.seen(newest.message.id)
-            }
-            return
+            guard case .message(let newest) = entries[row], !newest.message.isOutgoing,
+                  TimelineScrollPolicy.reads(frameEdges(ofRow: row), visibleHeight: frameHeight) else { continue }
+            guard newest.message.id != seen.id else { return }
+            seen.id = newest.message.id
+            return timeline?.seen(newest.message.id) ?? ()
         }
     }
 

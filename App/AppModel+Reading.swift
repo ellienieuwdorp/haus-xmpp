@@ -68,6 +68,15 @@ extension AppModel {
         }
     }
 
+    // A read marker is queued only under the lease, so what was seen before it was taken is reported again.
+    func ownershipReady(store: MessageStore, account: String) async {
+        if openChatID != nil {
+            openUnread.forgetSeen()
+            readingStarts += 1
+        }
+        await dismissOpenChatNotifications(store: store, account: account)
+    }
+
     // The peer gets no read marker: nothing was shown.
     func markChatsRead(_ chatIDs: [String]) async {
         guard let store else { return }

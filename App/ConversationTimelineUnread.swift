@@ -1,10 +1,35 @@
 import UIKit
 
 extension TimelineViewport {
-    // A row is read once its end is on screen, or once it reaches into the screen's upper half, as a tall one may never end on it.
     func reads(_ row: CGRect) -> Bool {
-        let end = offset + height - insetBottom
-        return row.maxY <= end + 0.5 || row.minY <= end - visibleHeight / 2
+        let top = offset + insetTop
+        return TimelineScrollPolicy.reads((row.minY - top, row.maxY - top), visibleHeight: visibleHeight)
+    }
+}
+
+struct TimelineAnchor {
+    let id: String
+    let distanceFromTop: CGFloat
+}
+
+// A filter's rows say nothing about the reader's place in the whole chat, so that is kept and taken back, as on the Mac.
+struct TimelineFilterPlace {
+    enum Place { case newest, row(TimelineAnchor) }
+    private var kept: Place?
+    private var isFiltered = false
+
+    // True as the whole chat comes back.
+    mutating func shows(wholeChat: Bool, leaving place: () -> Place?) -> Bool {
+        defer { isFiltered = !wholeChat }
+        if isFiltered { return wholeChat }
+        if !wholeChat { kept = place() }
+        return false
+    }
+
+    mutating func take() -> Place? {
+        guard !isFiltered else { return nil }
+        defer { kept = nil }
+        return kept
     }
 }
 

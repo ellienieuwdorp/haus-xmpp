@@ -450,7 +450,7 @@ extension MacTimelineController {
     }
 
     func seen(_ id: String) {
-        if filtered(makePresenter()).showsWholeChat { model.messageSeen(id) }
+        if !isFiltered { model.messageSeen(id) }
     }
 }
 

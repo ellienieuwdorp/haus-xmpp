@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3578
+    3575
    ]
   ],
   "function_body_length": [
@@ -201,10 +201,6 @@
    ],
    [
     "case .quoteUnsupportedCharacters: \"The message you're replying to contains characters that can't be quoted. Remove the reply to send your text, which is still in the composer.\"",
-    0
-   ],
-   [
-    "guard let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), limit: AppModel.timelinePage),",
     0
    ],
    [
@@ -337,7 +333,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3109
+    3106
    ]
   ]
  },
@@ -489,7 +485,7 @@
   "file_length": [
    [
     "",
-    1668
+    1626
    ]
   ],
   "force_unwrapping": [
@@ -639,10 +635,6 @@
    ],
    [
     "collectionView.addGestureRecognizer(TouchGate(down: { [weak self] point in self?.reserveSwipe(at: point) }, up: { [weak self] in self?.releaseSwipe() }))",
-    0
-   ],
-   [
-    "controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,",
     0
    ],
    [
@@ -2953,7 +2945,7 @@
   "file_length": [
    [
     "",
-    1550
+    1549
    ]
   ],
   "function_body_length": [

@@ -305,6 +305,7 @@
 		6EA403D97390C96783B7D9D6 /* MacTimelineKeyboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D28EFAE26458EBC238F19608 /* MacTimelineKeyboard.swift */; };
 		6F5179A41D883991F1F2CB40 /* ChatCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70FDC1DB08F92B2369F19E42 /* ChatCapabilities.swift */; };
 		6F8ACDDC2ADCE728DBD5F753 /* MessagingCore in Frameworks */ = {isa = PBXBuildFile; productRef = 4442EABDE44ABC0720396D42 /* MessagingCore */; };
+		6FD048355F28DFFA548647B5 /* ConversationTimelineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCE3F590FB8F890A6A18620A /* ConversationTimelineView.swift */; };
 		6FFD73F8297D6E9A44BD9206 /* MacSplitController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93E311FAA6823F14FF0DDE15 /* MacSplitController.swift */; };
 		701B533528A008A47E940216 /* AvatarStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 665ABAF78DE8CC58D961254E /* AvatarStore.swift */; };
 		7049DB7E23573546662A39F2 /* MediaDurationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A81724F6C0AFA9AABA4FD435 /* MediaDurationTests.swift */; };
@@ -1109,6 +1110,7 @@
 		DA96580C15F12C924365CCDD /* ReactionEmojiMemoryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionEmojiMemoryTests.swift; sourceTree = "<group>"; };
 		DAA3D39932ADC3D482C29E16 /* MediaGalleryStripTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGalleryStripTests.swift; sourceTree = "<group>"; };
 		DBBB905D505AB060F64A8D32 /* ChatMuteSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatMuteSummaryTests.swift; sourceTree = "<group>"; };
+		DCE3F590FB8F890A6A18620A /* ConversationTimelineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConversationTimelineView.swift; sourceTree = "<group>"; };
 		DDD5C61578047DA45BA42704 /* ShareRules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareRules.swift; sourceTree = "<group>"; };
 		DDF1C555339229DDA6A615AA /* EncryptionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EncryptionLifecycleTests.swift; sourceTree = "<group>"; };
 		DE27E31A3D6F1E299BD71FD8 /* MacContacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacContacts.swift; sourceTree = "<group>"; };
@@ -1663,6 +1665,7 @@
 				E5A226D3AC21B447813914BB /* ConversationTimelineLinks.swift */,
 				4E51C4311DDD71FF1788E888 /* ConversationTimelineParts.swift */,
 				4CCBF31E6FA0F4CD035A35B4 /* ConversationTimelineUnread.swift */,
+				DCE3F590FB8F890A6A18620A /* ConversationTimelineView.swift */,
 				326445DDD8708439602DE414 /* ConversationView.swift */,
 				99302D954A8AB89926F82FF5 /* DateChipView.swift */,
 				D79FCA74CDFC8A6C7C3C1F65 /* DemoArt.swift */,
@@ -2291,6 +2294,7 @@
 				12B77D905A0645FADD72F4D2 /* ConversationTimelineLinks.swift in Sources */,
 				D44ED6784026E1326F00F1E8 /* ConversationTimelineParts.swift in Sources */,
 				A96F6B0D51647973FB521FED /* ConversationTimelineUnread.swift in Sources */,
+				6FD048355F28DFFA548647B5 /* ConversationTimelineView.swift in Sources */,
 				FDEBB1AB1EACB0E1029DC6DD /* ConversationView.swift in Sources */,
 				4062D8E1E5D13B153C14682C /* CropOverlay.swift in Sources */,
 				ED94BAFFA320B20AE20F3888 /* DateChipView.swift in Sources */,
