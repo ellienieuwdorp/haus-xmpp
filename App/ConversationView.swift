@@ -7,8 +7,16 @@ import UniformTypeIdentifiers
 import XMPPProtocol
 
 // The draft lives outside `ConversationView`'s state so typing only invalidates the composer, never the timeline.
-@MainActor @Observable final class ComposerState {
-    var draft = ""
+@MainActor @Observable final class ComposerState: DraftingComposer {
+    var draft = "" {
+        didSet {
+            withoutSuggestion = suggestion.map { (draft as NSString).replacingCharacters(in: $0, with: "") }
+            recordDraft()
+        }
+    }
+    @ObservationIgnored var chatDraft: ChatDraft?
+    @ObservationIgnored var loadedEdit: String?
+    @ObservationIgnored var restoredDraft: String?
     // The composer lives in its own hosting controller, where a parent `@FocusState` cannot reach.
     var focused = false
     var attachmentsOpen = false
@@ -29,7 +37,8 @@ import XMPPProtocol
     @ObservationIgnored var sends = 0
     // A tap outside the field makes UIKit accept a pending autocorrection after touch-down but before the button's
     // action runs.
-    @ObservationIgnored var draftAtSendTouch: (text: String, at: Date)?
+    @ObservationIgnored var draftAtSendTouch: (typed: String, shown: String, at: Date)?
+    @ObservationIgnored var withoutSuggestion: String?
     // The text view SwiftUI made for the field can be found again after `.id` rebuilt it.
     @ObservationIgnored weak var fieldAnchor: UIView?
 
@@ -64,38 +73,7 @@ import XMPPProtocol
         attachmentsOpen = false
     }
 
-    var field: UITextView? { fieldAnchor.flatMap(Self.textView(behind:)) }
     private static let log = Logger(subsystem: "haus.xmpp.ios", category: "composer")
-
-    static func textView(behind anchor: UIView) -> UITextView? {
-        guard let window = anchor.window else { return nil }
-        let frame = anchor.convert(anchor.bounds, to: window)
-        func search(_ view: UIView) -> UITextView? {
-            if let text = view as? UITextView, text.convert(text.bounds, to: window).intersects(frame) { return text }
-            return view.subviews.lazy.compactMap(search).first
-        }
-        var ancestor = anchor.superview
-        while let view = ancestor {
-            if let found = search(view) { return found }
-            ancestor = view.superview
-        }
-        return nil
-    }
-
-    // A suggestion the user never picked stays out of the message.
-    func draftForSend() -> String {
-        defer { draftAtSendTouch = nil }
-        guard let touch = draftAtSendTouch, Date.now.timeIntervalSince(touch.at) < 2 else { return draft }
-        return Self.uncorrected(typed: touch.text, current: draft) ?? draft
-    }
-
-    // Added text (dictation finishing) or a change reaching past the last word returns nil, so it stands.
-    static func uncorrected(typed: String, current: String) -> String? {
-        let shared = zip(typed, current).prefix { $0 == $1 }.count
-        let word = typed.dropFirst(shared)
-        guard !word.isEmpty, !word.contains(where: \.isWhitespace) else { return nil }
-        return typed
-    }
 }
 
 struct ConversationView: View {
@@ -145,14 +123,17 @@ struct ConversationView: View {
     private func beginEditing(_ message: ChatMessage) {
         editing = message
         replyingTo = nil
+        composerState.loadedEdit = message.id
         composerState.draft = message.body
         showingSearch = false
         query = ""
         composerState.showKeyboard()
     }
 
+    private func openDraft() { composerState.open(model.drafts.draft(account: model.accountID, chat: chatID)) }
+
     private func cancelEditing() {
-        if editing != nil { composerState.clearDraft() }
+        if editing != nil { composerState.endEdit() }
         editing = nil
     }
 
@@ -163,14 +144,16 @@ struct ConversationView: View {
         let reply = replyingTo
         // What the card shows at send goes with the text; a fetch still running is not waited for.
         let linkPreview = editing == nil ? state.linkPreview.frozen(for: text, suppressed: !state.tray.isEmpty) : nil
+        let chatDraft = editing == nil ? state.chatDraft : nil
+        let taken = chatDraft?.take(text)
         // Cleared on the tap, not once the send settles: anything typed meanwhile would otherwise leave the sent
         // text behind. A failure puts the text back if the field is still empty.
         state.clearDraft()
         if let editing {
             Task {
                 if await model.edit(messageID: editing.id, body: text), model.accountID == account {
-                    if self.editing?.id == editing.id { self.editing = nil }
-                } else if model.accountID == account {
+                    if self.editing?.id == editing.id { self.editing = nil; state.endEdit(saved: true) }
+                } else if self.editing?.id == editing.id, model.accountID == account {
                     state.restoreDraft(text)
                 }
             }
@@ -183,7 +166,8 @@ struct ConversationView: View {
         state.dispatching = true
         let plan = ComposerPlan.ReplyPlan(caption: text, reply: reply) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
         Task {
-            defer { state.dispatching = false }
+            defer { state.dispatching = false; chatDraft?.returned() }
+            await taken?.value
             let sent = await ComposerPlan.dispatch(files, caption: text, sendFile: { item in
                 guard model.accountID == account,
                       await model.sendAttachment(item.prepared, to: chatID, replyingTo: item.id == files.first?.id ? plan.firstFile : nil) else { return false }
@@ -349,6 +333,9 @@ struct ConversationView: View {
             }
             composerState.intake.add(jobs, to: composerState, model: model)
         }
+        // Also on coming back: the chat may be in the navigation path twice, and its other composer may have sent the text.
+        .onAppear(perform: openDraft)
+        .onChange(of: [chatID, model.accountID, String(model.drafts.revision)], openDraft)
         .onChange(of: [chatID, model.accountID]) { composerState.closeAttachments(); composerState.tray = []; composerState.intake.reset() }
         // The list's search and compose bar goes with the push instead of lingering over the composer after it.
         .toolbarVisibility(.hidden, for: .bottomBar)
@@ -360,7 +347,10 @@ struct ConversationView: View {
         #endif
         // Leaving the chat drops its composer, so a video still converting for it would only be thrown away. Under its own
         // pages (details, and the pages they lead to) the chat stays open; the root closes it if they lead anywhere else.
-        .onDisappear { if !underDetails { model.closeChat(chatID) }; if !routed() { composerState.intake.reset(); composerState.tray = [] } }
+        .onDisappear {
+            if !underDetails { model.closeChat(chatID) }
+            if !routed() { composerState.intake.reset(); composerState.tray = []; composerState.chatDraft = nil }
+        }
     }
 
     // Hosted inside the timeline controller, outside this view's environment, so the accent travels with it.
@@ -604,7 +594,7 @@ struct ConversationComposer: View {
                             }
                             .buttonStyle(CircularGlassButtonStyle(diameter: 34))
                             .disabled(!canSend)
-                            .background(TouchDownProbe { [state] in state.draftAtSendTouch = (state.draft, .now) })
+                            .background(TouchDownProbe { [state] in state.draftAtSendTouch = (state.typed, state.draft, .now) })
                             .accessibilityLabel(editing == nil ? "Send message" : "Save edit").accessibilityIdentifier("sendMessage")
                         }
                         .frame(minHeight: 44)
@@ -628,7 +618,7 @@ struct ConversationComposer: View {
             state.attachmentKeyboard.update(selection: selectedAssetIDs, trayCount: state.tray.count)
         }
         .onChange(of: showsAttach) { _, shown in if !shown { state.closeAttachments() } }
-        .onChange(of: state.draft) { _, draft in model.draftChanged(draft, in: chatID) }
+        .onChange(of: state.draft) { _, draft in if draft != state.restoredDraft { model.draftChanged(draft, in: chatID) } }
         .onChange(of: linkPreviewInput, initial: true) { _, input in
             state.linkPreview.update(draft: input.draft, enabled: input.enabled, suppressed: input.suppressed, source: model)
         }

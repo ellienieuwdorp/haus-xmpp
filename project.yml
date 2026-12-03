@@ -149,6 +149,7 @@ targets:
           - ConversationHeader.swift
           - ComposerIntake.swift
           - ComposerTray.swift
+          - ComposerField.swift
           # The iPhone's photo and video editor (PencilKit, a UIKit player); the Mac's is in Mac/MacMediaEditor*.swift.
           - MediaEditor/**
           - ConversationTimeline.swift

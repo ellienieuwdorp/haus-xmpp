@@ -257,6 +257,7 @@ final class AppModel {
     var files: AttachmentFiles? { storageDirectory.map { AttachmentFiles(directory: $0, account: accountID) } }
     let linkPreviewCenter = LinkPreviewCenter()
     let contactLinks = ContactLinkCenter()
+    let drafts = ChatDrafts()
     // Hosts serving the account's own files never get a preview: our upload slots' GET hosts and received-file hosts.
     var linkPreviewUploadHosts: Set<String> = []
     @ObservationIgnored var linkPreviewHostsAccount: String?
@@ -825,6 +826,7 @@ final class AppModel {
         if Self.attention.startsReading(from: old, to: signals), let chatID = shownChatID { startedReading(chatID) }
         appBadge = nil
         let protection = beginTransition(transition)
+        let draftsSaved = drafts.save()
         let previous = lifecycleTask
         let requested = ContinuousClock.now
         if transition.quiescesTransport {
@@ -845,6 +847,7 @@ final class AppModel {
                     try? await client.setAvailability(self.awayAvailability, clientActive: transition.clientActive ?? false)
                 }
                 await self.quiesceTransport(background: true)
+                await draftsSaved.value
             } else {
                 guard self.transportWanted else { return }
                 // A stream kept through a cancelled grace announced away and inactive: it comes back available and
@@ -2422,7 +2425,8 @@ final class AppModel {
             if sample {
                 message.encryptionProfile = nil
                 try await store.insertMessage(message)
-            } else { try await store.enqueueOutgoing(message) }
+            } else { try await store.enqueueOutgoing(message, clearsDraft: true) }
+            drafts.draft(account: account, chat: chatID).sent()
             await refresh()
             startOutbox()
             if !sample { donateSend(to: chatID) }
@@ -2447,19 +2451,6 @@ final class AppModel {
 
     private nonisolated static func wireReply(_ reply: MessageReply?) -> XMPPReply? {
         reply.map { XMPPReply(id: $0.wireID, to: $0.senderID, body: $0.body) }
-    }
-
-    // Stored so a restart or a queued retry sends the same words.
-    private func replySnapshot(of source: ChatMessage, in chatID: String) -> MessageReply {
-        MessageReply(messageID: source.id, senderID: source.senderID, body: source.quoteText,
-                     wireID: ComposerPlan.replyWireID(of: source, isGroup: isGroup(chatID)), mediaType: source.attachment?.mediaType)
-    }
-
-    // A file's body must stay exactly its link, so the reply can only be the XEP-0461 reference without a quote: that
-    // needs an own sent direct message to name and a modern OMEMO envelope (legacy would put it in clear).
-    func canReplyWithFilesAlone(to source: ChatMessage, in chatID: String) -> Bool {
-        Self.filesAloneCanReply(to: source, accountID: accountID, chatID: chatID, isGroup: isGroup(chatID), isDemo: isDemo,
-                                chatProfile: encryptionOverviewChatID == chatID ? encryptionOverview?.profile : nil)
     }
 
     nonisolated static func filesAloneCanReply(to source: ChatMessage, accountID: String, chatID: String, isGroup: Bool,
@@ -3640,6 +3631,8 @@ final class AppModel {
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
         let storedChats = try await store.chats(accountID: account)
+        guard accountID == account else { return }
+        try await drafts.load(from: store, account: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
         let rooms: [String: [String]]
         var own: [EncryptionDevice] = []
