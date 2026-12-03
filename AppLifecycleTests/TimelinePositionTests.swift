@@ -221,6 +221,21 @@ final class TimelinePositionTests: XCTestCase {
         XCTAssertEqual(try distance(of: "m70"), collectionView.adjustedContentInset.top, accuracy: 0.5)
     }
 
+    func testAnArrivalCountsAsSeenOnlyOnceItHasSlidIn() async {
+        var displayed: [String] = []
+        let arrived = expectation(description: "m101 is seen")
+        controller.unread = OpenChatUnread()
+        controller.update(messages: messages(1...100), onToggleStar: { _ in }, onDisplayed: { displayed.append($0) })
+        displayed = []
+        controller.update(messages: messages(1...101), onToggleStar: { _ in }, onDisplayed: {
+            displayed.append($0)
+            if $0 == "m101" { arrived.fulfill() }
+        })
+        XCTAssertFalse(displayed.contains("m101"), "still below the screen")
+        arrived.assertForOverFulfill = false
+        await fulfillment(of: [arrived], timeout: 10)
+    }
+
     func testLeavingAFilterReturnsToTheReadersPlace() throws {
         var displayed: [String] = []
         func show(_ range: ClosedRange<Int>, filtered: Bool) {
@@ -228,8 +243,14 @@ final class TimelinePositionTests: XCTestCase {
             controller.update(messages: messages(range), onToggleStar: { _ in }, onDisplayed: { displayed.append($0) })
         }
         let whole = unread(from: "m50", count: 51)
+        func raiseKeyboard(_ height: CGFloat) {
+            controller.additionalSafeAreaInsets.bottom = height
+            controller.view.layoutIfNeeded()
+        }
         show(1...100, filtered: false)
+        raiseKeyboard(300)
         show(20...22, filtered: true)
+        raiseKeyboard(0)
         displayed = []
         show(1...100, filtered: false)
         XCTAssertEqual(try distance(of: "m50"), collectionView.adjustedContentInset.top, accuracy: 0.5)

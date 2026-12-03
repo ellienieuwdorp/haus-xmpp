@@ -14,7 +14,8 @@ struct TimelineAnchor {
 
 // A filter's rows say nothing about the reader's place in the whole chat, so that is kept and taken back, as on the Mac.
 struct TimelineFilterPlace {
-    enum Place { case newest, row(TimelineAnchor) }
+    // The keyboard, up for the search and gone after it, moves the list by the change in its bottom inset.
+    enum Place { case newest, row(TimelineAnchor, CGFloat) }
     private var kept: Place?
     private var isFiltered = false
 

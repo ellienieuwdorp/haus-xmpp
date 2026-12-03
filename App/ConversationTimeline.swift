@@ -192,7 +192,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         self.onOpenEncryption = onOpenEncryption
         self.onDisplayed = onDisplayed
         let uniqueRows = TimelineItems.rows(for: incoming, firstUnreadID: unread?.firstID)
-        let unfiltered = filterPlace.shows(wholeChat: unread != nil) { rows.isEmpty ? nil : followsBottom ? .newest : readerRow.map { .row($0) } }
+        let unfiltered = filterPlace.shows(wholeChat: unread != nil) { rows.isEmpty ? nil : followsBottom ? .newest : readerRow.map { .row($0, bottomInset) } }
         let accentChanged = accent != self.accent
         let typingChanged = typing != self.typing
         let loadingChanged = loadingEarlier != self.loadingEarlier
@@ -578,7 +578,7 @@ extension ConversationTimelineController {
         followsBottom = plan.followsAfterwards(distanceFromBottom: viewport.distanceFromBottom) && !(stopsShort && plan.placement == .keepAnchor)
         switch filterPlace.take() {
         case .newest: scrollToBottom()
-        case .row(let row): scroll(to: row)
+        case .row(let row, let inset): scroll(to: TimelineAnchor(id: row.id, distanceFromTop: row.distanceFromTop + inset - bottomInset))
         case nil: return recordBottomEdge()
         }
         followsBottom = viewport.distanceFromBottom < 1
@@ -606,9 +606,9 @@ extension ConversationTimelineController {
             // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
             scrollToBottom()
         }
-        guard plan.placement == .slideToNewest else { return }
         // The final offset settled first so the new cells exist; now play the distance back.
         let end = collectionView.contentOffset.y
+        guard plan.placement == .slideToNewest, abs(end - start) > 0.5 else { return }
         collectionView.contentOffset.y = start
         sliding = true
         slideRevision += 1
@@ -618,7 +618,7 @@ extension ConversationTimelineController {
         } completion: { [weak self] _ in
             guard let self, slideRevision == revision else { return }
             sliding = false
-            if followsBottom { scrollToBottom() }
+            place { if followsBottom { scrollToBottom() } }
         }
     }
 
@@ -722,9 +722,9 @@ extension ConversationTimelineController {
     // Nothing counts as read while another screen covers the chat; what is on screen when it uncovers does.
     func setCovered(_ covered: Bool) { self.covered = covered }
 
-    // Reading reaches the last of the rows on screen that count as read.
+    // Reading reaches the last of the rows on screen that count as read. A slide is where it ends before it gets there.
     private func reportSeen() {
-        guard appeared, !placing, !covered, !galleryCovers, collectionView.bounds.size == previousSize else { return }
+        guard appeared, !placing, !sliding, !covered, !galleryCovers, collectionView.bounds.size == previousSize else { return }
         let port = viewport
         let seen = collectionView.indexPathsForVisibleItems.filter { collectionView.layoutAttributesForItem(at: $0).map { port.reads($0.frame) } == true }
         guard let last = seen.max() else { return }
