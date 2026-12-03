@@ -259,13 +259,7 @@ struct DeviceFingerprintSheet: View {
                 }
                 .fontWeight(.semibold).controlSize(.large)
                 .disabled(!device.active)
-                if allowsMaintenance && device.active && device.trust.permitsEncryption {
-                    Section {
-                        Button("Repair encryption session", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { confirmingRepair = true }
-                            .listRowButton()
-                            .disabled(!model.session.isReady)
-                    } footer: { Text("Use this if messages from this device cannot be opened.") }
-                }
+                repairSection
                 Section {
                     Button(role: .destructive) { if rejectionMessage == nil { review(.rejected) } else { confirmingRejection = true } } label: {
                         Label("Block this device", systemImage: "hand.raised").foregroundStyle(.red)
@@ -282,6 +276,12 @@ struct DeviceFingerprintSheet: View {
                         }
                         .listRowButton()
                         .disabled(!model.session.isReady)
+                        .confirmationDialog("Remove this old device?", isPresented: $confirmingRetirement, titleVisibility: .visible) {
+                            Button("Remove device", role: .destructive) {
+                                dismiss()
+                                Task { await model.retireDevice(device, chatID: chatID) }
+                            }
+                        } message: { Text("It will be removed from your account’s advertised encryption devices. Previous messages cannot be recalled.") }
                     }
                 } footer: {
                     Text(device.active ? blockingFooter : "No longer advertised. Its fingerprint is read-only.")
@@ -292,20 +292,24 @@ struct DeviceFingerprintSheet: View {
             .navigationSubtitle("\(device.jid) · \(versions ?? device.profile.label)")
             .inlineNavigationTitle()
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { dismiss() } } }
-            .confirmationDialog("Repair this encryption session?", isPresented: $confirmingRepair, titleVisibility: .visible) {
-                Button("Repair session") {
-                    dismiss()
-                    Task { await model.repairDeviceSession(device, chatID: chatID) }
-                }
-            } message: { Text("This starts a fresh session with the approved fingerprint. It cannot recover messages whose original keys are no longer available.") }
-            .confirmationDialog("Remove this old device?", isPresented: $confirmingRetirement, titleVisibility: .visible) {
-                Button("Remove device", role: .destructive) {
-                    dismiss()
-                    Task { await model.retireDevice(device, chatID: chatID) }
-                }
-            } message: { Text("It will be removed from your account’s advertised encryption devices. Previous messages cannot be recalled.") }
         }
         .macSheetSize(width: 460, height: 620)
+    }
+
+    @ViewBuilder private var repairSection: some View {
+        if allowsMaintenance && device.active && device.trust.permitsEncryption {
+            Section {
+                Button("Repair encryption session", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { confirmingRepair = true }
+                    .listRowButton()
+                    .disabled(!model.session.isReady)
+                    .confirmationDialog("Repair this encryption session?", isPresented: $confirmingRepair, titleVisibility: .visible) {
+                        Button("Repair session") {
+                            dismiss()
+                            Task { await model.repairDeviceSession(device, chatID: chatID) }
+                        }
+                    } message: { Text("This starts a fresh session with the approved fingerprint. It cannot recover messages whose original keys are no longer available.") }
+            } footer: { Text("Use this if messages from this device cannot be opened.") }
+        }
     }
 
     private var blockingFooter: String {

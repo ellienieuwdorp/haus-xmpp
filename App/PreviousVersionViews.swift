@@ -50,11 +50,11 @@ struct UpgradeBlockingView: View {
                 .accessibilityIdentifier("upgradeTryAgain")
             Button { confirmingWithoutBackup = true } label: { Text("Continue without a backup").frame(maxWidth: .infinity, minHeight: 44) }
                 .accessibilityIdentifier("upgradeWithoutBackup")
-        }
-        .confirmationDialog("Continue without a backup?", isPresented: $confirmingWithoutBackup, titleVisibility: .visible) {
-            Button("Continue without a backup", role: .destructive) { run { await model.upgradeWithoutBackup() } }
-        } message: {
-            Text("Your data will be upgraded for this version. Without a backup you cannot go back to the previous version on this \(ThisDevice.noun).")
+                .confirmationDialog("Continue without a backup?", isPresented: $confirmingWithoutBackup, titleVisibility: .visible) {
+                    Button("Continue without a backup", role: .destructive) { run { await model.upgradeWithoutBackup() } }
+                } message: {
+                    Text("Your data will be upgraded for this version. Without a backup you cannot go back to the previous version on this \(ThisDevice.noun).")
+                }
         }
     }
 
@@ -160,12 +160,22 @@ struct UpgradeChoiceView: View {
                         Button { confirmingReturn = true } label: { Text("Return to This Version’s Data").frame(maxWidth: .infinity) }
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("returnToThisVersion")
+                            .confirmationDialog("Return to this version’s data?", isPresented: $confirmingReturn, titleVisibility: .visible) {
+                                Button("Return to This Version’s Data") { run { await model.returnToThisVersion() } }
+                            } message: {
+                                Text(returnConfirmation)
+                            }
                     }
                 }
                 option(caption: upgradeCaption) {
                     Button { confirmingUpgrade = true } label: { Text(upgradeTitle).frame(maxWidth: .infinity) }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("upgradeRestoredData")
+                        .confirmationDialog(ran ? "Upgrade the previous version’s data?" : "Upgrade the restored data?", isPresented: $confirmingUpgrade, titleVisibility: .visible) {
+                            Button(state.thisVersion == nil ? "Upgrade" : "Delete This Version’s Data and Upgrade", role: .destructive) { run { await model.upgradeRestoredData() } }
+                        } message: {
+                            Text(upgradeConfirmation)
+                        }
                 }
             }
             .controlSize(.large)
@@ -174,16 +184,6 @@ struct UpgradeChoiceView: View {
             .padding(.vertical, 32)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
-        }
-        .confirmationDialog("Return to this version’s data?", isPresented: $confirmingReturn, titleVisibility: .visible) {
-            Button("Return to This Version’s Data") { run { await model.returnToThisVersion() } }
-        } message: {
-            Text(returnConfirmation)
-        }
-        .confirmationDialog(ran ? "Upgrade the previous version’s data?" : "Upgrade the restored data?", isPresented: $confirmingUpgrade, titleVisibility: .visible) {
-            Button(state.thisVersion == nil ? "Upgrade" : "Delete This Version’s Data and Upgrade", role: .destructive) { run { await model.upgradeRestoredData() } }
-        } message: {
-            Text(upgradeConfirmation)
         }
     }
 
@@ -267,16 +267,7 @@ struct PreviousVersionBackupView: View {
                          ? "A copy of this version’s data kept at an earlier restore can’t be read; restoring replaces it. Both copies, including your saved password, stay on this \(ThisDevice.noun) until you open this version again and delete them. The previous version cannot delete them."
                          : "Both copies, including your saved password, stay on this \(ThisDevice.noun) until you open this version again and delete them. The previous version cannot delete them.")
                 }
-                Section {
-                    Button("Restore previous version’s data") { confirmingRestore = true }
-                        .listRowButton()
-                        .accessibilityIdentifier("restorePreviousVersion")
-                    Button("Delete backup", role: .destructive) { confirmingDelete = true }
-                        // A Mac row's button style does not apply the role's red by itself.
-                        .foregroundStyle(.red)
-                        .listRowButton()
-                        .accessibilityIdentifier("deletePreviousVersionBackup")
-                }
+                actions
             }
             .task { rolledBack = await model.chatsWithEncryptedSendsSinceBackup() }
             .navigationTitle("Previous Version Backup")
@@ -284,21 +275,34 @@ struct PreviousVersionBackupView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .macSheetSize(width: 520, height: 640)
-        .confirmationDialog("Restore previous version’s data?", isPresented: $confirmingRestore, titleVisibility: .visible) {
-            Button("Restore previous version’s data", role: .destructive) {
-                dismiss()
-                Task { await model.restorePreviousVersion() }
-            }
-        } message: {
-            Text(restoreConfirmation)
-        }
-        .confirmationDialog("Delete backup?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete backup", role: .destructive) {
-                model.deletePreviousVersionBackup()
-                dismiss()
-            }
-        } message: {
-            Text("You will no longer be able to go back to the previous version on this \(ThisDevice.noun).")
+    }
+
+    private var actions: some View {
+        Section {
+            Button("Restore previous version’s data") { confirmingRestore = true }
+                .listRowButton()
+                .accessibilityIdentifier("restorePreviousVersion")
+                .confirmationDialog("Restore previous version’s data?", isPresented: $confirmingRestore, titleVisibility: .visible) {
+                    Button("Restore previous version’s data", role: .destructive) {
+                        dismiss()
+                        Task { await model.restorePreviousVersion() }
+                    }
+                } message: {
+                    Text(restoreConfirmation)
+                }
+            Button("Delete backup", role: .destructive) { confirmingDelete = true }
+                // A Mac row's button style does not apply the role's red by itself.
+                .foregroundStyle(.red)
+                .listRowButton()
+                .accessibilityIdentifier("deletePreviousVersionBackup")
+                .confirmationDialog("Delete backup?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                    Button("Delete backup", role: .destructive) {
+                        model.deletePreviousVersionBackup()
+                        dismiss()
+                    }
+                } message: {
+                    Text("You will no longer be able to go back to the previous version on this \(ThisDevice.noun).")
+                }
         }
     }
 
@@ -344,13 +348,13 @@ struct PreviousVersionBackupSection: View {
                 .foregroundStyle(.primary)
                 .listRowButton()
                 .accessibilityIdentifier("previousVersionBackupRow")
+                .confirmationDialog("Delete backup?", isPresented: $confirmingDeleteUnreadable, titleVisibility: .visible) {
+                    Button("Delete backup", role: .destructive) { model.deletePreviousVersionBackup() }
+                } message: {
+                    Text("You will no longer be able to go back to the previous version on this \(ThisDevice.noun).")
+                }
             } footer: {
                 Text("A backup is on this \(ThisDevice.noun) but its description could not be read, so it cannot be restored.")
-            }
-            .confirmationDialog("Delete backup?", isPresented: $confirmingDeleteUnreadable, titleVisibility: .visible) {
-                Button("Delete backup", role: .destructive) { model.deletePreviousVersionBackup() }
-            } message: {
-                Text("You will no longer be able to go back to the previous version on this \(ThisDevice.noun).")
             }
         }
     }
