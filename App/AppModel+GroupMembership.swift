@@ -1,28 +1,44 @@
 import Foundation
+import MessageStore
 import MessagingCore
 import XMPPProtocol
 
 extension AppModel {
     func isRemovedFromGroup(_ chatID: String) -> Bool { groupChats[chatID]?.removal != nil }
 
-    // A blocked chat, or a group that no longer counts us, shows a bar in the composer's place and sends nothing.
-    func composerless(_ chatID: String) -> Bool { isBlocked(chatID) || isRemovedFromGroup(chatID) }
+    // A blocked chat, or a group that does not let us in, shows a bar in the composer's place and sends nothing.
+    func composerless(_ chatID: String) -> Bool {
+        isBlocked(chatID) || isRemovedFromGroup(chatID) || groupChats[chatID]?.joinFailure != nil
+    }
 
-    // The join a reconnect sends; the room's presence then admits us or names the refusal.
+    func saveNickname(_ nickname: String, in room: String, account: String) {
+        preferences.set(nickname, forKey: "groupNickname.\(account).\(room)")
+    }
+
+    // A nickname the room changed is kept. Our address only stands in while another member holds ours.
+    func adoptNickname(in room: String, client: XMPPClient, token: UUID) async {
+        let account = accountID
+        guard let nickname = await client.groupRoomNickname(room), engine.generation == token, accountID == account,
+              nickname != account, nickname != self.nickname(in: room, account: account) else { return }
+        saveNickname(nickname, in: room, account: account)
+        // Mention detection is best effort.
+        try? await store?.setGroupNickname(accountID: account, room: room, nickname: nickname)
+    }
+
     func rejoinGroup(_ room: String) async {
-        guard groupChats[room]?.mayRejoin == true else { return }
+        guard groupChats[room]?.canRejoin == true else { return }
         if isDemo { roomRejoined(room, joined: true); return }
         guard hasTransportOwnership, transportWanted, !quiescing, isConnected, encryptionReady, let client else {
             error = "Connect before joining a group."
             return
         }
         let account = accountID, token = engine.generation
+        roomRejoinStarted(room)
         do {
             _ = try await client.joinGroupRoom(room, nickname: nickname(in: room, account: account))
         } catch {
             guard engine.generation == token, accountID == account else { return }
             roomRejoinFailed(room, error: error)
-            self.error = GroupChatState.failure(error)
         }
     }
 }

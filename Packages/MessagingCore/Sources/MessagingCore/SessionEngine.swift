@@ -43,7 +43,12 @@ import XMPPProtocol
     public internal(set) var setupTask: Task<Void, Never>?
     public internal(set) var drainTask: Task<Void, Never>?
     /// Cancelled by a reset, joined by a quiesce and by the next connection.
-    public var backfillTask: Task<Void, Never>?
+    public var backfillTask: Task<Void, Never>? { didSet { if backfillTask == nil { startRoomCatchUp() } } }
+    /// A join boundary query holds the archive query: no backfill starts meanwhile.
+    public var joinBoundaryQueries = 0 { didSet { if joinBoundaryQueries == 0 { startRoomCatchUp() } } }
+    // Rooms that let us in on this connection and whose archive has not been asked since.
+    var admittedRooms: Set<String> = []
+    var retriedRooms: Set<String> = []
     var inbound: InboundProcessor?
 
     /// Refuses new transport, crypto and setup work while closed, and counts outside work a quiesce waits for.
@@ -114,6 +119,8 @@ import XMPPProtocol
         // Cancelled, not cleared: a new connection's walk must never meet an old backfill.
         backfillTask?.cancel()
         archiveWalkFinished = false
+        admittedRooms = []
+        retriedRooms = []
         walking = false
         isReady = false
         streamOnline = false

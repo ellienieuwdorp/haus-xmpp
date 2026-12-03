@@ -46,6 +46,7 @@ public struct ArchiveSynchronizer: Sendable {
                             progress: (@Sendable (ArchiveSyncProgress) async -> Void)? = nil,
                             ownArchiveWalked: (@Sendable (_ complete: Bool, _ rooms: Int) async throws -> Void)? = nil) async throws -> ArchiveSyncOutcome {
         var operations = productionOperations(account: account, client: client, encryption: encryption, progress: progress)
+        operations.admissions = .reported(by: client)
         if let ownArchiveWalked { operations.ownArchiveWalked = ownArchiveWalked }
         let outcome = try await synchronize(account: account, operations: operations)
         // Prekeys the walk consumed are published once, after it; a failure stays pending in the state.
@@ -93,9 +94,8 @@ public struct ArchiveSynchronizer: Sendable {
         return page.messages.map(\.timestamp).max() ?? .distantPast
     }
 
-    // Shared by both walks, so their processing and acknowledgement cannot drift.
-    private func productionOperations(account: String, client: XMPPClient, encryption: OMEMOService,
-                                      progress: (@Sendable (ArchiveSyncProgress) async -> Void)?) -> ArchiveSyncOperations {
+    func productionOperations(account: String, client: XMPPClient, encryption: OMEMOService,
+                              progress: (@Sendable (ArchiveSyncProgress) async -> Void)?) -> ArchiveSyncOperations {
         let walk = UUID()
         return ArchiveSyncOperations(
             knownRooms: { Array(try await encryption.knownGroupRooms(account: account).keys).sorted() },
@@ -178,7 +178,6 @@ public struct ArchiveSynchronizer: Sendable {
         // Plaintext and unsupported content are excluded and must never render as authenticated messages.
     }
 
-    // Commits before the cursor advances.
     func persistRejectedContent(account: String, archived: XMPPArchiveMessage) async throws -> Bool {
         guard let reason = archived.rejectedContent else { return false }
         guard let archive = archived.rejectionArchive else { throw XMPPIQError.malformedResponse }
@@ -205,7 +204,7 @@ public struct ArchiveSynchronizer: Sendable {
 
     // A query that failed without a page leaves nothing outstanding (after part of a page the client closes the stream
     // itself), so these errors keep the connection. A lost connection also fails queries with `timedOut`.
-    private static func endsOnlyThisArchive(_ error: any Error, room: String?, operations: ArchiveSyncOperations) async -> Bool {
+    static func endsOnlyThisArchive(_ error: any Error, room: String?, operations: ArchiveSyncOperations) async -> Bool {
         switch error {
         case XMPPIQError.stanza: true
         case XMPPClientError.timedOut: await operations.isOnline()
@@ -233,27 +232,14 @@ public struct ArchiveSynchronizer: Sendable {
             guard Set(rooms).count == rooms.count, !rooms.contains(account) else { throw XMPPIQError.malformedResponse }
             // Own-archive group entries are validated by OMEMO against persisted room membership, so no refresh is
             // needed. An archived occupant nickname alone never recovers a real sender JID.
-            // Beside the own archive's walk: a prelude processes nothing, so entries are decrypted in the same order.
-            async let preludes = prepareRooms(account: account, rooms: rooms, operations: operations)
-            let ownArchiveComplete = try await synchronizePages(account: account, room: nil, operations: operations)
-            try await operations.ownArchiveWalked(ownArchiveComplete, rooms.count)
-            let prepared = try await preludes
-            var unfinishedRooms: [String] = []
-            for room in rooms {
-                try Task.checkCancellation()
-                do {
-                    // A prelude's failure counts here, after the own archive, as the room's own refresh would.
-                    if let prelude = prepared[room] { try prelude.refresh.get() } else { try await operations.refreshRoom(room) }
-                } catch {
-                    guard await Self.endsOnlyThisArchive(error, room: room, operations: operations) else { throw error }
-                    Self.log.notice("room skipped before its archive walk: \(Self.describe(error), privacy: .public)")
-                    unfinishedRooms.append(room)
-                    continue
-                }
-                if try await walkIsProvenEmpty(account: account, room: room, probe: prepared[room]?.probe) { continue }
-                if try await !synchronizePages(account: account, room: room, operations: operations) { unfinishedRooms.append(room) }
+            return try await withThrowingTaskGroup(of: RoomStep.self) { steps in
+                // Beside the own archive's walk: a prelude processes nothing, so entries are decrypted in the same order.
+                prepareRooms(rooms, account: account, operations: operations, in: &steps)
+                let ownArchiveComplete = try await synchronizePages(account: account, room: nil, operations: operations)
+                try await operations.ownArchiveWalked(ownArchiveComplete, rooms.count)
+                let unfinished = try await walkRooms(rooms, account: account, operations: operations, steps: &steps)
+                return ArchiveSyncOutcome(ownArchiveComplete: ownArchiveComplete, unfinishedRooms: unfinished)
             }
-            return ArchiveSyncOutcome(ownArchiveComplete: ownArchiveComplete, unfinishedRooms: unfinishedRooms)
         } catch {
             // A returned page may own unhandled stream tokens: never leave a live stream with a hole.
             await operations.disconnect()
@@ -264,7 +250,7 @@ public struct ArchiveSynchronizer: Sendable {
     // A first `<before/>` page sets the backfill cursor (its oldest ID) and checkpoint (its newest); a backward
     // `complete` means only "nothing older". An `item-not-found` cursor re-anchors once, by the checkpoint's stamp or
     // at the newest page, and is recorded as a possible gap once the archive answers. False keeps the checkpoint.
-    private func synchronizePages(account: String, room: String?, operations: ArchiveSyncOperations) async throws -> Bool {
+    func synchronizePages(account: String, room: String?, operations: ArchiveSyncOperations) async throws -> Bool {
         let walk = ArchiveWalkTimings(), operations = operations.timed(by: walk)
         defer { Self.log.notice("archive walk \(room == nil ? "own" : "room", privacy: .public) \(walk.summary(), privacy: .public)") }
         let archive = room ?? account
@@ -373,7 +359,6 @@ public struct ArchiveSynchronizer: Sendable {
         }
         var pages = 0, messages = 0
         while pages < pageBudget {
-            // Nothing is outstanding between pages.
             if Task.isCancelled { return .stopped }
             let page: XMPPArchivePage
             do { page = try await operations.fetchPage(.before(cursor.oldestID), archive) }
@@ -415,7 +400,6 @@ public struct ArchiveSynchronizer: Sendable {
                 await operations.progress(ArchiveSyncProgress(archive: archive, pages: pages, messages: messages))
                 if page.complete { return .complete }
             } catch {
-                // A fetched page may own unhandled stream tokens.
                 await operations.disconnect(); throw error
             }
         }

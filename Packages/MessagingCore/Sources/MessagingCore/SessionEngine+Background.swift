@@ -131,6 +131,7 @@ extension SessionEngine {
         quiescing = false
         backgroundExpired = false
         delegate?.unsentNotice(false)
+        startRoomCatchUp()
         let kept = returning && streamOnline && hasTransportOwnership && client != nil
         // The path may have changed during the grace, where nothing probes.
         if kept { networkPathChanged(usable: pathUsable) }

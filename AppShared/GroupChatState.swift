@@ -10,13 +10,19 @@ struct GroupChatState {
     var localFingerprint: String?
     // A transport fact: it gates sending and never the trust pill. Being admitted ends a removal.
     var joined = false {
-        didSet { if joined { removal = nil; mayRejoin = false } }
+        didSet { if joined { removal = nil; mayRejoin = false; joinFailure = nil; rejoining = false } }
     }
     var issue: String?
     // The room's own word that it no longer counts us, held across disconnects until a join succeeds.
     private(set) var removal: XMPPGroupRemoval?
     // A kick keeps the affiliation; otherwise only a membership read that lists us again makes a join worth trying.
     private(set) var mayRejoin = false
+
+    // Why the last join did not let us in, held like a removal.
+    private(set) var joinFailure: String?
+    // The user asked to join again and the room has not answered.
+    private(set) var rejoining = false
+    var canRejoin: Bool { !rejoining && (mayRejoin || joinFailure != nil) }
 
     init(members: [String] = [], devices: [EncryptionDevice]? = nil) {
         self.members = members
@@ -26,9 +32,26 @@ struct GroupChatState {
 
     mutating func noteRemoval(_ removal: XMPPGroupRemoval) {
         joined = false
+        rejoining = false
+        joinFailure = nil
         guard self.removal != removal else { return }
         self.removal = removal
         mayRejoin = removal == .kicked
+    }
+
+    mutating func noteRejoining() { rejoining = true }
+
+    // A connection that ended under the join says nothing about the room.
+    mutating func noteJoinFailure(_ error: any Error) {
+        rejoining = false
+        if error is CancellationError || error is XMPPClientError { return }
+        if case .notMember? = error as? XMPPGroupError { return noteRemoval(.notMember) }
+        joined = false
+        joinFailure = switch error {
+        case XMPPGroupJoinFailure.unanswered: "The group isn’t answering."
+        case XMPPGroupJoinFailure.refused(let condition), XMPPIQError.stanza(let condition): Self.refusal(condition)
+        default: Self.failure(error)
+        }
     }
 
     // A membership read that leaves us out is the room's answer, as a removal presence is.
@@ -53,13 +76,25 @@ struct GroupChatState {
         }
     }
 
+    private static func refusal(_ condition: String) -> String {
+        switch condition {
+        case "conflict": "Another member uses your nickname."
+        case "item-not-found", "gone", "not-allowed": "This group no longer exists."
+        case "not-authorized": "This group needs a password."
+        case "not-acceptable": "This group only accepts a registered nickname."
+        case "service-unavailable": "The group is full or not available."
+        case "remote-server-not-found", "remote-server-timeout": "The group isn’t answering."
+        default: "The group could not let you in."
+        }
+    }
+
     // A device rejected on the account itself is left out of group sends (`groupRecipients`) instead of holding them.
     func needsReview(account: String) -> Bool {
         devices.contains { $0.active && !$0.trust.permitsEncryption && !$0.isLeftOutOfGroups(account: account) }
     }
     func status(account: String) -> String {
-        if removal != nil { return "You’re not a member of this group" }
-        if let issue { return issue }
+        if removal != nil, joinFailure == nil { return "You’re not a member of this group" }
+        if let issue = joinFailure ?? issue { return issue }
         if !joined { return "Waiting to join group" }
         if needsReview(account: account) { return "Review group encryption devices" }
         return "Group messages are end-to-end encrypted"

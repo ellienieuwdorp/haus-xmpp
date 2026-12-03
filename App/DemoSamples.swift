@@ -31,12 +31,14 @@ enum DemoSamples {
         return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
     }
 
-    // `-demo-group-removed` shows the sample group after a kick, `-demo-group-banned` after a ban.
+    // `-demo-group-removed` shows the sample group after a kick, `-demo-group-banned` after a ban,
+    // `-demo-group-refused` after a join the room refused.
     static func removalApplied(to group: GroupChatState) -> GroupChatState {
         var group = group
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-demo-group-removed") { group.noteRemoval(.kicked) }
         if arguments.contains("-demo-group-banned") { group.noteRemoval(.banned) }
+        if arguments.contains("-demo-group-refused") { group.noteJoinFailure(XMPPGroupJoinFailure.refused(condition: "service-unavailable")) }
         return group
     }
 

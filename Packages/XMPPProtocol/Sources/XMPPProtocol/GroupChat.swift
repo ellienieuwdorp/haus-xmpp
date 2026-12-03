@@ -95,8 +95,11 @@ struct GroupRoomState {
     var occupants: [String: String] = [:]
     var revision: UInt64 = 0
     var joined = false
-    // Error presence to our last join (not a member, banned, nickname taken, room gone).
-    var joinRefused = false
+    var joinFailure: XMPPGroupJoinFailure?
+    // The join still waiting for the room's answer.
+    var joinAttempt: UUID?
+    // The room let us in since `takeAdmittedRooms` was last asked.
+    var admitted = false
     var removal: XMPPGroupRemoval?
     var nickname: String?
     var validatedRevision: UInt64? = nil
@@ -130,7 +133,7 @@ struct GroupRoomState {
     }
 
     mutating func requestNickname(_ nickname: String) {
-        joinRefused = false
+        joinFailure = nil
         removal = nil
         // A join over restored occupancy waits for the room's own answer like any other.
         if restored { restored = false; joined = false; revision &+= 1 }
@@ -256,10 +259,15 @@ enum GroupChatWire {
         return value
     }
     static func applyPresence(_ node: XMLNode, room: String, account: String, state: inout GroupRoomState) {
-        guard let occupant = node.attributes["from"], occupant.hasPrefix(room + "/"),
-              node.attributes["to"].map({ OMEMOWire.bareJID($0) == account }) ?? true else { return }
+        guard let occupant = node.attributes["from"], node.attributes["to"].map({ OMEMOWire.bareJID($0) == account }) ?? true else { return }
+        // XEP-0045 rooms may refuse a join from their bare address.
+        if occupant == room, node.attributes["type"] == "error", state.joinAttempt != nil {
+            return refuse(node, room: room, account: account, state: &state)
+        }
+        guard occupant.hasPrefix(room + "/") else { return }
         state.revision &+= 1
-        let ownOccupant = occupant == room + "/" + (state.nickname ?? "")
+        // While a nickname change waits for its answer, another member may be the one holding the nickname.
+        let ownOccupant = occupant == room + "/" + (state.nickname ?? "") && (state.occupants[occupant] ?? account) == account
         let xs = node.children.filter { $0.name == "x" && $0.namespace == user }
         let items = xs.first?.children.filter { $0.name == "item" && $0.namespace == user } ?? []
         // Nonanonymous rooms can expose one item per session of the same occupant; all must name one real identity and
@@ -268,45 +276,65 @@ enum GroupChatWire {
               let jid = items[0].attributes["jid"].flatMap(OMEMOWire.bareJID),
               let affiliation = items[0].attributes["affiliation"], ["member", "admin", "owner"].contains(affiliation),
               items.allSatisfy({ $0.attributes["jid"].flatMap(OMEMOWire.bareJID) == jid && $0.attributes["affiliation"] == affiliation }) else {
+            if node.attributes["type"] == "error" {
+                // Only our own join is answered with an error, even when the address it names is another member's.
+                if occupant == room + "/" + (state.nickname ?? "") { refuse(node, room: room, account: account, state: &state) }
+                return
+            }
             state.occupants[occupant] = nil
             if ownOccupant {
-                state.joined = false; state.restored = false; state.joinRefused = node.attributes["type"] == "error"
-                state.removal = removal(node, xs: xs)
+                state.joined = false; state.restored = false
+                state.removal = removal(node)
             }
             return
         }
         // A complete membership refresh is still required before this mapping can authorize message routing.
         state.occupants[occupant] = jid
-        if ownOccupant {
-            state.joined = jid == account && xs[0].children.contains {
-                $0.name == "status" && $0.namespace == user && $0.attributes["code"] == "110"
-            }
-            state.restored = false
-            if state.joined { state.removal = nil }
+        let admitsUs = jid == account && xs[0].children.contains {
+            $0.name == "status" && $0.namespace == user && $0.attributes["code"] == "110"
         }
+        guard ownOccupant || (admitsUs && state.nickname != nil) else { return }
+        // Status 110 names our occupant even when the room assigned (210) or normalised the nickname.
+        let nickname = String(occupant.dropFirst(room.count + 1))
+        // The answer to a rejoin counts too: a room that had dropped us unnoticed sent nothing meanwhile.
+        let entered = !state.joined || state.joinAttempt != nil
+        state.joined = admitsUs && validNickname(nickname)
+        state.restored = false
+        guard state.joined else { return }
+        state.nickname = nickname
+        state.removal = nil
+        state.joinFailure = nil
+        state.joinAttempt = nil
+        if entered { state.admitted = true }
+    }
+    private static func refuse(_ node: XMLNode, room: String, account: String, state: inout GroupRoomState) {
+        if let own = state.nickname.map({ room + "/" + $0 }), state.occupants[own] == account { state.occupants[own] = nil }
+        state.joined = false; state.restored = false
+        state.joinFailure = .refused(condition: errorCondition(node))
+        state.removal = removal(node)
     }
     // A nickname change (303) and a shutdown (332) come with unavailable self-presence too and are not removals.
-    static func removal(_ node: XMLNode, xs: [XMLNode]) -> XMPPGroupRemoval? {
-        switch node.attributes["type"] {
-        case "unavailable":
-            guard xs.count == 1 else { return nil }
-            let codes = Set(xs[0].children.filter { $0.name == "status" && $0.namespace == user }.compactMap { $0.attributes["code"] })
-            guard !codes.contains("303") else { return nil }
-            if codes.contains("301") { return .banned }
-            if codes.contains("321") || codes.contains("322") { return .notMember }
-            if codes.contains("307") { return .kicked }
-            return nil
-        case "error":
-            let errors = node.children("error", namespace: "jabber:client")
-            guard errors.count == 1 else { return nil }
-            switch errors[0].children.first(where: { $0.namespace == XMPPMessageError.stanzasNamespace && $0.name != "text" })?.name {
-            case "forbidden": return .banned
-            case "registration-required": return .notMember
-            default: return nil
+    static func removal(_ node: XMLNode) -> XMPPGroupRemoval? {
+        guard node.attributes["type"] != "error" else {
+            return switch errorCondition(node) {
+            case "forbidden": .banned
+            case "registration-required": .notMember
+            default: nil
             }
-        default:
-            return nil
         }
+        let xs = node.children.filter { $0.name == "x" && $0.namespace == user }
+        guard node.attributes["type"] == "unavailable", xs.count == 1 else { return nil }
+        let codes = Set(xs[0].children.filter { $0.name == "status" && $0.namespace == user }.compactMap { $0.attributes["code"] })
+        guard !codes.contains("303") else { return nil }
+        if codes.contains("301") { return .banned }
+        if codes.contains("321") || codes.contains("322") { return .notMember }
+        return codes.contains("307") ? .kicked : nil
+    }
+    // One defined condition; `undefined-condition` for anything else.
+    static func errorCondition(_ node: XMLNode) -> String {
+        let errors = node.children("error", namespace: "jabber:client")
+        let named = errors.count == 1 ? errors[0].children.first { $0.namespace == XMPPMessageError.stanzasNamespace && $0.name != "text" }?.name : nil
+        return named.flatMap { XMPPMessageError.conditions.contains($0) ? $0 : nil } ?? "undefined-condition"
     }
     static func outgoing(room: String, envelope: XMPPOMEMOEnvelope, id: String) throws -> String {
         guard envelope.profile == .modern, envelope.payload != nil, OMEMOWire.bareJID(room) == room else { throw XMPPGroupError.invalidMessage }
@@ -315,8 +343,6 @@ enum GroupChatWire {
 }
 
 extension XMPPClient {
-    /// The room refused our last join; a later join clears this.
-    public func groupRoomRefusedJoin(_ room: String) -> Bool { groupRooms[room]?.joinRefused == true }
     /// Why the room last removed us or refused our join; a later join clears this.
     public func groupRoomRemoval(_ room: String) -> XMPPGroupRemoval? { groupRooms[room]?.removal }
     public func groupRoomSnapshot(_ room: String) throws -> XMPPGroupRoomSnapshot? {
@@ -422,16 +448,6 @@ extension XMPPClient {
         all += try GroupChatWire.members(try await owners, room: room, affiliation: "owner")
         guard !all.isEmpty, all.count <= 100, Set(all).count == all.count else { throw XMPPGroupError.incompleteMembership }
         return all.sorted()
-    }
-    public func joinGroupRoom(_ room: String, nickname: String) async throws -> XMPPGroupRoomSnapshot {
-        guard GroupChatWire.validNickname(nickname) else { throw XMPPGroupError.invalidMessage }
-        _ = try await refreshGroupRoom(room)
-        guard var state = groupRooms[room] else { throw XMPPGroupError.notJoined }
-        state.requestNickname(nickname)
-        groupRooms[room] = state
-        let snapshot = try XMPPGroupRoomSnapshot(room: room, members: state.members, revision: state.revision, joined: state.sendable)
-        try await groupWrite("<presence to='\(xmlEscaped(room + "/" + nickname))'><x xmlns='\(GroupChatWire.muc)'><history maxstanzas='0'/></x></presence>")
-        return snapshot
     }
     public func leaveGroupRoom(_ room: String) async throws {
         guard let nickname = groupRooms[room]?.nickname else { return }
