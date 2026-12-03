@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3546
+    3547
    ]
   ],
   "function_body_length": [
@@ -325,7 +325,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3077
+    3078
    ]
   ]
  },
@@ -3179,7 +3179,7 @@
   "file_length": [
    [
     "",
-    2382
+    2362
    ]
   ],
   "force_unwrapping": [
@@ -3278,10 +3278,6 @@
     0
    ],
    [
-    "event = MessageEvent(id: event.id, chatID: event.chatID, actorID: event.actorID, targetWireID: original, kind: event.kind, payload: event.payload, updatedAt: event.updatedAt)",
-    0
-   ],
-   [
     "expectedEncryptedWire: Data, groupRoom: String? = nil, roomStanzaID: String? = nil) throws -> Bool {",
     0
    ],
@@ -3354,10 +3350,6 @@
     0
    ],
    [
-    "if event.kind == .retraction, let target = try reactionTarget(accountID: accountID, chatID: event.chatID, wireID: event.targetWireID), target.senderID == event.actorID {",
-    0
-   ],
-   [
     "if let attachment = try connection.query(\"SELECT name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id,sealed_account FROM attachments WHERE account_id=? AND message_id=?\",",
     0
    ],
@@ -3386,10 +3378,6 @@
     0
    ],
    [
-    "let original = try connection.query(\"SELECT target_wire_id FROM message_events WHERE account_id=? AND chat_id=? AND actor_id=? AND id=? AND kind='correction'\",",
-    0
-   ],
-   [
     "let paths = try connection.query(\"SELECT image_path FROM link_preview_cache WHERE \\(condition) AND image_path IS NOT NULL\", values).map { $0[0].string }",
     0
    ],
@@ -3407,10 +3395,6 @@
    ],
    [
     "let rows = try connection.query(\"SELECT \\(Self.columns) FROM messages WHERE account_id=? AND chat_id=? AND (wire_id=? OR id IN (SELECT message_id FROM group_message_references WHERE account_id=? AND room=? AND stanza_id=?)) ORDER BY wire_id_authenticated DESC LIMIT 2\", [.text(accountID), .text(chatID), .text(wireID), .text(accountID), .text(chatID), .text(wireID)])",
-    0
-   ],
-   [
-    "let rows = try connection.query(\"SELECT \\(Self.eventColumns) FROM message_events WHERE account_id=? AND chat_id=? AND target_wire_id=? ORDER BY updated_at DESC,id DESC\", [.text(accountID), .text(chatID), .text(wireID)])",
     0
    ],
    [
@@ -3491,10 +3475,6 @@
    ],
    [
     "try connection.execute(\"DELETE FROM pending_encrypted_inbox WHERE account_id=? AND sender=? AND digest=?\", [account, .text(identity.sender), .text(identity.digest)])",
-    0
-   ],
-   [
-    "try connection.execute(\"DELETE FROM reaction_notification_candidates WHERE account_id=? AND target_message_id=?\", [.text(accountID), .text(target.id)])",
     0
    ],
    [
@@ -3621,7 +3601,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2107
+    2087
    ]
   ]
  },
@@ -4899,7 +4879,7 @@
   "cyclomatic_complexity": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    34
+    32
    ]
   ],
   "force_unwrapping": [
@@ -4911,16 +4891,12 @@
   "function_body_length": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    153
+    140
    ]
   ],
   "line_length": [
    [
     "_ = try await store.reconcileArchivedOutgoing(accountID: account, messageID: message.id, expectedEncryptedWire: wire, groupRoom: message.room, roomStanzaID: message.roomStanzaID)",
-    0
-   ],
-   [
-    "func outgoingGroupReactionEnvelope(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws -> PreparedGroupMessage {",
     0
    ],
    [
@@ -4941,10 +4917,6 @@
    ],
    [
     "try await store.reactionTarget(accountID: account, chatID: room, wireID: reference)?.id == messageID else { throw OMEMOError.unsupportedEncryptedReactions }",
-    0
-   ],
-   [
-    "try await store.reactionTarget(accountID: account, chatID: room, wireID: update.targetWireID)?.id == update.targetMessageID else { throw OMEMOError.unsupportedEncryptedReactions }",
     0
    ]
   ]
@@ -4971,7 +4943,7 @@
   "file_length": [
    [
     "",
-    1078
+    1044
    ]
   ],
   "function_body_length": [
@@ -5034,14 +5006,6 @@
     0
    ],
    [
-    "let event = MessageEvent(id: retraction.id, chatID: peer, actorID: actor, targetWireID: retraction.targetID, kind: .retraction, payload: \"{}\", updatedAt: min(sentAt ?? Date(), Date()))",
-    0
-   ],
-   [
-    "let group = try await outgoingGroupReactionEnvelope(account: account, updateID: claim.update.id, room: claim.update.chatID, transport: groupTransport)",
-    0
-   ],
-   [
     "localFingerprint: try OMEMOEngine.fingerprintBytes(for: local.identityKey, profile: profile.crypto).map { String(format: \"%02x\", $0) }.joined(),",
     0
    ],
@@ -5061,7 +5025,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    1025
+    991
    ]
   ]
  },
@@ -6149,7 +6113,7 @@
   "cyclomatic_complexity": [
    [
     "private func emitMessage(_ node: XMLNode, provenance: XMPPMessageProvenance, serverStamp: Date? = nil) throws {",
-    17
+    16
    ],
    [
     "private func handle(_ node: XMLNode, token: UUID) async throws {",
@@ -6163,7 +6127,7 @@
   "file_length": [
    [
     "",
-    1165
+    1158
    ]
   ],
   "force_unwrapping": [
@@ -6235,7 +6199,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1051
+    1043
    ]
   ]
  },

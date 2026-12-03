@@ -106,3 +106,19 @@ struct ServerStampWindow {
         return stamp
     }
 }
+
+extension XMPPClient {
+    func emitGroupMessage(_ node: XMLNode, serverStamp: Date?) throws {
+        guard let room = node.attributes["from"].flatMap(OMEMOWire.bareJID), let state = groupRooms[room],
+              let account = OMEMOWire.bareJID(boundJID) else { return }
+        guard OMEMOWire.hasEncryptedContent(node) else {
+            if state.joined, let moderation = GroupChatWire.moderation(node, room: room) { try emit(.retraction(moderation)) }
+            return
+        }
+        do {
+            var message = try GroupChatWire.message(node, account: account, room: room, state: state)
+            message.serverStamp = serverStamp
+            try emit(.encryptedGroupMessage(message))
+        } catch { try emit(.encryptionFailure(from: room, id: node.attributes["id"])) }
+    }
+}

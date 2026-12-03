@@ -21,12 +21,20 @@ enum ComposerPlan {
         return (files.count, await sendCaption(caption))
     }
 
-    // A direct message is named by the ID its sender gave it (our own send's local ID is its origin-id); a group
-    // reply would need the room's stanza-id.
+    // A direct message is named by the ID its sender gave it (our own send's local ID is its origin-id); only the room
+    // can name a group message (`MessageStore.reactionReference`).
     static func replyWireID(of source: ChatMessage, isGroup: Bool) -> String? {
         guard !isGroup else { return nil }
         if source.isOutgoing && source.transportState != nil { return source.id }
         return source.wireID.flatMap { MessageContent.validIdentifier($0) ? $0 : nil }
+    }
+
+    // Stored so a restart or a queued retry sends the same words.
+    static func replySnapshot(of source: ChatMessage?, isGroup: Bool, store: MessageStore) async -> MessageReply? {
+        guard let source else { return nil }
+        let assigned = isGroup ? try? await store.reactionReference(accountID: source.accountID, messageID: source.id) : nil
+        return MessageReply(messageID: source.id, senderID: source.senderID, body: source.quoteText,
+                            wireID: assigned ?? replyWireID(of: source, isGroup: isGroup), mediaType: source.attachment?.mediaType)
     }
 
     // A quote on a file would put fallback text before its link, so a reply rides on the caption.

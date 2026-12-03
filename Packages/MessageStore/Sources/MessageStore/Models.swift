@@ -10,7 +10,7 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     public let senderID: String
     /// The stored body is immutable; `applying(_:)` returns a copy carrying the sender's latest correction.
     public var body: String
-    public let reply: MessageReply?
+    public internal(set) var reply: MessageReply?
     public var encryptionProfile: String?
     public let wireID: String?
     public let wireIDAuthenticated: Bool
@@ -29,13 +29,15 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     public var linkPreview: StoredLinkPreview?
     /// Set only by `applying(_:)`; never persisted.
     public var isRetracted = false
+    public var isModerated = false
     public var isEdited = false
 
     /// The message as its sender now asserts it: unsent, or carrying the latest correction body.
     /// `events` must come from `events`/`eventsForChat`, which already enforce who may say what.
     public func applying(_ events: [MessageEvent]) -> StoredMessage {
         var result = self
-        for event in events where event.actorID == senderID {
+        for event in events where event.actorID == senderID || event.isModeration {
+            if event.isModeration { result.isModerated = true }
             switch event.kind {
             case .retraction: result.isRetracted = true; result.isEdited = false; result.body = ""; result.attachment = nil; result.linkPreview = nil
             case .correction:

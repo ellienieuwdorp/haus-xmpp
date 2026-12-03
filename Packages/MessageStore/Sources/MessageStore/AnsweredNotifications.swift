@@ -2,11 +2,9 @@ import Foundation
 
 // An own message from another client answers what is older and was stored before it (`rowid`): what comes later still alerts.
 extension MessageStore {
-    func updateNotifications(for message: StoredMessage, groupMembers: [String], correctsEarlierMessage: Bool) throws {
+    func updateNotifications(for message: StoredMessage, groupMembers: [String]) throws {
         if message.isOutgoing { return try dismissNotifications(answeredBy: message) }
-        // A room correction is stored as its own row, but edits a message the user was already alerted about.
-        guard !correctsEarlierMessage,
-              try queuesNotification(accountID: message.accountID, message: message, groupMembers: groupMembers) else { return }
+        guard try queuesNotification(accountID: message.accountID, message: message, groupMembers: groupMembers) else { return }
         try connection.execute("INSERT INTO notification_candidates(account_id,message_id) VALUES(?,?)",
                                [.text(message.accountID), .text(message.id)])
     }

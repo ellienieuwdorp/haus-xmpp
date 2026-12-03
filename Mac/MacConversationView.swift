@@ -160,7 +160,7 @@ struct MacConversationView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("It disappears here. \(title) may still see it if their app doesn't support unsending.")
+            Text("It disappears here. \(isGroup ? "Members" : title) may still see it if their app doesn't support unsending.")
         }
         .background(Color(nsColor: .textBackgroundColor))
         .macQuickLook(model: model, request: $quickLook)

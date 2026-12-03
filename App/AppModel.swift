@@ -1727,13 +1727,14 @@ final class AppModel {
             // The chat's encryption changed after Send was pressed; nothing was queued.
             error = "This reply can't be sent with files alone in this chat. Add a caption to send it."; return false
         }
-        let reply = source.map { replySnapshot(of: $0, in: chatID) }
         guard prepared.data.count <= attachmentLimit else {
             error = AttachmentPreparer.Failure.tooLarge(limit: attachmentLimit).localizedDescription; return false
         }
         isSending = true
         defer { isSending = false }
         let account = accountID
+        let reply = await ComposerPlan.replySnapshot(of: source, isGroup: isGroup(chatID), store: store)
+        guard accountID == account else { return false }
         let id = UUID().uuidString
         if isDemo {
             let attachment = StoredAttachment(name: prepared.name, mediaType: prepared.mediaType, size: prepared.data.count, width: prepared.width,
@@ -2398,7 +2399,8 @@ final class AppModel {
         guard sample || isGroup(chatID) || !isLabAccount || chatID.hasSuffix("@" + accountDomain) else { return false }
         if isGroup(chatID), !canSend(to: chatID) { error = "Wait until this account has joined the group before sending."; return false }
         if let source, source.accountID != account || source.chatID != chatID { return false }
-        let id = UUID().uuidString, reply = source.map { replySnapshot(of: $0, in: chatID) }
+        let id = UUID().uuidString, reply = await ComposerPlan.replySnapshot(of: source, isGroup: isGroup(chatID), store: store)
+        guard accountID == account else { return false }
         if let problem = XMPPClient.messageProblem(to: chatID, body: body, id: id, reply: Self.wireReply(reply)) {
             self.error = Self.sendFailure(problem)
             return false
@@ -2516,11 +2518,9 @@ final class AppModel {
     }
 
     func canRevise(_ message: StoredMessage) -> Bool {
-        guard message.accountID == accountID, message.chatID == openChatID, message.isOutgoing, !message.isRetracted, message.unreadableReason == nil,
-              !isGroup(message.chatID) else { return false }
-        if isDemo { return true }
-        // Mirrors the direct-chat half of canReact.
-        return canReact(to: message)
+        guard message.accountID == accountID, message.chatID == openChatID, message.isOutgoing, !message.isRetracted,
+              message.unreadableReason == nil else { return false }
+        return isDemo || canReact(to: message)
     }
 
     func unsend(messageID: String) async { await revise(messageID: messageID, body: nil) }
@@ -3495,17 +3495,17 @@ final class AppModel {
             if events.contains(where: { $0.kind == .displayed }) { receipts[id] = .displayed }
             else if events.contains(where: { $0.kind == .delivered }) { receipts[id] = .delivered }
         }
-        var groupReactionTargets = Set<String>()
+        var groupTargets: [String: ChatMessage] = [:]
         if isGroup {
             for message in storedMessages where message.encryptionProfile == "modern" {
                 if let reference = try await store.reactionReference(accountID: account, messageID: message.id),
                    try await store.reactionTarget(accountID: account, chatID: chat, wireID: reference)?.id == message.id {
-                    groupReactionTargets.insert(message.id)
+                    groupTargets[reference] = message.applying(events[message.id] ?? [])
                 }
             }
         }
-        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []) }, reactions: reactions, receipts: receipts,
-                            reactableGroupMessages: groupReactionTargets)
+        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []).quoting(from: groupTargets) }, reactions: reactions,
+                            receipts: receipts, reactableGroupMessages: Set(groupTargets.values.map(\.id)))
     }
 
     // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
@@ -3615,7 +3615,7 @@ final class AppModel {
         let reviewPreview = "Encrypted message needs attention"
         let summaries = storedChats.filter { $0.request != .declined }.map { ChatSummary(id: $0.id, title: $0.title,
             preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
-                last.isRetracted ? "Message unsent"
+                last.isRetracted ? TimelineMessage.removal(isModerated: last.isModerated)
                     : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
                         : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
