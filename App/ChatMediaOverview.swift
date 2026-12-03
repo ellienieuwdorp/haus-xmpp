@@ -72,7 +72,7 @@ struct ChatMediaOverview: View {
             .navigationTitle("Media, Links and Docs")
             #if os(iOS)
             .toolbarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .principal) { ChatMediaTabPicker(selection: selection).frame(maxWidth: 300) } }
+            .toolbar { ToolbarItem(placement: .principal) { ChatMediaTabPicker(selection: selection) } }
             .background(Color(uiColor: .systemGroupedBackground))
             #else
             .safeAreaInset(edge: .top, spacing: 0) {
@@ -90,6 +90,32 @@ struct ChatMediaOverview: View {
     init(_ tab: ChatMediaTab) { self.tab = tab }
 }
 
+#if os(iOS)
+// UIKit's own control: in the navigation bar its selection slides more smoothly than a SwiftUI segmented picker's. Only
+// the control changes the selection, so nothing is written back to it.
+private struct ChatMediaTabPicker: UIViewRepresentable {
+    let selection: ChatMediaTabSelection
+
+    private static let width: CGFloat = 300
+
+    func makeUIView(context: Context) -> UISegmentedControl {
+        let tabs = ChatMediaTab.allCases
+        let control = UISegmentedControl(frame: .zero, actions: tabs.map { tab in
+            UIAction(title: tab.title) { [selection] _ in selection.tab = tab }
+        })
+        control.selectedSegmentIndex = tabs.firstIndex(of: selection.tab) ?? 0
+        control.accessibilityLabel = "Category"
+        control.accessibilityIdentifier = "chatMedia.tabs"
+        return control
+    }
+
+    func updateUIView(_ control: UISegmentedControl, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UISegmentedControl, context: Context) -> CGSize? {
+        CGSize(width: min(proposal.width ?? Self.width, Self.width), height: uiView.intrinsicContentSize.height)
+    }
+}
+#else
 private struct ChatMediaTabPicker: View {
     @Bindable var selection: ChatMediaTabSelection
 
@@ -103,6 +129,7 @@ private struct ChatMediaTabPicker: View {
         .accessibilityIdentifier("chatMedia.tabs")
     }
 }
+#endif
 
 private struct ChatMediaTabs: View {
     let model: AppModel
