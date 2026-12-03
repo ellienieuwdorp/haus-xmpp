@@ -36,7 +36,7 @@ struct ChatListView: View {
     }
 
     private var listCaption: String? {
-        if model.isDemo { return "Sample conversations · stored on this device" }
+        if model.isDemo { return DemoSamples.forScreenshots ? nil : "Sample conversations" }
         #if DEBUG
         if model.isLabAccount { return "Local development lab" }
         #endif

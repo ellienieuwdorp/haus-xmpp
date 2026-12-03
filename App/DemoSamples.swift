@@ -11,6 +11,15 @@ enum DemoSamples {
     static let maya = "maya@preview.local"
     static let notes = "notes@preview.local"
 
+    // `-demo-screenshots` (Debug) shows the chats without the list's caption and the evening's media messages.
+    static let forScreenshots: Bool = {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-demo-screenshots")
+        #else
+        false
+        #endif
+    }()
+
     // 09:38 on the latest day that has passed it, so the list shows a time, "Yesterday" and weekdays.
     static func morning(now: Date = .now, calendar: Calendar = .current) -> Date {
         let today = calendar.date(bySettingHour: 9, minute: 38, second: 0, of: now) ?? now
