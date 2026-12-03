@@ -50,6 +50,11 @@ public struct ChatLibraryPage: Sendable, Equatable {
 }
 
 extension MessageStore {
+    /// Every room `setGroupNickname` kept a nickname for; an encryption reset does not forget them.
+    public func roomsWithNickname(accountID: String) throws -> Set<String> {
+        try Set(connection.query("SELECT id FROM chats WHERE account_id=? AND room_nickname IS NOT NULL", [.text(accountID)]).map { $0[0].string })
+    }
+
     /// The most items one page returns; larger limits are capped.
     public static let chatLibraryLimit = 500
     /// The most rows one walk reads before it returns what matched so far.

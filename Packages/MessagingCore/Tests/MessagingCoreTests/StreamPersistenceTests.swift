@@ -5,6 +5,22 @@ import MessageStore
 import OMEMO
 @testable import MessagingCore
 
+// `NullTransport` in a room whose only member is the account.
+private struct RoomTransport: OMEMOGroupTransport {
+    let base: NullTransport
+    func refreshGroupRoom(_ room: String) throws -> XMPPGroupRoomSnapshot {
+        try XMPPGroupRoomSnapshot(room: room, members: [base.account], revision: 1, joined: false)
+    }
+    func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
+        try await base.fetchOMEMODevices(for: jid, profile: profile)
+    }
+    func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
+        try await base.fetchOMEMOBundle(for: jid, deviceID: deviceID, profile: profile)
+    }
+    func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws { try await base.publishOMEMODevices(devices, profile: profile) }
+    func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { try await base.publishOMEMOBundle(bundle) }
+}
+
 struct StreamPersistenceTests {
     private func fixture() async throws -> (MessageStore, StreamPersistence) {
         let store = try MessageStore(url: FileManager.default.temporaryDirectory.appending(path: "stream-adapter-\(UUID()).sqlite"))
@@ -77,6 +93,21 @@ struct StreamPersistenceTests {
         let resumed = StreamManagement(adapter)
         #expect(try await resumed.restore(accountID: "alice@localhost") != nil)
         #expect(try await resumed.acknowledge(0, resumed: true).isEmpty)
+    }
+
+    // The app and its extensions each open their own adapter, so a room saved before the join is known to all of them.
+    @Test func aRoomIsKnownToEveryLaterConnectionFromBeforeItsJoin() async throws {
+        let (store, adapter) = try await fixture()
+        // An encryption reset leaves only the chat.
+        try await store.upsertChat(accountID: "alice@localhost", chatID: "kept@rooms.localhost", title: "Kept")
+        try await store.upsertChat(accountID: "alice@localhost", chatID: "bob@localhost", title: "Bob")
+        try await store.setGroupNickname(accountID: "alice@localhost", room: "kept@rooms.localhost", nickname: "alice")
+        #expect(try await adapter.knownRooms() == ["kept@rooms.localhost"])
+        let encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
+        let transport = RoomTransport(base: NullTransport(account: "alice@localhost"))
+        try await encryption.initialize(account: "alice@localhost", transport: transport)
+        _ = try await encryption.refreshGroupDevices(account: "alice@localhost", room: "room@rooms.localhost", transport: transport)
+        #expect(try await adapter.knownRooms() == ["kept@rooms.localhost", "room@rooms.localhost"])
     }
 
     @Test func plaintextAndUnknownCiphertextNeverResume() async throws {

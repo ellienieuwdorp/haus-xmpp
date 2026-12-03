@@ -80,11 +80,15 @@ public protocol XMPPStreamManagementPersistence: Sendable {
     func permitsResumption(_ snapshot: XMPPStreamManagementSnapshot) async throws -> Bool
     /// CAS against expectedRevision, committing acknowledged message state in the same transaction.
     func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) async throws
+    /// Bare addresses of the account's rooms, read at every connect: a resumed stream delivers before any room is
+    /// joined. An error ends the connect.
+    func knownRooms() async throws -> Set<String>
 }
 
 public extension XMPPStreamManagementPersistence {
     /// Raw protocol fixtures may replay their journal. Encrypted applications must revalidate saved recipient trust.
     func permitsResumption(_ snapshot: XMPPStreamManagementSnapshot) async throws -> Bool { true }
+    func knownRooms() -> Set<String> { [] }
 }
 
 public struct XMPPInboundToken: Sendable, Equatable {

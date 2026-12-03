@@ -46,6 +46,13 @@ public struct StreamPersistence: XMPPStreamManagementPersistence {
                                                 data: JSONEncoder().encode(snapshot), acknowledgedMessageIDs: acknowledgedMessageIDs)
     }
 
+    /// The encryption state has a room from before its join, the chats keep it through an encryption reset. Connection
+    /// setup reports unreadable state itself.
+    public func knownRooms() async throws -> Set<String> {
+        let joined = try await store.roomsWithNickname(accountID: accountID)
+        do { return try await joined.union(encryption.knownGroupRooms(account: accountID).keys) } catch is OMEMOError { return joined }
+    }
+
     // Compared in normal form, so a session saved with the typed capitals is still this account's.
     private func owns(_ snapshot: XMPPStreamManagementSnapshot) -> Bool {
         (JID.normalizedBare(snapshot.accountID) ?? snapshot.accountID) == (JID.normalizedBare(accountID) ?? accountID)

@@ -433,6 +433,7 @@ extension XMPPClient {
             guard members.contains(account) else { throw XMPPGroupError.notMember }
             guard try groupAccount() == account, var state = groupRooms[room] else { throw XMPPGroupError.notJoined }
             state.markValidated(members)
+            knownRooms.insert(room)
             state.occupants = state.occupants.filter { members.contains($0.value) }
             groupRooms[room] = state
             return try XMPPGroupRoomSnapshot(room: room, members: members, revision: revision, joined: state.sendable)
