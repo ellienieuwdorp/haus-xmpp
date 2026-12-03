@@ -25,7 +25,7 @@ import XCTest
     func testSendTakesTheTextFromTheTouchOnce() {
         let state = ComposerState()
         state.draft = "teh"
-        state.draftAtSendTouch = (state.draft, .now)
+        state.draftAtSendTouch = (state.draft, .distantFuture)
         state.draft = "the"
         XCTAssertEqual(state.draftForSend(), "teh")
         // The next Send without a fresh touch (VoiceOver, a keyboard) sends what is in the field.

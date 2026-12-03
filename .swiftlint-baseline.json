@@ -1390,14 +1390,6 @@
     0
    ],
    [
-    "try await Task.sleep(for: .milliseconds(200))",
-    0
-   ],
-   [
-    "try await Task.sleep(for: .milliseconds(200))",
-    0
-   ],
-   [
     "usleep(route.pause)",
     0
    ]
@@ -1492,12 +1484,6 @@
     0
    ]
   ],
-  "no_wall_clock_in_tests": [
-   [
-    "private func settle() { RunLoop.main.run(until: .now + 0.3) }",
-    0
-   ]
-  ],
   "unneeded_throws_rethrows": [
    [
     "override func tearDown() async throws {",
@@ -1534,10 +1520,6 @@
   ],
   "no_wall_clock_in_tests": [
    [
-    "let deadline = ContinuousClock.now + .seconds(5)",
-    0
-   ],
-   [
     "let held = ContinuousClock.now + .milliseconds(50)",
     0
    ],
@@ -1550,19 +1532,7 @@
     0
    ],
    [
-    "try? await Task.sleep(for: .milliseconds(5))",
-    0
-   ],
-   [
-    "try? await Task.sleep(for: .milliseconds(50))",
-    0
-   ],
-   [
     "while !mainHeld.value { try await Task.sleep(for: .milliseconds(1)) }",
-    0
-   ],
-   [
-    "while ContinuousClock.now < deadline {",
     0
    ],
    [
@@ -1850,10 +1820,6 @@
   ],
   "no_wall_clock_in_tests": [
    [
-    "XCTAssertLessThan(ContinuousClock.now - started, .seconds(3))",
-    0
-   ],
-   [
     "guard ContinuousClock.now < end else { return XCTFail(\"Timed out\") }",
     0
    ],
@@ -1862,15 +1828,7 @@
     0
    ],
    [
-    "let started = ContinuousClock.now",
-    0
-   ],
-   [
     "try await Task.sleep(for: .milliseconds(10))",
-    0
-   ],
-   [
-    "try await Task.sleep(for: .milliseconds(100))",
     0
    ],
    [
@@ -1881,7 +1839,7 @@
   "type_body_length": [
    [
     "final class LinkPreviewFetchTests: XCTestCase {",
-    376
+    374
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -1989,10 +1947,6 @@
    ],
    [
     "let start = ContinuousClock.now",
-    0
-   ],
-   [
-    "try await Task.sleep(for: .milliseconds(100))",
     0
    ],
    [
@@ -2183,24 +2137,6 @@
    ],
    [
     "attachment: TimelineAttachment(name: \"plan.pdf\", mediaType: \"application/pdf\", size: 2_000, width: nil, height: nil,",
-    0
-   ]
-  ],
-  "no_wall_clock_in_tests": [
-   [
-    "RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))",
-    0
-   ],
-   [
-    "RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))",
-    0
-   ],
-   [
-    "RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))",
-    0
-   ],
-   [
-    "RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))",
     0
    ]
   ],
@@ -5643,7 +5579,7 @@
   "file_length": [
    [
     "",
-    1454
+    1410
    ]
   ],
   "force_unwrapping": [
@@ -5694,15 +5630,7 @@
     0
    ],
    [
-    "do { _ = try await f.b.receive(account: f.bob, message: f.message(unknown, id: \"second\"), transport: OfflineTransport()); XCTFail(\"Device unknown\") } catch {}",
-    0
-   ],
-   [
     "do { try await f.a.initialize(account: f.alice, transport: CountingTransport(base: f.aTransport, log: log)); XCTFail(\"Inconsistent profiles initialized\") }",
-    0
-   ],
-   [
-    "do { try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport, reasons: [.keysPending], sender: f.alice); XCTFail(\"New device undecided\") }",
     0
    ],
    [
@@ -5800,10 +5728,6 @@
     0
    ],
    [
-    "do { _ = try await f.b.receive(account: f.bob, message: f.message(unknown, id: \"second\"), transport: OfflineTransport()); XCTFail(\"Device unknown\") } catch {}",
-    0
-   ],
-   [
     "do { _ = try await f.b.receive(account: f.bob, message: f.message(valid), transport: f.bTransport); XCTFail(\"Expected trust gate\") } catch {}",
     0
    ],
@@ -5816,10 +5740,6 @@
     0
    ],
    [
-    "do { try await f.b.retryPendingIncoming(account: f.bob, transport: OfflineTransport(), reasons: [.trustPending]) } catch {}",
-    0
-   ],
-   [
     "do { try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport) } catch {}",
     0
    ]
@@ -5827,7 +5747,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1226
+    1182
    ]
   ],
   "unneeded_throws_rethrows": [

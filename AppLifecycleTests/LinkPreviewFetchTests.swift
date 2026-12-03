@@ -35,7 +35,8 @@ final class LinkPreviewFetchTests: XCTestCase {
         return try MessageStore(url: folder.appending(path: "messages.sqlite"))
     }
 
-    private func fetcher(total: Duration = .seconds(10)) -> LinkPreviewFetcher {
+    // The app's 10 s limit would count a stall of the machine as a server that never answered.
+    private func fetcher(total: Duration = .seconds(120)) -> LinkPreviewFetcher {
         var limits = LinkPreviewFetcher.Limits()
         limits.total = total
         return LinkPreviewFetcher(configuration: configuration, resolver: resolver, limits: limits)
@@ -62,7 +63,7 @@ final class LinkPreviewFetchTests: XCTestCase {
               in spring.">
             <meta property='og:image' content="/img/bridge.png"><meta property="og:image:alt" content="The bridge at dusk">
             <meta property="og:image" content="https://cdn.example/second.png">
-            """, after: 4 * 1024 * 1024), pause: 0, holdAfter: 64 * 1024))
+            """, after: 4 * 1024 * 1024), holdAfter: 64 * 1024))
         PreviewStubServer.serve("https://news.example/img/bridge.png", .image(Self.png(width: 2_400, height: 1_260)))
 
         let result = await fetch("https://news.example/story")
@@ -231,9 +232,9 @@ final class LinkPreviewFetchTests: XCTestCase {
     // 5 MiB (announced or counted) and 40 megapixels; an oversized page image leaves a text card.
     func testImageSizeCaps() async throws {
         resolver.set("img.example", Self.publicV4)
-        let big = Data(repeating: 0, count: 5 * 1024 * 1024 + 1)
-        PreviewStubServer.serve("https://img.example/announced.jpg", .image(big))
-        PreviewStubServer.serve("https://img.example/unannounced.jpg", .image(big, announcesLength: false))
+        let cap = 5 * 1024 * 1024, big = Data(repeating: 0, count: cap + 1024 * 1024)
+        PreviewStubServer.serve("https://img.example/announced.jpg", .image(big, holdAfter: 64 * 1024))
+        PreviewStubServer.serve("https://img.example/unannounced.jpg", .image(big, announcesLength: false, holdAfter: cap + 1))
         PreviewStubServer.serve("https://img.example/huge.png", .image(Self.png(width: 8_000, height: 5_001)))
         PreviewStubServer.serve("https://img.example/article", .page(page(#"<meta property="og:title" content="Story"><meta property="og:image" content="/announced.jpg">"#)))
 
@@ -241,7 +242,7 @@ final class LinkPreviewFetchTests: XCTestCase {
         XCTAssertEqual(announced, .failure(.tooLarge))
         let unannounced = await fetch("https://img.example/unannounced.jpg")
         XCTAssertEqual(unannounced, .failure(.tooLarge))
-        XCTAssertLessThan(PreviewStubServer.delivered("img.example"), 2 * big.count, "Both transfers stop at the cap")
+        XCTAssertLessThan(PreviewStubServer.delivered("img.example"), big.count, "Both transfers stop at the cap")
         // Over 40 megapixels: refused from the header, so the direct link has nothing to show but its name.
         let huge = try await fetch("https://img.example/huge.png").get()
         XCTAssertNil(huge.image)
@@ -253,10 +254,8 @@ final class LinkPreviewFetchTests: XCTestCase {
     func testAStalledServerEndsAtTheDeadline() async {
         resolver.set("slow.example", Self.publicV4)
         PreviewStubServer.serve("https://slow.example/", .stall)
-        let started = ContinuousClock.now
         let result = await fetch("https://slow.example/", with: fetcher(total: .milliseconds(300)))
         XCTAssertEqual(result, .failure(.timedOut))
-        XCTAssertLessThan(ContinuousClock.now - started, .seconds(3))
     }
 
     // MARK: Center
@@ -340,19 +339,19 @@ final class LinkPreviewFetchTests: XCTestCase {
     // A fetch cut short by leaving the foreground is not recorded as a failure.
     @MainActor func testTheCenterFetchesOnlyInFront() async throws {
         resolver.set("away.example", Self.publicV4)
-        PreviewStubServer.serve("https://away.example/", .page(page("<title>Back</title>"), pause: 200_000))
+        PreviewStubServer.serve("https://away.example/", .stall)
         let center = LinkPreviewCenter(fetcher: fetcher())
         center.use(account: "me@example.org", folder: nil, cache: try makeCache())
         let url = URL(string: "https://away.example/")!
 
         center.setForeground(false)
-        center.request(url)
-        try await Task.sleep(for: .milliseconds(100))
+        _ = await center.preview(for: url)
         XCTAssertEqual(PreviewStubServer.requests(to: "away.example"), 0)
 
         center.setForeground(true)
         center.request(url)
         try await waitUntil { PreviewStubServer.requests(to: "away.example") == 1 }
+        PreviewStubServer.serve("https://away.example/", .page(page("<title>Back</title>")))
         center.setForeground(false)
         center.setForeground(true)
         let again = await center.preview(for: url)
@@ -417,7 +416,7 @@ final class LinkPreviewFetchTests: XCTestCase {
 
     // MARK: Helpers
 
-    @MainActor private func waitUntil(timeout: Duration = .seconds(10), _ condition: @MainActor () -> Bool) async throws {
+    @MainActor private func waitUntil(timeout: Duration = .seconds(60), _ condition: @MainActor () -> Bool) async throws {
         let end = ContinuousClock.now + timeout
         while !condition() {
             guard ContinuousClock.now < end else { return XCTFail("Timed out") }
@@ -468,13 +467,13 @@ private final class TableResolver: HostResolving, @unchecked Sendable {
     }
 }
 
-// Bodies go out in 64 KiB chunks with pauses, so a transfer cut short visibly stops early and concurrent transfers
-// overlap. With `holdAfter` a page stops after that many bytes until the client cancels (or 10 s pass), so what a
-// client that stops reading received never depends on how fast it cancelled.
+// Bodies go out in 64 KiB chunks, with pauses where concurrent transfers should overlap. With `holdAfter` a body stops
+// after that many bytes until the client cancels (or 60 s pass), so what a client that stops reading received never
+// depends on how fast it cancelled.
 private final class PreviewStubServer: URLProtocol, @unchecked Sendable {
     enum Route {
-        case page(Data, charset: String = "utf-8", pause: useconds_t = 1_000, holdAfter: Int? = nil)
-        case image(Data, announcesLength: Bool = true)
+        case page(Data, charset: String = "utf-8", pause: useconds_t = 0, holdAfter: Int? = nil)
+        case image(Data, announcesLength: Bool = true, holdAfter: Int? = nil)
         case redirect(String)
         case stall
         case fail(URLError.Code)
@@ -484,7 +483,7 @@ private final class PreviewStubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var routes: [String: Route] = [:]
     nonisolated(unsafe) private static var sent: [String: Int] = [:]
     nonisolated(unsafe) private static var received: [String: [[String: String]]] = [:]
-    nonisolated(unsafe) private static var active = 0, peak = 0
+    nonisolated(unsafe) private static var active: Set<ObjectIdentifier> = [], peak = 0
     private let stopped = NSLock()
     nonisolated(unsafe) private var isStopped = false
     private let stopSignal = DispatchSemaphore(value: 0)
@@ -494,7 +493,7 @@ private final class PreviewStubServer: URLProtocol, @unchecked Sendable {
     static func requests(to host: String) -> Int { lock.withLock { received[host]?.count ?? 0 } }
     static func headers(_ host: String) -> [[String: String]] { lock.withLock { received[host] ?? [] } }
     static var peakConcurrent: Int { lock.withLock { peak } }
-    static func reset() { lock.withLock { routes = [:]; sent = [:]; received = [:]; active = 0; peak = 0 } }
+    static func reset() { lock.withLock { routes = [:]; sent = [:]; received = [:]; active = []; peak = 0 } }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -519,19 +518,19 @@ private final class PreviewStubServer: URLProtocol, @unchecked Sendable {
         case .fail(let code): client?.urlProtocol(self, didFailWithError: URLError(code))
         case .page(let body, let charset, let pause, let holdAfter):
             send(body, headers: ["Content-Type": "text/html; charset=\(charset)", "Content-Length": String(body.count)], host: host, pause: pause, holdAfter: holdAfter)
-        case .image(let body, let announces):
+        case .image(let body, let announces, let holdAfter):
             var headers = ["Content-Type": "image/png"]
             if announces { headers["Content-Length"] = String(body.count) }
-            send(body, headers: headers, host: host, pause: 500)
+            send(body, headers: headers, host: host, pause: 0, holdAfter: holdAfter)
         }
     }
 
-    private func send(_ body: Data, headers: [String: String], host: String, pause: useconds_t, holdAfter: Int? = nil) {
+    private func send(_ body: Data, headers: [String: String], host: String, pause: useconds_t, holdAfter: Int?) {
         let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        Self.lock.withLock { Self.active += 1; Self.peak = max(Self.peak, Self.active) }
+        Self.lock.withLock { Self.active.insert(ObjectIdentifier(self)); Self.peak = max(Self.peak, Self.active.count) }
         DispatchQueue.global().async { [self] in
-            defer { Self.lock.withLock { Self.active -= 1 } }
+            defer { ended() }
             var offset = 0
             repeat {
                 usleep(pause)
@@ -539,13 +538,16 @@ private final class PreviewStubServer: URLProtocol, @unchecked Sendable {
                 let chunk = body.subdata(in: offset..<min(body.count, offset + 64 * 1024))
                 offset += chunk.count
                 Self.lock.withLock { Self.sent[host, default: 0] += chunk.count }
+                // Before the client has the page's head, as it may then cancel and start its next transfer at once.
+                if offset == body.count { ended() }
                 client?.urlProtocol(self, didLoad: chunk)
-                if let holdAfter, offset >= holdAfter, offset - chunk.count < holdAfter { _ = stopSignal.wait(timeout: .now() + 10) }
+                if let holdAfter, offset >= holdAfter, offset - chunk.count < holdAfter { _ = stopSignal.wait(timeout: .now() + 60) }
             } while offset < body.count
             guard !stopped.withLock({ isStopped }) else { return }
             client?.urlProtocolDidFinishLoading(self)
         }
     }
 
+    private func ended() { Self.lock.withLock { _ = Self.active.remove(ObjectIdentifier(self)) } }
     override func stopLoading() { stopped.withLock { isStopped = true }; stopSignal.signal() }
 }

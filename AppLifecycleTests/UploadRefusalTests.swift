@@ -109,7 +109,9 @@ final class UploadRefusalTests: XCTestCase {
     // A file held by a retry stamp is skipped until its wait ends; a newer wait for it replaces the older one.
     @MainActor func testAHeldFileResumesOnceItsLatestWaitEnds() async {
         let gates = SleepGates(), record = HoldRecord()
-        let holds = UploadHolds(sleep: { await gates.park($0) }, resume: { record.resumed += 1 }, notify: { record.notices.append($0) })
+        let resumed = XCTestExpectation(description: "the latest wait resumes")
+        resumed.assertForOverFulfill = false
+        let holds = UploadHolds(sleep: { await gates.park($0) }, resume: { record.resumed += 1; resumed.fulfill() }, notify: { record.notices.append($0) })
         holds.wait("photo", for: .seconds(42))
         holds.wait("photo", for: .seconds(60))
         XCTAssertTrue(holds.isWaiting("photo"))
@@ -119,7 +121,8 @@ final class UploadRefusalTests: XCTestCase {
         XCTAssertEqual(delays.sorted(), [.seconds(42), .seconds(60)], "each wait sleeps exactly its delay")
         await gates.releaseAll()
         await gates.waitForReleased(2)
-        for _ in 0..<100 where record.resumed == 0 { await Task.yield() }
+        let outcome = await XCTWaiter().fulfillment(of: [resumed], timeout: 60)
+        XCTAssertEqual(outcome, .completed)
         for _ in 0..<100 { await Task.yield() }
         XCTAssertEqual(record.resumed, 1, "only the latest wait resumes")
         XCTAssertFalse(holds.isWaiting("photo"))
