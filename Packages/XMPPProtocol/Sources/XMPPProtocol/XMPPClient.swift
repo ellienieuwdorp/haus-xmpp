@@ -73,8 +73,10 @@ public struct XMPPRetraction: Sendable, Equatable {
     public let to: String?
     public let targetID: String
     public let provenance: XMPPMessageProvenance
-    public init(id: String, from: String, to: String?, targetID: String, provenance: XMPPMessageProvenance = .direct) {
-        self.id = id; self.from = from; self.to = to; self.targetID = targetID; self.provenance = provenance
+    /// XEP-0425: the room at `from` removed a member's message.
+    public let isModeration: Bool
+    public init(id: String, from: String, to: String?, targetID: String, provenance: XMPPMessageProvenance = .direct, isModeration: Bool = false) {
+        self.id = id; self.from = from; self.to = to; self.targetID = targetID; self.provenance = provenance; self.isModeration = isModeration
     }
 }
 
@@ -961,15 +963,7 @@ public actor XMPPClient {
         if provenance == .direct, let account = OMEMOWire.bareJID(boundJID),
            let state = Self.parsedChatState(node, account: account, rooms: groupRooms) { try emit(.chatState(state)) }
         if node.attributes["type"] == "groupchat" {
-            if provenance == .direct, let room = node.attributes["from"].flatMap(OMEMOWire.bareJID),
-               let state = groupRooms[room], let account = OMEMOWire.bareJID(boundJID), OMEMOWire.hasEncryptedContent(node) {
-                do {
-                    var message = try GroupChatWire.message(node, account: account, room: room, state: state)
-                    message.serverStamp = serverStamp
-                    try emit(.encryptedGroupMessage(message))
-                }
-                catch { try emit(.encryptionFailure(from: room, id: node.attributes["id"])) }
-            }
+            if provenance == .direct { try emitGroupMessage(node, serverStamp: serverStamp) }
             return
         }
         if OMEMOWire.hasEncryptedContent(node) {

@@ -144,6 +144,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var reactionUnavailableReason: String? = nil
     var author: String? = nil
     var isRetracted = false
+    var isModerated = false
     var isEdited = false
     var canEdit = false
     var canUnsend = false
@@ -153,8 +154,10 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var showsPlaceholder: Bool { isRetracted || unreadable != nil }
     var placeholder: String {
         if let unreadable { return UnreadableCopy.bubble(unreadable, isOutgoing: isOutgoing) }
-        return isOutgoing ? "You unsent a message" : "Message unsent"
+        return isOutgoing && !isModerated ? "You unsent a message" : Self.removal(isModerated: isModerated)
     }
+
+    static func removal(isModerated: Bool) -> String { isModerated ? "Removed by a moderator" : "Message unsent" }
 
     var displayedText: String { showsPlaceholder ? placeholder : body }
 

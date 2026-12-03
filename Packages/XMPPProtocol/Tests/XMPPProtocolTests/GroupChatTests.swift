@@ -263,3 +263,19 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     #expect(try !GroupChatWire.checkFeatures(discovery(required), room: groupRoom))
     #expect(try GroupChatWire.checkFeatures(discovery(required + [GroupChatWire.selfPingOptimization]), room: groupRoom))
 }
+
+@Test func onlyTheRoomItselfMayRemoveAMembersMessage() throws {
+    func moderation(from: String, moderated: String = "<moderated xmlns='urn:xmpp:message-moderate:1' by='\(groupRoom)/admin'/>") -> String {
+        "<message xmlns='jabber:client' type='groupchat' id='m' from='\(from)'><retract xmlns='urn:xmpp:message-retract:1' id='assigned'>\(moderated)</retract></message>"
+    }
+    #expect(GroupChatWire.moderation(try groupNode(moderation(from: groupRoom + "/admin")), room: groupRoom) == nil)
+    #expect(GroupChatWire.moderation(try groupNode(moderation(from: groupRoom, moderated: "")), room: groupRoom) == nil)
+    var query = ArchiveQuery(queryID: "q1", accountBareJID: groupBob, accountFullJID: groupBob + "/phone", limit: 10)
+    query.room = groupRoom; query.knownRooms = [groupRoom]
+    try query.receive(try groupNode("""
+        <message from='\(groupRoom)' to='\(groupBob)/phone'><result xmlns='urn:xmpp:mam:2' queryid='q1' id='a'><forwarded xmlns='urn:xmpp:forward:0'>\
+        <delay xmlns='urn:xmpp:delay' stamp='2026-09-14T20:00:00Z'/>\(moderation(from: groupRoom))</forwarded></result></message>
+        """))
+    let removal = try #require(query.messages.first?.retraction)
+    #expect(removal.isModeration && removal.from == groupRoom && removal.targetID == "assigned")
+}

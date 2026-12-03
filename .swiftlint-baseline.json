@@ -3251,7 +3251,7 @@
   "file_length": [
    [
     "",
-    2385
+    2382
    ]
   ],
   "force_unwrapping": [
@@ -3422,10 +3422,6 @@
     0
    ],
    [
-    "if event.kind == .retraction, let target = try reactionTarget(accountID: accountID, chatID: event.chatID, wireID: event.targetWireID), target.senderID == event.actorID {",
-    0
-   ],
-   [
     "if let attachment = try connection.query(\"SELECT name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id,sealed_account FROM attachments WHERE account_id=? AND message_id=?\",",
     0
    ],
@@ -3551,10 +3547,6 @@
    ],
    [
     "try connection.execute(\"DELETE FROM pending_encrypted_inbox WHERE account_id=? AND sender=? AND digest=?\", [account, .text(identity.sender), .text(identity.digest)])",
-    0
-   ],
-   [
-    "try connection.execute(\"DELETE FROM reaction_notification_candidates WHERE account_id=? AND target_message_id=?\", [.text(accountID), .text(target.id)])",
     0
    ],
    [
@@ -3689,7 +3681,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2108
+    2105
    ]
   ]
  },
@@ -5041,7 +5033,7 @@
   "file_length": [
    [
     "",
-    1092
+    1077
    ]
   ],
   "function_body_length": [
@@ -5110,10 +5102,6 @@
     0
    ],
    [
-    "let event = MessageEvent(id: retraction.id, chatID: peer, actorID: actor, targetWireID: retraction.targetID, kind: .retraction, payload: \"{}\", updatedAt: min(sentAt ?? Date(), Date()))",
-    0
-   ],
-   [
     "localFingerprint: try OMEMOEngine.fingerprintBytes(for: local.identityKey, profile: profile.crypto).map { String(format: \"%02x\", $0) }.joined(),",
     0
    ],
@@ -5133,7 +5121,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    1043
+    1028
    ]
   ]
  },
@@ -6255,7 +6243,7 @@
   "cyclomatic_complexity": [
    [
     "private func emitMessage(_ node: XMLNode, provenance: XMPPMessageProvenance, serverStamp: Date? = nil) throws {",
-    17
+    16
    ],
    [
     "private func handle(_ node: XMLNode, token: UUID) async throws {",
@@ -6269,7 +6257,7 @@
   "file_length": [
    [
     "",
-    1192
+    1185
    ]
   ],
   "force_unwrapping": [
@@ -6341,7 +6329,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1079
+    1071
    ]
   ]
  },

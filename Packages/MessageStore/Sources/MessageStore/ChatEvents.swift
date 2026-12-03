@@ -61,6 +61,21 @@ extension MessageStore {
             """, [.text(correction.targetWireID), .text(accountID), .text(correction.chatID), .text(name), .text(correction.actorID)])
     }
 
+    func forgetRetracted(by event: MessageEvent, accountID: String) throws {
+        guard let target = try reactionTarget(accountID: accountID, chatID: event.chatID, wireID: event.targetWireID),
+              target.senderID == event.actorID || event.isModeration else { return }
+        // An unsent message no longer deserves an alert; a corrected one alerts with its new text through the projection.
+        try connection.execute("DELETE FROM notification_candidates WHERE account_id=? AND message_id=?",
+                               [.text(accountID), .text(target.id)])
+        try connection.execute("DELETE FROM reaction_notification_candidates WHERE account_id=? AND target_message_id=?",
+                               [.text(accountID), .text(target.id)])
+        try connection.execute("DELETE FROM reaction_notifications_posted WHERE account_id=? AND target_message_id=?",
+                               [.text(accountID), .text(target.id)])
+        // An unsent message keeps no preview: the sender took the link back.
+        try connection.execute("DELETE FROM message_link_previews WHERE account_id=? AND message_id=?",
+                               [.text(accountID), .text(target.id)])
+    }
+
     // ?1 is the account, ?2 the chat, the rest message IDs. Every part seeks an index by message or wire ID (a unary `+`
     // keeps the planner off the chat-wide ones), so the cost follows the messages asked for and not the chat's length.
     static func chatEventsSQL(messages count: Int) -> String {
@@ -89,8 +104,8 @@ extension MessageStore {
                 FROM unique_targets t JOIN message_events e
                 ON e.account_id=?1 AND e.chat_id=?2 AND e.target_wire_id=t.wire_id
                 JOIN messages m ON m.account_id=e.account_id AND m.chat_id=e.chat_id AND m.id=t.id
-                -- Only the sender may unsend or rewrite a message.
-                WHERE e.kind NOT IN ('retraction','correction') OR e.actor_id=m.sender_id
+                -- Only the sender may unsend or rewrite a message, and only the room may remove it.
+                WHERE e.kind NOT IN ('retraction','correction') OR e.actor_id=m.sender_id OR e.payload_json='\(MessageEvent.moderation)'
             )
             SELECT message_id,id,chat_id,actor_id,target_wire_id,kind,payload_json,updated_at
             FROM latest WHERE position=1 ORDER BY message_id,actor_id,kind
@@ -110,6 +125,10 @@ extension MessageEvent {
     /// The target's ID on the wire.
     public var targetID: String { Self.wireID(of: targetWireID) }
     public static func wireID(of reference: String) -> String { reference.split(separator: " ").last.map(String.init) ?? reference }
+
+    /// The payload of a room's own retraction. `validateEvent` takes it from no one else.
+    public static let moderation = #"{"moderated":true}"#
+    public var isModeration: Bool { kind == .retraction && payload == Self.moderation }
 
     var namesRoomMessage: Bool { targetWireID.contains(" ") }
 }

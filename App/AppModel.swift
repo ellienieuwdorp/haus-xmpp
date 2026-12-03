@@ -3669,7 +3669,7 @@ final class AppModel {
         let reviewPreview = "Encrypted message needs attention"
         var summaries = storedChats.map { ChatSummary(id: $0.id, title: $0.title,
             preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
-                last.isRetracted ? "Message unsent"
+                last.isRetracted ? TimelineMessage.removal(isModerated: last.isModerated)
                     : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
                         : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,

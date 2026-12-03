@@ -748,6 +748,7 @@ public actor MessageStore {
                 decoded.linkPreview = Self.decodeLinkPreview(row[19..<26])
                 // Same precedence as `applying`: the sender's retraction wins over any correction.
                 if row[15].integer != 0 {
+                    decoded.isModerated = row[15].integer == 2
                     decoded.isRetracted = true; decoded.isEdited = false; decoded.body = ""; decoded.attachment = nil; decoded.linkPreview = nil
                 } else if let payload = row[16].optionalString, let body = MessageEvent.correctionBody(payload) {
                     decoded.body = body; decoded.isEdited = true; decoded.linkPreview = MessageEvent.correctionLinkPreview(payload)
@@ -798,16 +799,16 @@ public actor MessageStore {
                     WHERE g.account_id=?1 AND g.room=t.chat_id AND g.stanza_id=t.wire_id)
             )
         ), latest AS (
-            -- events(): latest per (actor, kind); only the sender may unsend or rewrite a message.
+            -- events(): latest per (actor, kind); only the sender may unsend or rewrite a message, and only the room remove it.
             SELECT r.chat_id,e.actor_id,e.kind,e.payload_json,
                    ROW_NUMBER() OVER (PARTITION BY r.chat_id,e.actor_id,e.kind ORDER BY e.updated_at DESC,e.id DESC) AS position
             FROM resolved r
             CROSS JOIN message_events e ON e.account_id=?1 AND e.chat_id=r.chat_id AND e.target_wire_id=r.wire_id
-            WHERE e.kind NOT IN ('retraction','correction') OR e.actor_id=r.sender_id
+            WHERE e.kind NOT IN ('retraction','correction') OR e.actor_id=r.sender_id OR e.payload_json='\(MessageEvent.moderation)'
         ), summary AS (
             -- At most one correction row per chat survives (sender-only, one per actor and kind).
             SELECT chat_id,
-                   MAX(kind='retraction') AS retracted,
+                   MAX(CASE WHEN kind='retraction' THEN 1+(payload_json='\(MessageEvent.moderation)') ELSE 0 END) AS retracted,
                    MAX(CASE WHEN kind='correction' THEN payload_json END) AS correction,
                    MAX(kind='delivered') AS delivered,
                    MAX(kind='displayed') AS displayed
@@ -2321,8 +2322,8 @@ public actor MessageStore {
 
     /// Any inbound message-scoped event whose actor the caller has authenticated (or, for plain
     /// stanzas, the server has). Idempotent per (actor, id); a missing target is retained.
-    public func recordEvent(accountID: String, event: MessageEvent) throws {
-        try connection.transaction { try insertEvent(accountID: accountID, event: event) }
+    public func recordEvent(accountID: String, event: MessageEvent, groupRoom: String? = nil) throws {
+        try connection.transaction { try insertEvent(accountID: accountID, event: event, groupRoom: groupRoom) }
     }
 
     /// Unsend or rewrite one of our own messages: the queued stanza and its optimistic projection,
@@ -2517,14 +2518,7 @@ public actor MessageStore {
         if event.kind == .correction, try connection.query("SELECT changes()").first?[0].integer == 1 {
             try retargetEvents(naming: event, accountID: accountID)
         }
-        if event.kind == .retraction, let target = try reactionTarget(accountID: accountID, chatID: event.chatID, wireID: event.targetWireID), target.senderID == event.actorID {
-            // An unsent message no longer deserves an alert; a corrected one alerts with its new text through the projection.
-            try connection.execute("DELETE FROM notification_candidates WHERE account_id=? AND message_id=?", [.text(accountID), .text(target.id)])
-            try connection.execute("DELETE FROM reaction_notification_candidates WHERE account_id=? AND target_message_id=?", [.text(accountID), .text(target.id)])
-            try connection.execute("DELETE FROM reaction_notifications_posted WHERE account_id=? AND target_message_id=?", [.text(accountID), .text(target.id)])
-            // An unsent message keeps no preview: the sender took the link back.
-            try connection.execute("DELETE FROM message_link_previews WHERE account_id=? AND message_id=?", [.text(accountID), .text(target.id)])
-        }
+        if event.kind == .retraction { try forgetRetracted(by: event, accountID: accountID) }
     }
 
     // Who may assert what about a message, by kind, and the payload's shape.
@@ -2546,7 +2540,8 @@ public actor MessageStore {
                     : (groupRoom == event.chatID && !event.actorID.isEmpty && event.actorID.utf8.count <= 3071),
                   // In a room a correction reaches only its own sender's messages.
                   groupRoom == nil || event.kind == .retraction || event.targetWireID.hasPrefix(event.actorID + " "),
-                  event.kind == .retraction || MessageEvent.correctionBody(event.payload) != nil else { throw MessageStoreError.invalidValue }
+                  event.kind == .retraction ? event.payload == "{}" || (event.isModeration && event.actorID == groupRoom)
+                    : MessageEvent.correctionBody(event.payload) != nil else { throw MessageStoreError.invalidValue }
         case .delivered, .displayed:
             // Only the direct peer confirms delivery or reading; group receipts are not accepted.
             guard groupRoom == nil, event.actorID == event.chatID, event.payload == "{}" else { throw MessageStoreError.invalidValue }

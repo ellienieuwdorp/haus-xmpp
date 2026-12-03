@@ -90,4 +90,23 @@ extension OMEMOService {
         } catch MessageStoreError.invalidValue { throw OMEMOError.unsupportedMessageUpdate }
         return id
     }
+
+    /// The plain XEP-0424 twin of `receivePlaintextReaction`: server-authenticated actor, untrusted target.
+    @discardableResult
+    public func receivePlaintextRetraction(account: String, retraction: XMPPRetraction, sentAt: Date? = nil) async throws -> Bool {
+        let actor = bare(retraction.from)
+        let peer = actor == account ? bare(retraction.to ?? "") : actor
+        guard !actor.isEmpty, !peer.isEmpty else { return false }
+        let event = MessageEvent(id: retraction.id, chatID: peer, actorID: actor, targetWireID: retraction.targetID, kind: .retraction,
+                                 payload: retraction.isModeration ? MessageEvent.moderation : "{}", updatedAt: min(sentAt ?? Date(), Date()))
+        do { try await store.recordEvent(accountID: account, event: event, groupRoom: retraction.isModeration ? peer : nil) }
+        catch MessageStoreError.invalidValue { return false }
+        if actor == account, let update = try await store.update(accountID: account, updateID: retraction.id), update.kind == .retraction,
+           update.chatID == peer, update.targetWireID == retraction.targetID,
+           let wire = try await store.updateWire(accountID: account, updateID: retraction.id) {
+            // Left unreconciled, the update is sent again, and a second retraction changes nothing.
+            _ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: retraction.id, expectedWire: wire)
+        }
+        return true
+    }
 }

@@ -174,10 +174,11 @@ struct ArchiveQuery {
             }
             return
         }
-        if room != nil {
+        if let room {
             guard !Self.nestsWrapper(inner) else { return reject(.unsupportedDirectContent) }
-            // Non-encrypted room events carry no authenticated application content.
-            messages.append(.init(archiveID: id, timestamp: timestamp, message: nil, encryptedMessage: nil))
+            // Other non-encrypted room events carry no authenticated application content.
+            messages.append(.init(archiveID: id, timestamp: timestamp, message: nil, encryptedMessage: nil,
+                                  retraction: GroupChatWire.moderation(inner, room: room)))
             identifiers.insert(id); return
         }
         if inner.attributes["to"] == nil {

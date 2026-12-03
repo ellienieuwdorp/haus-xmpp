@@ -133,3 +133,27 @@ private func permutations<T>(_ values: [T]) -> [[T]] {
         #expect(try await store.pendingNotificationMessageIDs(accountID: "self").isEmpty)
     }
 }
+
+@Test func aModeratorsRemovalIsTheRoomsAloneAndNeverTheSendersUnsend() async throws {
+    try await withGroupStore { store in
+        try await store.saveEncryptionState(accountID: "self", expectedRevision: nil, data: Data([1]))
+        func removal(by actor: String) -> MessageEvent {
+            MessageEvent(id: "stanza", chatID: "room", actorID: actor, targetWireID: "stanza", kind: .retraction, payload: MessageEvent.moderation,
+                         updatedAt: Date(timeIntervalSince1970: 1))
+        }
+        await #expect(throws: MessageStoreError.invalidValue) {
+            try await store.recordEvent(accountID: "self", event: removal(by: "mallory@x"), groupRoom: "room")
+        }
+        await #expect(throws: MessageStoreError.invalidValue) { try await store.recordEvent(accountID: "self", event: removal(by: "room")) }
+        // The archive can return the removal before the message.
+        try await store.recordEvent(accountID: "self", event: removal(by: "room"), groupRoom: "room")
+        let target = StoredMessage(id: "target", accountID: "self", chatID: "room", senderID: "alice@x", body: "Spam", encryptionProfile: "modern",
+                                   wireID: MessageEvent.roomReference(sender: "alice@x", id: "origin"))
+        try await store.commitEncryptedIncoming(accountID: "self", sender: "alice@x", digest: "1", expectedRevision: 1, state: Data([2]), message: target,
+                                                groupRoom: "room", roomStanzaID: "stanza", groupMembers: ["alice@x", "self"])
+        let shown = target.applying(try await store.events(accountID: "self", chatID: "room", messageID: "target"))
+        let last = try await store.chats(accountID: "self").first?.lastMessage
+        for message in [shown, last] { #expect(message?.isRetracted == true && message?.isModerated == true && message?.body == "") }
+        #expect(try await store.pendingNotifications(accountID: "self").candidates.allSatisfy(\.isRetracted))
+    }
+}

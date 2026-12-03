@@ -738,23 +738,6 @@ public actor OMEMOService {
         return true
     }
 
-    /// The plain XEP-0424 twin of `receivePlaintextReaction`: server-authenticated actor, untrusted target.
-    @discardableResult
-    public func receivePlaintextRetraction(account: String, retraction: XMPPRetraction, sentAt: Date? = nil) async throws -> Bool {
-        let actor = bare(retraction.from)
-        let peer = actor == account ? bare(retraction.to ?? "") : actor
-        guard !actor.isEmpty, !peer.isEmpty else { return false }
-        let event = MessageEvent(id: retraction.id, chatID: peer, actorID: actor, targetWireID: retraction.targetID, kind: .retraction, payload: "{}", updatedAt: min(sentAt ?? Date(), Date()))
-        do { try await store.recordEvent(accountID: account, event: event) }
-        catch MessageStoreError.invalidValue { return false }
-        if actor == account, let update = try await store.update(accountID: account, updateID: retraction.id), update.kind == .retraction,
-           update.chatID == peer, update.targetWireID == retraction.targetID,
-           let wire = try await store.updateWire(accountID: account, updateID: retraction.id) {
-            _ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: retraction.id, expectedWire: wire)
-        }
-        return true
-    }
-
     /// A plain XEP-0184/0333 element from the peer, or our own echoed by the archive or a carbon; the store decides
     /// whether the target is ours. Our own `displayed` moves the read pointer: the sender is our account as the
     /// server stamped it (validated carbon or own archive), never a peer's claim.

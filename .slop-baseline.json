@@ -481,8 +481,7 @@
   "Packages/OMEMO/Sources/OMEMO/OMEMOService.swift" : {
     "unsafe.discarded-try" : [
       "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: reaction.id, expectedWire: wire)",
-      "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: receipt.id, expectedWire: wire)",
-      "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: retraction.id, expectedWire: wire)"
+      "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: receipt.id, expectedWire: wire)"
     ]
   },
   "Packages/OMEMO/Sources/OMEMO/OwnDevices.swift" : {

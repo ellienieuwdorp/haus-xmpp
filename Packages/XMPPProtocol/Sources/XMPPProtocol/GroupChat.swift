@@ -218,6 +218,14 @@ enum GroupChatWire {
                                              sender: sender, envelope: OMEMOWire.parseEnvelope(encrypted), roomStanzaID: stanzaID(node, room: room),
                                              hasFallbackBody: !node.children("body", namespace: "jabber:client").isEmpty)
     }
+    // XEP-0425: only the room itself, never an occupant, may remove someone else's message.
+    static func moderation(_ node: XMLNode, room: String) -> XMPPRetraction? {
+        let retractions = node.children("retract", namespace: "urn:xmpp:message-retract:1")
+        guard node.attributes["type"] == "groupchat", node.attributes["from"].flatMap(JID.normalized) == room,
+              retractions.count == 1, retractions[0].children("moderated", namespace: "urn:xmpp:message-moderate:1").count == 1,
+              let target = retractions[0].attributes["id"], OMEMOWire.validStanzaID(target) else { return nil }
+        return XMPPRetraction(id: target, from: room, to: nil, targetID: target, isModeration: true)
+    }
     // Only inside an authenticated MAM query. Historical nicknames cannot use today's occupant map: the service must
     // include the archived author's real JID.
     static func archivedMessage(_ node: XMLNode, account: String, archiveRoom: String?, knownRooms: Set<String>, archiveID: String? = nil) throws -> XMPPEncryptedGroupMessage {
@@ -315,6 +323,19 @@ enum GroupChatWire {
 }
 
 extension XMPPClient {
+    func emitGroupMessage(_ node: XMLNode, serverStamp: Date?) throws {
+        guard let room = node.attributes["from"].flatMap(OMEMOWire.bareJID), let state = groupRooms[room],
+              let account = OMEMOWire.bareJID(boundJID) else { return }
+        guard OMEMOWire.hasEncryptedContent(node) else {
+            if state.joined, let moderation = GroupChatWire.moderation(node, room: room) { try emit(.retraction(moderation)) }
+            return
+        }
+        do {
+            var message = try GroupChatWire.message(node, account: account, room: room, state: state)
+            message.serverStamp = serverStamp
+            try emit(.encryptedGroupMessage(message))
+        } catch { try emit(.encryptionFailure(from: room, id: node.attributes["id"])) }
+    }
     /// The room refused our last join; a later join clears this.
     public func groupRoomRefusedJoin(_ room: String) -> Bool { groupRooms[room]?.joinRefused == true }
     /// Why the room last removed us or refused our join; a later join clears this.

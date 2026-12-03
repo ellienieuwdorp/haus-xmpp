@@ -90,14 +90,14 @@ struct ConversationPresenter {
 
     var timelineMessages: [TimelineMessage] {
         let messages = messages
-        let retracted = Set(source.messages.lazy.filter(\.isRetracted).map(\.id))
+        let removed = Dictionary(source.messages.lazy.filter(\.isRetracted).map { ($0.id, TimelineMessage.removal(isModerated: $0.isModerated)) }) { $1 }
         let quotations = quotations(in: messages)
         let quoted = Set(messages.lazy.compactMap { $0.reply?.messageID }).union(quotations.values.map(\.reply.messageID))
         var sources: [String: ChatMessage] = [:]
         if !quoted.isEmpty {
             for loaded in source.messages where quoted.contains(loaded.id) { sources[loaded.id] = loaded }
         }
-        return messages.map { timelineMessage($0, quotation: quotations[$0.id], retracted: retracted, sources: sources) }
+        return messages.map { timelineMessage($0, quotation: quotations[$0.id], removed: removed, sources: sources) }
     }
 
     // The quotation a reply without an XEP-0461 reference opens its body with, and the text after it. In a direct chat
@@ -177,7 +177,7 @@ struct ConversationPresenter {
                                   localURL: source?.attachment == nil ? nil : self.source.attachmentFiles[reply.messageID])
     }
 
-    private func timelineMessage(_ message: ChatMessage, quotation: (reply: MessageReply, body: String)?, retracted: Set<String>,
+    private func timelineMessage(_ message: ChatMessage, quotation: (reply: MessageReply, body: String)?, removed: [String: String],
                                  sources: [String: ChatMessage]) -> TimelineMessage {
         var counts: [String: Int] = [:]
         var selected: Set<String> = []
@@ -193,8 +193,8 @@ struct ConversationPresenter {
             return left == right ? $0 < $1 : left < right
         }
         let reply = message.reply ?? quotation?.reply
-        // A quote keeps its snapshot text unless the quoted message has since been unsent.
-        let quotedUnsent = reply.map { retracted.contains($0.messageID) } ?? false
+        // A quote keeps its snapshot text unless the quoted message has since been removed.
+        let quotedRemoval = reply.flatMap { removed[$0.messageID] }
         if let unreadable = message.unreadableReason {
             // An own send from another device keeps its server-held check (receipts cannot project onto it); an
             // incoming one shows no status.
@@ -210,15 +210,16 @@ struct ConversationPresenter {
                                sentAt: message.sentAt, status: status(message),
                                failure: message.transportState == .failed ? message.rejection.map { RejectionCopy.reason($0, isGroup: isGroup) } : nil,
                                reply: reply.map { TimelineReply(author: quoteAuthor($0.senderID),
-                                                                body: quotedUnsent ? "Message unsent" : $0.body,
-                                                                thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources),
+                                                                body: quotedRemoval ?? $0.body,
+                                                                thumbnail: quotedRemoval != nil ? nil : quoteStill(of: $0, sources: sources),
                                                                 messageID: $0.messageID.isEmpty ? nil : $0.messageID) },
                                securityNotice: !source.isDemo && message.encryptionProfile == nil ? "Not encrypted" : nil,
                                reactions: message.isRetracted ? [] : emoji.map { TimelineReaction(emoji: $0, count: counts[$0]!, isSelected: selected.contains($0)) },
                                canReact: !message.isRetracted && source.canReact(to: message),
                                reactionUnavailableReason: message.isRetracted ? nil : reactionUnavailableReason(message),
                                author: isGroup && !message.isOutgoing ? message.senderID : nil,
-                               isRetracted: message.isRetracted, isEdited: message.isEdited, canEdit: canRevise && !message.body.isEmpty, canUnsend: canRevise,
+                               isRetracted: message.isRetracted, isModerated: message.isModerated, isEdited: message.isEdited,
+                               canEdit: canRevise && !message.body.isEmpty, canUnsend: canRevise,
                                canReport: !isGroup && !message.isOutgoing && !message.isRetracted && !source.isBlocked(chatID))
         (shown.linkPreview, shown.wantsLinkPreview) = linkPreview(for: message)
         return shown
