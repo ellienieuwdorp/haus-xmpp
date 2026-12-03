@@ -24,6 +24,7 @@ final class ConversationPresenterTests: XCTestCase {
         var linkPreviewUploadHosts: Set<String> = []
         var encryptionOverview: EncryptionOverview?
         var openChatTyping: [String]?
+        let openUnread = OpenChatUnread()
         var groups: Set<String> = []
         var reactable = false
         func isGroup(_ chatID: String) -> Bool { groups.contains(chatID) }
@@ -376,15 +377,15 @@ final class ConversationPresenterTests: XCTestCase {
                        TimelineTyping(author: "maya, sam", colorKey: "maya@example.org", accessibilityLabel: "maya and sam are typing…"))
     }
 
-    // A marker covers everything before it: the newest readable message tells the peer, the newest of any kind moves
-    // the read pointer.
-    func testOnlyTheNewestReceivedMessagesMoveTheReadMarker() {
-        source.messages = [message("older"), message("readable"), message("unreadable", body: "", unreadable: .notForThisDevice),
-                           message("own", from: Self.account)]
-        XCTAssertFalse(presenter().marksDisplayed("older"))
-        XCTAssertTrue(presenter().marksDisplayed("readable"))
-        XCTAssertTrue(presenter().marksDisplayed("unreadable"))
-        XCTAssertFalse(presenter().marksDisplayed("own"))
+    // A slice of history leaves messages out, so it has no divider and what it shows reads nothing.
+    func testSearchAndTheStarredFilterShowNoUnreadDividerAndReadNothing() {
+        source.openUnread.opened(firstUnread: "first", count: 2)
+        XCTAssertEqual(presenter().firstUnreadID, "first")
+        XCTAssertTrue(presenter(searching: true).showsWholeChat, "an empty search hides nothing")
+        for filtered in [presenter(search: "ten", searching: true), presenter(starred: true)] {
+            XCTAssertNil(filtered.firstUnreadID)
+            XCTAssertFalse(filtered.showsWholeChat)
+        }
     }
 
     // Skips a file with no caption and a message that can no longer be revised.

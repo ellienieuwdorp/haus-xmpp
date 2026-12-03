@@ -217,10 +217,8 @@ struct ConversationView: View {
             }, onUnsend: { composerState.focused = false; unsendMessageID = $0 }, onReport: { id in
                 composerState.focused = false
                 blockRequest = BlockRequest(kind: .report, chatID: chatID, name: title, messageID: id)
-            }, onOpenEncryption: { showDetails(encryptionRoute) }, onDisplayed: { id in
-                guard presenter.marksDisplayed(id) else { return }
-                Task { await model.markDisplayed(id) }
-            }, onRestoreComposerFocus: { composerState.showKeyboard() }, onReachTop: { Task { await model.loadOlderMessages() } },
+            }, onOpenEncryption: { showDetails(encryptionRoute) }, onDisplayed: { if presenter.showsWholeChat { model.messageSeen($0) } },
+            onRestoreComposerFocus: { composerState.showKeyboard() }, onReachTop: { Task { await model.loadOlderMessages() } },
             onAttachmentDisplayed: { model.attachmentDisplayed($0) }, onDownloadAttachment: { model.downloadAttachment($0) },
             onLinkPreviewDisplayed: { model.linkPreviewDisplayed($0) }, onShowQuote: { showingSearch = false; query = ""; starredOnly = false },
             onOpenChat: { address in
@@ -236,7 +234,8 @@ struct ConversationView: View {
             attachmentKeyboard: model.canSendAttachments ? composerState.attachmentKeyboard : nil, media: model, covered: underDetails,
             dialogs: MessageDialogs(model: model, title: title, isGroup: isGroup, messageID: retryMessageID ?? unsendMessageID ?? blockRequest?.messageID,
                                     retryMessageID: $retryMessageID, unsendMessageID: $unsendMessageID, blockRequest: $blockRequest,
-                                    onUnsend: { if editing?.id == $0 { cancelEditing() } }))
+                                    onUnsend: { if editing?.id == $0 { cancelEditing() } }),
+            unread: presenter.showsWholeChat ? model.openUnread : nil, readingStarts: model.readingStarts)
             // The controller pins the composer to the keyboard itself and insets the messages to match.
             .ignoresSafeArea([.container, .keyboard], edges: [.top, .bottom])
             .overlay {

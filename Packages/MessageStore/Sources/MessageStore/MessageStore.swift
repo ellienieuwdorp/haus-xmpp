@@ -731,7 +731,7 @@ public actor MessageStore {
     /// as `messages(limit: 1)` + `events` per chat (see `ChatListQueryTests`).
     public func chats(accountID: String) throws -> [StoredChat] {
         let notifications = try chatNotificationSettings(accountID: accountID)
-        let unread = try unreadCounts(accountID: accountID)
+        let unread = try unreadMessages(accountID: accountID)
         let requests = try messageRequests(accountID: accountID)
         return try connection.query(Self.chatListSQL, [.text(accountID)]).map { row in
             var last: StoredMessage? = nil
@@ -758,7 +758,8 @@ public actor MessageStore {
             return StoredChat(id: row[0].string, accountID: accountID, title: row[1].string, isPinned: row[2].integer != 0,
                               lastMessage: last, avatarHash: row[3].optionalString, lastMessageReceipt: receipt,
                               notification: notifications[row[0].string] ?? ChatNotificationSetting(),
-                              unreadCount: unread[row[0].string] ?? 0, request: requests[row[0].string])
+                              unreadCount: unread[row[0].string]?.count ?? 0, firstUnreadMessageID: unread[row[0].string]?.firstMessageID,
+                              request: requests[row[0].string])
         }
     }
 
@@ -2147,25 +2148,6 @@ public actor MessageStore {
             """, [accountID.map(Value.text) ?? .null, .real(date.timeIntervalSince1970)]).map { $0[0].string }
     }
 
-    /// Incoming messages after each chat's read pointer and newer than its archive's history baseline, by chat; chats
-    /// with none are absent. A chat never read counts every incoming message since this device joined. One index range
-    /// per chat. Placeholders whose reason never `alerts` (a blocked device, a retention limit) are left out, so neither
-    /// can raise the chat's count or the app badge.
-    public func unreadCounts(accountID: String) throws -> [String: Int] {
-        let quiet = UnreadableReason.allCases.filter { !$0.alerts }.map { "'\($0.rawValue)'" }.joined(separator: ",")
-        let rows = try connection.query("""
-            SELECT c.id,(SELECT COUNT(*) FROM messages m WHERE m.account_id=?1 AND m.chat_id=c.id AND m.outgoing=0 AND m.sender_id<>?1
-                         AND COALESCE(m.unreadable_reason,'') NOT IN (\(quiet)) AND \(Self.unreadCondition))
-            FROM chats c LEFT JOIN chat_read_state r ON r.account_id=c.account_id AND r.chat_id=c.id
-            LEFT JOIN read_baselines bc ON bc.account_id=c.account_id AND bc.archive_id=c.id
-            LEFT JOIN read_baselines ba ON ba.account_id=c.account_id AND ba.archive_id=c.account_id
-            WHERE c.account_id=?1
-            """, [.text(accountID)])
-        var result: [String: Int] = [:]
-        for row in rows where row[1].integer > 0 { result[row[0].string] = row[1].integer }
-        return result
-    }
-
     /// Which of `messageIDs` are at or below their chat's read pointer: their notifications may be removed. For the
     /// extension's end-of-run cleanup and the app's; unknown IDs are simply absent.
     public func readNotificationMessageIDs(accountID: String, messageIDs: Set<String>) throws -> Set<String> {
@@ -2212,7 +2194,7 @@ public actor MessageStore {
         """
     // After the pointer (if any) and newer than the history baseline (if any), as two ranges so the timeline index still
     // bounds a count.
-    private static let unreadCondition = """
+    static let unreadCondition = """
         ((m.sent_at,m.id) > (COALESCE(r.read_sent_at,-1e308),COALESCE(r.read_message_id,'')) AND m.sent_at > COALESCE(bc.sent_at,ba.sent_at,-1e308))
         """
 

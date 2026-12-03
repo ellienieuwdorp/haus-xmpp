@@ -109,7 +109,7 @@
    ],
    [
     "func loadDemo() async {",
-    19
+    17
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3568
+    3547
    ]
   ],
   "function_body_length": [
@@ -141,7 +141,7 @@
    ],
    [
     "func loadDemo() async {",
-    87
+    81
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -204,10 +204,6 @@
     0
    ],
    [
-    "guard let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), limit: AppModel.timelinePage),",
-    0
-   ],
-   [
     "guard page.messages.last?.sentAt == chat.lastMessageAt, (page.messages.last?.isOutgoing ?? false) == chat.lastMessageIsOutgoing else { remove(chat.id); return }",
     0
    ],
@@ -244,10 +240,6 @@
     0
    ],
    [
-    "if messagesLoadedFor != chatID, let store, let page = try? await loadTimeline(store: store, account: account, chat: chatID, isGroup: isGroup(chatID), limit: timelineWindow),",
-    0
-   ],
-   [
     "lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,",
     0
    ],
@@ -257,10 +249,6 @@
    ],
    [
     "let failed = [(StoredMessage(id: \"sample-failed-0\", accountID: account, chatID: DemoSamples.alex, senderID: account, body: \"Did the photo come through?\",",
-    0
-   ],
-   [
-    "let unread = [(DemoSamples.maya, \"Also, bring the map \ud83d\uddfa\ufe0f\"), (DemoSamples.maya, \"The trail opens at nine.\"), (DemoSamples.alex, \"Bringing pastries \ud83e\udd50\")]",
     0
    ],
    [
@@ -334,16 +322,10 @@
     0
    ]
   ],
-  "redundant_nil_coalescing": [
-   [
-    "let queued = (try? await encryption.queueReceipt(account: account, chatID: message.chatID, messageID: messageID, kind: .marker)) ?? nil",
-    0
-   ]
-  ],
   "type_body_length": [
    [
     "final class AppModel {",
-    3099
+    3077
    ]
   ]
  },
@@ -491,7 +473,7 @@
   "file_length": [
    [
     "",
-    1669
+    1626
    ]
   ],
   "force_unwrapping": [
@@ -508,10 +490,6 @@
    [
     "func configure(row: TimelineRow, toggleStar: @escaping () -> Void, retry: @escaping () -> Void, reply: @escaping () -> Void, reaction: @escaping (String) -> Void,",
     90
-   ],
-   [
-    "func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = \"\", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },",
-    79
    ],
    [
     "override func loadView() {",
@@ -636,10 +614,6 @@
   ],
   "line_length": [
    [
-    "UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.collectionView.contentOffset.y = end } completion: { [weak self] _ in",
-    0
-   ],
-   [
     "UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.bubble.transform = .identity }",
     0
    ],
@@ -649,14 +623,6 @@
    ],
    [
     "collectionView.addGestureRecognizer(TouchGate(down: { [weak self] point in self?.reserveSwipe(at: point) }, up: { [weak self] in self?.releaseSwipe() }))",
-    0
-   ],
-   [
-    "collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingAnchor(itemTop: attributes.frame.minY, distanceFromTop: anchor.distanceFromTop, in: viewport)",
-    0
-   ],
-   [
-    "controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,",
     0
    ],
    [
@@ -692,14 +658,6 @@
     0
    ],
    [
-    "path.addArc(withCenter: CGPoint(x: rect.maxX - bottomRight, y: rect.maxY - bottomRight), radius: bottomRight, startAngle: 0, endAngle: .pi / 2, clockwise: true)",
-    0
-   ],
-   [
-    "path.addArc(withCenter: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY - bottomLeft), radius: bottomLeft, startAngle: .pi / 2, endAngle: .pi, clockwise: true)",
-    0
-   ],
-   [
     "presentActions: @escaping (MessageActionsContext) -> Bool, openAttachment: @escaping (URL) -> Void = { _ in }, download: @escaping () -> Void = {},",
     0
    ],
@@ -711,11 +669,11 @@
   "type_body_length": [
    [
     "final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {",
-    545
+    460
    ],
    [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    783
+    761
    ]
   ]
  },
@@ -723,7 +681,7 @@
   "file_length": [
    [
     "",
-    644
+    643
    ]
   ],
   "line_length": [
@@ -2965,7 +2923,7 @@
   "file_length": [
    [
     "",
-    1634
+    1549
    ]
   ],
   "function_body_length": [
@@ -3049,7 +3007,7 @@
   "file_length": [
    [
     "",
-    677
+    646
    ]
   ],
   "line_length": [
@@ -3061,7 +3019,7 @@
   "type_body_length": [
    [
     "final class MacTimelineMessageCell: NSView, NSTextViewDelegate {",
-    401
+    391
    ]
   ]
  },
@@ -3169,14 +3127,6 @@
    ]
   ]
  },
- "Mac/MacTimelineLayout.swift": {
-  "function_body_length": [
-   [
-    "func layout(_ input: MacRowInput, tableWidth: CGFloat, previous: MacRowLayout? = nil) -> MacRowLayout {",
-    62
-   ]
-  ]
- },
  "Mac/MacUnobtrusive.swift": {
   "line_length": [
    [
@@ -3229,7 +3179,7 @@
   "file_length": [
    [
     "",
-    2395
+    2382
    ]
   ],
   "force_unwrapping": [
@@ -3671,7 +3621,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2120
+    2107
    ]
   ]
  },

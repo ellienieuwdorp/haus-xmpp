@@ -247,14 +247,16 @@ enum TimelineHighlight {
     }
 }
 
-// Neighbours decide the day header, run start (spacing, sender name) and run end (tail corner).
+// Neighbours decide the day header, run start (spacing, sender name) and run end (tail corner). The unread divider comes
+// below the day header and above the bubble.
 struct TimelineRow: Equatable {
     let message: TimelineMessage
     let dateHeader: String?
     let startsRun: Bool
     let endsRun: Bool
+    var showsUnreadDivider = false
 
-    static func rows(for messages: [TimelineMessage]) -> [TimelineRow] {
+    static func rows(for messages: [TimelineMessage], firstUnreadID: String? = nil) -> [TimelineRow] {
         let calendar = Calendar.current
         var headers: [String?] = []
         var starts: [Bool] = []
@@ -270,11 +272,11 @@ struct TimelineRow: Equatable {
             let previous = index > 0 ? messages[index - 1] : nil
             let continues = previous.map { $0.isOutgoing == message.isOutgoing && $0.author == message.author } ?? false
             headers.append(header)
-            starts.append(header != nil || !continues)
+            starts.append(header != nil || !continues || message.id == firstUnreadID)
         }
         return messages.indices.map { index in
             TimelineRow(message: messages[index], dateHeader: headers[index], startsRun: starts[index],
-                        endsRun: index == messages.count - 1 || starts[index + 1])
+                        endsRun: index == messages.count - 1 || starts[index + 1], showsUnreadDivider: messages[index].id == firstUnreadID)
         }
     }
 }

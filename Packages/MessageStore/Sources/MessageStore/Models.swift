@@ -129,8 +129,9 @@ public struct StoredChat: Identifiable, Equatable, Sendable {
     public var lastMessageReceipt: MessageEventKind? = nil
     /// Local notification level and mute; the default when never changed.
     public var notification = ChatNotificationSetting()
-    /// Incoming messages after the chat's read pointer (`MessageStore.unreadCounts`).
+    /// Incoming messages after the chat's read pointer (`MessageStore.unreadMessages`), and the oldest of them.
     public var unreadCount: Int = 0
+    public var firstUnreadMessageID: String?
     public var request: MessageRequest?
 }
 

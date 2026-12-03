@@ -6,9 +6,9 @@ enum TimelineItems {
     static let loadingEarlierID = "loading-earlier\u{0}"
 
     // The store supplies unique IDs; dropping repeats keeps a caller from crashing a diffable apply.
-    static func rows(for messages: [TimelineMessage]) -> [TimelineRow] {
+    static func rows(for messages: [TimelineMessage], firstUnreadID: String? = nil) -> [TimelineRow] {
         var seen = Set<String>()
-        return TimelineRow.rows(for: messages.filter { seen.insert($0.id).inserted })
+        return TimelineRow.rows(for: messages.filter { seen.insert($0.id).inserted }, firstUnreadID: firstUnreadID)
     }
 
     static func identifiers(rows: [TimelineRow], loadingEarlier: Bool, typing: Bool) -> [String] {

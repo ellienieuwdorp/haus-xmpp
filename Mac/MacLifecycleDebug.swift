@@ -91,6 +91,9 @@ import SwiftUI
                 lifecycle.willSleep { MacDebugHooks.log("step sleep-miss: fake acknowledgement, sleep may proceed") }
             case "wake": lifecycle.didWake()
             case "select": window.selection = argument
+            case "timeline":
+                let parts = argument.split(separator: " ", maxSplits: 1).map(String.init)
+                await MacTimelineDebug.step(parts.first ?? "", parts.count > 1 ? parts[1] : "", window: mainWindow)
             case "accept": await accept(argument, model: model)
             case "store" where model.isLabAccount:
                 MacDebugHooks.log("store \(argument): \(await model.debugRetentionReport(argument)); \(await model.debugMessageReport(argument))")

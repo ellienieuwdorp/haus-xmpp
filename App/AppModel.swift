@@ -25,6 +25,7 @@ struct ChatSummary: Identifiable {
     var notification = ChatNotificationSetting()
     var unreadCount = 0
     var isRequest = false
+    var firstUnreadID: String? = nil
     var contactName: String? = nil
     var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
 }
@@ -39,7 +40,7 @@ final class AppModel {
     private(set) var messagesLoadedFor: String?
     @ObservationIgnored private var timelineWindow = AppModel.timelinePage
     @ObservationIgnored private var loadingOlder = false
-    private static let timelinePage = 100, timelineCeiling = 1000
+    private nonisolated static let timelinePage = 100, timelineCeiling = 1000
     private static let backfillPagesPerScroll = 5, opportunisticBackfillPages = 3
     // Newest pages of recently seen chats, so pushing one shows its tail in the first frame.
     @ObservationIgnored private var timelinePages = TimelinePageCache()
@@ -134,8 +135,13 @@ final class AppModel {
         .phone
         #endif
     }()
-    // Mac only: the conversation then marks its newest visible message; on iOS cells do that as they appear.
-    private(set) var readingStarts = 0
+    // The open chat is being read again: its timeline then reports the messages already on screen (`messageSeen`).
+    var readingStarts = 0
+    let openUnread = OpenChatUnread()
+    @ObservationIgnored private(set) lazy var readMarks = ReadMarks(record: { [weak self] in await self?.recordRead($0) ?? false },
+                                                                    announce: { [weak self] in self?.announceRead($0) })
+    // This connection's archive walk finished, or there was nothing to walk.
+    @ObservationIgnored var caughtUp = false
     // With `quiescing`, this guards all transport, crypto and setup work, so a background transition blocks new work at
     // once.
     var transportWanted: Bool { lifecycle.transportWanted }
@@ -213,8 +219,11 @@ final class AppModel {
     @ObservationIgnored private var backfillSettled: Set<String> = []
     @ObservationIgnored private var backfillResumesAt: ContinuousClock.Instant?
     var client: XMPPClient? { engine.client }
-    @ObservationIgnored private var openChatID: String? {
-        didSet { syncOpenChatTyping(); syncOpenChatLastSeen(); syncShownChat() }
+    @ObservationIgnored private(set) var openChatID: String? {
+        didSet {
+            if openChatID != oldValue { readMarks.flush(); openUnread.closed() }
+            syncOpenChatTyping(); syncOpenChatLastSeen(); syncShownChat()
+        }
     }
     @ObservationIgnored var chatCover = ChatCover()
     // The open chat while it is on screen. Reading, banner suppression and clearing delivered notifications follow this.
@@ -241,8 +250,7 @@ final class AppModel {
     @ObservationIgnored private var pushTokenTask: Task<Void, Never>?
     @ObservationIgnored private var notificationTapTask: Task<Void, Never>?
     // One XEP-0490 publication at a time; a read made meanwhile asks for one more.
-    @ObservationIgnored private var publishingReadState = false
-    @ObservationIgnored private var readStateChangedWhilePublishing = false
+    @ObservationIgnored var readPublication = (running: false, again: false)
     private(set) var attachmentFiles: [String: URL] = [:]
     @ObservationIgnored let chatLibraries = ChatLibraryRegistry()
     var attachmentDownloads: [String: AttachmentDownloadState] { downloads.states }
@@ -520,16 +528,10 @@ final class AppModel {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-demo-typing") { typing = [DemoSamples.alex: [DemoSamples.alex]] }
             #endif
-            // Sample history is read; only `-demo-unread` leaves something new.
+            // Sample history is read; only `-demo-unread` and `-demo-unread-many` leave something new.
             for chat in try await store.chats(accountID: account) { try await store.markChatRead(accountID: account, chatID: chat.id) }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-demo-unread") {
-                let unread = [(DemoSamples.maya, "Also, bring the map 🗺️"), (DemoSamples.maya, "The trail opens at nine."), (DemoSamples.alex, "Bringing pastries 🥐")]
-                for (index, (chatID, body)) in unread.enumerated() {
-                    try await store.insertMessage(StoredMessage(id: "sample-unread-\(index)", accountID: account, chatID: chatID, senderID: chatID, body: body,
-                                                                sentAt: morning.addingTimeInterval(60 + Double(index)), isOutgoing: false))
-                }
-            }
+            try await DemoSamples.writeUnread(to: store, morning: morning)
             try await DemoSamples.writeRequest(to: store, morning: morning)
             // Failing them takes the store's lease as the foreground does; nothing is sent, since the outbox never runs
             // for the samples.
@@ -788,7 +790,7 @@ final class AppModel {
             switch update {
             case .start(let signals):
                 lifecycle = signals
-                syncForegroundNotificationChat()
+                syncShownChatAttention()
             case .interactionEnded(let at): recordLastInteraction(at: at ?? Date())
             case .change(let signals, let activated): changeLifecycle(to: signals, activated: activated)
             }
@@ -818,7 +820,7 @@ final class AppModel {
             typingEnd = ownTypingSend
         }
         lifecycle = signals
-        syncForegroundNotificationChat()
+        syncShownChatAttention()
         if Self.attention.startsReading(from: old, to: signals), let chatID = shownChatID { startedReading(chatID) }
         appBadge = nil
         let protection = beginTransition(transition)
@@ -872,7 +874,6 @@ final class AppModel {
     }
 
     private func startedReading(_ chatID: String) {
-        readingStarts += 1
         guard !isDemo else { return }
         let account = accountID
         Task { await DeliveredNotificationCleaner.removeThread(accountID: account, chatID: chatID) }
@@ -1345,16 +1346,12 @@ final class AppModel {
         guard await settleSignOut(store, connecting: accountID) else { throw SignOutCleanup.Owed() }
     }
 
-    func ownershipReady(store: MessageStore, account: String) async {
-        await dismissOpenChatNotifications(store: store, account: account)
-    }
-
     private func stopTransportWork() async {
         await engine.stopTransportWork()
     }
 
     // An extension run that held the lease may have posted for the chat already on screen; every such run is over.
-    private func dismissOpenChatNotifications(store: MessageStore, account: String) async {
+    func dismissOpenChatNotifications(store: MessageStore, account: String) async {
         guard let chatID = shownChatID, Self.attention.clearsNotifications(of: chatID, lifecycle, openChatID: shownChatID),
               !isDemo, accountID == account, hasTransportOwnership else { return }
         try? await store.dismissReactionNotifications(accountID: account, chatID: chatID)
@@ -1744,6 +1741,7 @@ final class AppModel {
             do {
                 try files.write(prepared.data, to: files.cacheURL(attachment, messageID: id))
                 try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true, reply: reply, attachment: attachment))
+                if accountID == account, openChatID == chatID { openUnread.messageSent() }
                 await refresh()
                 return true
             } catch { self.error = "Could not save the file."; return false }
@@ -1752,6 +1750,7 @@ final class AppModel {
         do {
             try await OutgoingEnqueue.file(prepared, id: id, account: account, chatID: chatID, reply: reply, limit: attachmentLimit,
                                            store: store, files: files, encryption: encryption)
+            if accountID == account, openChatID == chatID { openUnread.messageSent() }
             await refresh()
             startUploads()
             donateSend(to: chatID)
@@ -1848,6 +1847,7 @@ final class AppModel {
 
     // The engine has rotated the generation and cancelled its tasks; what was shown for the connection goes.
     func sessionEngineDidReset() {
+        caughtUp = false
         // Its transport work counts as an encryption operation, which a quiesce waits for; a permission prompt still on
         // screen does not.
         pushTask?.cancel()
@@ -1874,6 +1874,7 @@ final class AppModel {
             reconnection.online()
         case .disconnected(let reason):
             catchUp = nil
+            caughtUp = false
             catchUpBanners = .holding
             for room in groupChats.keys { groupChats[room]?.joined = false }
             resetTyping()
@@ -2191,12 +2192,14 @@ final class AppModel {
 
     func walkFinished(account: String, client: XMPPClient, token: UUID) {
         requestOpportunisticBackfill()
+        catchUpEnded()
         // XEP-0490 after the walk, so the ids other devices published name messages we hold.
         syncReadState(account: account, client: client, token: token)
     }
 
     func setupSettled() {
         reconnection.observe(.settled)
+        catchUpEnded()
         // A server without an archive: nothing more to catch up on. After a walk the read-state sync releases them.
         if !archiveWalkFinished { releaseCatchUpBanners() }
     }
@@ -2409,6 +2412,7 @@ final class AppModel {
                 try await store.insertMessage(message)
             } else { try await store.enqueueOutgoing(message, clearsDraft: true) }
             drafts.draft(account: account, chat: chatID).sent()
+            if accountID == account, openChatID == chatID { openUnread.messageSent() }
             await refresh()
             startOutbox()
             if !sample { donateSend(to: chatID) }
@@ -2645,7 +2649,12 @@ final class AppModel {
         guard openChatID != chatID || messagesLoadedFor != chatID else { return }
         openChatID = chatID; timelineWindow = AppModel.timelinePage; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]
         downloads.reset()
-        if let page = timelinePages.page(for: chats.first { $0.id == chatID }, account: accountID) { publishTimeline(page, chat: chatID) }
+        let chat = chats.first { $0.id == chatID }
+        openUnread.opened(firstUnread: chat?.firstUnreadID, count: chat?.unreadCount ?? 0)
+        // A page that ends before the first unread message would open the chat at the wrong place.
+        if let page = timelinePages.page(for: chat, account: accountID), chat?.firstUnreadID.map({ id in page.messages.contains { $0.id == id } }) ?? true {
+            publishTimeline(page, chat: chatID)
+        }
     }
 
     func openChat(_ chatID: String) async {
@@ -2655,9 +2664,7 @@ final class AppModel {
         if encryptionOverviewChatID != chatID { encryptionOverviewChatID = chatID; encryptionOverview = nil }
         encryptionDetailsChatID = chatID
         // First paint without a cached page loads the whole window at once, so the refresh below publishes the same rows.
-        let account = accountID
-        if messagesLoadedFor != chatID, let store, let page = try? await loadTimeline(store: store, account: account, chat: chatID, isGroup: isGroup(chatID), limit: timelineWindow),
-           accountID == account, openChatID == chatID, messagesLoadedFor != chatID { publishTimeline(page, chat: chatID) }
+        if messagesLoadedFor != chatID, let store { try? await loadOpenChat(store: store, account: accountID, chat: chatID, unlessLoaded: true) }
         await refresh()
         syncOpenChatLastSeen()
         if openChatID == chatID { requestLastSeen(for: chatID) }
@@ -3228,53 +3235,6 @@ final class AppModel {
         } catch { self.error = "Could not save preferences." }
     }
 
-    // Read on this device (published with XEP-0490); the peer gets a read marker only when the read-receipts switch
-    // allows.
-    func markDisplayed(_ messageID: String) async {
-        guard !quiescing, let store, let message = messages.first(where: { $0.id == messageID }), !message.isOutgoing,
-              lifecycle.reading(message.chatID, openChatID: shownChatID) else { return }
-        let account = accountID, token = generation
-        // Local-first and independent of the read-receipts switch, which governs only what the peer is told.
-        if (try? await store.markRead(accountID: account, chatID: message.chatID, throughMessageID: messageID)) == true, generation == token {
-            refreshSoon(.chats)
-            publishReadState()
-        }
-        guard hasTransportOwnership, !isDemo, let encryption, generation == token,
-              message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return }
-        activeEncryptionOperations += 1
-        defer { activeEncryptionOperations -= 1 }
-        let queued = (try? await encryption.queueReceipt(account: account, chatID: message.chatID, messageID: messageID, kind: .marker)) ?? nil
-        guard queued != nil, generation == token else { return }
-        startOutbox()
-    }
-
-    // The peer gets no read marker: nothing was shown.
-    func markChatsRead(_ chatIDs: [String]) async {
-        guard let store else { return }
-        let account = accountID
-        guard let moved = try? await store.markChatsRead(accountID: account, chatIDs: chatIDs), !moved.isEmpty, accountID == account else { return }
-        await refresh(.chats)
-        publishReadState()
-    }
-
-    // Counted as an operation so a background transition joins it; what fails stays pending for the next connection.
-    private func publishReadState() {
-        guard !isDemo, session.receives, !quiescing, let client, let store else { return }
-        guard !publishingReadState else { readStateChangedWhilePublishing = true; return }
-        publishingReadState = true
-        let account = accountID, token = generation
-        activeEncryptionOperations += 1
-        Task {
-            defer { publishingReadState = false; activeEncryptionOperations -= 1 }
-            repeat {
-                readStateChangedWhilePublishing = false
-                guard generation == token, !quiescing else { return }
-                do { try await ReadSync(store: store).push(account: account, client: client) }
-                catch { Self.syncLog.notice("read state not published: \(ConnectionSetup.detail(error), privacy: .public)"); return }
-            } while readStateChangedWhilePublishing
-        }
-    }
-
     // After catch-up, so other devices' XEP-0490 items name messages we hold.
     private func syncReadState(account: String, client: XMPPClient, token: UUID) {
         guard !isDemo, let store, let encryption else { return }
@@ -3466,7 +3426,7 @@ final class AppModel {
 
     // Not awaited: the event loop handles one event at a time, so awaiting would serialise a burst into one load each.
     // Counted as an operation so a background transition still joins it before releasing the lease.
-    private func refreshSoon(_ scope: CoalescedReload.Scope = .all) {
+    func refreshSoon(_ scope: CoalescedReload.Scope = .all) {
         activeEncryptionOperations += 1
         Task { await refresh(scope); activeEncryptionOperations -= 1 }
     }
@@ -3525,8 +3485,7 @@ final class AppModel {
         private mutating func touch(_ id: String) { order.removeAll { $0 == id }; order.append(id) }
     }
 
-    private func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, limit: Int) async throws -> TimelinePage {
-        let storedMessages = try await store.messages(accountID: account, chatID: chat, limit: limit)
+    private func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, storedMessages: [StoredMessage]) async throws -> TimelinePage {
         var reactions: [String: [AuthenticatedReaction]] = [:], receipts: [String: MessageEventKind] = [:]
         // One bounded query: reactions, receipts, retractions and corrections together.
         let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
@@ -3547,6 +3506,22 @@ final class AppModel {
         }
         return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []) }, reactions: reactions, receipts: receipts,
                             reactableGroupMessages: groupReactionTargets)
+    }
+
+    // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
+    private func loadOpenChat(store: MessageStore, account: String, chat: String, unlessLoaded: Bool = false) async throws {
+        let catchUp = unreadCatchUp, starts = readingStarts, asked = openUnread.boundary
+        let stored = try await store.openChatPage(accountID: account, chatID: chat, boundary: asked) { [timelineWindow] in
+            OpenChatUnread.window(timelineWindow, reaching: $0, ceiling: AppModel.timelineCeiling)
+        }
+        guard accountID == account, openChatID == chat else { return }
+        timelineWindow = OpenChatUnread.window(timelineWindow, reaching: stored.oldest, ceiling: AppModel.timelineCeiling)
+        let page = try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), storedMessages: stored.messages)
+        guard accountID == account, openChatID == chat, !unlessLoaded || messagesLoadedFor != chat else { return }
+        // A load from before reading started again cannot end the catch-up that reading waits for.
+        openUnread.loaded(.init(asked: asked, oldest: stored.oldest?.messageID, firstUnread: stored.unread?.firstMessageID, messages: page.messages,
+                                catchUp: starts == readingStarts ? catchUp : .running, uptime: .seconds(ProcessInfo.processInfo.systemUptime)))
+        publishTimeline(page, chat: chat)
     }
 
     private func publishTimeline(_ page: TimelinePage, chat: String) {
@@ -3572,7 +3547,8 @@ final class AppModel {
             defer { prefetchingPages = false; activeEncryptionOperations -= 1 }
             for chat in wanted {
                 guard transportWanted, !quiescing, accountID == account, openChatID != chat.id else { continue }
-                guard let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), limit: AppModel.timelinePage),
+                guard let messages = try? await store.messages(accountID: account, chatID: chat.id, limit: AppModel.timelinePage),
+                      let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), storedMessages: messages),
                       accountID == account else { continue }
                 timelinePages.store(page, for: chat, account: account)
                 // The newest photos and videos too, so their bubbles are not placeholders in the first frame.
@@ -3600,9 +3576,7 @@ final class AppModel {
             }
             guard scope.contains(.openChat), accountID == account, let selected = openChatID else { return }
             // Every chat-list load, join and rejoin mirrors the known rooms into groupChats.
-            let page = try await loadTimeline(store: store, account: account, chat: selected, isGroup: isGroup(selected), limit: timelineWindow)
-            guard accountID == account, openChatID == selected else { return }
-            publishTimeline(page, chat: selected)
+            try await loadOpenChat(store: store, account: account, chat: selected)
             // A store parked with no background time throws `suspended` having read nothing; the front reloads.
         } catch MessageStoreError.suspended { return } catch { self.error = "Could not read local conversations." }
     }
@@ -3647,7 +3621,7 @@ final class AppModel {
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            isRequest: $0.request != nil, contactName: contactLinks.links[$0.id]?.name) }
+            isRequest: $0.request != nil, firstUnreadID: $0.firstUnreadMessageID, contactName: contactLinks.links[$0.id]?.name) }
         // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat or retained ciphertext
         // was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)
@@ -3658,6 +3632,7 @@ final class AppModel {
         // List animates a reorder only inside an explicit transaction.
         withAnimation(summaries.map(\.id) == chats.map(\.id) ? nil : .default) { chats = summaries }
         hasLoadedChats = true
+        if let openChatID { openUnread.counted(summaries.first { $0.id == openChatID }?.unreadCount ?? 0) }
         updateAppBadge(summaries)
     }
 

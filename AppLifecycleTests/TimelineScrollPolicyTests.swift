@@ -27,6 +27,12 @@ final class TimelineScrollPolicyTests: XCTestCase {
         XCTAssertEqual(visible(900...960), 720...720, "below the composer's top edge")
     }
 
+    func testARowIsReadOnceItEndsOnScreenOrReachesTheUpperHalf() {
+        XCTAssertTrue(TimelineScrollPolicy.reads((540, 600), visibleHeight: 600))
+        XCTAssertFalse(TimelineScrollPolicy.reads((590, 650), visibleHeight: 600), "only its top edge shows")
+        XCTAssertTrue(TimelineScrollPolicy.reads((200, 1500), visibleHeight: 600), "taller than the screen")
+    }
+
     func testEachUpdateFollowsTheBottomOnlyWhenTheReaderWasThereOrSent() {
         let cases: [(update: Update, placement: Update.Placement, follows: Bool, line: UInt)] = [
             // A chat opens at its newest message, wherever the list was.
@@ -63,8 +69,45 @@ final class TimelineScrollPolicyTests: XCTestCase {
 
     func testAReaderLeftInHistoryFollowsAgainOnceBackNearTheBottom() {
         let stayed = update(from: "b", to: ["a", "b", "c"], nearBottom: false)
-        XCTAssertFalse(stayed.followsAfterwards(isNearBottom: false))
-        XCTAssertTrue(stayed.followsAfterwards(isNearBottom: true))
+        XCTAssertFalse(stayed.followsAfterwards(distanceFromBottom: 80))
+        XCTAssertTrue(stayed.followsAfterwards(distanceFromBottom: 79))
+    }
+
+    // `unreadTop` and `distanceFromBottom` are what the laid-out list measures before it moves.
+    func testTheListStopsAtTheUnreadDividerInsteadOfPassingIt() {
+        func plan(from tail: String?, to ids: [String], outgoing: Set<String> = [], holds: Bool) -> Update {
+            let messages = ids.map { TimelineMessage(id: $0, body: $0, isOutgoing: outgoing.contains($0), isStarred: false) }
+            return Update(previousTailID: tail, rows: TimelineItems.rows(for: messages, firstUnreadID: "u"), wasNearBottom: true,
+                          typingChanged: false, typingLeft: false, canAnimate: true, holdsNewest: holds)
+        }
+        let opening = plan(from: nil, to: ["a", "u", "z"], holds: true)
+        XCTAssertEqual(opening.travel(unreadTop: -900, distanceFromBottom: 0), -900, "more than a screen of unread opens at the divider")
+        XCTAssertEqual(opening.travel(unreadTop: 300, distanceFromBottom: 0), 0, "a short batch opens at the newest")
+        let returning = plan(from: "a", to: ["a", "u", "z"], holds: true)
+        XCTAssertEqual(returning.travel(unreadTop: 600, distanceFromBottom: 2000), 600)
+        XCTAssertFalse(returning.followsAfterwards(distanceFromBottom: 40), "the next layout must not close the gap")
+        XCTAssertEqual(returning.travel(unreadTop: 600, distanceFromBottom: 150), 150)
+        XCTAssertEqual(returning.travel(unreadTop: -50, distanceFromBottom: 150), 150, "the reader had gone past it")
+        // A live conversation, and the reader's own message, go to the newest.
+        XCTAssertEqual(plan(from: "a", to: ["a", "u", "z"], holds: false).travel(unreadTop: 600, distanceFromBottom: 2000), 2000)
+        XCTAssertEqual(plan(from: "a", to: ["a", "u", "z"], outgoing: ["z"], holds: true).travel(unreadTop: 600, distanceFromBottom: 2000), 2000)
+    }
+
+    func testTheJumpButtonShowsForUnreadBelowAndStopsAtADividerStillBelowTheScreen() {
+        XCTAssertTrue(TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: 40, viewportHeight: 700, hasUnread: true))
+        XCTAssertFalse(TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: 0, viewportHeight: 700, hasUnread: true))
+        XCTAssertEqual(TimelineScrollPolicy.jumpTarget(unreadTop: 700, visibleHeight: 700), .unread)
+        XCTAssertEqual(TimelineScrollPolicy.jumpTarget(unreadTop: 300, visibleHeight: 700), .newest)
+        XCTAssertEqual(TimelineScrollPolicy.jumpTarget(unreadTop: -300, visibleHeight: 700), .newest)
+        XCTAssertEqual(TimelineScrollPolicy.jumpTarget(unreadTop: nil, visibleHeight: 700), .newest)
+    }
+
+    func testTheUnreadDividerStartsARun() {
+        let messages = ["a", "b", "c"].map { TimelineMessage(id: $0, body: $0, isOutgoing: false, isStarred: false) }
+        let rows = TimelineItems.rows(for: messages, firstUnreadID: "b")
+        XCTAssertEqual(rows.map(\.showsUnreadDivider), [false, true, false])
+        XCTAssertEqual(rows.map(\.startsRun), [true, true, false])
+        XCTAssertEqual(rows.map(\.endsRun), [true, false, true])
     }
 
     func testOlderHistoryIsAskedForAFewScreensBeforeTheOldestMessage() {

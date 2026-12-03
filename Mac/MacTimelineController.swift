@@ -11,11 +11,13 @@ import SwiftUI
     @ObservationIgnored private(set) var rows: [TimelineRow] = []
     @ObservationIgnored private(set) var typing: TimelineTyping?
     @ObservationIgnored private(set) var loadingEarlier = false
+    @ObservationIgnored private(set) var holdsNewest = false
     private(set) var isGroup = false
-    // This and `dayChip` change from scroll and resize callbacks, so their views use `.animation(_:value:)`, never
+    // These two and `dayChip` change from scroll and resize callbacks, so their views use `.animation(_:value:)`, never
     // `withAnimation`: an animated transaction during a window resize would make SwiftUI re-widen the window every
     // frame until AppKit aborts.
-    private(set) var showsJumpToNewest = false
+    private var isFarFromNewest = false
+    private var isShortOfNewest = false
     private(set) var highlightedID: String?
     private(set) var dayChip: TimelineScrollPolicy.DayChip?
     @ObservationIgnored private(set) var dayChipFade = 0.2
@@ -59,7 +61,7 @@ import SwiftUI
         table.timeline = self
         let content = observe()
         apply(content)
-        table.reload(content, at: .newest)
+        table.reload(content, at: .opening)
         #if DEBUG
         Self.current = self
         #endif
@@ -71,8 +73,9 @@ import SwiftUI
         return withObservationTracking {
             guard model.messagesLoadedFor == chatID else { return MacTimelineContent() }
             let presenter = filtered(makePresenter())
-            return MacTimelineContent(isLoaded: true, rows: TimelineItems.rows(for: presenter.timelineMessages), typing: presenter.typing,
-                                      loadingEarlier: presenter.loadingEarlier, isGroup: presenter.isGroup)
+            return MacTimelineContent(isLoaded: true, rows: TimelineItems.rows(for: presenter.timelineMessages, firstUnreadID: presenter.firstUnreadID),
+                                      typing: presenter.typing, loadingEarlier: presenter.loadingEarlier, isGroup: presenter.isGroup,
+                                      holdsNewest: presenter.holdsNewest)
         } onChange: { [weak self] in
             // Called as the model is about to change, inside whatever is changing it: apply in a turn of our own.
             DispatchQueue.main.async {
@@ -85,7 +88,8 @@ import SwiftUI
     }
 
     var content: MacTimelineContent {
-        MacTimelineContent(isLoaded: isLoaded, rows: rows, typing: typing, loadingEarlier: loadingEarlier, isGroup: isGroup)
+        MacTimelineContent(isLoaded: isLoaded, rows: rows, typing: typing, loadingEarlier: loadingEarlier, isGroup: isGroup,
+                           holdsNewest: holdsNewest)
     }
 
     // Called by the table as it commits, so what the bars and menus read never runs ahead of the screen.
@@ -100,6 +104,7 @@ import SwiftUI
             loadingEarlier = content.loadingEarlier
             items = (loadingEarlier ? [.loadingEarlier] : []) + rows.map(MacTimelineItem.message) + (typing.map { [.typing($0)] } ?? [])
         }
+        holdsNewest = content.holdsNewest
         if content.isGroup != isGroup { isGroup = content.isGroup }
         if content.isLoaded != isLoaded { isLoaded = content.isLoaded }
     }
@@ -118,15 +123,13 @@ import SwiftUI
         table.update(next)
     }
 
-    func placement(for next: MacTimelineContent, wasNearBottom: Bool) -> TimelineScrollPolicy.Update.Placement {
-        TimelineScrollPolicy.Update(previousTailID: rows.last?.message.id, rows: next.rows, wasNearBottom: wasNearBottom,
-                                    typingChanged: typing != next.typing, typingLeft: typing != nil && next.typing == nil,
-                                    canAnimate: false).placement
-    }
-
-    func setShowsJumpToNewest(_ shows: Bool) {
-        guard shows != showsJumpToNewest else { return }
-        showsJumpToNewest = shows
+    // A list that stopped just short of the newest message moves on for an arrival only.
+    func scrollUpdate(for next: MacTimelineContent, follows: Bool, distanceFromBottom: CGFloat) -> TimelineScrollPolicy.Update {
+        let tail = rows.last?.message.id
+        let arrives = tail != next.rows.last?.message.id && distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
+        return TimelineScrollPolicy.Update(previousTailID: tail, rows: next.rows, wasNearBottom: follows || arrives,
+                                           typingChanged: typing != next.typing, typingLeft: typing != nil && next.typing == nil,
+                                           canAnimate: false, holdsNewest: next.holdsNewest)
     }
 
     func scrolled(byReader: Bool, moving: Bool) {
@@ -160,7 +163,6 @@ import SwiftUI
     // cover.
     private func readerMoved(showingDayChip: Bool = true) {
         readerMovedAt = .now
-        table.noteReaderMoved()
         guard showingDayChip else { return }
         dayChipIdle?.cancel()
         updateDayChip(force: true)
@@ -422,15 +424,48 @@ import SwiftUI
     #endif
 }
 
+extension MacTimelineController {
+    func placedAboveNewest(_ distance: CGFloat, follows: Bool) {
+        func shows(hasUnread: Bool) -> Bool {
+            TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: distance, viewportHeight: table.frameHeight, hasUnread: hasUnread)
+        }
+        let far = !follows && shows(hasUnread: false), short = shows(hasUnread: true)
+        if far != isFarFromNewest { isFarFromNewest = far }
+        if short != isShortOfNewest { isShortOfNewest = short }
+    }
+
+    // Read only by the jump button, as it changes with every message read.
+    var unreadCount: Int {
+        let presenter = filtered(makePresenter())
+        return presenter.showsWholeChat ? presenter.unreadCount : 0
+    }
+
+    var showsJumpToNewest: Bool { isFarFromNewest || isShortOfNewest && unreadCount > 0 }
+
+    func jump() {
+        guard TimelineScrollPolicy.jumpTarget(unreadTop: table.unreadTop, visibleHeight: table.frameHeight) == .unread else { return scroll(.bottom) }
+        table.scrollToUnread()
+        // The day chip would cover the divider.
+        readerMoved(showingDayChip: false)
+    }
+
+    func seen(_ id: String) {
+        if !isFiltered { model.messageSeen(id) }
+    }
+}
+
 struct MacTimelineContent: Equatable {
     var isLoaded = false
     var rows: [TimelineRow] = []
     var typing: TimelineTyping?
     var loadingEarlier = false
     var isGroup = false
+    var holdsNewest = false
 }
 
 enum MacTimelinePlace: Equatable {
+    // The newest message, or the unread divider when more than a screen follows it.
+    case opening
     case newest
     case row(id: String, top: CGFloat)
 }

@@ -18,6 +18,7 @@ protocol ConversationSource: AnyObject {
     var linkPreviewUploadHosts: Set<String> { get }
     var encryptionOverview: EncryptionOverview? { get }
     var openChatTyping: [String]? { get }
+    var openUnread: OpenChatUnread { get }
     func isGroup(_ chatID: String) -> Bool
     func canSend(to chatID: String) -> Bool
     func canReact(to message: StoredMessage) -> Bool
@@ -276,10 +277,14 @@ struct ConversationPresenter {
         return message.wireID == nil ? "This message has no identity to react to" : "Reactions aren't available for this message"
     }
 
-    // XEP-0333 makes a marker cover everything before it. A placeholder has no wire ID, so the peer hears about the
-    // newest readable received message, while the read pointer goes to the newest received message of any kind.
-    func marksDisplayed(_ id: String) -> Bool {
-        id == source.messages.last(where: { !$0.isOutgoing && $0.unreadableReason == nil })?.id
-            || id == source.messages.last(where: { !$0.isOutgoing })?.id
-    }
+    // Search and the starred filter leave messages out, so a message they show proves nothing read up to it, and the
+    // unread divider has no place among them.
+    var showsWholeChat: Bool { !starredOnly && searchTerm.isEmpty }
+
+    var firstUnreadID: String? { showsWholeChat ? source.openUnread.firstID : nil }
+
+    var holdsNewest: Bool { showsWholeChat && source.openUnread.holdsNewest }
+
+    // Changes with every message read: read it only in the view that shows it.
+    var unreadCount: Int { source.openUnread.count }
 }
