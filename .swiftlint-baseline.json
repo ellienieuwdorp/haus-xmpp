@@ -723,7 +723,7 @@
   "file_length": [
    [
     "",
-    652
+    651
    ]
   ],
   "line_length": [
@@ -4967,7 +4967,7 @@
   "cyclomatic_complexity": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    35
+    34
    ]
   ],
   "force_unwrapping": [
@@ -4979,7 +4979,7 @@
   "function_body_length": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    157
+    153
    ]
   ],
   "line_length": [

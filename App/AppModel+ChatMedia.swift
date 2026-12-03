@@ -49,7 +49,7 @@ extension AppModel: ChatLibrarySource, ChatLibraryCountSource {
         let own = items.filter { $0.message.accountID == accountID && $0.message.chatID == chatID }
         guard !own.isEmpty else { return }
         let known = isGroup(chatID) || chats.first { $0.id == chatID }?.isPinned == true || messages.contains { $0.chatID == chatID && $0.isOutgoing }
-        downloads.load(own.map(\.message), known: known, files: files, account: accountID, onDisk: { attachmentFiles[$0] != nil })
+        downloads.load(own.map(\.message), known: known, blocked: blocklist, files: files, account: accountID, onDisk: { attachmentFiles[$0] != nil })
         for item in own { downloads.displayed(item.id, attachment: item.attachment, files: files) }
     }
 

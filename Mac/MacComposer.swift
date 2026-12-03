@@ -126,8 +126,8 @@ struct MacComposer: View {
         return ComposerPlan.trayPlaceholder(reply: intent.replyingTo) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
     }
 
-    // As on the iPhone: a direct chat on a server that takes uploads (any sample chat).
-    private var showsAttach: Bool { !model.isGroup(chatID) && model.canSendAttachments }
+    // As on the iPhone: any chat on a server that takes uploads, and any sample chat.
+    private var showsAttach: Bool { model.canSendAttachments }
     private var attachEnabled: Bool { intent.editing == nil && !state.sending && !model.isSending }
     private var canAttach: Bool { showsAttach && intent.editing == nil }
     private var showsTray: Bool { intent.editing == nil && !state.tray.isEmpty }

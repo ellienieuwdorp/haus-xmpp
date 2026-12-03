@@ -248,8 +248,8 @@ struct ConversationView: View {
                 if room != chatID { model.requestRoute(.chat(room)) }
                 return true
             },
-            // Without "+" (a group, or a server with no upload service) there is no panel to warm up.
-            attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard, media: model, covered: underDetails,
+            // Without "+" (a server with no upload service) there is no panel to warm up.
+            attachmentKeyboard: model.canSendAttachments ? composerState.attachmentKeyboard : nil, media: model, covered: underDetails,
             dialogs: MessageDialogs(model: model, title: title, isGroup: isGroup, messageID: retryMessageID ?? unsendMessageID ?? blockRequest?.messageID,
                                     retryMessageID: $retryMessageID, unsendMessageID: $unsendMessageID, blockRequest: $blockRequest,
                                     onUnsend: { if editing?.id == $0 { cancelEditing() } }))
@@ -486,8 +486,6 @@ struct ConversationComposer: View {
     @State private var attachPresses = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var isGroup: Bool { model.isGroup(chatID) }
-
     private var showsTray: Bool { editing == nil && !state.tray.isEmpty }
 
     private var placeholder: String {
@@ -559,7 +557,7 @@ struct ConversationComposer: View {
     }
 
     private var composer: some View {
-        let showsAttach = !isGroup && model.canSendAttachments
+        let showsAttach = model.canSendAttachments
         return GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
                 if let reply = replyingTo ?? editing {

@@ -252,7 +252,7 @@ import AppKit
             var queued: [String: [String]] = [:]
             var failed: Set<String> = []
             for prepared in files {
-                for chat in recipients where !chat.isGroup {
+                for chat in recipients {
                     do {
                         let message = try await OutgoingEnqueue.file(prepared, account: account, chatID: chat.id, limit: limit,
                                                                      store: store, files: attachmentFiles, encryption: encryption)

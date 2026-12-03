@@ -102,16 +102,19 @@ extension OMEMOService {
                 return
             }
             let plaintext = try EncryptedContent.encode(body: message.body, reply: message.reply, sender: account,
-                                                        recipient: room, modern: true, originID: message.id, linkMetadata: message.linkPreview?.metadata)
+                                                        recipient: room, modern: true, originID: message.id,
+                                                        fileSharing: message.attachment.map { try self.fileSharing(for: $0, account: account) },
+                                                        linkMetadata: message.linkPreview?.metadata)
             var saved = try await self.sealForRecipients(plaintext, profile: .modern, accepted: recipients, state: &state)
             saved.groupMembers = overview.room.members
-            // Rooms are always modern; a preview that still cannot ride (invalid for the text) leaves the bubble too.
+            // Rooms are always modern; a reply or preview that still cannot ride leaves the bubble too.
+            let droppedReply = message.attachment != nil && message.reply.map { !EncryptedContent.fileCarries($0, modern: true) } == true
             let droppedLinkPreview = message.linkPreview.map {
                 !EncryptedContent.linkMetadataRides($0.metadata, body: message.body, modern: true, fileSharing: message.attachment != nil)
             } ?? false
             try await self.store.sealQueuedOutgoing(accountID: account, messageID: messageID, profile: "modern",
                 expectedRevision: revision, state: self.encode(state, account: account), wire: JSONEncoder().encode(saved), authenticateWireID: false,
-                clearLinkPreview: droppedLinkPreview)
+                clearReply: droppedReply, clearLinkPreview: droppedLinkPreview)
         }
     }
 
@@ -281,13 +284,9 @@ extension OMEMOService {
                 } else if content.retraction != nil {
                     stored = nil; reaction = nil
                 } else {
-                    guard !content.body.isEmpty else { throw OMEMOError.invalidContent }
                     // A room correction is stored as a new row; only its alert as a new message is suppressed.
                     isCorrection = content.correction != nil
-                    stored = StoredMessage(id: UUID().uuidString, accountID: account, chatID: message.room, senderID: message.sender,
-                        body: content.body, sentAt: retained.sentAt, isOutgoing: message.sender == account, reply: content.reply,
-                        encryptionProfile: "modern", wireID: nil, wireIDAuthenticated: false,
-                        linkPreview: content.linkMetadata.map { StoredLinkPreview($0, source: .sender) })
+                    stored = try groupMessage(content, from: message, account: account, sentAt: retained.sentAt)
                     reaction = nil
                 }
             } catch is SendingTimeOutsideWindow {
@@ -329,6 +328,14 @@ extension OMEMOService {
             }
             throw failure
         }
+    }
+    private func groupMessage(_ content: EncryptedContent, from message: XMPPEncryptedGroupMessage, account: String, sentAt: Date) throws -> StoredMessage {
+        guard !content.body.isEmpty || content.fileSharing != nil else { throw OMEMOError.invalidContent }
+        return StoredMessage(id: UUID().uuidString, accountID: account, chatID: message.room, senderID: message.sender,
+                             body: content.body, sentAt: sentAt, isOutgoing: message.sender == account, reply: content.reply,
+                             encryptionProfile: "modern", wireID: nil, wireIDAuthenticated: false,
+                             attachment: try content.fileSharing.map { try storedAttachment($0, account: account) },
+                             linkPreview: content.linkMetadata.map { StoredLinkPreview($0, source: .sender) })
     }
     public func hasDurableGroupDisposition(account: String, message: XMPPEncryptedGroupMessage) async throws -> Bool {
         let (_, state) = try await load(account)

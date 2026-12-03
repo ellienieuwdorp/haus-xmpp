@@ -5,7 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import MessagingCore
 
-// Refused where the composer would refuse them: a group, a server without uploads, an edit in progress.
+// Refused where the composer would refuse them: no composer, a server without uploads, an edit in progress.
 struct MacAttachmentDrop: DropDelegate {
     static let types: [UTType] = [.fileURL, .image, .pdf]
     let model: AppModel
@@ -14,7 +14,7 @@ struct MacAttachmentDrop: DropDelegate {
     @Binding var targeted: Bool
 
     private var canAttach: Bool {
-        !model.isGroup(chatID) && model.canSendAttachments && !model.isBlocked(chatID) && intent.editing == nil
+        model.canSendAttachments && !model.composerless(chatID) && intent.editing == nil
     }
 
     func validateDrop(info: DropInfo) -> Bool { canAttach && info.hasItemsConforming(to: Self.types) }

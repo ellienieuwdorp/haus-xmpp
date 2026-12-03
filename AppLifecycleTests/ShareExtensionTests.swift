@@ -133,8 +133,7 @@ final class ShareExtensionTests: XCTestCase {
     func testChatsThatCannotTakeTheShareSayWhy() {
         let direct = chat("a@x"), room = chat("room@muc.x", group: true)
         XCTAssertNil(ShareRules.unavailableReason(direct, hasFiles: true, filesAccepted: true, isBlocked: false))
-        XCTAssertEqual(ShareRules.unavailableReason(room, hasFiles: true, filesAccepted: true, isBlocked: false), "Files can't be sent to groups yet")
-        XCTAssertNil(ShareRules.unavailableReason(room, hasFiles: false, filesAccepted: nil, isBlocked: false), "groups take text and links")
+        XCTAssertNil(ShareRules.unavailableReason(room, hasFiles: true, filesAccepted: true, isBlocked: false))
         XCTAssertEqual(ShareRules.unavailableReason(direct, hasFiles: true, filesAccepted: false, isBlocked: false), "Your server doesn't accept files")
         XCTAssertEqual(ShareRules.unavailableReason(direct, hasFiles: true, filesAccepted: nil, isBlocked: false), "Haus XMPP hasn't checked this server for files yet")
         XCTAssertEqual(ShareRules.unavailableReason(direct, hasFiles: false, filesAccepted: true, isBlocked: true), "Blocked")

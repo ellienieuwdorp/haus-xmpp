@@ -167,9 +167,13 @@ struct ConversationPresenter {
     // Quotes the newest earlier loaded message with the same author and words, or no message when none is loaded.
     private func quotation(in message: ChatMessage) -> (reply: MessageReply, body: String)? {
         guard let parts = Self.quotation(in: message, accountID: source.accountID, chatID: chatID, isGroup: isGroup) else { return nil }
-        let target = source.messages.last {
-            $0.id != message.id && $0.chatID == chatID && $0.senderID == parts.author && $0.sentAt <= message.sentAt && $0.quoteText == parts.quote
+        func matches(_ other: ChatMessage) -> Bool {
+            other.id != message.id && other.chatID == chatID && other.senderID == parts.author && other.sentAt <= message.sentAt
+                && other.quoteText == parts.quote
         }
+        var target = source.messages.last(where: matches)
+        // Files without a caption all quote as their kind, so with several the quote names none of them.
+        if let file = target, file.body.isEmpty, source.messages.contains(where: { $0.id != file.id && matches($0) }) { target = nil }
         return (MessageReply(messageID: target?.id ?? "", senderID: parts.author, body: parts.quote, mediaType: target?.attachment?.mediaType), parts.rest)
     }
 
