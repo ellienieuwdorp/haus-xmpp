@@ -542,7 +542,7 @@ final class AppModel {
                 do {
                     try await acquireForegroundOwnership(store, token: token)
                     let file = StoredAttachment(name: "boathouse-plan.pdf", mediaType: "application/pdf", size: 48_213, hash: String(repeating: "0", count: 64),
-                                                secret: Data([0]), url: "https://example.org/upload/boathouse-plan.pdf", uploadState: .uploaded)
+                                                secret: Data([0]), url: "https://upload.example.org/boathouse-plan.pdf", uploadState: .uploaded)
                     let failed = [(StoredMessage(id: "sample-failed-0", accountID: account, chatID: DemoSamples.alex, senderID: account, body: "Did the photo come through?",
                                                  sentAt: morning.addingTimeInterval(10), isOutgoing: true, wireID: "sample-failed-0"), "service-unavailable"),
                                   (StoredMessage(id: "sample-failed-1", accountID: account, chatID: DemoSamples.alex, senderID: account, body: "",
