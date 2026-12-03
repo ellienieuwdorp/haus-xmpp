@@ -113,6 +113,20 @@ private struct AnsweringTransport: OMEMOGroupTransport {
         XCTAssertEqual(keys?.contains(secondID), true)
     }
 
+    // The devices screen and the extensions refresh beside the send path, whose own earlier answer found every key.
+    func testAHoldLeftByAnotherRefreshIsAskedAgainBySends() async throws {
+        let (f, transport) = try await fixture(.modern)
+        await f.a.useDeviceClock { .zero }
+        let second = try await f.addSecondAliceDevice()
+        let secondID = try await second.service.localIdentity(account: f.alice, profile: .modern).deviceID
+        _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
+        let unanswered = AnsweringTransport(base: f.aTransport)
+        await unanswered.answers.fail(secondID, XMPPClientError.timedOut)
+        _ = try await f.a.refreshOwnDevices(account: f.alice, transport: unanswered)
+        let keys = try await recipients(f, transport)
+        XCTAssertEqual(keys?.contains(secondID), true)
+    }
+
     func testAGroupWaitsForAMembersListButNotForTheAccountsOwn() async throws {
         let (f, transport) = try await fixture(.modern)
         let room = "private@conference.localhost"

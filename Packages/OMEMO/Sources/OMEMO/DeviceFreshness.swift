@@ -51,6 +51,13 @@ struct DeviceFreshness {
     mutating func forget(_ owner: String, account: String) {
         answered = answered.filter { $0.key.account != account || $0.key.owner != owner }
     }
+
+    // A refresh elsewhere, such as an extension's, left a hold this stream's complete answer contradicts.
+    mutating func forgetHeld(_ state: AccountEncryptionState, account: String) {
+        answered = answered.filter { key, answer in
+            key.account != account || answer.incomplete || (try? state.requireDevices(of: [key.owner], key.profile)) != nil
+        }
+    }
 }
 
 extension OMEMOService {
@@ -60,6 +67,7 @@ extension OMEMOService {
                               updateSelection: Bool) async throws {
         let owners = Array(Set([account, peer]))
         var (_, state) = try await load(account)
+        freshDevices.forgetHeld(state, account: account)
         let epoch = await transport.omemoDeviceEpoch()
         if (requested ?? state.profiles[peer]).map({ freshDevices.current(owners, account: account, profile: $0, epoch: epoch) }) != true {
             _ = try await refreshLocked(account: account, peer: peer, profile: requested, transport: transport, updateSelection: updateSelection)
