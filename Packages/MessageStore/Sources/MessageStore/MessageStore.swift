@@ -12,7 +12,7 @@ public actor MessageStore {
     var schemaVersion: Int
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 27
+    public static let currentSchemaVersion = 28
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -426,19 +426,11 @@ public actor MessageStore {
                     """)
                 try connection.execute("CREATE INDEX IF NOT EXISTS link_preview_cache_age ON link_preview_cache(account_id,fetched_at)")
             }
-            // v27: device-local contact links. `generation` (AUTOINCREMENT) is never reused, so a write prepared for one link
-            // never lands on the link that replaced it.
-            try connection.execute("""
-                CREATE TABLE IF NOT EXISTS contact_links (
-                    generation INTEGER PRIMARY KEY AUTOINCREMENT,
-                    account_id TEXT NOT NULL, jid TEXT NOT NULL, contact_identifier TEXT NOT NULL,
-                    source TEXT NOT NULL CHECK(source IN ('picker','im_address','created')),
-                    display_name TEXT, image_hash TEXT, use_contact_photo INTEGER NOT NULL DEFAULT 0,
-                    reachable INTEGER NOT NULL DEFAULT 0, linked_at REAL NOT NULL, checked_at REAL,
-                    UNIQUE(account_id, jid)
-                )
-                """)
-            try connection.execute("PRAGMA user_version = \(addressesMigrated ? 27 : 22)")
+            // v27: device-local contact links.
+            try ContactLink.createTable(connection)
+            // v28: each pinned chat's place among the account's pins replaces the pinned flag (`Pins`).
+            try Pins.migrate(connection)
+            try connection.execute("PRAGMA user_version = \(addressesMigrated ? 28 : 22)")
         }
     }
 
@@ -756,7 +748,7 @@ public actor MessageStore {
             }
             let receipt: MessageEventKind? = last?.isOutgoing == true
                 ? (row[18].integer != 0 ? .displayed : row[17].integer != 0 ? .delivered : nil) : nil
-            return StoredChat(id: row[0].string, accountID: accountID, title: row[1].string, isPinned: row[2].integer != 0,
+            return StoredChat(id: row[0].string, accountID: accountID, title: row[1].string, pinOrder: Self.optionalInteger(row[2]),
                               lastMessage: last, avatarHash: row[3].optionalString, lastMessageReceipt: receipt,
                               notification: notifications[row[0].string] ?? ChatNotificationSetting(),
                               unreadCount: unread[row[0].string] ?? 0)
@@ -813,7 +805,7 @@ public actor MessageStore {
                    MAX(kind='displayed') AS displayed
             FROM latest WHERE position=1 GROUP BY chat_id
         )
-        SELECT c.id,c.title,c.pinned,c.avatar_hash,
+        SELECT c.id,c.title,c.pin_order,c.avatar_hash,
                a.name,a.media_type,a.size,a.width,a.height,a.hash,a.cipher_hash,a.secret,a.url,a.upload_state,a.task_id,
                s.retracted,s.correction,s.delivered,s.displayed,
                p.url,p.title,p.summary,p.image_data,p.image_type,p.image_alt,p.source,
@@ -824,7 +816,7 @@ public actor MessageStore {
         LEFT JOIN message_link_previews p ON p.account_id=?1 AND p.message_id=l.id
         LEFT JOIN summary s ON s.chat_id=c.id
         WHERE c.account_id=?1
-        ORDER BY c.pinned DESC,l.sent_at DESC,c.id
+        ORDER BY c.pin_order IS NULL,c.pin_order,l.sent_at DESC,c.id
         """
     private static func optionalInteger(_ value: Value) -> Int? { if case .integer(let number) = value { return number }; return nil }
 
@@ -890,11 +882,6 @@ public actor MessageStore {
     public func setStarred(accountID: String, messageID: String, starred: Bool) throws {
         try connection.execute("UPDATE messages SET starred=? WHERE account_id=? AND id=?",
                                [.integer(starred ? 1 : 0), .text(accountID), .text(messageID)])
-    }
-
-    public func setPinned(accountID: String, chatID: String, pinned: Bool) throws {
-        try connection.execute("UPDATE chats SET pinned=? WHERE account_id=? AND id=?",
-                               [.integer(pinned ? 1 : 0), .text(accountID), .text(chatID)])
     }
 
     public func hasAnyEncryptionState() throws -> Bool {

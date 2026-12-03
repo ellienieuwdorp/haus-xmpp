@@ -384,7 +384,7 @@ public actor OMEMOService {
     /// messages enqueued during preparation wait for the next pass.
     public func prepareAvailableMessages(account: String, transport: any OMEMOTransport) async throws -> EncryptionPreparation {
         try await gate.run {
-            let queued = try await self.store.queuedOutgoing(accountID: account)
+            let (queued, keptOnThisDevice) = try await self.keepingNotesOnThisDevice(account: account, transport: transport)
             var ready = Set<String>()
             var blocked: [String: String] = [:]
             var firstFailure: OMEMOError?
@@ -422,7 +422,7 @@ public actor OMEMOService {
                 }
             }
             return EncryptionPreparation(messageIDs: ready, blockedChats: blocked, failure: firstFailure, droppedReplies: droppedReplies,
-                                         droppedLinkPreviews: droppedLinkPreviews)
+                                         droppedLinkPreviews: droppedLinkPreviews, keptOnThisDevice: keptOnThisDevice)
         }
     }
 
@@ -555,7 +555,8 @@ public actor OMEMOService {
 
     private func queueReceiptLocked(account: String, chatID: String, messageID: String, kind: StoredUpdate.Kind) async throws -> String? {
         let (_, state) = try await load(account)
-        guard state.groupRooms[chatID] == nil, state.profiles[chatID] != nil else { return nil }
+        // The account's own chat holds only its own messages: nothing there is confirmed.
+        guard chatID != account, state.groupRooms[chatID] == nil, state.profiles[chatID] != nil else { return nil }
         do { return try await store.enqueueReceipt(accountID: account, chatID: chatID, targetMessageID: messageID, kind: kind) }
         catch MessageStoreError.invalidValue { return nil }
     }

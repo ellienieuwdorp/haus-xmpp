@@ -13,7 +13,7 @@ struct MacChatList: View {
 
     private var visibleChats: [ChatSummary] {
         guard !searchTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.title.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
+        return sortedChats.filter { $0.matches(searchTerm, accountID: model.accountID) }
     }
 
     private var showsOwnDeviceReview: Bool {
@@ -84,14 +84,20 @@ struct MacNewChatSheet: View {
 
     private var recipientTerm: String { recipient.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    // Note to Self leads the suggestions in its own row, even before it has been used.
     private var suggestedChats: [ChatSummary] {
-        let chats = model.chats.sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
+        let chats = model.chats.filter { !$0.isNoteToSelf }.sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
         guard !recipientTerm.isEmpty else { return chats }
-        return chats.filter { $0.title.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
+        return chats.filter { $0.matches(recipientTerm, accountID: model.accountID) }
+    }
+
+    private var suggestsNoteToSelf: Bool {
+        model.offersNoteToSelf && NoteToSelf.matches(recipientTerm, accountID: model.accountID)
     }
 
     private var offersNewAddress: Bool {
-        recipientTerm.contains("@") && !model.chats.contains { $0.id.caseInsensitiveCompare(recipientTerm) == .orderedSame }
+        recipientTerm.contains("@") && !NoteToSelf.isOwnAddress(recipientTerm, accountID: model.accountID)
+            && !model.chats.contains { $0.id.caseInsensitiveCompare(recipientTerm) == .orderedSame }
     }
 
     var body: some View {
@@ -112,8 +118,9 @@ struct MacNewChatSheet: View {
                     .disabled(!model.session.isReady)
                     .accessibilityIdentifier("newGroup")
                 }
-                if !suggestedChats.isEmpty {
+                if suggestsNoteToSelf || !suggestedChats.isEmpty {
                     Section("Suggested") {
+                        if suggestsNoteToSelf { NoteToSelfSuggestion(avatarSize: 28, open: openNoteToSelf) }
                         ForEach(suggestedChats) { chat in
                             Button { open(chat.id) } label: {
                                 HStack(spacing: 10) {
@@ -139,8 +146,13 @@ struct MacNewChatSheet: View {
     }
 
     private func startChat() {
+        if NoteToSelf.isOwnAddress(recipientTerm, accountID: model.accountID) { return openNoteToSelf() }
         guard offersNewAddress else { return }
         let address = recipientTerm
         Task { if let chat = await model.createChat(address) { open(chat) } }
+    }
+
+    private func openNoteToSelf() {
+        Task { if let chat = await model.openNoteToSelf() { open(chat) } }
     }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 // Pages pushed by value, so the iPhone's Settings sheet can open on Account and pop back to its root when the account
 // changes.
 enum SettingsPage: Hashable {
-    case account, devices, notifications, privacy, blocked, appearance, about
+    case account, devices, notifications, privacy, blocked, appearance, pinnedChats, about
 }
 
 struct SettingsDestinations: ViewModifier {
@@ -19,6 +19,7 @@ struct SettingsDestinations: ViewModifier {
             case .privacy: PrivacySettingsView(model: model)
             case .blocked: BlockedContactsView(model: model)
             case .appearance: AppearanceView()
+            case .pinnedChats: PinnedChatsSettingsView(model: model)
             case .about: AboutView()
             }
         }
@@ -82,6 +83,8 @@ extension View {
 }
 
 extension AppModel {
+    func openSettings(_ page: SettingsPage) { settingsRequest = page }
+
     // Push and banners only mean something for a real account.
     var showsNotificationSettings: Bool {
         #if DEBUG && os(iOS)

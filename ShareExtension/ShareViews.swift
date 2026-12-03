@@ -108,7 +108,8 @@ struct ShareChatRow: View {
     var body: some View {
         Button { model.toggle(chat) } label: {
             HStack(spacing: 12) {
-                ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatars[chat.id], isGroup: chat.isGroup, size: avatarSize)
+                ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatars[chat.id], isGroup: chat.isGroup,
+                           isNoteToSelf: chat.isNoteToSelf, size: avatarSize)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(chat.displayTitle).font(.body).foregroundStyle(.primary).lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
                     if let reason {

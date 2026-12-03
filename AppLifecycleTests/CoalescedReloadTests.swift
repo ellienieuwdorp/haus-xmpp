@@ -52,7 +52,7 @@ final class TimelinePageCacheTests: XCTestCase {
     }
 
     private func summary(_ chat: String, newestAt: TimeInterval = 1000, preview: String = "last", outgoing: Bool = false) -> ChatSummary {
-        ChatSummary(id: chat, title: chat, preview: preview, isPinned: false, lastMessageAt: Date(timeIntervalSince1970: newestAt), lastMessageIsOutgoing: outgoing)
+        ChatSummary(id: chat, title: chat, preview: preview, lastMessageAt: Date(timeIntervalSince1970: newestAt), lastMessageIsOutgoing: outgoing)
     }
 
     func testAPageIsShownOnlyWhileTheListShowsTheSameNewestMessage() {

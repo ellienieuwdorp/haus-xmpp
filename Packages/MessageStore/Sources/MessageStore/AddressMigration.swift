@@ -119,6 +119,7 @@ enum AddressMigration {
         case .mergeChat, .keepLaterReadPointer: break
         }
         let twin = columns.map { "\($0) IS ?" }.joined(separator: " AND ")
+        let flagged = try Self.columns(table, ["pinned"], connection) == ["pinned"]
         var after = 0
         while true {
             let rows = try connection.query("SELECT rowid,\(columns.joined(separator: ",")) FROM \(table) WHERE (\(pending)) AND rowid>? ORDER BY rowid LIMIT 200",
@@ -129,13 +130,16 @@ enum AddressMigration {
                 let rowid = row[0]
                 let twinValues = row.dropFirst().map { $0.optionalString.map { Value.text(normal($0)) } ?? .null }
                 if duplicate == .mergeChat {
-                    // The chat row itself goes at the end of `run`, once its messages have moved.
+                    // The chat row goes at the end of `run`, once its messages have moved. A pin keeps the earlier place.
+                    let other = "(SELECT \(flagged ? "pinned" : "pin_order") FROM chats WHERE rowid=?1)"
+                    let pin = flagged ? "pinned=MAX(pinned,\(other))" : "pin_order=COALESCE(MIN(pin_order,\(other)),pin_order,\(other))"
                     try connection.execute("""
-                        UPDATE chats SET pinned=MAX(pinned,(SELECT pinned FROM chats WHERE rowid=?)),
-                            avatar_hash=COALESCE(avatar_hash,(SELECT avatar_hash FROM chats WHERE rowid=?)),
-                            room_nickname=COALESCE(room_nickname,(SELECT room_nickname FROM chats WHERE rowid=?))
+                        UPDATE chats SET \(pin),
+                            avatar_hash=COALESCE(avatar_hash,(SELECT avatar_hash FROM chats WHERE rowid=?1)),
+                            room_nickname=COALESCE(room_nickname,(SELECT room_nickname FROM chats WHERE rowid=?1))
                         WHERE \(twin)
-                        """, [rowid, rowid, rowid] + twinValues)
+                        """, [rowid] + twinValues)
+                    if !flagged { try connection.execute("UPDATE chats SET pin_order=NULL WHERE rowid=?", [rowid]) }
                 } else {
                     try connection.execute("""
                         UPDATE chat_read_state SET (read_sent_at,read_message_id,publish_pending,published_stanza_id)=

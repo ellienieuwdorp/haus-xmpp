@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3606
+    3604
    ]
   ],
   "function_body_length": [
@@ -351,7 +351,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3138
+    3135
    ]
   ]
  },
@@ -447,24 +447,6 @@
    ],
    [
     "\"\\(card.name.isEmpty ? \"This contact\" : card.name) has \\(chatID) as a Jabber address in Contacts. The chat will show the contact's name. Links stay on this \\(ThisDevice.noun).\"",
-    0
-   ]
-  ]
- },
- "App/ChatListView.swift": {
-  "closure_body_length": [
-   [
-    "NavigationStack {",
-    52
-   ]
-  ],
-  "line_length": [
-   [
-    "Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }",
-    0
-   ],
-   [
-    "ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 40)",
     0
    ]
   ]
@@ -1458,10 +1440,6 @@
   ],
   "line_length": [
    [
-    "ChatSummary(id: chat, title: chat, preview: preview, isPinned: false, lastMessageAt: Date(timeIntervalSince1970: newestAt), lastMessageIsOutgoing: outgoing)",
-    0
-   ],
-   [
     "max(-collectionView.adjustedContentInset.top, collectionView.contentSize.height - collectionView.bounds.height + collectionView.adjustedContentInset.bottom)",
     0
    ],
@@ -2284,12 +2262,6 @@
   ]
  },
  "AppShared/ShareRules.swift": {
-  "function_parameter_count": [
-   [
-    "static func chat(id: String, storedTitle: String, isGroup: Bool, isPinned: Bool, verifiedAvatarHash: String?, lastActivity: Date?,",
-    7
-   ]
-  ],
   "line_length": [
    [
     "if !unsaved.isEmpty { notes.append(saved.isEmpty ? \"Nothing could be saved. Share it again.\" : \"Some of this couldn't be saved. Share what's missing again.\") }",
@@ -3331,7 +3303,7 @@
   "closure_body_length": [
    [
     "try connection.transaction {",
-    338
+    330
    ]
   ],
   "cyclomatic_complexity": [
@@ -3343,7 +3315,7 @@
   "file_length": [
    [
     "",
-    2441
+    2429
    ]
   ],
   "force_unwrapping": [
@@ -3371,7 +3343,7 @@
   "function_body_length": [
    [
     "private static func migrate(_ connection: Connection) throws {",
-    341
+    333
    ]
   ],
   "function_parameter_count": [
@@ -3797,7 +3769,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2164
+    2152
    ]
   ]
  },
@@ -3913,10 +3885,6 @@
    ]
   ],
   "line_length": [
-   [
-    "#expect(chats.map(\\.id) == [\"pinnedOld\", \"pinnedEmpty\", \"linkPreviewRetracted\", \"linkPreviewCorrected\", \"linkPreview\", \"unreadable\", \"reply\", \"avatar\", \"queued\", incomingRoom, room,",
-    0
-   ],
    [
     "#expect(try await store.reconcileArchivedOutgoing(accountID: \"a\", messageID: \"g-own\", expectedEncryptedWire: Data([3]), groupRoom: room, roomStanzaID: \"room-stanza-own\"))",
     0

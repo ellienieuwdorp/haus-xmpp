@@ -16,16 +16,18 @@ struct ChatSummary: Identifiable {
     let id: String
     let title: String
     let preview: String
-    let isPinned: Bool
+    var pinOrder: Int? = nil
     var avatarHash: String? = nil
     var lastMessageAt: Date? = nil
-    var lastMessageIsOutgoing = false
+    // `lastMessageKeptOnThisDevice`: its newest message is a note no other own device could read.
+    var lastMessageIsOutgoing = false, lastMessageKeptOnThisDevice = false
     var lastMessageState: OutgoingTransportState? = nil
     var lastMessageReceipt: MessageEventKind? = nil
     var notification = ChatNotificationSetting()
     var unreadCount = 0
-    var contactName: String? = nil
-    var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
+    var contactName: String? = nil, isNoteToSelf = false
+    var displayTitle: String { isNoteToSelf ? NoteToSelf.title : AppModel.displayName(for: id, title: contactName ?? title) }
+    var isPinned: Bool { pinOrder != nil }
 }
 
 @MainActor @Observable
@@ -120,6 +122,8 @@ final class AppModel {
     private(set) var notificationRoute: NotificationChatRoute?
     @ObservationIgnored var onNotificationRoute: (@MainActor () -> Void)?
     var requestedRoute: ChatRoute?
+    // A Settings page to open; the iPhone's root view presents Settings on it and clears it.
+    var settingsRequest: SettingsPage?
     @ObservationIgnored private(set) var sessionAccount: NotificationAccount?
     @ObservationIgnored private var lifecycleTask: Task<Void, Never>?
     // Only `applyLifecycle` changes these, from the updates of the process-owned platform lifecycle driver.
@@ -488,7 +492,7 @@ final class AppModel {
                 try? FileManager.default.removeItem(at: AvatarStore.directory(root: storageRoot, account: account))
             }
             let morning = DemoSamples.morning()
-            let ownAvatar = try await DemoSamples.write(to: store, files: files, avatarRoot: storageRoot, morning: morning)
+            let ownAvatar = try await DemoSamples.writeWithPins(to: store, files: files, avatarRoot: storageRoot, morning: morning, tips: preferences)
             preferences.set(ownAvatar, forKey: "avatar.\(account)")
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-demo-long") {
@@ -1707,8 +1711,7 @@ final class AppModel {
         messageReactions = [:]; messageReceipts = [:]
         attachmentFiles = [:]
         downloads.reset()
-        openChatID = nil
-        requestedRoute = nil
+        openChatID = nil; requestedRoute = nil; settingsRequest = nil
         encryptionOverviewChatID = nil; encryptionOverview = nil; encryptionDetailsChatID = nil
         refreshFence = [:]; encryptionAttention = EncryptionAttention(); ownDevices = []
         uploadService = uploads.load(account: account)
@@ -3364,12 +3367,12 @@ final class AppModel {
         } catch { self.error = "Could not update starred message." }
     }
 
-    func togglePin(_ chat: ChatSummary) async {
-        guard let store else { return }
-        do {
-            try await store.setPinned(accountID: accountID, chatID: chat.id, pinned: !chat.isPinned)
-            await refresh(.chats)
-        } catch { self.error = "Could not update pinned conversation." }
+    // Set when a pin from a swipe or menu meets `PinLimit.max`; the alert showing it clears it.
+    var pinLimitReached = false
+
+    // Shown before the store write, so a moved or removed pin never springs back while it saves.
+    func showPins(_ ordered: [String]) {
+        chats = chats.map { chat in var chat = chat; chat.pinOrder = ordered.firstIndex(of: chat.id); return chat }
     }
 
     func notificationSetting(for chatID: String) -> ChatNotificationSetting {
@@ -3695,12 +3698,12 @@ final class AppModel {
                 last.isRetracted ? "Message unsent"
                     : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
                         : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
-            isPinned: $0.isPinned, avatarHash: $0.avatarHash,
+            pinOrder: $0.pinOrder, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            contactName: contactLinks.links[$0.id]?.name) }
+            contactName: contactLinks.links[$0.id]?.name).notingSelf(accountID: account, lastMessage: $0.lastMessage) }
         summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
-            ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
+            ChatSummary(id: $0, title: $0, preview: reviewPreview).notingSelf(accountID: account, lastMessage: nil)
         }
         // A pointer moved (here, elsewhere, or before this launch) or retained ciphertext was resolved: its chat's
         // notifications, or its review notification, may go.

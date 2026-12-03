@@ -283,7 +283,7 @@ struct ConversationView: View {
                     // Name only: trust lives in Chat Details and the review card, so the header never flickers.
                     ConversationHeaderPill(
                         avatar: ChatAvatar(key: chatID, name: title, image: model.avatar(for: chatID), isGroup: isGroup,
-                                           size: ConversationHeaderPill.avatarSize),
+                                           isNoteToSelf: model.isNoteToSelf(chatID), size: ConversationHeaderPill.avatarSize),
                         title: title, lastSeen: lastSeenLabel, maxWidth: ConversationHeaderPill.widthLimit(inBar: barWidth))
                     .task(id: "\(chatID)|\(model.session.isReady)") { await model.loadAvatar(for: chatID) }
                     .task(id: model.openChatLastSeen) {

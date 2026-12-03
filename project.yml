@@ -145,6 +145,11 @@ targets:
           - HausXMPPApp.swift
           - RootView.swift
           - ChatListView.swift
+          - ChatListRowActions.swift
+          - NewChatSheet.swift
+          - PinnedDock.swift
+          - PinnedDockParts.swift
+          - PinnedChatsBar.swift
           - ConversationView.swift
           - ConversationHeader.swift
           - ComposerIntake.swift

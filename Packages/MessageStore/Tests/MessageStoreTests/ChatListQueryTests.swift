@@ -7,12 +7,12 @@ import Testing
 
 private struct ChatSeed {
     var title: String
-    var pinned = false
+    var pinOrder: Int? = nil
     var avatar: String? = nil
 }
 
-// The reference: `messages(limit: 1)` + `events` per chat, sorted pinned first, then newest last message (none last),
-// then ID.
+// The reference: `messages(limit: 1)` + `events` per chat, sorted pinned first in pin order, then newest last message
+// (none last), then ID.
 private func legacyChats(_ store: MessageStore, accountID: String, seeds: [String: ChatSeed]) async throws -> [StoredChat] {
     var result: [StoredChat] = []
     for (chatID, seed) in seeds {
@@ -26,11 +26,16 @@ private func legacyChats(_ store: MessageStore, accountID: String, seeds: [Strin
             !message.isOutgoing && message.senderID != accountID
                 && pointer.map { (message.sentAt, message.id) > ($0.sentAt, $0.messageID) } ?? true
         }.count
-        result.append(StoredChat(id: chatID, accountID: accountID, title: seed.title, isPinned: seed.pinned,
+        result.append(StoredChat(id: chatID, accountID: accountID, title: seed.title, pinOrder: seed.pinOrder,
                                  lastMessage: last?.applying(events), avatarHash: seed.avatar, lastMessageReceipt: receipt, unreadCount: unread))
     }
     return result.sorted { lhs, rhs in
-        if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+        switch (lhs.pinOrder, rhs.pinOrder) {
+        case let (left?, right?): return left < right
+        case (.some, nil): return true
+        case (nil, .some): return false
+        default: break
+        }
         switch (lhs.lastMessage?.sentAt, rhs.lastMessage?.sentAt) {
         case let (left?, right?) where left != right: return left > right
         case (.some, nil): return true
@@ -187,14 +192,14 @@ private func seedAccountA(_ store: MessageStore) async throws -> [String: ChatSe
     // 15. empty: no messages, sorted last among unpinned chats.
     try await chat("empty")
 
-    // 16. pinnedOld sorts first despite its age; a pinned chat without messages follows it.
+    // 16. Pins sort first in pin order, whatever their age: pinnedEmpty, pinned first without messages, leads pinnedOld.
+    try await chat("pinnedEmpty")
+    #expect(try await store.pin(accountID: "a", chatID: "pinnedEmpty") == .pinned(0))
+    seeds["pinnedEmpty"]?.pinOrder = 0
     try await chat("pinnedOld")
     try await store.insertMessage(message("po-1", "pinnedOld", body: "Ancient", sentAt: 1))
-    try await store.setPinned(accountID: "a", chatID: "pinnedOld", pinned: true)
-    seeds["pinnedOld"]?.pinned = true
-    try await chat("pinnedEmpty")
-    try await store.setPinned(accountID: "a", chatID: "pinnedEmpty", pinned: true)
-    seeds["pinnedEmpty"]?.pinned = true
+    #expect(try await store.pin(accountID: "a", chatID: "pinnedOld") == .pinned(1))
+    seeds["pinnedOld"]?.pinOrder = 1
 
     // 17. avatar.
     try await chat("avatar")
@@ -245,8 +250,8 @@ private func seedDecoyAccountB(_ store: MessageStore) async throws -> [String: C
         try await store.upsertChat(accountID: "b", chatID: id, title: "B \(id)")
         seeds[id] = ChatSeed(title: "B \(id)")
     }
-    try await store.setPinned(accountID: "b", chatID: "empty", pinned: true)
-    seeds["empty"]?.pinned = true
+    #expect(try await store.pin(accountID: "b", chatID: "empty") == .pinned(0))
+    seeds["empty"]?.pinOrder = 0
     try await store.insertMessage(message("plain-3", "plain", account: "b", body: "Decoy", sentAt: 99_999, outgoing: true, wireID: "w-plain-3",
                                           attachment: StoredAttachment(name: "leak.bin", mediaType: "application/octet-stream", size: 1, hash: "", secret: Data([5]))))
     try await store.insertMessage(message("b-d", "delivered", account: "b", body: "Decoy", sentAt: 99_000, outgoing: true, wireID: "w-d"))
@@ -274,9 +279,9 @@ private func seedDecoyAccountB(_ store: MessageStore) async throws -> [String: C
 
         // The loop's contract, stated directly so a shared mistake in the reference cannot hide.
         let byID = Dictionary(uniqueKeysWithValues: chats.map { ($0.id, $0) })
-        #expect(chats.map(\.id) == ["pinnedOld", "pinnedEmpty", "linkPreviewRetracted", "linkPreviewCorrected", "linkPreview", "unreadable", "reply", "avatar", "queued", incomingRoom, room,
-                                    "authenticatedElsewhere", "authenticatedWins", "ambiguous", "incomingReceiptIgnored",
-                                    "delivered", "displayed", "attachmentRetracted", "attachment", "peerCorrectionIgnored",
+        #expect(chats.map(\.id) == ["pinnedEmpty", "pinnedOld", "linkPreviewRetracted", "linkPreviewCorrected", "linkPreview", "unreadable", "reply",
+                                    "avatar", "queued", incomingRoom, room, "authenticatedElsewhere", "authenticatedWins", "ambiguous",
+                                    "incomingReceiptIgnored", "delivered", "displayed", "attachmentRetracted", "attachment", "peerCorrectionIgnored",
                                     "corrected", "retracted", "tie", "plain", "empty"])
         #expect(byID["linkPreview"]?.lastMessage?.linkPreview?.imageData == Data([1, 2]))
         #expect(byID["linkPreviewCorrected"]?.lastMessage?.linkPreview?.title == "B")
@@ -309,7 +314,7 @@ private func seedDecoyAccountB(_ store: MessageStore) async throws -> [String: C
         #expect(try await store.events(accountID: "a", chatID: incomingRoom, messageID: "g-in").map(\.kind) == [.reaction])
         #expect(byID["queued"]?.lastMessage?.transportState == .queued)
         #expect(byID["empty"]?.lastMessage == nil && byID["empty"]?.lastMessageReceipt == nil)
-        #expect(byID["pinnedOld"]?.isPinned == true && byID["pinnedEmpty"]?.isPinned == true)
+        #expect(byID["pinnedEmpty"]?.pinOrder == 0 && byID["pinnedOld"]?.pinOrder == 1)
         #expect(byID["avatar"]?.avatarHash == "abc123" && byID["plain"]?.avatarHash == nil)
         #expect(byID["reply"]?.lastMessage?.reply == MessageReply(messageID: "plain-1", senderID: "plain", body: "One", wireID: "w-plain-1"))
         #expect(byID["pinnedOld"]?.title == "Pinnedold" && byID[room]?.title == "Room")

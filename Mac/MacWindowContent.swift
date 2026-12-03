@@ -33,6 +33,8 @@ private struct MacChatsPresenter: View {
             // A Block or Report from the sidebar's menu or the Chat menu; here, so it shows with the sidebar collapsed
             // too.
             .blockConfirmation(model: model, request: $window.blockRequest)
+            // A pin past the limit from the sidebar's menu or the Chat menu.
+            .pinLimitAlert(isPresented: $model.pinLimitReached, model: model)
             .onChange(of: model.accountID) { _, _ in
                 window.selection = nil
                 window.inspectorShown = false
@@ -186,7 +188,8 @@ struct MacChatInspector: View {
             ChatDetailsView(model: model, chatID: chatID)
                 .navigationDestination(for: ChatRoute.self) { route in
                     switch route {
-                    case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID).macInspectorPage("Devices & Encryption")
+                    case .encryption(let chatID): EncryptionDetailsView(model: model, chatID: chatID)
+                        .macInspectorPage(model.isNoteToSelf(chatID) ? NoteToSelf.devicesTitle : "Devices & Encryption")
                     case .groupDetails(let room): GroupDetailsView(model: model, room: room).macInspectorPage("Group details")
                     // The conversation is already the split view's content; details never link back to it.
                     case .chat, .details: EmptyView()

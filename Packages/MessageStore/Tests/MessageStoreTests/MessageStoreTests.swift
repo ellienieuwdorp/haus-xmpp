@@ -40,7 +40,7 @@ private func message(_ id: String, account: String = "a", body: String = "hello"
     #expect(page.map(\.id) == ["2", "3"])
     let older = try await store.messages(accountID: "a", chatID: "peer", limit: 2, before: page.first)
     #expect(older.map(\.id) == ["1"])
-    try await store.setPinned(accountID: "a", chatID: "peer", pinned: true)
+    #expect(try await store.pin(accountID: "a", chatID: "peer") == .pinned(0))
     try await store.upsertChat(accountID: "a", chatID: "peer", title: "Renamed")
     let chats = try await store.chats(accountID: "a")
     #expect(chats.first?.title == "Renamed")
@@ -52,7 +52,7 @@ private func message(_ id: String, account: String = "a", body: String = "hello"
     defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let store = try MessageStore(url: url)
     try await store.upsertChat(accountID: "a", chatID: "alex@example.org", title: "Alex")
-    try await store.setPinned(accountID: "a", chatID: "alex@example.org", pinned: true)
+    #expect(try await store.pin(accountID: "a", chatID: "alex@example.org") == .pinned(0))
     let muted = ChatNotificationSetting(mutedUntil: .distantFuture)
     try await store.setChatNotificationSetting(accountID: "a", chatID: "alex@example.org", muted)
     let before = try await store.chats(accountID: "a")

@@ -80,6 +80,7 @@ final class AccountResourceTests: XCTestCase {
         profiles.carbonsEnabled(account: account, stream: "stream-1")
         profiles.saveStreamProfile(XMPPStreamProfile(endpoint: XMPPEndpoint(host: "xmpp.example.org", port: 5223, security: .directTLS),
                                                      mechanisms: ["SCRAM-SHA-256"], streamManagement: true), account: account)
+        PinTipsStore(account: account, defaults: app).recordOpen("bob@example.org")
 
         let declared = { (domain: AccountResource.Domain) in Set(self.preferences.filter { $0.1.contains(domain) }.map(\.2)) }
         for (domain, defaults) in [(AccountResource.Domain.app, app), (.group, group)] {

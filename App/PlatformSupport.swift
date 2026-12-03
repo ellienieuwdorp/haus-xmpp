@@ -17,6 +17,17 @@ typealias PlatformKeyboard = UIKeyboardType
 enum PlatformKeyboard { case emailAddress, URL, numberPad }
 #endif
 
+extension SearchFieldPlacement {
+    // A sheet's search field under its title, shown from the start.
+    static var underTitle: SearchFieldPlacement {
+        #if os(iOS)
+        .navigationBarDrawer(displayMode: .always)
+        #else
+        .automatic
+        #endif
+    }
+}
+
 extension View {
     func inlineNavigationTitle() -> some View {
         #if os(iOS)
@@ -67,14 +78,15 @@ extension View {
         #endif
     }
 
-    // A details tile is a control on iPhone, so glass; in the Mac inspector it sits in the content column and takes the
-    // grouped form's section fill, a faint wash of the label colour. A system colour, not a hierarchical style, which
-    // would take the tile's accent foreground.
-    func detailsTileSurface(_ shape: some Shape) -> some View {
+    // A details tile is a control on iPhone, so glass; in the Mac inspector it takes the grouped form's section fill, a
+    // system colour rather than a hierarchical style, which would take the tile's accent foreground. A tint marks a
+    // tile that is on.
+    func detailsTileSurface(_ shape: some Shape, tint: Color? = nil) -> some View {
         #if os(iOS)
-        glassEffect(.regular.interactive(), in: shape)
+        glassEffect(.regular.tint(tint).interactive(), in: shape)
         #else
         background(Color(nsColor: .quaternarySystemFill), in: shape)
+            .background(tint ?? .clear, in: shape)
         #endif
     }
 

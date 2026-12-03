@@ -93,19 +93,18 @@ final class ShareExtensionTests: XCTestCase {
 
     // MARK: Picker
 
-    private func chat(_ id: String, group: Bool = false, pinned: Bool = false, at seconds: TimeInterval? = nil,
+    private func chat(_ id: String, group: Bool = false, pin: Int? = nil, at seconds: TimeInterval? = nil,
                       encryption: ChatCapabilities.Encryption = .encrypted(verified: false)) -> ShareRules.Chat {
-        ShareRules.Chat(id: id, title: id, isGroup: group, isPinned: pinned, avatarHash: nil,
+        ShareRules.Chat(id: id, title: id, isGroup: group, pinOrder: pin, avatarHash: nil,
                         lastActivity: seconds.map { Date(timeIntervalSince1970: $0) }, encryption: encryption)
     }
 
-    func testPickerListsPinnedThenRecentAndSearchesEverything() {
+    func testPickerListsPinsInPinOrderThenRecentAndSearchesEverything() {
         var chats = (0..<40).map { chat("c\($0)@x", at: TimeInterval($0)) }
-        chats.append(chat("old-pinned@x", pinned: true, at: 0))
+        chats += [chat("new-pinned@x", pin: 1, at: 50), chat("old-pinned@x", pin: 0, at: 0)]
         let listed = ShareRules.listed(chats, search: "")
-        XCTAssertEqual(listed.first?.id, "old-pinned@x")
-        XCTAssertEqual(listed[1].id, "c39@x")
-        XCTAssertEqual(listed.count, 1 + ShareRules.recentChats)
+        XCTAssertEqual(listed.prefix(3).map(\.id), ["old-pinned@x", "new-pinned@x", "c39@x"])
+        XCTAssertEqual(listed.count, 2 + ShareRules.recentChats)
         XCTAssertEqual(ShareRules.listed(chats, search: "c3").map(\.id).sorted(), (["c3@x"] + (30..<40).map { "c\($0)@x" }).sorted(),
                        "a search reaches chats beyond the recent ones")
     }
@@ -117,7 +116,7 @@ final class ShareExtensionTests: XCTestCase {
         var link = ContactLink(accountID: "me@x", jid: "bob@x", contactIdentifier: "C-1", source: .picker, displayName: "Robin Okafor",
                                imageHash: photo, isReachable: false)
         func listed(_ link: ContactLink?, id: String = "bob@x", group: Bool = false, avatar: String? = verified) -> ShareRules.Chat {
-            ShareRules.chat(id: id, storedTitle: id, isGroup: group, isPinned: false, verifiedAvatarHash: avatar, lastActivity: nil, link: link)
+            ShareRules.chat(id: id, storedTitle: id, isGroup: group, verifiedAvatarHash: avatar, link: link)
         }
         XCTAssertEqual(listed(nil).displayTitle, "bob")
         XCTAssertEqual(listed(link).displayTitle, "Robin Okafor")

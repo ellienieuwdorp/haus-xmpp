@@ -102,22 +102,30 @@ enum AccentTheme: String, CaseIterable, Identifiable {
     }
 }
 
-// Initials take a hue keyed by address, so a chat looks the same on every screen.
+// Initials take a hue keyed by address, so a chat looks the same on every screen. A group without a photo shows two
+// letters and a people badge, so it never reads as a person; Note to Self is the accent disc with a note.
 struct ChatAvatar: View {
     let key: String
     let name: String
     var image: PlatformImage? = nil
     var isGroup = false
+    var isNoteToSelf = false
     let size: CGFloat
 
     var body: some View {
         ZStack {
-            if let image {
+            if isNoteToSelf {
+                Circle().fill(Color(platform: AccentTheme.current.tint))
+                // `text.page` is a portrait page: its height, not its width, sets the visual size.
+                Image(systemName: "text.page").font(.system(size: size * 0.38, weight: .semibold))
+            } else if let image {
                 Image(platformImage: image).resizable().scaledToFill()
             } else {
                 Circle().fill(key.isEmpty ? Color.placeholderGray : Color(platform: AvatarPalette.color(for: key)))
                 if isGroup {
-                    Image(systemName: "person.2.fill").font(.system(size: size * 0.42, weight: .medium))
+                    let monogram = Self.monogram(name)
+                    Text(monogram).font(.system(size: size * (monogram.count > 1 ? 0.36 : 0.42), weight: .semibold))
+                        .minimumScaleFactor(0.5).lineLimit(1).padding(.horizontal, size * 0.12)
                 } else if let initial = name.first {
                     Text(String(initial).uppercased()).font(.system(size: size * 0.42, weight: .semibold))
                 } else {
@@ -128,7 +136,43 @@ struct ChatAvatar: View {
         .foregroundStyle(.white)
         .frame(width: size, height: size)
         .clipShape(Circle())
+        // A photo with light or dark edges otherwise melts into the surface behind it; drawn circles have their own edge.
+        .overlay {
+            if image != nil, !isNoteToSelf {
+                Circle().strokeBorder(Color.primary.opacity(0.12), lineWidth: size >= 48 ? 1 : 0.5)
+            }
+        }
+        .overlay(alignment: .bottomLeading) {
+            if isGroup, image == nil, !isNoteToSelf {
+                GroupBadge(hue: key.isEmpty ? Color.placeholderGray : Color(platform: AvatarPalette.color(for: key)), size: size * 0.34)
+                    .offset(x: -size * 0.04, y: size * 0.04)
+            }
+        }
         .accessibilityHidden(true)
+    }
+
+    // The first letters of the first two words, or the first two letters of a single word.
+    static func monogram(_ name: String) -> String {
+        let words = name.split { !$0.isLetter && !$0.isNumber }
+        let letters: [Character]
+        if words.count > 1 { letters = words.prefix(2).compactMap(\.first) }
+        else if let word = words.first { letters = Array(word.prefix(2)) }
+        else { letters = Array(name.prefix(1)) }
+        return String(letters).uppercased()
+    }
+}
+
+// Cut out of whatever surface the avatar sits on, so it reads in light and dark alike.
+private struct GroupBadge: View {
+    let hue: Color
+    let size: CGFloat
+
+    var body: some View {
+        Image(systemName: "person.2.fill")
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(hue)
+            .frame(width: size, height: size)
+            .background(Circle().fill(.background))
     }
 }
 

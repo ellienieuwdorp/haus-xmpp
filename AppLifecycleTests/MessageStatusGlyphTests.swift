@@ -15,6 +15,8 @@ final class MessageStatusGlyphTests: XCTestCase {
             (.serverAccepted, .sent),
             (.delivered, .delivered),
             (.displayed, .read),
+            (.saved, .read),
+            (.keptOnThisDevice, .sent),
         ]
         for (status, glyph) in expected {
             XCTAssertEqual(MessageStatusGlyph.glyph(for: status), glyph, status.rawValue)

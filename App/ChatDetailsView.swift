@@ -1,9 +1,20 @@
 import SwiftUI
+import MessageStore
 import OMEMO
 
 extension AppModel {
     nonisolated static func displayName(for chatID: String, title: String?) -> String {
         ContactName.display(for: chatID, title: title)
+    }
+
+    func isNoteToSelf(_ chatID: String) -> Bool { NoteToSelf.isSelfChat(chatID, accountID: accountID) }
+
+    // The sample account's address has no local part, so its Note to Self is offered only once a demo flag wrote it.
+    var offersNoteToSelf: Bool { !accountID.isEmpty && (!isDemo || chats.contains { $0.isNoteToSelf }) }
+
+    func openNoteToSelf() async -> String? {
+        if chats.contains(where: \.isNoteToSelf) { return accountID }
+        return await createChat(accountID)
     }
 
     // Stored device trust decides, not the socket: queued messages are sealed for trusted devices while offline too. A
@@ -43,9 +54,12 @@ struct ChatDetailsView: View {
     let chatID: String
     @Environment(\.dismiss) private var dismiss
     @ScaledMetric(relativeTo: .title3) private var tileGlyphHeight: CGFloat = DetailsTileMetrics.glyph
+    @State private var showingPinLimit = false
 
     private var title: String { model.chatName(for: chatID) }
     private var isGroup: Bool { model.isGroup(chatID) }
+    private var isNoteToSelf: Bool { model.isNoteToSelf(chatID) }
+    private var isPinned: Bool { model.chats.first { $0.id == chatID }?.isPinned == true }
 
     var body: some View {
         GroupedList {
@@ -55,7 +69,7 @@ struct ChatDetailsView: View {
                 NavigationLink(value: isGroup ? ChatRoute.groupDetails(chatID) : .encryption(chatID)) {
                     HStack {
                         Label {
-                            Text(isGroup ? "Group details" : "Devices & Encryption").foregroundStyle(.primary)
+                            Text(isGroup ? "Group details" : isNoteToSelf ? NoteToSelf.devicesTitle : "Devices & Encryption").foregroundStyle(.primary)
                         } icon: {
                             DetailsIconTile(systemName: isGroup ? "person.2" : "key")
                         }
@@ -64,9 +78,12 @@ struct ChatDetailsView: View {
                     }
                 }
                 .accessibilityIdentifier("encryptionDetails")
-                ChatNotificationRow(model: model, chatID: chatID)
+                // Note to Self only holds the account's own messages, which never alert.
+                if !isNoteToSelf {
+                    ChatNotificationRow(model: model, chatID: chatID)
+                }
                 // Rooms and the account itself are never linked to a contact.
-                if !isGroup, chatID != model.accountID {
+                if !isGroup, !isNoteToSelf {
                     ChatContactRow(model: model, chatID: chatID)
                 }
             } header: {
@@ -75,6 +92,8 @@ struct ChatDetailsView: View {
                     HStack(spacing: 8) {
                         tile("Search", systemImage: "magnifyingglass") { leave(with: .search(chatID: chatID)) }
                         tile("Starred", systemImage: "star") { leave(with: .starred(chatID: chatID)) }
+                        tile(isPinned ? "Pinned" : "Pin", systemImage: isPinned ? "pin.fill" : "pin", isSelected: isPinned, action: togglePin)
+                            .accessibilityIdentifier("pinTile")
                     }
                     #if os(macOS)
                     // A Mac grouped form indents a section header's content 10 pt inside the section cards, and
@@ -89,7 +108,7 @@ struct ChatDetailsView: View {
                 .padding(.top, DetailsHeroMetrics.top)
                 .padding(.bottom, DetailsHeroMetrics.bottom)
             }
-            if !isGroup, chatID != model.accountID {
+            if !isGroup, !isNoteToSelf {
                 ChatBlockingSection(model: model, chatID: chatID, name: title)
             }
         }
@@ -97,11 +116,13 @@ struct ChatDetailsView: View {
         // On iOS 27 the automatic edge has its own look instead of resolving to soft.
         .scrollEdgeEffectStyle(.soft, for: .top)
         .toolbarTitleDisplayMode(.inline)
+        .pinLimitAlert(isPresented: $showingPinLimit, model: model)
     }
 
     private var hero: some View {
         VStack(spacing: 6) {
-            ChatAvatar(key: chatID, name: title, image: model.avatar(for: chatID), isGroup: isGroup, size: DetailsHeroMetrics.avatar)
+            ChatAvatar(key: chatID, name: title, image: model.avatar(for: chatID), isGroup: isGroup, isNoteToSelf: isNoteToSelf,
+                       size: DetailsHeroMetrics.avatar)
                 .task(id: "\(chatID)|\(model.session.isReady)") { await model.loadAvatar(for: chatID) }
             Text(title).font(DetailsHeroMetrics.title).padding(.top, 6)
                 .accessibilityAddTraits(.isHeader)
@@ -129,13 +150,22 @@ struct ChatDetailsView: View {
         dismiss()
     }
 
+    private func togglePin() {
+        let account = model.accountID
+        Task {
+            if isPinned { await model.unpin(chatID); return }
+            let outcome = await model.pin(chatID)
+            if outcome == .limitReached, model.accountID == account { showingPinLimit = true }
+        }
+    }
+
     private var deviceCount: String? {
         if isGroup, let members = model.groupChats[chatID]?.members.count { return "\(members) members" }
         guard let devices = model.chatCapabilities(chatID).deviceCount else { return nil }
         return "\(devices) \(devices == 1 ? "device" : "devices")"
     }
 
-    private func tile(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
+    private func tile(_ title: String, systemImage: String, isSelected: Bool = false, action: @escaping () -> Void) -> some View {
         let shape = RoundedRectangle(cornerRadius: DetailsTileMetrics.corner, style: .continuous)
         return Button(action: action) {
             // The two symbols differ in height, so the glyph box and tile height are fixed.
@@ -146,10 +176,11 @@ struct ChatDetailsView: View {
             .padding(.vertical, DetailsTileMetrics.verticalPadding)
             .frame(maxWidth: .infinity, minHeight: DetailsTileMetrics.height)
             .foregroundStyle(.tint)
-            .detailsTileSurface(shape)
+            .detailsTileSurface(shape, tint: isSelected ? Color(platform: AccentTheme.current.tint).opacity(0.14) : nil)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -161,6 +192,7 @@ extension AppModel {
         return ChatCapabilities.derive(isDemo: isDemo, isGroup: group != nil, knowledge: encryptionKnowledge(for: chatID),
                                        reviewPending: encryptionAttention.heldForTrust.contains(chatID),
                                        groupJoined: group?.joined == true,
-                                       groupIssue: group?.issue, uploadAvailable: canSendAttachments, sessionReady: session.isReady)
+                                       groupIssue: group?.issue, uploadAvailable: canSendAttachments, sessionReady: session.isReady,
+                                       isNoteToSelf: isNoteToSelf(chatID))
     }
 }

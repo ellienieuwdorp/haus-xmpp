@@ -21,19 +21,7 @@ final class ChatListSwipeUITests: XCTestCase {
             capture(app, "Typing row")
         }
 
-        XCTContext.runActivity(named: "Pin from the trailing swipe") { _ in
-            // Every test starts from its own store, where no sample chat is pinned or muted.
-            XCTAssertEqual(alex.value as? String ?? "", "")
-            alex.swipeLeft()
-            let pin = app.buttons["Pin"]
-            XCTAssertTrue(pin.waitForExistence(timeout: 3))
-            XCTAssertTrue(mute.exists, "Mute sits beside Pin")
-            capture(app, "Mute swipe action")
-            pin.tap()
-            // The pin change lands after the swipe action has closed, so wait for it rather than asserting at once.
-            XCTAssertTrue(wait(alex, value: "Pinned"), "Pin must mark the row pinned")
-            capture(app, "Centered pin and larger compose")
-        }
+        pinToTheDockThenSearch(alex, mute: mute, in: app)
 
         XCTContext.runActivity(named: "Mute for 8 hours from the same swipe") { _ in
             let heightBefore = alex.frame.height
@@ -99,9 +87,46 @@ final class ChatListSwipeUITests: XCTestCase {
         XCTAssertTrue(wait(row, prefix: "Muted until tomorrow"), String(describing: row.value))
     }
 
+    // A pinned chat leaves the rows for the dock; search hides the dock and lists the chat as a row again.
+    @MainActor private func pinToTheDockThenSearch(_ alex: XCUIElement, mute: XCUIElement, in app: XCUIApplication) {
+        XCTContext.runActivity(named: "Pin from the trailing swipe: the chat leaves the rows for the dock") { _ in
+            // Every test starts from its own store, where no sample chat is pinned or muted.
+            XCTAssertEqual(alex.value as? String ?? "", "")
+            alex.swipeLeft()
+            let pin = app.buttons["Pin"]
+            XCTAssertTrue(pin.waitForExistence(timeout: 3))
+            XCTAssertTrue(mute.exists, "Mute sits beside Pin")
+            capture(app, "Mute swipe action")
+            pin.tap()
+            // The pin change lands after the swipe action has closed, so wait for it rather than asserting at once.
+            XCTAssertTrue(app.descendants(matching: .any)["pin.alex@preview.local"].waitForExistence(timeout: 5), "Pin must put the chat in the dock")
+            XCTAssertTrue(wait(alex, exists: false), "A docked chat is not also a row")
+            capture(app, "Dock with one pin")
+        }
+
+        XCTContext.runActivity(named: "A tap on a pin opens its chat") { _ in
+            app.descendants(matching: .any)["pin.alex@preview.local"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["conversation.timeline"].waitForExistence(timeout: 5), "A tap on a pin must open the chat")
+            app.navigationBars.buttons["Chats"].tap()
+            XCTAssertTrue(app.descendants(matching: .any)["pinnedDock"].waitForExistence(timeout: 5))
+        }
+
+        XCTContext.runActivity(named: "Search hides the dock and lists the pinned chat as a row") { _ in
+            app.searchFields.firstMatch.tap()
+            XCTAssertTrue(wait(alex, value: "Pinned"), "The pinned chat is a search result")
+            XCTAssertFalse(app.descendants(matching: .any)["pinnedDock"].exists, "The dock steps aside while searching")
+            capture(app, "Search without the dock")
+        }
+    }
+
     // The list applies a pin or mute change a moment after the swipe action or dialog closes.
     @MainActor private func wait(_ element: XCUIElement, value: String, timeout: TimeInterval = 5) -> Bool {
         let predicate = NSPredicate(format: "value == %@", value)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: timeout) == .completed
+    }
+
+    @MainActor private func wait(_ element: XCUIElement, exists: Bool, timeout: TimeInterval = 5) -> Bool {
+        let predicate = NSPredicate(format: "exists == %@", NSNumber(value: exists))
         return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: timeout) == .completed
     }
 

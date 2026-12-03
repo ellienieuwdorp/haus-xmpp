@@ -13,7 +13,9 @@ public enum ShareItemState: Sendable, Equatable {
     /// Refused by the server, or its file could not be uploaded.
     case failed
 
+    /// A note to self kept on this device is done: nothing more is sent for it.
     public init(_ message: StoredMessage?) {
+        if message?.isKeptOnThisDevice == true { self = .sent; return }
         switch message?.transportState {
         case .serverAccepted?: self = .sent
         case .failed?: self = .failed
