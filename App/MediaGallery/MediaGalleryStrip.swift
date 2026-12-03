@@ -183,8 +183,6 @@ final class MediaGalleryStripLayout: UICollectionViewLayout {
         count == 0 ? width : 2 * inset(width) + CGFloat(count) * pitch - gap + widening
     }
 
-    override var flipsHorizontallyInOppositeLayoutDirection: Bool { true }
-
     private var count: Int { collectionView?.numberOfItems(inSection: 0) ?? 0 }
     private var bounds: CGRect { collectionView?.bounds ?? .zero }
     private var leftToRight: Bool { collectionView?.effectiveUserInterfaceLayoutDirection != .rightToLeft }
@@ -210,14 +208,10 @@ final class MediaGalleryStripLayout: UICollectionViewLayout {
     override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
         let count = count
         guard count > 0 else { return [] }
-        let inset = Self.inset(bounds.width)
-        let tiles = { (rect: CGRect) in
-            (max(0, Int(((rect.minX - inset - Self.widening) / Self.pitch).rounded(.down))),
-             min(count - 1, Int(((rect.maxX - inset) / Self.pitch).rounded(.up))))
-        }
-        // A mirrored row may ask in either side's terms: both are answered, and the collection view keeps what it needs.
-        let mirrored = CGRect(x: Self.contentWidth(count: count, width: bounds.width) - rect.maxX, y: rect.minY, width: rect.width, height: rect.height)
-        let (first, last) = leftToRight ? tiles(rect) : (min(tiles(rect).0, tiles(mirrored).0), max(tiles(rect).1, tiles(mirrored).1))
+        let start = Self.inset(bounds.width)
+        let leading = leftToRight ? rect.minX : collectionViewContentSize.width - rect.maxX
+        let first = max(0, Int(((leading - start - Self.widening) / Self.pitch).rounded(.down)))
+        let last = min(count - 1, Int(((leading + rect.width - start) / Self.pitch).rounded(.up)))
         guard first <= last else { return [] }
         return (first...last).compactMap { layoutAttributesForItem(at: IndexPath(item: $0, section: 0)) }
     }
@@ -226,7 +220,8 @@ final class MediaGalleryStripLayout: UICollectionViewLayout {
         guard indexPath.item < count else { return nil }
         let span = Self.span(of: indexPath.item, at: position(at: bounds.minX), count: count, width: bounds.width)
         let attributes = UICollectionViewLayoutAttributes(forCellWith: indexPath)
-        attributes.frame = CGRect(x: span.x, y: (bounds.height - Self.side) / 2, width: span.width, height: Self.side)
+        let x = leftToRight ? span.x : collectionViewContentSize.width - span.x - span.width
+        attributes.frame = CGRect(x: x, y: (bounds.height - Self.side) / 2, width: span.width, height: Self.side)
         return attributes
     }
 }
