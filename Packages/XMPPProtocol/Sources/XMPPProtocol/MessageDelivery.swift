@@ -106,3 +106,17 @@ struct ServerStampWindow {
         return stamp
     }
 }
+
+extension XMPPClient {
+    // Echoes what we sent, ciphertext included: never parsed as content or handed to OMEMO.
+    func emitBounce(_ node: XMLNode, provenance: XMPPMessageProvenance) throws {
+        guard provenance == .direct, let error = XMPPMessageError.parse(node) else { return }
+        if error.meansNotInRoom, var state = groupRooms[error.from], state.joined {
+            // The room no longer counts us as an occupant: sends wait until a join succeeds again.
+            state.joined = false; state.restored = false; state.revision &+= 1
+            groupRooms[error.from] = state
+            try emit(.groupPresence(room: error.from))
+        }
+        try emit(.messageError(error))
+    }
+}

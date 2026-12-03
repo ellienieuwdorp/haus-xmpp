@@ -226,6 +226,9 @@ public actor XMPPClient {
     /// earlier stream still holds.
     public private(set) var sessionResumed = false
     var groupRooms: [String: GroupRoomState] = [:]
+    // Rooms the owner saved, joined or not, and those validated since. `groupRooms` also holds addresses that turned
+    // out not to be rooms, such as a contact's.
+    var knownRooms: Set<String> = []
     // The sequence of the last inbound stanza counted on this connection, nil before the first.
     var lastInboundSequence: UInt64?
     // Concurrent refreshes of one room share one read.
@@ -294,7 +297,7 @@ public actor XMPPClient {
         authenticatedWithSCRAM = false; loadProfile()
         phase = .features; generation = UUID()
         let token = generation
-        do { resumeSnapshot = try await streamManagement?.restore(accountID: username + "@" + domain) }
+        do { resumeSnapshot = try await restoreSession(accountID: username + "@" + domain) }
         catch { if generation == token { phase = .idle; self.password = "" }; throw error }
         stampFloor = ServerStampWindow.floor(after: resumeSnapshot)
         guard generation == token else { throw XMPPClientError.connectionClosed }
@@ -945,19 +948,8 @@ public actor XMPPClient {
     // `serverStamp` is our own server's delay on the stanza (`ServerStamp`).
     private func emitMessage(_ node: XMLNode, provenance: XMPPMessageProvenance, serverStamp: Date? = nil) throws {
         deviceLists.see(node, provenance: provenance, session: generation)
-        if node.attributes["type"] == "error" {
-            // A bounce echoes what we sent, ciphertext included: never parsed as content or handed to OMEMO. Carbons
-            // never unwrap one.
-            guard provenance == .direct, let error = XMPPMessageError.parse(node) else { return }
-            if error.meansNotInRoom, var state = groupRooms[error.from], state.joined {
-                // The room no longer counts us as an occupant: sends wait until a join succeeds again.
-                state.joined = false; state.restored = false; state.revision &+= 1
-                groupRooms[error.from] = state
-                try emit(.groupPresence(room: error.from))
-            }
-            try emit(.messageError(error))
-            return
-        }
+        if node.attributes["type"] == "error" { return try emitBounce(node, provenance: provenance) }
+        if let account = OMEMOWire.bareJID(boundJID), RoomPrivateMessages.contains(node, account: account, rooms: knownRooms) { return }
         if provenance == .direct, let account = OMEMOWire.bareJID(boundJID),
            let state = Self.parsedChatState(node, account: account, rooms: groupRooms) { try emit(.chatState(state)) }
         if node.attributes["type"] == "groupchat" {

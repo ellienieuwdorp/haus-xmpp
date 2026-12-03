@@ -157,8 +157,9 @@ struct ArchiveQuery {
                                   rejectionArchive: archiveOwner, rejectedPeer: peer, rejectedOutgoing: outgoing))
             identifiers.insert(id)
         }
-        guard var inner = innerMessage else {
-            // XEP-0313 allows a redacted archive entry to retain only its timestamp and UID.
+        guard var inner = innerMessage, !RoomPrivateMessages.contains(inner, account: accountBareJID, rooms: knownRooms) else {
+            // XEP-0313 allows a redacted archive entry to retain only its timestamp and UID; a room's private message keeps
+            // no more.
             messages.append(.init(archiveID: id, timestamp: timestamp, message: nil, encryptedMessage: nil))
             identifiers.insert(id); return
         }
@@ -297,7 +298,7 @@ extension XMPPClient {
         let queryID = UUID().uuidString
         var query = ArchiveQuery(queryID: queryID, accountBareJID: ownBare, accountFullJID: boundJID, limit: limit)
         query.room = room
-        query.knownRooms = Set(groupRooms.filter { !$0.value.members.isEmpty }.keys)
+        query.knownRooms = knownRooms
         query.walk = walk
         archiveQueries[queryID] = query
         defer { archiveQueries[queryID] = nil }

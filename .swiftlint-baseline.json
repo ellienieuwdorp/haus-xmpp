@@ -6279,7 +6279,7 @@
   "cyclomatic_complexity": [
    [
     "private func emitMessage(_ node: XMLNode, provenance: XMPPMessageProvenance, serverStamp: Date? = nil) throws {",
-    17
+    16
    ],
    [
     "private func handle(_ node: XMLNode, token: UUID) async throws {",
@@ -6293,7 +6293,7 @@
   "file_length": [
    [
     "",
-    1192
+    1185
    ]
   ],
   "force_unwrapping": [
@@ -6365,7 +6365,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1079
+    1072
    ]
   ]
  },
