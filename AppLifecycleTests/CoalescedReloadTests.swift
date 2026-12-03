@@ -22,11 +22,16 @@ final class CoalescedReloadTests: XCTestCase {
         let reload = CoalescedReload { await gate.load($0) }
         let first = Task { await reload.request(.chats) }
         await gate.started(1)
+        var requested = 0
         var finished = 0
         let burst = (0..<200).map { index in
-            Task { await reload.request(index.isMultiple(of: 2) ? .chats : .openChat); finished += 1 }
+            Task {
+                requested += 1
+                await reload.request(index.isMultiple(of: 2) ? .chats : .openChat)
+                finished += 1
+            }
         }
-        for _ in 0..<50 { await Task.yield() }
+        while requested < burst.count { await Task.yield() }
         gate.release()
         // The first caller is done after its own load, not after the follow-up the burst caused.
         await first.value

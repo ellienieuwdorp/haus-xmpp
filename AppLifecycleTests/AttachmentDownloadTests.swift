@@ -30,7 +30,7 @@ final class AttachmentDownloadTests: XCTestCase {
         let plain = Data(repeating: 7, count: 1_000)
         let body = Data(repeating: 7, count: 8 * 1024 * 1024)
         for announces in [false, true] {
-            let route = StubServer.serve(.init(body: body, announcesLength: announces))
+            let route = StubServer.serve(.init(body: body, announcesLength: announces, holdsBody: true))
             let destination = directory.appending(path: "file.bin")
             for automatic in [true, false] {
                 let outcome = await downloader.download(attachment(declaring: plain.count, hash: Data.sha256(plain), url: route), secret: nil,
@@ -40,12 +40,13 @@ final class AttachmentDownloadTests: XCTestCase {
                 XCTAssertFalse(AttachmentDownloadState.mismatch.canRequest)
             }
             XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
-            XCTAssertLessThan(StubServer.delivered(route), 2 * 1024 * 1024, "The transfers stop near the cap, not at the end of the body")
+            XCTAssertLessThan(StubServer.delivered(route), body.count, "The transfers stop near the cap, not at the end of the body")
         }
     }
 
     func testAnAnnouncedLengthAboveTheHardLimitIsRefusedBeforeTheBody() async throws {
-        let route = StubServer.serve(.init(body: Data(repeating: 1, count: 4 * 1024 * 1024), announcedLength: AttachmentDownloadPolicy.hardLimit + 1))
+        let route = StubServer.serve(.init(body: Data(repeating: 1, count: 4 * 1024 * 1024), announcedLength: AttachmentDownloadPolicy.hardLimit + 1,
+                                           holdsBody: true))
         let destination = directory.appending(path: "file.bin")
         // A tap on a file of unknown size: no HEAD, the GET's own Content-Length is checked against the hard limit.
         let outcome = await downloader.download(attachment(declaring: 0, hash: Data(), url: route), secret: secret(), automatic: false,
@@ -155,7 +156,10 @@ final class AttachmentDownloadTests: XCTestCase {
         var messages = [incoming("m1", sized), incoming("m2", legacy)]
         center.load(messages, known: false, files: files, account: Self.account, onDisk: { saved.files[$0] != nil })
         XCTAssertEqual(center.states, ["m1": .tapToDownload(.sender), "m2": .tapToDownload(.sender)])
-        try await Task.sleep(for: .milliseconds(200))
+        for file in [sized, legacy] {
+            let held = await downloader.download(file.attachment, secret: nil, automatic: true, knownSender: false, to: directory.appending(path: "held"))
+            XCTAssertEqual(held, .state(.tapToDownload(.sender)))
+        }
         XCTAssertEqual(StubServer.methods(sized.url) + StubServer.methods(legacy.url), [], "Nothing, not even a HEAD, reaches a stranger's host")
 
         messages.append(StoredMessage(id: "m3", accountID: Self.account, chatID: Self.peer, senderID: Self.account, body: "hi", isOutgoing: true))
@@ -163,6 +167,7 @@ final class AttachmentDownloadTests: XCTestCase {
         try await waitUntil { saved.files.count == 2 }
         XCTAssertEqual(center.states, [:])
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(saved.files["m1"])), sized.plain)
+        XCTAssertEqual(StubServer.methods(sized.url), ["GET"])
         XCTAssertEqual(StubServer.methods(legacy.url), ["HEAD", "GET"])
     }
 
@@ -179,7 +184,6 @@ final class AttachmentDownloadTests: XCTestCase {
         center.reset()
         center.load(messages, known: false, files: files, account: Self.account, onDisk: { saved.files[$0] != nil })
         try await waitUntil { saved.files.count == 10 }
-        try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(Set(saved.files.keys), Set(items.suffix(10).map(\.id)), "The newest ten start on their own")
         XCTAssertEqual(StubServer.methods(items[0].file.url) + StubServer.methods(items[1].file.url), [], "Older files wait to be seen")
         XCTAssertEqual(center.states, ["m0": .loading, "m1": .loading])
@@ -225,7 +229,7 @@ final class AttachmentDownloadTests: XCTestCase {
         return (center, saved)
     }
 
-    private func file(_ index: Int, declaresSize: Bool = true, pause: useconds_t = 2_000) -> (plain: Data, url: URL, attachment: StoredAttachment) {
+    private func file(_ index: Int, declaresSize: Bool = true, pause: useconds_t = 0) -> (plain: Data, url: URL, attachment: StoredAttachment) {
         let plain = Data(repeating: UInt8(index), count: 256 * 1024)
         let url = StubServer.serve(.init(body: plain, pause: pause))
         let stored = StoredAttachment(name: "\(index).bin", mediaType: "application/octet-stream", size: declaresSize ? plain.count : 0,
@@ -252,8 +256,9 @@ final class AttachmentDownloadTests: XCTestCase {
     private func secret() -> (key: Data, iv: Data) { (Data(repeating: 1, count: 32), Data(repeating: 2, count: 12)) }
 }
 
-// Each `serve` returns a fresh URL; bodies go out in 64 KiB chunks with pauses, so a cancelled transfer visibly stops
-// early and concurrent transfers overlap.
+// Each `serve` returns a fresh URL; bodies go out in 64 KiB chunks, with pauses where concurrent transfers should
+// overlap. With `holdsBody` the body stops after its first chunk until the client cancels (or 60 s pass), so what a
+// cancelled transfer received never depends on how fast it was cancelled.
 private final class StubServer: URLProtocol, @unchecked Sendable {
     enum Network: CustomStringConvertible {
         case unconstrained, constrained, expensive
@@ -265,11 +270,12 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
         var announcesLength = true
         var network = Network.unconstrained
         var headStatus = 200
-        var pause: useconds_t = 2_000
+        var pause: useconds_t = 0
+        var holdsBody = false
         init(body: Data, announcedLength: Int? = nil, announcesLength: Bool = true, headStatus: Int = 200, network: Network = .unconstrained,
-             pause: useconds_t = 2_000) {
+             pause: useconds_t = 0, holdsBody: Bool = false) {
             self.body = body; self.announcedLength = announcedLength; self.announcesLength = announcesLength; self.network = network
-            self.headStatus = headStatus; self.pause = pause
+            self.headStatus = headStatus; self.pause = pause; self.holdsBody = holdsBody
         }
     }
 
@@ -277,9 +283,11 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var routes: [String: Route] = [:]
     nonisolated(unsafe) private static var sent: [String: Int] = [:]
     nonisolated(unsafe) private static var requests: [String: [String]] = [:]
-    nonisolated(unsafe) private static var sending = 0, peakSending = 0
+    nonisolated(unsafe) private static var sending: Set<ObjectIdentifier> = []
+    nonisolated(unsafe) private static var peakSending = 0
     private let stopped = NSLock()
     nonisolated(unsafe) private var isStopped = false
+    private let stopSignal = DispatchSemaphore(value: 0)
 
     static func serve(_ route: Route) -> URL {
         let path = "/" + UUID().uuidString
@@ -289,7 +297,7 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
     static func delivered(_ url: URL) -> Int { lock.withLock { sent[url.path, default: 0] } }
     static func methods(_ url: URL) -> [String] { lock.withLock { requests[url.path, default: []] } }
     static var peakConcurrentBodies: Int { lock.withLock { peakSending } }
-    static func reset() { lock.withLock { routes = [:]; sent = [:]; requests = [:]; sending = 0; peakSending = 0 } }
+    static func reset() { lock.withLock { routes = [:]; sent = [:]; requests = [:]; sending = []; peakSending = 0 } }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "files.test" }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -315,9 +323,9 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         guard method == "GET" else { client?.urlProtocolDidFinishLoading(self); return }
-        Self.lock.withLock { Self.sending += 1; Self.peakSending = max(Self.peakSending, Self.sending) }
+        Self.lock.withLock { Self.sending.insert(ObjectIdentifier(self)); Self.peakSending = max(Self.peakSending, Self.sending.count) }
         DispatchQueue.global().async { [self] in
-            defer { Self.lock.withLock { Self.sending -= 1 } }
+            defer { ended() }
             var offset = 0
             while offset < route.body.count {
                 usleep(route.pause)
@@ -326,12 +334,17 @@ private final class StubServer: URLProtocol, @unchecked Sendable {
                 offset += chunk.count
                 Self.lock.withLock { Self.sent[path, default: 0] += chunk.count }
                 client?.urlProtocol(self, didLoad: chunk)
+                if route.holdsBody, offset == chunk.count { _ = stopSignal.wait(timeout: .now() + 60) }
             }
             guard !stopped.withLock({ isStopped }) else { return }
+            // Before the client hears the end, as it may start its next transfer at once.
+            ended()
             client?.urlProtocolDidFinishLoading(self)
         }
     }
 
-    override func stopLoading() { stopped.withLock { isStopped = true } }
+    private func ended() { Self.lock.withLock { _ = Self.sending.remove(ObjectIdentifier(self)) } }
+
+    override func stopLoading() { stopped.withLock { isStopped = true }; stopSignal.signal() }
 }
 

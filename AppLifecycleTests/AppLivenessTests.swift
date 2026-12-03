@@ -20,13 +20,13 @@ import MessagingCore
         let channel = AppLiveness.ExtensionChannel(files: files)
         let request = LivenessRequest()
         try channel.ask(request)
-        let answer = try XCTUnwrap(responder.ring())
+        let answer = try XCTUnwrap(responder.ring(now: request.sentAt))
         XCTAssertEqual(answer.nonce, request.nonce)
         XCTAssertEqual(channel.latestAnswer(), answer)
-        XCTAssertTrue(LivenessHandshake.accepts(channel.latestAnswer(), to: request))
+        XCTAssertTrue(LivenessHandshake.accepts(channel.latestAnswer(), to: request, now: request.sentAt))
         XCTAssertEqual(promises, 1)
         // Anyone may ring again: the same request is not answered twice, and the app does not start over.
-        XCTAssertNil(responder.ring())
+        XCTAssertNil(responder.ring(now: request.sentAt))
         XCTAssertEqual(promises, 1)
     }
 

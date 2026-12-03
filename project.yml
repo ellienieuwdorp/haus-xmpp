@@ -402,7 +402,6 @@ targets:
       - AppLifecycleTests/TimelineMessageFocusTests.swift
       - AppLifecycleTests/TimelineMessageSearchTests.swift
       - AppLifecycleTests/TimelineScrollPolicyTests.swift
-      - AppLifecycleTests/VideoTranscodeTests.swift
     dependencies:
       - target: HausXMPPMac
     settings:

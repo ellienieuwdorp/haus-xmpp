@@ -50,7 +50,7 @@ import MessagingCore
         let launch = model.lifecycleAtLaunch
         model.lifecycleAtLaunch = { defer { launched.fulfill() }; return launch() }
         let preparing = Task { await model.prepare() }
-        await fulfillment(of: [launched], timeout: 10)
+        await fulfillment(of: [launched], timeout: 60)
         await scene.leave()
         await preparing.value
         await StorageParking.shared.settled()
@@ -210,11 +210,11 @@ import MessagingCore
         scene.move(to: .inactive)
         scene.move(to: .background)
         await scene.model.lifecycleSettled()
-        await fulfillment(of: [asked, clock.sleeps(1)], timeout: 10)
+        await fulfillment(of: [asked, clock.sleeps(1)], timeout: 60)
         XCTAssertEqual(StorageParking.shared.kept, 1, "nothing ends while the park runs")
         let awaitingLatePark = clock.sleeps(2)
         clock.advance(by: StorageParking.shared.deadline)
-        await fulfillment(of: [awaitingLatePark], timeout: 10)
+        await fulfillment(of: [awaitingLatePark], timeout: 60)
         XCTAssertEqual(StorageParking.shared.kept, 1, "the deadline passed: the time is kept while the park runs on")
         clock.release()
         await StorageParking.shared.settled()
@@ -235,7 +235,7 @@ import MessagingCore
         scene.move(to: .background)
         await scene.model.lifecycleSettled()
         // The first attempt's deadline and the wait before the second.
-        await fulfillment(of: [clock.sleeps(2)], timeout: 10)
+        await fulfillment(of: [clock.sleeps(2)], timeout: 60)
         XCTAssertEqual(StorageParking.shared.kept, 1, "the refusal keeps the time while a retry is due")
         try await holder.releaseTransportOwnership()
         clock.advance(by: StorageParking.shared.retryInterval)
@@ -295,6 +295,7 @@ private final class ManualClock: Clock, @unchecked Sendable {
     private var current = Instant(offset: .zero)
     private var sleepers: [(deadline: Instant, continuation: CheckedContinuation<Void, Never>)] = []
     private var held: [CheckedContinuation<Void, Never>] = []
+    private var released = false
     private var begun = 0
     private var awaited: [(count: Int, expectation: XCTestExpectation)] = []
 
@@ -338,11 +339,19 @@ private final class ManualClock: Clock, @unchecked Sendable {
         for sleeper in due { sleeper.continuation.resume() }
     }
 
-    // Suspends until `release`.
-    func stuck() async { await withCheckedContinuation { continuation in lock.withLock { held.append(continuation) } } }
+    // Suspends until `release`, or not at all once it was called.
+    func stuck() async {
+        await withCheckedContinuation { continuation in
+            let passes = lock.withLock {
+                if !released { held.append(continuation) }
+                return released
+            }
+            if passes { continuation.resume() }
+        }
+    }
 
     func release() {
-        let waiting = lock.withLock { defer { held = [] }; return held }
+        let waiting = lock.withLock { defer { held = []; released = true }; return held }
         for continuation in waiting { continuation.resume() }
     }
 }

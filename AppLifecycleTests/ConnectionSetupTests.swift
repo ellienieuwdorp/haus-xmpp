@@ -52,15 +52,6 @@ final class ConnectionSetupTests: XCTestCase {
         await ConnectionSetup(identityExists: identityExists, resumed: resumed, memory: memory).run(operations: operations) { await recorder.record($0) }
     }
 
-    private func eventually(_ recorder: Recorder, _ event: ConnectionSetup.Event) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while ContinuousClock.now < deadline {
-            if await recorder.contains(event) { return true }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return false
-    }
-
     func testReadyIsPublishedWhileCatchUpStillRuns() async throws {
         let recorder = Recorder(), walk = Gate()
         var operations = operations(recorder)
@@ -114,11 +105,16 @@ final class ConnectionSetupTests: XCTestCase {
     }
 
     func testInitializeFailureFailsClosedAndJoinsTheWalk() async {
-        let recorder = Recorder()
+        let recorder = Recorder(), walkEntered = Gate()
         var operations = operations(recorder)
-        operations.initializeEncryption = { throw OMEMOError.identityChanged }
+        // A failure before the walk starts would leave no walk to cancel and join.
+        operations.initializeEncryption = {
+            await walkEntered.wait()
+            throw OMEMOError.identityChanged
+        }
         operations.catchUp = { _ in
             await recorder.mark("walk-start")
+            await walkEntered.open()
             while !Task.isCancelled { await Task.yield() }
             await recorder.mark("walk-cancelled")
             throw CancellationError()
@@ -276,9 +272,13 @@ final class ConnectionSetupTests: XCTestCase {
             await uploads.wait()
             await recorder.mark("uploads")
         }
-        let task = Task { await run(operations, recorder: recorder) }
-        let settled = await eventually(recorder, .settled)
-        XCTAssertTrue(settled)
+        let settled = expectation(description: "settled while upload discovery still runs")
+        let sink: ConnectionSetup.Sink = { event in
+            await recorder.record(event)
+            if event == .settled { settled.fulfill() }
+        }
+        let task = Task { await ConnectionSetup(identityExists: true).run(operations: operations, sink: sink) }
+        await fulfillment(of: [settled], timeout: 60)
         let early = await recorder.events
         XCTAssertTrue(early.contains(.ready) && early.contains(.catchingUp(nil)))
         await recorder.mark("opened")
@@ -375,7 +375,7 @@ final class ConnectionSetupTests: XCTestCase {
         var operations = operations(recorder)
         operations.enableCarbons = { throw XMPPIQError.stanza(condition: "service-unavailable") }
         operations.discoverUploads = {
-            try? await Task.sleep(for: .milliseconds(50))
+            while !Task.isCancelled { await Task.yield() }
             await recorder.mark("uploads")
         }
         await run(operations, recorder: recorder)

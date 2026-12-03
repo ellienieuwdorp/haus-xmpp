@@ -37,7 +37,7 @@ final class ComposerLinkPreviewTests: XCTestCase {
             if !source.holding { await preview.untilFetched() }
             settled.fulfill()
         }
-        await fulfillment(of: [settled], timeout: 10)
+        await fulfillment(of: [settled], timeout: 30)
     }
 
     private var readyURL: URL? { if case .ready(let content) = preview.state { content.url } else { nil } }

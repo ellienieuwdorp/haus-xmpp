@@ -175,7 +175,7 @@ struct TimelineQuoteJump {
     // Set while the scroll to the message animates.
     var scrollTarget: String?
     var highlightedID: String?
-    var highlightEnd: Task<Void, Never>?
+    var highlightEnd: Task<Void, Never>? { didSet { oldValue?.cancel() } }
 }
 
 extension UILabel {

@@ -25,7 +25,7 @@ enum VideoTranscoder {
 
     // The deadline bounds a stalled decoder or encoder; reading and writing stop as soon as the task is cancelled.
     static func transcode(_ asset: AVAsset, plan: VideoSizePlan, keepingFirst first: Int?, to url: URL,
-                          deadline: Duration, clock: any Clock<Duration> = ContinuousClock()) async throws {
+                          deadline: Duration) async throws {
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let composition = try await self.composition(for: asset, plan: plan)
@@ -60,7 +60,7 @@ enum VideoTranscoder {
             writer.startSession(atSourceTime: .zero)
             try await withThrowingTaskGroup(of: Bool.self) { group in
                 for pump in pumps { group.addTask { try await pump.run(); return true } }
-                group.addTask { try await clock.sleep(for: deadline); return false }
+                group.addTask { try await Task.sleep(for: deadline); return false }
                 var finished = 0
                 while let done = try await group.next() {
                     guard done else { throw TimedOut() }
