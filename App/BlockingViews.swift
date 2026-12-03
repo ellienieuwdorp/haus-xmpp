@@ -57,7 +57,8 @@ struct ChatBlockingSection: View {
     @Bindable var model: AppModel
     let chatID: String
     let name: String
-    @State private var request: BlockRequest?
+    @State private var blocking: BlockRequest?
+    @State private var reporting: BlockRequest?
 
     var body: some View {
         let availability = model.blockingAvailability
@@ -71,13 +72,15 @@ struct ChatBlockingSection: View {
                     .accessibilityIdentifier("unblockContact")
                 } else {
                     action("Block \(name)", role: .destructive) {
-                        request = BlockRequest(kind: .block, chatID: chatID, name: name)
+                        blocking = BlockRequest(kind: .block, chatID: chatID, name: name)
                     }
                     .accessibilityIdentifier("blockContact")
+                    .blockConfirmation(model: model, request: $blocking)
                     action("Report \(name)", role: .destructive) {
-                        request = BlockRequest(kind: .report, chatID: chatID, name: name)
+                        reporting = BlockRequest(kind: .report, chatID: chatID, name: name)
                     }
                     .accessibilityIdentifier("reportContact")
+                    .blockConfirmation(model: model, request: $reporting)
                 }
             }
             .disabled(!availability.isAvailable)
@@ -87,7 +90,6 @@ struct ChatBlockingSection: View {
                     .accessibilityIdentifier("blockingUnavailable")
             }
         }
-        .blockConfirmation(model: model, request: $request)
     }
 
     private func action(_ title: String, role: ButtonRole?, perform: @escaping () -> Void) -> some View {

@@ -15,6 +15,18 @@ final class TimelineScrollPolicyTests: XCTestCase {
                typingChanged: typingChanged, typingLeft: typingLeft, canAnimate: canAnimate)
     }
 
+    func testTheVisiblePartOfABubbleStaysBetweenTheBarsAndTheComposer() {
+        let viewport = TimelineViewport(offset: 0, height: 800, contentHeight: 4000, insetTop: 100, insetBottom: 80)
+        func visible(_ range: ClosedRange<CGFloat>) -> ClosedRange<CGFloat> {
+            let part = viewport.visiblePart(of: CGRect(x: 16, y: range.lowerBound, width: 200, height: range.upperBound - range.lowerBound))
+            return part.minY...part.maxY
+        }
+        XCTAssertEqual(visible(300...360), 300...360)
+        XCTAssertEqual(visible(60...140), 100...140, "partly under the navigation bar")
+        XCTAssertEqual(visible(-500...1500), 100...720, "taller than the screen")
+        XCTAssertEqual(visible(900...960), 720...720, "below the composer's top edge")
+    }
+
     func testEachUpdateFollowsTheBottomOnlyWhenTheReaderWasThereOrSent() {
         let cases: [(update: Update, placement: Update.Placement, follows: Bool, line: UInt)] = [
             // A chat opens at its newest message, wherever the list was.

@@ -130,6 +130,11 @@ struct TransferBlockingView: View {
                     .buttonStyle(.bordered)
                     .tint(.red)
                     .accessibilityIdentifier("deleteMovedData")
+                    .confirmationDialog("Delete data from this \(ThisDevice.noun)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+                        Button("Delete Data", role: .destructive) { run { await model.deleteMovedData() } }
+                    } message: {
+                        Text("Do this once Haus XMPP on the other device shows your chats. Your messages, files, keys and settings are removed from this \(ThisDevice.noun). The transfer file you saved elsewhere is not affected.")
+                    }
                     Button { resuming = true } label: { Text("Use on This \(ThisDevice.noun) Again…").frame(maxWidth: .infinity, minHeight: 44) }
                         .accessibilityIdentifier("useHereAgain")
                 }
@@ -139,11 +144,6 @@ struct TransferBlockingView: View {
             .padding(24)
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
-        }
-        .confirmationDialog("Delete data from this \(ThisDevice.noun)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
-            Button("Delete Data", role: .destructive) { run { await model.deleteMovedData() } }
-        } message: {
-            Text("Do this once Haus XMPP on the other device shows your chats. Your messages, files, keys and settings are removed from this \(ThisDevice.noun). The transfer file you saved elsewhere is not affected.")
         }
         .sheet(isPresented: $resuming) {
             UseHereAgainView { run { await model.useDataHereAgain() } }.themedRoot()
