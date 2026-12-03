@@ -160,6 +160,21 @@ import MessageStore
         XCTAssertEqual(AppModel.failureMessage(for: SignOutCleanup.Owed()), "Couldn’t finish signing out this account. Try again.")
     }
 
+    // A locked Keychain keeps the account owed, so a later settle or launch erases the password.
+    func testAPasswordThatCannotBeErasedStaysOwed() async throws {
+        let (store, _, seeded) = try seededStore()
+        var cleanup = seeded
+        cleanup.erasePassword = { _ in throw PreUpgradeSnapshot.Failure.keychain(errSecInteractionNotAllowed) }
+        try await store.acquireTransportOwnership()
+        cleanup.owe(alice)
+        let settled = await cleanup.settle(store: store)
+        XCTAssertFalse(settled)
+        XCTAssertEqual(cleanup.owed, [alice])
+        cleanup.erasePassword = { _ in }
+        let retried = await cleanup.settle(store: store)
+        XCTAssertTrue(retried)
+    }
+
     // What the next session writes after the owed rows went is its own: later settles leave it.
     func testRowsWrittenAfterASettleSurviveLaterSettles() async throws {
         let (store, url, cleanup) = try seededStore()

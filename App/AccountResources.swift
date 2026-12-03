@@ -3,7 +3,7 @@ import MessagingCore
 
 // Per-account state outside the store (whose tables are `AccountTable`), and what sign-out and a transfer do to it. A
 // pre-upgrade copy takes both preference domains whole, `PreUpgradeSnapshot.folders`, the account record and the push
-// registrations. AccountResourceTests checks the preferences and folders against the code that handles them.
+// registrations; sign-out applies to that copy too. AccountResourceTests checks the preferences and folders against the code that handles them.
 enum AccountResource: CaseIterable {
     case lastAccount, signOutRowsOwed, pushOff, ownAvatar, groupNickname, serverFeatures, carbonsStream, streamProfile, uploadService
     case uploadServiceCheckedAt

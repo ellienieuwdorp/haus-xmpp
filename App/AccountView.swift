@@ -114,8 +114,7 @@ struct AccountView: View {
                         } message: {
                             let kept = "You’ll need your password to sign in again. Messages and keys stay on this \(ThisDevice.noun)."
                             if model.previousVersionBackup != nil {
-                                Text(kept + " The backup of the previous version’s data stays too, until you delete it; "
-                                     + "restoring it would sign you back in as you were then.")
+                                Text(kept + " The backup of the previous version’s data stays too, without your password, until you delete it.")
                             } else {
                                 Text(kept)
                             }

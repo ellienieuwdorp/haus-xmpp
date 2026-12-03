@@ -117,7 +117,7 @@
    ],
    [
     "private func openStorageOnce(withoutSnapshot: Bool) async {",
-    16
+    15
    ],
    [
     "private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {",
@@ -149,7 +149,7 @@
    ],
    [
     "private func openStorageOnce(withoutSnapshot: Bool) async {",
-    95
+    94
    ],
    [
     "private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {",
@@ -1938,10 +1938,6 @@
    [
     "func testDeleteBackupAndSignOutRemoveSavedReplies() async throws {",
     0
-   ],
-   [
-    "private func previousBuildData(in installation: Installation, schema: Int = 21) async throws {",
-    0
    ]
   ],
   "file_length": [
@@ -2020,12 +2016,6 @@
    [
     "@MainActor final class PreUpgradeSnapshotTests: XCTestCase {",
     676
-   ]
-  ],
-  "unneeded_throws_rethrows": [
-   [
-    "private func keychainAdd(_ service: String, _ key: String, _ data: Data) throws {",
-    0
    ]
   ]
  },
