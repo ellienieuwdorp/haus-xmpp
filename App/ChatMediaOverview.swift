@@ -45,13 +45,20 @@ private struct ShownTabAppearance: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onAppear { if shown { action() } else { missed = true } }
+            #if os(iOS)
+            .onAppear(perform: appeared)
+            #else
+            // A grouped form builds every row at once, so there a row's appearance says nothing about what is in sight.
+            .onScrollVisibilityChange(threshold: 0.01) { if $0 { appeared() } }
+            #endif
             .onChange(of: shown) { _, shown in
                 guard shown, missed else { return }
                 missed = false
                 action()
             }
     }
+
+    private func appeared() { if shown { action() } else { missed = true } }
 }
 
 // A chat's photos and videos, links and documents, newest first by month. Each tab pages its own library.
