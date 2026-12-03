@@ -145,7 +145,7 @@ public actor XMPPClient {
     private var deadline: Task<Void, Never>?
     private var liveness: Task<Void, Never>?
     // A liveness probe that does not move this counter means the socket is dead.
-    private var inboundActivity: UInt64 = 0
+    private(set) var inboundActivity: UInt64 = 0
     #if DEBUG
     private var silencedGeneration: UUID?
     // The stream that answers no `<r/>` until the deadline; its one answer at the end is already scheduled.
@@ -871,38 +871,6 @@ public actor XMPPClient {
         }
     }
 
-    /// Asks the server for proof of life now, for a caller with reason to doubt the socket (a server push means an
-    /// overdue acknowledgement). Any inbound bytes within `limit` answer it; otherwise the stream ends so the owner
-    /// reconnects. True when the stream answered.
-    public func probeLiveness(within limit: Duration) async -> Bool {
-        guard phase == .online else { return false }
-        let token = generation, seen = inboundActivity, deadline = ContinuousClock.now + limit
-        // Started before the write: a send stuck on a dead socket holds the probe no longer than `limit`, and ending
-        // the stream cancels the socket, which completes the stuck send.
-        let watchdog = Task { [weak self] in
-            guard (try? await Task.sleep(until: deadline, clock: .continuous)) != nil else { return }
-            await self?.endUnansweredProbe(token, seen: seen)
-        }
-        defer { watchdog.cancel() }
-        do {
-            if smOffered, streamManagement != nil { try await write("<r xmlns='urn:xmpp:sm:3'/>") }
-            else { Task { [weak self] in _ = try? await self?.requestIQ(type: "get", to: nil, payload: "<ping xmlns='urn:xmpp:ping'/>") } }
-        } catch {
-            // A send that failed on this stream will not carry an answer either; a cancelled caller ends nothing.
-            if !Task.isCancelled { endUnansweredProbe(token, seen: seen) }
-            return false
-        }
-        while generation == token, phase == .online {
-            if inboundActivity != seen { return true }
-            guard ContinuousClock.now < deadline else {
-                endUnansweredProbe(token, seen: seen)
-                return false
-            }
-            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return false }
-        }
-        return false
-    }
-
     #if DEBUG
     /// Debug builds only: the online stream reads and writes nothing from now on, as when the network path dies without
     /// an error. Only liveness probing notices. False when no stream is online.
@@ -927,11 +895,6 @@ public actor XMPPClient {
         catch { if generation == token { finish("Acknowledgement failed", error: error) } }
     }
     #endif
-
-    private func endUnansweredProbe(_ token: UUID, seen: UInt64) {
-        guard generation == token, phase == .online, inboundActivity == seen else { return }
-        finish("Connection lost", error: XMPPClientError.timedOut)
-    }
 
     func groupAccount() throws -> String {
         guard phase == .online, let account = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }

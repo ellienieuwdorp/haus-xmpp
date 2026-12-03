@@ -15,6 +15,12 @@ extension AppModel {
         return "Background credentials could not be safely removed. Please retry signing out."
     }
 
+    func networkPathChanged(usable: Bool) {
+        linkPreviewCenter.hasNetwork = usable
+        engine.networkPathChanged(usable: usable)
+        if usable { networkBecameReachable() }
+    }
+
     nonisolated static func isAuthenticationFailure(_ error: any Error) -> Bool {
         switch error as? XMPPClientError {
         case .authenticationFailed, .authenticationUnavailable, .authenticationDowngrade: true

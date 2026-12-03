@@ -336,10 +336,7 @@ final class AppModel {
         }
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let usable = path.status == .satisfied
-            Task { @MainActor in
-                self?.linkPreviewCenter.hasNetwork = usable
-                if usable { self?.networkBecameReachable() }
-            }
+            Task { @MainActor in self?.networkPathChanged(usable: usable) }
         }
         pathMonitor.start(queue: .global(qos: .utility))
         await openStorage()
@@ -693,6 +690,7 @@ final class AppModel {
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             await self.lifecycleTask?.value
+            guard !Task.isCancelled else { return }
             self.reconnectTask = nil
             guard self.wantsConnection, self.session.isConnectable, self.sessionAccount == saved else { return }
             self.reconnection.attemptStarted()
@@ -701,8 +699,9 @@ final class AppModel {
     }
 
     func networkBecameReachable() {
-        guard wantsConnection, session.isConnectable else { return }
+        guard wantsConnection else { return }
         reconnection.retryNow()
+        guard session.isConnectable else { return }
         reconnectTask?.cancel(); reconnectTask = nil
         reconcile()
     }

@@ -61,6 +61,9 @@ import XMPPProtocol
     public var clock = EngineClock.continuous
     /// The background time the platform still grants; nil when it sets no limit (the Mac, a test that wants none).
     public var backgroundTimeRemaining: @MainActor () -> Duration? = { nil }
+    var probeStream: @Sendable (XMPPClient) async -> Bool = { await $0.probeAfterPathChange() }
+    var pathProbe: Task<Void, Never>?
+    var pathUsable = true
     var graceWakeup = Wakeup()
     var activeDeadline: QuiesceDeadline?
     var graceDeadline: QuiesceDeadline?
@@ -104,6 +107,7 @@ import XMPPProtocol
     /// reset what it shows. Returns the client to disconnect.
     @discardableResult public func resetConnection() -> XMPPClient? {
         generation = UUID()
+        pathProbe?.cancel()
         drainTask?.cancel()
         // Cancelled, not cleared: the next connection and a quiesce join the handle.
         setupTask?.cancel()
