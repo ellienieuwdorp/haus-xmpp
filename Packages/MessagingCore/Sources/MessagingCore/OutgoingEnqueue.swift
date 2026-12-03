@@ -81,6 +81,8 @@ public enum OutgoingEnqueue {
         let message = StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true,
                                     reply: reply, encryptionProfile: "pending", attachment: attachment)
         try await store.enqueueOutgoing(message)
+        // `removeUnused` may have taken the file for an unsent message's until now. The message is stored either way.
+        if files.cached(attachment, messageID: id) == nil { try? files.write(prepared.data, to: files.cacheURL(attachment, messageID: id)) }
         return message
     }
 
