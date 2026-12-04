@@ -2274,13 +2274,10 @@ final class AppModel {
             let removal = value?.joined == true ? nil : await client.groupRoomRemoval(room)
             guard generation == token else { return }
             if let removal { groupChats[room]?.noteRemoval(removal) } else if let failure { roomRejoinFailed(room, error: failure) }
-            guard let snapshot = value else { groupChats[room]?.joined = false; return }
-            groupChats[room]?.members = snapshot.members
-            groupChats[room]?.joined = snapshot.joined
-            groupChats[room]?.issue = nil
+            guard groupChats[room]?.noteMembership(value, connection: token) == true else { return }
             if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: false) }
             await adoptNickname(in: room, client: client, token: token)
-            if snapshot.joined { startOutbox() }
+            if value?.joined == true { startOutbox() }
         } catch {
             guard generation == token else { return }
             groupChats[room]?.joined = false

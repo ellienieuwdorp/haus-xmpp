@@ -20,6 +20,11 @@ extension GroupRoomState {
     }
 }
 
+struct GroupOccupantStanding: Equatable {
+    let affiliation: String
+    let role: String?
+}
+
 extension XMPPClient {
     /// From the presence that asks to the room's answer, a nickname conflict's second try included.
     public static let groupJoinTimeout: Duration = .seconds(30)
@@ -62,11 +67,13 @@ extension XMPPClient {
     func receiveGroupPresence(_ node: XMLNode, room: String) async throws {
         guard let account = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
         guard var state = groupRooms[room] else { return }
+        let before = state
         GroupChatWire.applyPresence(node, room: room, account: account, state: &state)
         let retry = state.nicknameAfterConflict(account: account)
         if state.joinFailure != nil { state.joinAttempt = nil }
         groupRooms[room] = state
         if let retry { try await sendJoin(room, nickname: retry) }
+        guard state != before else { return }
         try emit(.groupPresence(room: room))
     }
 

@@ -90,7 +90,7 @@ public struct XMPPEncryptedGroupMessage: Sendable, Equatable, Codable {
 
 }
 
-struct GroupRoomState {
+struct GroupRoomState: Equatable {
     var members: [String] = []
     var occupants: [String: String] = [:]
     var revision: UInt64 = 0
@@ -108,11 +108,13 @@ struct GroupRoomState {
     var restored = false
     // The room's last discovery advertised `muc#self-ping-optimization`: it answers a self-ping itself.
     var answersSelfPing = false
+    // Empty for restored occupancy, so each occupant's first presence counts as a change.
+    var standings: [String: GroupOccupantStanding] = [:]
 
     var sendable: Bool { joined && !restored }
 
-    // Occupant presence and nickname changes bump `revision`, so an unchanged revision means no observable presence
-    // changed since validation.
+    // Membership, occupant addresses and our own occupancy bump `revision`, so an unchanged one means no presence spoke
+    // against the validated list.
     private var refreshDecision: GroupRoomRefreshDecision {
         guard !members.isEmpty, let validatedRevision else { return .readTwice }
         return validatedRevision == revision ? .cached : .readOnceExpecting(members)
@@ -265,7 +267,9 @@ enum GroupChatWire {
             return refuse(node, room: room, account: account, state: &state)
         }
         guard occupant.hasPrefix(room + "/") else { return }
-        state.revision &+= 1
+        var changed = false
+        let occupancy = (state.joined, state.restored)
+        defer { if changed || (state.joined, state.restored) != occupancy { state.revision &+= 1 } }
         // While a nickname change waits for its answer, another member may be the one holding the nickname.
         let ownOccupant = occupant == room + "/" + (state.nickname ?? "") && (state.occupants[occupant] ?? account) == account
         let xs = node.children.filter { $0.name == "x" && $0.namespace == user }
@@ -281,7 +285,9 @@ enum GroupChatWire {
                 if occupant == room + "/" + (state.nickname ?? "") { refuse(node, room: room, account: account, state: &state) }
                 return
             }
+            changed = ownOccupant || !staysMember(node, items: items, standing: state.standings[occupant])
             state.occupants[occupant] = nil
+            state.standings[occupant] = nil
             if ownOccupant {
                 state.joined = false; state.restored = false
                 state.removal = removal(node)
@@ -289,7 +295,10 @@ enum GroupChatWire {
             return
         }
         // A complete membership refresh is still required before this mapping can authorize message routing.
+        let standing = GroupOccupantStanding(affiliation: affiliation, role: items[0].attributes["role"])
+        changed = state.occupants[occupant] != jid || state.standings[occupant] != standing
         state.occupants[occupant] = jid
+        state.standings[occupant] = standing
         let admitsUs = jid == account && xs[0].children.contains {
             $0.name == "status" && $0.namespace == user && $0.attributes["code"] == "110"
         }
@@ -306,6 +315,13 @@ enum GroupChatWire {
         state.joinFailure = nil
         state.joinAttempt = nil
         if entered { state.admitted = true }
+    }
+    // Going offline or leaving keeps the affiliation, and an absent member is still a recipient.
+    private static func staysMember(_ node: XMLNode, items: [XMLNode], standing: GroupOccupantStanding?) -> Bool {
+        guard node.attributes["type"] == "unavailable", removal(node) == nil,
+              let affiliation = items.first?.attributes["affiliation"], ["member", "admin", "owner"].contains(affiliation),
+              items.allSatisfy({ $0.attributes["affiliation"] == affiliation }) else { return false }
+        return standing.map { $0.affiliation == affiliation } ?? true
     }
     private static func refuse(_ node: XMLNode, room: String, account: String, state: inout GroupRoomState) {
         if let own = state.nickname.map({ room + "/" + $0 }), state.occupants[own] == account { state.occupants[own] = nil }
