@@ -254,8 +254,8 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         super.viewDidAppear(animated)
         attachmentKeyboard?.warmUp()
         (appeared, heldRow) = (true, nil)
-        reportSeen()
         showRequestedMessage()
+        reportSeen()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -377,6 +377,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         // Before the guard: page loads and inset changes move a chip that is already up, without ever raising it.
         updateDateChip()
         updateJumpToNewest()
+        if scrollView.isDragging || scrollView.isDecelerating, viewport.distanceFromBottom < 0.1 { unread?.wentToNewest() }
         reportSeen()
         // Deceleration crawls for a second or more below a point a frame; the chip's second starts when the eye sees rest.
         if scrollView.isDecelerating, abs(scrollView.contentOffset.y - dateChipMovingY) >= 0.5 {
@@ -389,11 +390,10 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        jump.scrollTarget = nil
-        heldRow = nil
+        (jump.scrollTarget, heldRow) = (nil, nil)
+        unread?.landed()
         dateChipIdle?.cancel()
-        dateChipWaitsForLift = false
-        dateChipActive = true
+        (dateChipWaitsForLift, dateChipActive) = (false, true)
         updateDateChip()
     }
 
@@ -705,8 +705,8 @@ extension ConversationTimelineController {
     func jumpToNewest() {
         // A quote jump still sliding would otherwise re-centre the quoted message on the next update.
         jump.search?.cancel()
-        jump.scrollTarget = nil
-        heldRow = nil
+        (jump.scrollTarget, heldRow) = (nil, nil)
+        unread?.landed()
         let target = TimelineScrollPolicy.jumpTarget(unreadTop: unreadTop, visibleHeight: viewport.visibleHeight)
         let divider = target == .unread ? unreadRow : nil
         if divider == nil { unread?.wentToNewest() }
@@ -724,12 +724,12 @@ extension ConversationTimelineController {
     func setCovered(_ covered: Bool) { self.covered = covered }
 
     // Reading reaches the last of the rows on screen that count as read. A slide is where it ends before it gets there.
-    private func reportSeen() {
+    func reportSeen() {
         guard appeared, !placing, !sliding, !covered, !galleryCovers, collectionView.bounds.size == previousSize else { return }
         let port = viewport
         let seen = collectionView.indexPathsForVisibleItems.filter { collectionView.layoutAttributesForItem(at: $0).map { port.reads($0.frame) } == true }
-        guard let first = seen.min(), let last = seen.max(),
-              unread?.reads(unlessAbove: { id in dataSource.indexPath(for: id).map { $0 < first } ?? true }) ?? true else { return }
+        func frame(_ id: String) -> CGRect? { dataSource.indexPath(for: id).flatMap(collectionView.layoutAttributesForItem)?.frame }
+        guard let last = seen.max(), unread?.reads(unlessAbove: { port.isAbove(frame($0)) }) ?? true else { return }
         for item in stride(from: last.item, through: 0, by: -1) {
             guard let id = dataSource.itemIdentifier(for: IndexPath(item: item, section: 0)),
                   rowsByID[id]?.message.isOutgoing == false else { continue }
@@ -785,7 +785,9 @@ extension ConversationTimelineController {
 
 // Where a jump lands: the message centred and lit for a moment.
 extension ConversationTimelineController {
-    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool { listsResults }
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        listsResults && !collectionView.visibleCells.contains { ($0 as? MessageBubbleCell)?.isSelectingText == true }
+    }
 
     // The bubble's own taps (a file, a link, a quote) come first.
     func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -818,12 +820,7 @@ extension ConversationTimelineController {
     }
 
     private func center(_ path: IndexPath) {
-        settle {
-            guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { return nil }
-            let port = viewport
-            let top = frame.height > port.visibleHeight ? frame.minY - 8 : frame.midY - port.visibleHeight / 2
-            return top - port.insetTop
-        }
+        settle { collectionView.layoutAttributesForItem(at: path).map { viewport.offset(centering: $0.frame) } }
     }
 
     // Cells coming on screen size themselves and move the row, so this settles until it holds (usually at once).
@@ -851,9 +848,10 @@ extension ConversationTimelineController {
     }
 
     private func landed(on id: String) {
-        jump.scrollTarget = nil
-        followsBottom = isNearBottom
+        (jump.scrollTarget, followsBottom) = (nil, isNearBottom)
         recordBottomEdge()
+        unread?.landed()
+        reportSeen()
         // Its time starts over here, so a slide that stalls cannot use it up before the message is in view.
         highlight(id)
         guard UIAccessibility.isVoiceOverRunning, let cell = messageCell(for: id) else { return }

@@ -134,6 +134,7 @@ import SwiftUI
 
     func scrolled(byReader: Bool, moving: Bool) {
         if byReader { requestOlderIfNeeded(byReader: true) }
+        if byReader, table.distanceFromBottom < 0.1 { model.openUnread.wentToNewest() }
         if moving || dayChip != nil { updateDayChip() }
     }
 
@@ -180,10 +181,12 @@ import SwiftUI
         case .pageDown: table.scroll(by: -page)
         case .top: table.scrollToOldest()
         case .bottom:
+            endJump()
             model.openUnread.wentToNewest()
             table.scrollToNewest()
         }
         readerMoved()
+        if table.distanceFromBottom < 0.1 { model.openUnread.wentToNewest() }
         if key == .top || key == .pageUp { requestOlderIfNeeded(byReader: true) }
     }
 
@@ -199,9 +202,13 @@ import SwiftUI
         revealing?.cancel()
         revealing = Task {
             let search = TimelineMessageSearch(history: model, chatID: chatID, clock: ContinuousClock())
-            guard let id = await search.find(target, isShown: { indexByID[$0] != nil }, settle: { _ in await settle() }),
-                  !Task.isCancelled else { return }
-            model.openUnread.jump()
+            let found = await search.find(target, isShown: { indexByID[$0] != nil }, settle: { _ in await settle() })
+            guard !Task.isCancelled else { return }
+            defer {
+                model.openUnread.landed()
+                table.reportSeenAgain()
+            }
+            guard let id = found else { return }
             table.center(id)
             readerMoved()
             highlight(id)
@@ -440,7 +447,13 @@ extension MacTimelineController {
 
     var showsJumpToNewest: Bool { isFarFromNewest || isShortOfNewest && unreadCount > 0 }
 
+    private func endJump() {
+        revealing?.cancel()
+        model.openUnread.landed()
+    }
+
     func jump() {
+        endJump()
         guard TimelineScrollPolicy.jumpTarget(unreadTop: table.unreadTop, visibleHeight: table.frameHeight) == .unread else { return scroll(.bottom) }
         table.scrollToUnread()
         // The day chip would cover the divider.

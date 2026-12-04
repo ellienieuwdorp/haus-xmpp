@@ -100,11 +100,14 @@ import XCTest
         XCTAssertTrue(unread.reads { $0 == "c" }, "reading on without a jump")
         for end in [unread.wentToNewest, unread.messageSent, { _ = self.unread.reads { _ in false } }] {
             unread.jump()
+            XCTAssertFalse(unread.reads { _ in false }, "still on its way")
+            unread.landed()
             XCTAssertFalse(unread.reads { $0 == "c" })
             end()
             XCTAssertTrue(unread.reads { $0 == "c" })
         }
         unread.jump()
+        unread.landed()
         unread.counted(0, from: nil)
         XCTAssertTrue(unread.reads { _ in true }, "read on another device")
     }

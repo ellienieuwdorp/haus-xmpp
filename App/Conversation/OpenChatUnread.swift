@@ -6,6 +6,7 @@ import Observation
 // older unread messages arriving late move it earlier.
 @MainActor @Observable final class OpenChatUnread {
     enum CatchUp { case offline, running, finished }
+    private enum Jump { case none, underway, landed }
 
     struct Load {
         // The boundary this load asked the store about, and the older of it and `firstUnread` as stored.
@@ -39,13 +40,13 @@ import Observation
     @ObservationIgnored private var seenID: String?
     @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var nextUnread: String?
-    @ObservationIgnored private var jumped = false
+    @ObservationIgnored private var jumping = Jump.none
 
     // Before the first frame, from the chat list, which may be behind the store.
     func opened(firstUnread: String?, count: Int) {
         capture(firstUnread, holds: firstUnread != nil)
         counted(count, from: firstUnread)
-        (catchingUp, catchUpEnds, left, sent, seenID, isLoaded, jumped) = (true, nil, nil, false, nil, false, false)
+        (catchingUp, catchUpEnds, left, sent, seenID, isLoaded, jumping) = (true, nil, nil, false, nil, false, .none)
     }
 
     func closed() {
@@ -74,7 +75,7 @@ import Observation
     func forgetSeen() { seenID = nil }
 
     // The divider goes in the update that shows the message.
-    func messageSent() { (sent, jumped) = (true, false) }
+    func messageSent() { (sent, jumping) = (true, .none) }
 
     func counted(_ unread: Int, from first: String?) {
         nextUnread = first
@@ -83,14 +84,17 @@ import Observation
 
     func counted(_ chat: ChatSummary?) { counted(chat?.unreadCount ?? 0, from: chat?.firstUnreadID) }
 
-    // Nothing counts as read while unread messages the jump passed over are above the screen.
-    func jump() { jumped = true }
+    // Nothing counts as read until the jump lands, nor then while unread messages it passed over are above the screen.
+    func jump() { jumping = .underway }
 
-    func wentToNewest() { jumped = false }
+    func landed() { if jumping == .underway { jumping = .landed } }
+
+    func wentToNewest() { jumping = .none }
 
     func reads(unlessAbove isAbove: (String) -> Bool) -> Bool {
-        if jumped, let nextUnread, isAbove(nextUnread) { return false }
-        jumped = false
+        if jumping == .underway { return false }
+        if jumping == .landed, let nextUnread, isAbove(nextUnread) { return false }
+        jumping = .none
         return true
     }
 

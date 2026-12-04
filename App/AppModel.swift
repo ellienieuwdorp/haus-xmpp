@@ -1679,7 +1679,7 @@ final class AppModel {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
         guard account != accountID else { preferences.set(account, forKey: "lastAccount"); return }
         accountID = account
-        groupChats = [:]
+        (groupChats, conversationIntent) = ([:], nil)
         reactableGroupMessages = []
         avatars = [:]
         avatarChecked = []

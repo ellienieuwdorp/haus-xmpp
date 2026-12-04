@@ -22,7 +22,10 @@ extension ConversationTimelineController {
         jump.search = Task { [weak self] in
             let search = TimelineMessageSearch(history: history, chatID: chatID, clock: ContinuousClock())
             let found = await search.find(target, isShown: { self?.showsInPlace($0) == true }, settle: { await self?.settle(showing: $0) })
-            guard let self, let found, !Task.isCancelled, jump.chatID == chatID, history.accountID == account else { return }
+            guard !Task.isCancelled else { return }
+            history.openUnread.landed()
+            guard let self else { return }
+            guard let found, jump.chatID == chatID, history.accountID == account else { return reportSeen() }
             reveal(found)
         }
     }
@@ -35,7 +38,8 @@ extension ConversationTimelineController {
     private func settle(showing target: String?) async {
         for _ in 0..<50 {
             if let target, showsInPlace(target) { return }
-            if target == nil, rows.first?.message.id == jump.history?.oldestLoadedMessageID { return }
+            let awaited = target.map { jump.history?.hasLoaded($0) == true } ?? false
+            if !awaited, !listsResults, rows.first?.message.id == jump.history?.oldestLoadedMessageID { return }
             do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
         }
     }

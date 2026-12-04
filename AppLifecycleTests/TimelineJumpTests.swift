@@ -27,7 +27,6 @@ final class TimelineJumpTests: XCTestCase {
         defer { window.isHidden = true }
         controller.view.layoutIfNeeded()
         controller.viewDidAppear(false)
-        history.openUnread.opened(firstUnread: "m5", count: 96)
         var displayed: [String] = []
         func show(_ ids: [Int], results: Bool) {
             controller.unread = results ? nil : history.openUnread
@@ -39,23 +38,26 @@ final class TimelineJumpTests: XCTestCase {
             controller.update(messages: messages, onToggleStar: { _ in }, onDisplayed: { if !results { displayed.append($0) } })
         }
         controller.setChat("alex@example.org", history: history, onShowQuote: { show(Array(1...100), results: false) })
-        show([60, 70], results: true)
+        show(Array(40...60), results: true)
         let list = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UICollectionView }.first)
         list.layoutIfNeeded()
-        let hit = IndexPath(item: 0, section: 0)
+        func frame(_ item: Int) throws -> CGRect { try XCTUnwrap(list.layoutAttributesForItem(at: IndexPath(item: item, section: 0))).frame }
+        // On screen where the slide starts, above it where the slide ends.
+        let rowsAbove = Int(list.bounds.height / 2 / (try frame(20).minY - frame(19).minY)) + 2
+        history.openUnread.opened(firstUnread: "m\(60 - rowsAbove)", count: 41 + rowsAbove)
+        let hit = IndexPath(item: 20, section: 0)
         XCTAssertEqual(list.delegate?.collectionView?(list, shouldSelectItemAt: hit), true)
         list.delegate?.collectionView?(list, didSelectItemAt: hit)
 
-        let landed = expectation(description: "the message is in view and lit")
+        let landed = expectation(description: "the slide to the message ended")
         func look() {
-            let lit = list.visibleCells.contains { cell in
-                list.bounds.contains(cell.frame) && cell.contentView.subviews.contains { $0 is TimelineHighlightView && $0.alpha == 1 }
-            }
-            guard !lit || list.numberOfItems(inSection: 0) != 100 else { return landed.fulfill() }
+            if controller.jump.highlightedID == "m60", controller.jump.scrollTarget == nil { return landed.fulfill() }
             if !window.isHidden { DispatchQueue.main.async(execute: look) }
         }
         look()
         await fulfillment(of: [landed], timeout: 30)
+        XCTAssertTrue(list.bounds.contains(try frame(59)))
+        XCTAssertLessThanOrEqual(try frame(59 - rowsAbove).maxY, list.bounds.minY, "the first unread message is above the screen")
         XCTAssertEqual(list.delegate?.collectionView?(list, shouldSelectItemAt: hit), false, "a message in the chat is not a result")
         XCTAssertEqual(displayed, [])
         controller.jumpToNewest()

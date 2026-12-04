@@ -43,7 +43,7 @@ extension AppModel: TimelineHistory {
 
     func find(_ wanted: TimelineJumpTarget, isShown: (String) -> Bool, settle: (String?) async -> Void) async -> String? {
         let account = history.accountID
-        var target = await history.quotedMessageID(wanted.reference, in: chatID)
+        var target = await resolve(wanted)
         var idle = 0
         for _ in 0..<40 {
             guard isOpen(in: account) else { break }
@@ -53,13 +53,19 @@ extension AppModel: TimelineHistory {
             idle = arrived ? 0 : idle + 1
             guard arrived || more && idle < 3 else { break }
             if arrived { await settle(target) }
-            if target == nil, isOpen(in: account) { target = await history.quotedMessageID(wanted.reference, in: chatID) }
+            if target == nil, isOpen(in: account) { target = await resolve(wanted) }
         }
         await settle(target)
         guard isOpen(in: account) else { return nil }
         if let target, isShown(target) { return target }
         if target.map(history.hasLoaded) != true { history.couldNotShowMessage(stored: target != nil) }
         return nil
+    }
+
+    // A loaded message needs no turn for the store, in which the chat would show at its old place.
+    private func resolve(_ wanted: TimelineJumpTarget) async -> String? {
+        if case .listed(let id) = wanted, history.hasLoaded(id) { return id }
+        return await history.quotedMessageID(wanted.reference, in: chatID)
     }
 
     private func isOpen(in account: String) -> Bool {
