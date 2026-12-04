@@ -47,8 +47,6 @@ public struct ContactLink: Sendable, Equatable, CustomStringConvertible {
     /// The name a linked chat shows, ahead of its stored title and then the address's local part.
     public var name: String? { displayName.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
 
-    public static func title(_ stored: String?, link: ContactLink?) -> String? { link?.name ?? stored }
-
     /// Avatar precedence: the peer's verified avatar, then the contact's photo; the photo first when the user asked.
     public static func avatarHash(verified: String?, link: ContactLink?) -> String? {
         guard let photo = link?.imageHash else { return verified }
@@ -81,4 +79,21 @@ public struct ContactLinkChange: Sendable, Equatable {
 public struct ContactLinkPhoto: Sendable, Equatable {
     public let accountID: String
     public let hash: String
+}
+
+extension ContactLink {
+    // `generation` (AUTOINCREMENT) is never reused, so a write prepared for one link never lands on the link that
+    // replaced it.
+    static func createTable(_ connection: Connection) throws {
+        try connection.execute("""
+            CREATE TABLE IF NOT EXISTS contact_links (
+                generation INTEGER PRIMARY KEY AUTOINCREMENT,
+                account_id TEXT NOT NULL, jid TEXT NOT NULL, contact_identifier TEXT NOT NULL,
+                source TEXT NOT NULL CHECK(source IN ('picker','im_address','created')),
+                display_name TEXT, image_hash TEXT, use_contact_photo INTEGER NOT NULL DEFAULT 0,
+                reachable INTEGER NOT NULL DEFAULT 0, linked_at REAL NOT NULL, checked_at REAL,
+                UNIQUE(account_id, jid)
+            )
+            """)
+    }
 }

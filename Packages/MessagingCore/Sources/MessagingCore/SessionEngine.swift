@@ -31,19 +31,26 @@ import XMPPProtocol
 
     public weak var delegate: (any SessionEngineDelegate)?
     let profiles: ServerProfileMemory
-    public var account = ""
+    public var account = "" { didSet { if account != oldValue { startAccountSession() } } }
     public var store: MessageStore?
     public var encryption: OMEMOService?
     public var outboxSender: OutboxSender?
 
     /// Rotated by every reset; work captured under an older token stops at its next check.
     public var generation = UUID()
+    let accountSession = OSAllocatedUnfairLock(initialState: AccountScope.Session())
     public private(set) var client: XMPPClient?
     public internal(set) var eventTask: Task<Void, Never>?
     public internal(set) var setupTask: Task<Void, Never>?
     public internal(set) var drainTask: Task<Void, Never>?
+    var repairTask: Task<Void, Never>?
     /// Cancelled by a reset, joined by a quiesce and by the next connection.
-    public var backfillTask: Task<Void, Never>?
+    public var backfillTask: Task<Void, Never>? { didSet { if backfillTask == nil { startRoomCatchUp() } } }
+    /// A join boundary query holds the archive query: no backfill starts meanwhile.
+    public var joinBoundaryQueries = 0 { didSet { if joinBoundaryQueries == 0 { startRoomCatchUp() } } }
+    // Rooms that let us in on this connection and whose archive has not been asked since.
+    var admittedRooms: Set<String> = []
+    var retriedRooms: Set<String> = []
     var inbound: InboundProcessor?
 
     /// Refuses new transport, crypto and setup work while closed, and counts outside work a quiesce waits for.
@@ -61,6 +68,13 @@ import XMPPProtocol
     public var clock = EngineClock.continuous
     /// The background time the platform still grants; nil when it sets no limit (the Mac, a test that wants none).
     public var backgroundTimeRemaining: @MainActor () -> Duration? = { nil }
+    var probeStream: @Sendable (XMPPClient) async -> Bool = { await $0.probeAfterPathChange() }
+    var pathProbe: Task<Void, Never>?
+    // Starts the pass that sends a returned message again.
+    var retryTimer: Task<Void, Never>?
+    // The stored times of returned messages are on it.
+    var wallClock: @Sendable () -> Date = { Date() }
+    var pathUsable = true
     var graceWakeup = Wakeup()
     var activeDeadline: QuiesceDeadline?
     var graceDeadline: QuiesceDeadline?
@@ -70,6 +84,8 @@ import XMPPProtocol
     public internal(set) var streamOnline = false
     // Chats the last outbox pass held for a trust decision or a group problem: their queued messages wait for the user.
     var heldChats: Set<String> = []
+    // The last pass held a chat for something that can end without the user, such as a recipient's missing keys.
+    var holdMayEnd = false
     public internal(set) var outboxRequested = false
     /// Counts finished outbox passes, so a waiter can tell that a pass ran after its message was queued.
     public internal(set) var drainPasses = 0
@@ -84,6 +100,8 @@ import XMPPProtocol
     var onlineAt: ContinuousClock.Instant?
     var catchUpByArchive: [String: CatchUpProgress] = [:]
     var walking = false
+    // The stream receives, and nothing can be sent before a retry publishes the keys.
+    var keysUnpublished = false
     var firstMessageLogged = false
     var liveStoredLogged = false
 
@@ -104,16 +122,22 @@ import XMPPProtocol
     /// reset what it shows. Returns the client to disconnect.
     @discardableResult public func resetConnection() -> XMPPClient? {
         generation = UUID()
+        pathProbe?.cancel()
+        retryTimer?.cancel()
         drainTask?.cancel()
+        repairTask?.cancel()
         // Cancelled, not cleared: the next connection and a quiesce join the handle.
         setupTask?.cancel()
         // Cancelled, not cleared: a new connection's walk must never meet an old backfill.
         backfillTask?.cancel()
         archiveWalkFinished = false
+        admittedRooms = []
+        retriedRooms = []
         walking = false
         isReady = false
         streamOnline = false
         heldChats = []
+        holdMayEnd = false
         eventTask?.cancel()
         eventTask = nil
         let previous = client
@@ -142,6 +166,7 @@ import XMPPProtocol
         await handover.backfill?.value
         if backfillTask == handover.backfill { backfillTask = nil }
         await drainTask?.value
+        await repairTask?.value
     }
 
     /// Kept or taken, never by force: two minutes of a lease held elsewhere, or a change of generation or transport
@@ -221,12 +246,13 @@ import XMPPProtocol
     public func quiesce(deadline: Duration?, release: (@MainActor () async -> Bool)?) async -> TransportQuiesce.Outcome {
         quiescing = true
         let start = clock.now()
-        let events = eventTask, setup = setupTask, backfill = backfillTask, drain = drainTask
+        let events = eventTask, setup = setupTask, backfill = backfillTask, drain = drainTask, repairs = repairTask
         let previous = resetConnection()
         // The farewell is bounded by the client's own write limits; the reader it joins is the transport's last user.
         let disconnect = previous.map { client in Task { await client.disconnectAndWait() } }
         let work = [TransportQuiesce.Work("disconnect", disconnect), TransportQuiesce.Work("event consumer", events),
-                    TransportQuiesce.Work("setup", setup), TransportQuiesce.Work("backfill", backfill), TransportQuiesce.Work("outbox", drain)]
+                    TransportQuiesce.Work("setup", setup), TransportQuiesce.Work("backfill", backfill), TransportQuiesce.Work("outbox", drain),
+                    TransportQuiesce.Work("session repair", repairs)]
         let limit = QuiesceDeadline(at: deadline, clock: clock)
         activeDeadline = limit
         defer { if activeDeadline === limit { activeDeadline = nil } }

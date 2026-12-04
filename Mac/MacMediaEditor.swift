@@ -27,7 +27,7 @@ private struct MacEditorRequest: Identifiable {
     let id: UUID
 }
 
-// Crop, turn and draw on a photo with the shared crop overlay and a small ink canvas, or trim a video with the
+// Crop, turn and draw on a photo with the shared crop stage and a small ink canvas, or trim a video with the
 // player's own trimming controls. Return is Done and Escape is Cancel.
 struct MacMediaEditor: View {
     let source: MediaSource
@@ -74,6 +74,7 @@ struct MacMediaEditor: View {
             switch source.kind {
             case .image: photo = try await PhotoEditState.load(source, edit: edit?.image)
             case .video: video = try await VideoEditSession.load(source, trim: edit?.trim, limit: limit)
+            case .file: failed = true
             }
         } catch {
             failed = true

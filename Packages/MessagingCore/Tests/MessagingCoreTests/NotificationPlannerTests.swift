@@ -7,14 +7,14 @@ private let account = "me@example.org"
 
 private func candidate(_ id: String, chat: String = "peer@example.org", sender: String? = nil, body: String = "Synthetic",
                        chatTitle: String? = "Peer", senderTitle: String? = nil, at: TimeInterval = 1, earlier: Int = 0,
-                       avatar: String? = nil, content: NotificationCandidate.Content? = nil,
+                       avatar: String? = nil, content: NotificationCandidate.Content? = nil, isRequest: Bool = false,
                        key: NotificationCandidateKey? = nil) -> NotificationCandidate {
     let author = sender ?? chat
     let message = StoredMessage(id: id, accountID: account, chatID: chat, senderID: author, body: body,
                                 sentAt: Date(timeIntervalSince1970: at), encryptionProfile: "modern")
     return NotificationCandidate(key: key ?? .message(id), accountID: account, chatID: chat, chatTitle: chatTitle, chatAvatarHash: avatar,
                                  senderID: author, senderTitle: senderTitle, isGroup: author != chat, sentAt: message.sentAt,
-                                 content: content ?? .message(message), earlierCount: earlier)
+                                 content: content ?? .message(message), earlierCount: earlier, isRequest: isRequest)
 }
 
 private func batch(_ candidates: [NotificationCandidate], previews: Bool = true) -> MessageNotification {
@@ -43,6 +43,14 @@ private func batch(_ candidates: [NotificationCandidate], previews: Bool = true)
     let plan = NotificationPlanner.plan(batch([candidate("a", body: "> Lunch?\nSure", at: 1), candidate("b", body: "> me@example.org\n> Lunch?\n\nYes", at: 2),
                                                candidate("c", body: "> only a quote", at: 3)]))
     #expect(plan.requests.map(\.body) == ["Sure", "Yes", "> only a quote"])
+}
+
+// Nothing a stranger wrote shows, the system learns no contact, and there is no Reply action.
+@Test func aMessageRequestNotifiesWithoutItsContent() {
+    let plan = NotificationPlanner.plan(batch([candidate("a", body: "Secret", isRequest: true),
+                                               candidate("b", at: 2, content: .pendingEncrypted, isRequest: true)]))
+    #expect(plan.requests.map(\.body) == [NotificationPlanner.requestBody, NotificationPlanner.requestBody])
+    #expect(plan.requests.allSatisfy { $0.communication == nil && $0.categoryIdentifier == NotificationIdentity.noticeCategory })
 }
 
 @Test func hiddenPreviewsShowNoTitleSenderOrContent() {
@@ -275,13 +283,13 @@ private func reaction(_ emoji: [String], chat: String = "peer@example.org", acto
 
 @Test func badgeCountsUnreadOutsideMutedChats() {
     let now = Date(timeIntervalSince1970: 1_000)
-    let unread = ["a": 3, "b": 2, "c": 4, "d": 1]
+    let unread = ["a": 3, "b": 2, "c": 4]
     let settings: [String: ChatNotificationSetting] = [
         "b": ChatNotificationSetting(mutedUntil: now.addingTimeInterval(60)),       // muted: excluded
-        "c": ChatNotificationSetting(mutedUntil: now.addingTimeInterval(-60)),      // expired: counts
-        "d": ChatNotificationSetting(level: .mentions)                              // mentions only: counts
+        "c": ChatNotificationSetting(mutedUntil: now.addingTimeInterval(-60))       // expired: counts
     ]
-    #expect(NotificationBadge.count(unread: unread, settings: settings, now: now) == 8)
+    #expect(NotificationBadge.count(unread: unread, settings: settings, now: now) == 7)
+    #expect(NotificationBadge.count(unread: unread, settings: settings, requests: ["a"], now: now) == 4)
     #expect(NotificationBadge.count(unread: [:], settings: settings, now: now) == 0)
     #expect(NotificationBadge.count(unread: ["b": 5], settings: ["b": ChatNotificationSetting(mutedUntil: ChatNotificationSetting.always)], now: now) == 0)
 }

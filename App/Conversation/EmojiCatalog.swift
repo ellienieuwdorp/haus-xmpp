@@ -72,12 +72,8 @@ enum EmojiCatalog {
     static func search(_ query: String) -> [Entry] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else { return all }
-        let typed = query.filter { !$0.isWhitespace }.map { character -> String in
-            // A pictograph typed in its text form (❤ without the emoji selector) means the emoji; an ASCII digit does not.
-            guard character.unicodeScalars.count == 1, let scalar = character.unicodeScalars.first, scalar.properties.isEmoji, !scalar.isASCII,
-                  !MessageContent.isEmoji(String(character)) else { return String(character) }
-            return String(character) + "\u{FE0F}"
-        }
+        // A pictograph typed in its text form (❤ without the emoji selector) means the emoji; an ASCII digit does not.
+        let typed = query.filter { !$0.isWhitespace }.map { MessageContent.canonicalEmoji(String($0)) }
         if typed.allSatisfy(MessageContent.isEmoji) {
             var seen = Set<String>()
             return typed.filter { seen.insert($0).inserted }.map { Entry(emoji: $0, name: names[$0] ?? TimelineReaction.name(for: $0)) }

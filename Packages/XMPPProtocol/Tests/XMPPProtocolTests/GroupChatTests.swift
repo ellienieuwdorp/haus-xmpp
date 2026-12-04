@@ -41,14 +41,40 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     #expect(!state.members.contains(groupBob)) // Mapping alone does not create membership.
     let unavailable = try groupNode("<presence from='\(groupRoom)/self' type='unavailable'/>")
     GroupChatWire.applyPresence(unavailable, room: groupRoom, account: groupAlice, state: &state)
-    #expect(!state.joined && !state.joinRefused)
+    #expect(!state.joined && state.joinFailure == nil)
     #expect(state.occupants[groupRoom + "/self"] == nil)
     // A refused join is told apart from leaving, so a waiting rejoin can give up at once; the next join clears it.
     let refused = try groupNode("<presence from='\(groupRoom)/self' type='error'><error type='auth'><registration-required xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></presence>")
     GroupChatWire.applyPresence(refused, room: groupRoom, account: groupAlice, state: &state)
-    #expect(!state.joined && state.joinRefused)
+    #expect(!state.joined && state.joinFailure == .refused(condition: "registration-required"))
     state.requestNickname("self")
-    #expect(!state.joinRefused)
+    #expect(state.joinFailure == nil)
+}
+// XEP-0045 §9.4: a member who is not in the room gets no presence when their membership ends.
+@Test func onlyTheRoomsOwnWordOnAMemberIsAnAffiliationNotice() throws {
+    func isNotice(_ item: String, from: String = groupRoom) throws -> Bool {
+        GroupChatWire.isAffiliationNotice(try groupNode("<message from='\(from)'><x xmlns='\(GroupChatWire.user)'>\(item)</x></message>"))
+    }
+    let revoked = "<item affiliation='none' jid='\(groupBob)'/>"
+    #expect(try isNotice(revoked))
+    #expect(try !isNotice(revoked, from: groupRoom + "/admin"))
+    #expect(try !isNotice("<invite from='\(groupBob)'/>"))
+}
+// Status 110 names our occupant, whatever nickname the room settled on; another member's presence under the nickname we
+// asked for never does.
+@Test func ownOccupantIsTheOneTheRoomConfirms() throws {
+    func presence(_ nickname: String, _ jid: String, own: Bool = false, type: String = "") throws -> XMPPProtocol.XMLNode {
+        try groupNode("<presence from='\(groupRoom)/\(nickname)'\(type)><x xmlns='\(GroupChatWire.user)'><item affiliation='member' jid='\(jid)/phone'/>"
+                      + (own ? "<status code='110'/><status code='210'/>" : "") + "</x></presence>")
+    }
+    var state = GroupRoomState(members: [groupAlice, groupBob], nickname: "wanted")
+    GroupChatWire.applyPresence(try presence("wanted", groupBob), room: groupRoom, account: groupAlice, state: &state)
+    #expect(!state.joined)
+    GroupChatWire.applyPresence(try presence("assigned", groupAlice, own: true), room: groupRoom, account: groupAlice, state: &state)
+    #expect(state.joined && state.nickname == "assigned")
+    #expect(state.occupants == [groupRoom + "/wanted": groupBob, groupRoom + "/assigned": groupAlice])
+    GroupChatWire.applyPresence(try presence("wanted", groupBob, type: " type='unavailable'"), room: groupRoom, account: groupAlice, state: &state)
+    #expect(state.joined)
 }
 // XEP-0045 status codes on our own unavailable presence, and the errors to our join, say why the room stopped counting
 // us; leaving, a nickname change and a shutdown are not removals.
@@ -104,8 +130,47 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     #expect(message.sender == groupAlice)
     let conflict = xml.replacingOccurrences(of: "</message>", with: "<x xmlns='\(GroupChatWire.user)'><item jid='mallory@example.test'/></x></message>")
     #expect(throws: (any Error).self) { try GroupChatWire.message(groupNode(conflict), account: groupBob, room: groupRoom, state: state) }
+    #expect(message.senderIsListed)
+    // Added since the list was read: the room's own presence names the sender, and the mark that it is not on the list
+    // stays with the ciphertext.
+    state.members = [groupBob]
+    let added = try GroupChatWire.message(groupNode(xml), account: groupBob, room: groupRoom, state: state)
+    #expect(added.sender == groupAlice && !added.senderIsListed)
+    #expect(try !JSONDecoder().decode(XMPPEncryptedGroupMessage.self, from: JSONEncoder().encode(added)).senderIsListed)
     state.occupants = [:]
     #expect(throws: (any Error).self) { try GroupChatWire.message(groupNode(xml), account: groupBob, room: groupRoom, state: state) }
+}
+// Going away, coming back and leaving change nobody's membership, so a send in flight stands. A removal, a ban, a kick, a new
+// affiliation, role or real address does.
+@Test func onlyMembershipChangesMoveTheRevision() throws {
+    func presence(_ item: String, type: String = "", inside: String = "", codes: [String] = []) throws -> XMPPProtocol.XMLNode {
+        try groupNode("<presence from='\(groupRoom)/bob'\(type)>\(inside)<x xmlns='\(GroupChatWire.user)'><item \(item)/>"
+                      + codes.map { "<status code='\($0)'/>" }.joined() + "</x></presence>")
+    }
+    let bob = "jid='\(groupBob)/phone'", here = "affiliation='member' role='participant' "
+    var state = GroupRoomState(members: [groupAlice, groupBob], joined: true, nickname: "self")
+    GroupChatWire.applyPresence(try presence(here + bob), room: groupRoom, account: groupAlice, state: &state)
+    let gone = " type='unavailable'"
+    let cases: [(XMPPProtocol.XMLNode, Bool)] = [
+        (try presence(here + bob, inside: "<show>away</show>"), false),
+        (try presence(here + "jid='\(groupBob)/tablet'"), false),
+        (try presence("affiliation='member' role='none' " + bob, type: gone), false),
+        (try presence("affiliation='member' role='none' " + bob, type: gone, codes: ["307"]), true),
+        (try presence("affiliation='outcast' role='none' " + bob, type: gone, codes: ["301"]), true),
+        (try presence("affiliation='none' role='none' " + bob, type: gone, codes: ["321"]), true),
+        (try groupNode("<presence from='\(groupRoom)/bob' type='unavailable'/>"), true),
+        (try presence("affiliation='admin' role='participant' " + bob), true),
+        (try presence("affiliation='member' role='visitor' " + bob), true),
+        (try presence(here + "jid='carol@example.test/phone'"), true),
+    ]
+    for (node, changes) in cases {
+        var after = state
+        GroupChatWire.applyPresence(node, room: groupRoom, account: groupAlice, state: &after)
+        #expect((after.revision != state.revision) == changes, "\(node)")
+    }
+    let revision = state.revision
+    for node in [cases[2].0, try presence(here + bob)] { GroupChatWire.applyPresence(node, room: groupRoom, account: groupAlice, state: &state) }
+    #expect(state.revision == revision && state.occupants[groupRoom + "/bob"] == groupBob, "away and back")
 }
 
 @Test func groupPresenceAcceptsConsistentMultipleResourcesAndRejectsMixedIdentities() throws {
@@ -262,4 +327,21 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     let required = ["muc_nonanonymous", "muc_membersonly", "urn:xmpp:sid:0"]
     #expect(try !GroupChatWire.checkFeatures(discovery(required), room: groupRoom))
     #expect(try GroupChatWire.checkFeatures(discovery(required + [GroupChatWire.selfPingOptimization]), room: groupRoom))
+}
+
+@Test func onlyTheRoomItselfMayRemoveAMembersMessage() throws {
+    func moderation(from: String, moderated: String = "<moderated xmlns='urn:xmpp:message-moderate:1' by='\(groupRoom)/admin'/>") -> String {
+        "<message xmlns='jabber:client' type='groupchat' id='m' from='\(from)'><retract xmlns='urn:xmpp:message-retract:1' id='assigned'>\(moderated)</retract></message>"
+    }
+    #expect(GroupChatWire.moderation(try groupNode(moderation(from: groupRoom + "/admin")), room: groupRoom) == nil)
+    #expect(GroupChatWire.moderation(try groupNode(moderation(from: groupRoom, moderated: "")), room: groupRoom) == nil)
+    var query = ArchiveQuery(queryID: "q1", accountBareJID: groupBob, accountFullJID: groupBob + "/phone", limit: 10)
+    query.room = groupRoom; query.knownRooms = [groupRoom]
+    try query.receive(try groupNode("""
+        <message from='\(groupRoom)' to='\(groupBob)/phone'><result xmlns='urn:xmpp:mam:2' queryid='q1' id='a'><forwarded xmlns='urn:xmpp:forward:0'>\
+        <delay xmlns='urn:xmpp:delay' stamp='2026-09-14T20:00:00Z'/>\(moderation(from: groupRoom))</forwarded></result></message>
+        """))
+    let removal = try #require(query.messages.first?.retraction)
+    #expect(removal.isModeration && removal.from == groupRoom && removal.targetID == "assigned")
+    #expect(!MessageContent.validIdentifier(removal.id), "a private message through the room could otherwise claim it first")
 }

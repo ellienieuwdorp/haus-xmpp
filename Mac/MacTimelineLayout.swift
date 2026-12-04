@@ -11,10 +11,12 @@ import XMPPProtocol
 struct MacTimelineMetrics: @unchecked Sendable {
     let body: NSFont
     let captionSemibold: NSFont
+    let footnote: NSFont
     let caption2: NSFont
     let caption2Semibold: NSFont
     let pillEmoji: NSFont
     let captionLine: CGFloat
+    let footnoteLine: CGFloat
     let caption2Line: CGFloat
     let pillEmojiLine: CGFloat
     let starSize: CGSize
@@ -26,11 +28,13 @@ struct MacTimelineMetrics: @unchecked Sendable {
         body = NSFont.preferredFont(forTextStyle: .body)
         let caption = NSFont.preferredFont(forTextStyle: .caption1)
         captionSemibold = NSFont.systemFont(ofSize: caption.pointSize, weight: .semibold)
+        footnote = NSFont.preferredFont(forTextStyle: .footnote)
         caption2 = NSFont.preferredFont(forTextStyle: .caption2)
         caption2Semibold = NSFont.systemFont(ofSize: caption2.pointSize, weight: .semibold)
         pillEmoji = NSFont.systemFont(ofSize: 12)
         let layout = NSLayoutManager()
         captionLine = ceil(layout.defaultLineHeight(for: caption))
+        footnoteLine = ceil(layout.defaultLineHeight(for: footnote))
         caption2Line = ceil(layout.defaultLineHeight(for: caption2))
         pillEmojiLine = ceil(layout.defaultLineHeight(for: pillEmoji))
         let configuration = NSImage.SymbolConfiguration(pointSize: caption2.pointSize, weight: .regular, scale: .small)
@@ -73,6 +77,7 @@ struct MacRowInput: @unchecked Sendable {
     let revision: Int
     let text: NSAttributedString
     let header: String?
+    let showsUnreadDivider: Bool
     let author: String?
     let isOutgoing: Bool
     let footer: String?
@@ -80,7 +85,9 @@ struct MacRowInput: @unchecked Sendable {
     let reactions: [(emoji: String, count: String?)]
     let startsRun: Bool
     let extras: Extras?
-    let message: TimelineMessage
+    let row: TimelineRow
+    let furtherTiles: [MacRowInput]
+    var message: TimelineMessage { row.message }
 
     struct Extras: Sendable {
         let content: MacExtrasSizes.Content
@@ -112,8 +119,8 @@ struct MacRowLayout: @unchecked Sendable {
 
     let key: Key
     let input: MacRowInput
-    let height: CGFloat
-    let header: (width: CGFloat, y: CGFloat, height: CGFloat)?
+    var height: CGFloat
+    let headings: MacRowHeadings
     let authorFrame: CGRect?
     let bubbleFrame: CGRect
     // Spans from the bubble's top edge, so a photo can reach into the bubble's padding.
@@ -127,6 +134,8 @@ struct MacRowLayout: @unchecked Sendable {
     // Made off the main thread before SwiftUI measured the extras: their height is a guess, measured again when shown.
     let provisional: Bool
     var isStandIn = false
+    var tile: MacAlbumTile?
+    var furtherTiles: [MacRowLayout] = []
 }
 
 extension MacRowLayout {
@@ -136,16 +145,16 @@ extension MacRowLayout {
         bubble.size.height += delta
         var extras = extrasFrame
         extras?.size.height += delta
-        return MacRowLayout(key: key, input: input, height: height + delta, header: header, authorFrame: authorFrame, bubbleFrame: bubble,
+        return MacRowLayout(key: key, input: input, height: height + delta, headings: headings, authorFrame: authorFrame, bubbleFrame: bubble,
                             extrasFrame: extras, textFrame: moved(textFrame), footerFrame: footerFrame.offsetBy(dx: 0, dy: delta),
                             reactionsFrame: moved(reactionsFrame), pills: pills, drawsWhole: drawsWhole, provisional: false)
     }
 
     // Shown until the table takes the record's own height: what falls below the row's edge is cropped.
     func standIn(height: CGFloat) -> MacRowLayout {
-        MacRowLayout(key: key, input: input, height: height, header: header, authorFrame: authorFrame, bubbleFrame: bubbleFrame,
-                     extrasFrame: extrasFrame, textFrame: textFrame, footerFrame: footerFrame, reactionsFrame: reactionsFrame, pills: pills,
-                     drawsWhole: drawsWhole, provisional: provisional, isStandIn: true)
+        var copy = self
+        (copy.height, copy.isStandIn) = (height, true)
+        return copy
     }
 }
 
@@ -260,7 +269,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         typealias M = MacTimelineMetrics
         let capContent = M.cap(contentWidth: available) - 2 * M.bubblePaddingH
         let widths = naturalWidths(input)
-        if let fixed = input.extras?.fixedWidth { return (min(max(min(fixed, capContent), widths.footer), capContent), true) }
+        if let fixed = input.fixedWidth { return (min(max(min(fixed, capContent), widths.footer), capContent), true) }
         let text = input.hasText ? textWidth(input, cap: capContent) : 0
         var natural = max(text, widths.footer, M.minimumContentWidth)
         var known = true
@@ -304,7 +313,7 @@ final class MacRowMeasurer: @unchecked Sendable {
         return MacExtrasSizes.shared.height(input.id, content: content, width: width)
     }
 
-    private func naturalWidths(_ input: MacRowInput) -> MacNaturalWidths.Widths {
+    func naturalWidths(_ input: MacRowInput) -> MacNaturalWidths.Widths {
         if let cached = natural.widths(input.id, revision: input.revision) { return cached }
         let widths = MacNaturalWidths.Widths(
             footer: footerWidth(input),
@@ -348,14 +357,8 @@ final class MacRowMeasurer: @unchecked Sendable {
         let bubbleWidth = contentWidth + 2 * M.bubblePaddingH
         let footerHeight = metrics.footerHeight
 
-        var y: CGFloat = input.startsRun && input.header == nil ? 10 : 2
-        var header: (width: CGFloat, y: CGFloat, height: CGFloat)?
-        if let text = input.header {
-            y += 10
-            let height = metrics.captionLine + 8
-            header = (MacTimelineMetrics.lineWidth(text, metrics.captionSemibold) + 20, y, height)
-            y += height + 10 + M.stackSpacing
-        }
+        let headings = MacRowHeadings(input, metrics: metrics)
+        var y = headings.bottom
         var authorFrame: CGRect?
         if input.startsRun, input.author != nil {
             let width = key.authorLimit ?? naturalWidths(input).author
@@ -400,9 +403,9 @@ final class MacRowMeasurer: @unchecked Sendable {
         }
         let drawsWhole = input.text.length <= 1_000 && input.text.string.unicodeScalars.lazy.filter(CharacterSet.newlines.contains).count <= 40
             || measureText(input.text, width: BubbleTextView.narrowestText).height <= 4_000
-        return MacRowLayout(key: key, input: input, height: ceil(y), header: header, authorFrame: authorFrame, bubbleFrame: bubbleFrame,
+        return arrangingAlbum(MacRowLayout(key: key, input: input, height: ceil(y), headings: headings, authorFrame: authorFrame, bubbleFrame: bubbleFrame,
                             extrasFrame: extrasFrame, textFrame: textFrame, footerFrame: footerFrame, reactionsFrame: reactionsFrame, pills: pills,
-                            drawsWhole: drawsWhole, provisional: provisional)
+                            drawsWhole: drawsWhole, provisional: provisional))
     }
 
     private func pill(_ emoji: String?, _ count: String?) -> MacReactionPill {
@@ -412,18 +415,18 @@ final class MacRowMeasurer: @unchecked Sendable {
         return MacReactionPill(emoji: emoji, count: count, width: width)
     }
 
-    private func rowWidth(_ pills: [MacReactionPill]) -> CGFloat { rowWidth(pills.map(\.width)) }
+    func rowWidth(_ pills: [MacReactionPill]) -> CGFloat { rowWidth(pills.map(\.width)) }
 
     private func rowWidth(_ widths: [CGFloat]) -> CGFloat { widths.reduce(0, +) + CGFloat(max(0, widths.count - 1)) * 4 }
 
-    private func pills(_ input: MacRowInput, shown: Int?) -> [MacReactionPill] {
+    func pills(_ input: MacRowInput, shown: Int?) -> [MacReactionPill] {
         let shown = shown ?? input.reactions.count
         let pills = zip(input.reactions.prefix(shown), naturalWidths(input).pills).map { MacReactionPill(emoji: $0.emoji, count: $0.count, width: $1) }
         return shown < input.reactions.count ? pills + [pill(nil, "+\(input.reactions.count - shown)")] : pills
     }
 
     // Pills that do not fit fold into one "+N" pill; at least one shows.
-    private func shownPills(_ widths: [CGFloat], room: CGFloat) -> Int? {
+    func shownPills(_ widths: [CGFloat], room: CGFloat) -> Int? {
         guard widths.count > 1, rowWidth(widths) > room else { return nil }
         return (1..<widths.count).last { shown in
             rowWidth(Array(widths.prefix(shown)) + [pill(nil, "+\(widths.count - shown)").width]) <= room
@@ -453,11 +456,12 @@ enum MacBubbleTextBuilder {
     static func input(_ row: TimelineRow, revision: Int, isGroup: Bool, accent: AccentTheme, body: NSFont) -> MacRowInput {
         let message = row.message
         return MacRowInput(id: message.id, revision: revision, text: attributed(message, accent: accent, body: body), header: row.dateHeader,
-                           author: isGroup ? message.author.map { ContactName.display(for: $0, title: nil) } : nil,
-                           isOutgoing: message.isOutgoing, footer: message.showsFooterText ? message.footerText : nil,
-                           hasStatus: message.statusGlyph != nil,
+                           showsUnreadDivider: row.showsUnreadDivider, author: isGroup ? message.authorLine : nil,
+                           isOutgoing: message.isOutgoing, footer: row.footerText,
+                           hasStatus: row.statusGlyph != nil,
                            reactions: message.reactions.map { ($0.emoji, $0.count > 1 ? "\($0.count)" : nil) }, startsRun: row.startsRun,
-                           extras: extras(message), message: message)
+                           extras: extras(message), row: row,
+                           furtherTiles: row.furtherTiles.map { input($0, revision: revision, isGroup: isGroup, accent: accent, body: body) })
     }
 
     // A row's height before it is measured. A caption beside a photo, a video or a link card wraps at the fixed preview
@@ -467,10 +471,11 @@ enum MacBubbleTextBuilder {
         let extras = extras(row.message)
         let textWidth = min(extras?.fixedWidth ?? capWidth, capWidth)
         let lines = max(1, ceil(CGFloat(row.message.body.count) * 7 / textWidth)) + CGFloat(row.message.body.filter(\.isNewline).count)
-        let extrasHeight = extras?.estimate(contentWidth: textWidth) ?? 0
+        let grid = row.album.map { $0.grid().frames(width: min(textWidth, MacTimelineMetrics.previewContentWidth) + 24) { _ in 0 } }
+        let extrasHeight = grid?.last.map { $0.maxY - 8 } ?? extras?.estimate(contentWidth: textWidth) ?? 0
         // Over a captionless photo or video, the footer takes no room of its own.
         let belowExtras = MacRowInput.Extras.footerOverMedia(row.message) ? 0 : lines * 16 + 4 + 13 + 6 + (extras?.endsWithMedia == true ? 4 : 0)
-        return 2 + (row.dateHeader == nil ? 0 : 46) + (row.startsRun ? 8 : 0) + 8 + extrasHeight + belowExtras
+        return 2 + MacRowHeadings.estimatedHeight(row) + (row.startsRun ? 8 : 0) + 8 + extrasHeight + belowExtras
             + (row.message.reactions.isEmpty ? 0 : 23)
     }
 

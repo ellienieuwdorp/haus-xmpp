@@ -1,7 +1,11 @@
 #ifndef OMEMO_BRIDGE_H
 #define OMEMO_BRIDGE_H
+#include <lifetimebound.h>
+#include <ptrcheck.h>
 #include <stddef.h>
 #include <stdint.h>
+// Swift imports an input marked OM_INPUT as a Span that carries the length.
+#define OM_INPUT(length) __counted_by(length) __noescape
 typedef struct om_engine om_engine;
 typedef struct om_bytes {
   uint8_t *data;
@@ -26,34 +30,43 @@ int om_change_begin(om_engine *);
 void om_change_keep(om_engine *);
 int om_change_revert(om_engine *);
 int om_record_read(om_engine *, const char *key, om_bytes *out);
-int om_record_write(om_engine *, const char *key, const uint8_t *bytes,
-                    size_t length);
+int om_record_write(om_engine *, const char *key,
+                    const uint8_t *OM_INPUT(length) bytes, size_t length);
 int om_public(om_engine *, int kind, uint32_t id,
               om_bytes *out); // 0 identity, 1 signed, 2 signature, 3 prekey
 int om_establish(om_engine *, const char *jid, uint32_t device,
-                 const uint8_t *identity, size_t identity_len,
-                 const uint8_t *signed_key, size_t signed_len,
-                 uint32_t signed_id, const uint8_t *sig, size_t sig_len,
-                 const uint8_t *prekey, size_t prekey_len, uint32_t prekey_id);
+                 const uint8_t *OM_INPUT(identity_len) identity,
+                 size_t identity_len,
+                 const uint8_t *OM_INPUT(signed_len) signed_key,
+                 size_t signed_len, uint32_t signed_id,
+                 const uint8_t *OM_INPUT(sig_len) sig, size_t sig_len,
+                 const uint8_t *OM_INPUT(prekey_len) prekey, size_t prekey_len,
+                 uint32_t prekey_id);
 int om_has_session(om_engine *, const char *jid, uint32_t device);
 int om_encrypt(om_engine *, const char *jid, uint32_t device,
-               const uint8_t *input, size_t length, om_bytes *out,
-               int *is_prekey);
+               const uint8_t *OM_INPUT(length) input, size_t length,
+               om_bytes *out, int *is_prekey);
 int om_decrypt(om_engine *, const char *jid, uint32_t device,
-               const uint8_t *input, size_t length, int is_prekey,
-               om_bytes *out);
+               const uint8_t *OM_INPUT(length) input, size_t length,
+               int is_prekey, om_bytes *out);
 int om_trust(om_engine *, const char *jid, uint32_t device,
-             const uint8_t *identity, size_t length, int reset);
-int om_equal(const uint8_t *, const uint8_t *, size_t);
+             const uint8_t *OM_INPUT(length) identity, size_t length,
+             int reset);
+int om_equal(const uint8_t *OM_INPUT(length) a,
+             const uint8_t *OM_INPUT(length) b, size_t length);
 int om_rotate_signed_key(om_engine *, uint32_t id, uint64_t timestamp);
 void om_delete_signed_key(om_engine *, uint32_t id);
-int om_fingerprint(int version, const uint8_t *identity, size_t length,
-                   om_bytes *out);
-int om_sign(om_engine *, const uint8_t *, size_t, om_bytes *);
-int om_verify(int version, const uint8_t *identity, size_t identity_len,
-              const uint8_t *message, size_t message_len,
-              const uint8_t *signature, size_t signature_len);
-int om_aes_cbc(int encrypt, const uint8_t *key, size_t key_len,
-               const uint8_t *iv, const uint8_t *input, size_t input_len,
+int om_fingerprint(int version, const uint8_t *OM_INPUT(length) identity,
+                   size_t length, om_bytes *out);
+int om_sign(om_engine *, const uint8_t *OM_INPUT(length) input, size_t length,
+            om_bytes *out);
+int om_verify(int version, const uint8_t *OM_INPUT(identity_len) identity,
+              size_t identity_len, const uint8_t *OM_INPUT(message_len) message,
+              size_t message_len,
+              const uint8_t *OM_INPUT(signature_len) signature,
+              size_t signature_len);
+int om_aes_cbc(int encrypt, const uint8_t *OM_INPUT(key_len) key,
+               size_t key_len, const uint8_t *OM_INPUT(16) iv,
+               const uint8_t *OM_INPUT(input_len) input, size_t input_len,
                om_bytes *out);
 #endif

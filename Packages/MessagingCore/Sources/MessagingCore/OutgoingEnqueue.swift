@@ -2,6 +2,7 @@ import CryptoKit
 import Foundation
 import MessageStore
 import OMEMO
+import UniformTypeIdentifiers
 import XMPPProtocol
 
 /// Plaintext is cached by hash per account; ciphertext waiting for a PUT is staged per message. Both live in the
@@ -27,7 +28,7 @@ public struct AttachmentFiles: Sendable {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// Legacy links carry no hash, so the message ID keys the cache instead.
+    /// Legacy links stored by older builds have no key of their own, so the message ID keys the cache instead.
     public func cacheURL(_ attachment: StoredAttachment, messageID: String) -> URL {
         let key = attachment.hash.isEmpty ? "m-" + messageID : attachment.hash
         let ext = (attachment.name as NSString).pathExtension.lowercased()
@@ -38,6 +39,23 @@ public struct AttachmentFiles: Sendable {
 
     public func write(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+extension StoredAttachment {
+    // Common types iOS does not declare: their files have no media type of their own.
+    private static let undeclaredExtensions: Set<String> = [
+        "7z", "apk", "deb", "dwg", "dxf", "exe", "gpx", "iso", "kml", "kmz", "mkv", "mobi", "msi", "odp", "ods", "odt", "ovpn", "rar", "srt",
+        "stl", "toml", "torrent",
+    ]
+
+    /// The extension the upload service sees: the name's own when it is a known one for the media type, else the media
+    /// type's. What follows the last dot can otherwise be part of the name ("Offer for J.Smith").
+    public var uploadExtension: String? {
+        let type = UTType(mimeType: mediaType) ?? .data
+        let own = (name as NSString).pathExtension.lowercased()
+        let isKnown = UTType(filenameExtension: own, conformingTo: type)?.isDeclared == true || type == .data && Self.undeclaredExtensions.contains(own)
+        return isKnown ? own : type.preferredFilenameExtension
     }
 }
 
@@ -57,7 +75,8 @@ public struct PreparedAttachment: Sendable {
 
 /// The composer's durable enqueue; needs no transport lease. Each message is one `enqueueOutgoing` transaction and
 /// the drain seals and sends it under the lease. A file is sealed once with XEP-0454 here and its ciphertext and key
-/// stored before the row, so every attempt sends the same bytes.
+/// stored before the row, so every attempt sends the same bytes. `authorize` refuses an account that signed out meanwhile,
+/// before anything is written and again in the transaction.
 public enum OutgoingEnqueue {
     public static let maximumTextBytes = 16_384
 
@@ -68,7 +87,8 @@ public enum OutgoingEnqueue {
     @discardableResult
     public static func file(_ prepared: PreparedAttachment, id: String = UUID().uuidString, account: String, chatID: String,
                             reply: MessageReply? = nil, limit: Int, store: MessageStore, files: AttachmentFiles,
-                            encryption: OMEMOService) async throws -> StoredMessage {
+                            encryption: OMEMOService, authorize: @Sendable () throws -> Void = {}) async throws -> StoredMessage {
+        try authorize()
         guard prepared.data.count <= min(limit, AttachmentTransfer.maximumBytes) else { throw Failure.fileTooLarge }
         let sealed = try AttachmentTransfer.seal(prepared.data)
         let attachment = StoredAttachment(name: prepared.name, mediaType: prepared.mediaType, size: prepared.data.count,
@@ -76,20 +96,30 @@ public enum OutgoingEnqueue {
                                           cipherHash: Data.sha256(sealed.ciphertext).hexString,
                                           secret: try encryption.sealAttachmentSecret(account: account, key: sealed.key, iv: sealed.iv),
                                           uploadState: .pending)
-        try files.write(sealed.ciphertext, to: files.stagingURL(messageID: id))
-        try files.write(prepared.data, to: files.cacheURL(attachment, messageID: id))
+        let staged = files.stagingURL(messageID: id), cache = files.cacheURL(attachment, messageID: id)
+        // Another message may already show the same file.
+        let written = FileManager.default.fileExists(atPath: cache.path) ? [staged] : [staged, cache]
+        try files.write(sealed.ciphertext, to: staged)
+        try files.write(prepared.data, to: cache)
         let message = StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true,
                                     reply: reply, encryptionProfile: "pending", attachment: attachment)
-        try await store.enqueueOutgoing(message)
+        do { try await store.enqueueOutgoing(message, authorize: authorize) } catch {
+            // A file left behind belongs to no message; the caller needs the enqueue's error.
+            for file in written { try? FileManager.default.removeItem(at: file) }
+            throw error
+        }
+        // `removeUnused` may have taken the file for an unsent message's until now. The message is stored either way.
+        if files.cached(attachment, messageID: id) == nil { try? files.write(prepared.data, to: cache) }
         return message
     }
 
     /// `linkPreview` is frozen, so every retry seals the same bytes.
     @discardableResult
     public static func text(_ body: String, id: String = UUID().uuidString, account: String, chatID: String,
-                            reply: MessageReply? = nil, linkPreview: StoredLinkPreview? = nil, store: MessageStore) async throws -> StoredMessage {
+                            reply: MessageReply? = nil, linkPreview: StoredLinkPreview? = nil, store: MessageStore,
+                            authorize: @Sendable () throws -> Void = {}) async throws -> StoredMessage {
         let message = try textMessage(body, id: id, account: account, chatID: chatID, reply: reply, linkPreview: linkPreview)
-        try await store.enqueueOutgoing(message)
+        try await store.enqueueOutgoing(message, authorize: authorize)
         return message
     }
 

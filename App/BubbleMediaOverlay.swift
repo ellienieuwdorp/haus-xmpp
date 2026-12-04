@@ -13,14 +13,13 @@ final class BubbleMediaOverlay {
     private var reachesBottom: NSLayoutConstraint?
     private var besideFooter: NSLayoutConstraint?
     private var aboveCaption: NSLayoutConstraint?
+    private var atTop: NSLayoutConstraint?
     private var shown: (id: String?, video: URL?)
     private weak var media: UIView?
-    private var radius: CGFloat = 0
 
     // Inside the media's area, so all of it is clipped with the media; the footer stays the bubble's.
-    func install(in area: UIView, media: UIView, bubble: UIView, footer: UIView, radius: CGFloat) {
+    func install(in area: UIView, media: UIView, bubble: UIView, footer: UIView) {
         self.media = media
-        self.radius = radius
         for view in [playGlyph, durationBadge, footerScrim] as [UIView] {
             view.isHidden = true
             area.addSubview(view)
@@ -29,6 +28,7 @@ final class BubbleMediaOverlay {
         reachesBottom = area.bottomAnchor.constraint(equalTo: bubble.bottomAnchor)
         besideFooter = durationBadge.centerYAnchor.constraint(equalTo: footer.centerYAnchor)
         aboveCaption = durationBadge.bottomAnchor.constraint(equalTo: media.bottomAnchor, constant: padding.height - MediaOverlay.bottomInset)
+        atTop = durationBadge.topAnchor.constraint(equalTo: media.topAnchor, constant: MediaOverlay.bottomInset - padding.height)
         NSLayoutConstraint.activate([
             playGlyph.centerXAnchor.constraint(equalTo: media.centerXAnchor), playGlyph.centerYAnchor.constraint(equalTo: media.centerYAnchor),
             durationBadge.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 12 - padding.width),
@@ -41,14 +41,16 @@ final class BubbleMediaOverlay {
     }
 
     // Captionless media reaches the bubble's bottom with the footer over it; otherwise the footer follows the text. The
-    // media takes the bubble's corners where it reaches them.
-    func place(reachingBottom: Bool, footerAfterText: NSLayoutConstraint, bubbleBottom: (bottomLeft: CGFloat, bottomRight: CGFloat), belowQuote: Bool) {
-        let corners = BubbleMediaCorners(top: radius, bottomLeading: bubbleBottom.bottomLeft, bottomTrailing: bubbleBottom.bottomRight,
-                                         belowQuote: belowQuote, reachesBottom: reachingBottom)
-        media?.cornerConfiguration = .bubbleMedia(corners)
-        NSLayoutConstraint.deactivate([footerAfterText, reachesBottom, besideFooter, aboveCaption].compactMap { $0 })
-        NSLayoutConstraint.activate([reachingBottom ? reachesBottom : footerAfterText, reachingBottom ? besideFooter : aboveCaption].compactMap { $0 })
-        footerScrim.isHidden = !reachingBottom
+    // media takes the bubble's corners where it reaches them. An album's tile is too narrow for a footer and a length on
+    // one line.
+    func place(reachingBottom: Bool, footerAfterText: NSLayoutConstraint, in bubble: BubbleMediaCorners, of row: TimelineRow) {
+        media?.cornerConfiguration = .bubbleMedia(bubble.covering(belowQuote: row.message.reply != nil, reachesBottom: reachingBottom))
+        let isTile = row.album != nil
+        NSLayoutConstraint.deactivate([footerAfterText, reachesBottom, besideFooter, aboveCaption, atTop].compactMap { $0 })
+        let badge = isTile ? atTop : reachingBottom ? besideFooter : aboveCaption
+        NSLayoutConstraint.activate([reachingBottom ? reachesBottom : footerAfterText, badge].compactMap { $0 })
+        footerScrim.isHidden = !reachingBottom || !row.showsFooter
+        playGlyph.transform = isTile ? CGAffineTransform(scaleX: MediaOverlay.tilePlayScale, y: MediaOverlay.tilePlayScale) : .identity
     }
 
     // Below text the star keeps its slot, so starring never widens the bubble. Over media the scrim hugs the ink, so an
@@ -60,13 +62,14 @@ final class BubbleMediaOverlay {
     }
 
     // `read` gets a length read after the call, only while the overlay still shows that message's video.
-    func show(video: URL?, of id: String?, read: @escaping (TimeInterval) -> Void) {
+    func show(video attachment: TimelineAttachment?, of id: String?, read: @escaping (TimeInterval) -> Void) {
+        let video = attachment?.localURL
         shown = (id, video)
         playGlyph.isHidden = video == nil
         showDuration(video.flatMap(AttachmentThumbnails.cachedDuration(for:)))
-        guard let video, duration == nil else { return }
+        guard let video, let mediaType = attachment?.mediaType, duration == nil else { return }
         Task { [weak self] in
-            let seconds = await AttachmentThumbnails.duration(for: video)
+            let seconds = await AttachmentThumbnails.duration(for: video, mediaType: mediaType)
             guard let self, let seconds, shown.id == id, shown.video == video else { return }
             showDuration(seconds)
             read(seconds)
@@ -77,6 +80,66 @@ final class BubbleMediaOverlay {
         duration = seconds
         durationBadge.isHidden = seconds == nil
         durationBadge.text = seconds.map(MediaDuration.label)
+    }
+}
+
+// A bubble's photo or video. An animated image moves while its cell is on screen; one that rests carries the play mark,
+// and a tap opens it playing.
+@MainActor
+final class BubbleMediaView: UIImageView {
+    private let playGlyph = MediaPlayGlyph()
+    private var attachment: TimelineAttachment?
+    private var playing: Task<Void, Never>?
+    // Set as the cell comes on screen and leaves it.
+    var isOnScreen = false { didSet { if isOnScreen != oldValue { play() } } }
+
+    init() {
+        super.init(frame: .zero)
+        playGlyph.isHidden = true
+        addSubview(playGlyph)
+        NSLayoutConstraint.activate([playGlyph.centerXAnchor.constraint(equalTo: centerXAnchor), playGlyph.centerYAnchor.constraint(equalTo: centerYAnchor)])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    deinit { playing?.cancel() }
+
+    // The cell is configured again whenever its message changes; a file already shown keeps moving.
+    func show(_ attachment: TimelineAttachment?, spinner: UIActivityIndicatorView) {
+        spinner.stopAnimating()
+        let url = attachment?.showsPreview == true ? attachment?.localURL : nil
+        guard url != self.attachment?.localURL || image == nil else { return }
+        self.attachment = url == nil ? nil : attachment
+        image = nil
+        playGlyph.isHidden = true
+        play()
+        guard let url, let attachment else { return }
+        if let hit = AttachmentThumbnails.cached(for: url) { return showStill(hit, of: attachment) }
+        spinner.startAnimating()
+        Task { [weak self] in
+            let still = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
+            guard let self, self.attachment?.localURL == url else { return }
+            spinner.stopAnimating()
+            // An animation may have started meanwhile.
+            if image == nil { showStill(still, of: attachment) }
+        }
+    }
+
+    private func showStill(_ still: UIImage?, of attachment: TimelineAttachment) {
+        image = still ?? UIImage(systemName: attachment.isVideo ? "video" : "photo")
+        contentMode = still == nil ? .center : .scaleAspectFill
+    }
+
+    private func play() {
+        playing?.cancel()
+        playing = nil
+        guard isOnScreen, let attachment else { return }
+        playing = Task { [weak self] in
+            await AnimatedImagePlayback.playInChat(attachment, resting: { self?.playGlyph.isHidden = !$0 }, show: { frame in
+                self?.contentMode = .scaleAspectFill
+                self?.image = frame
+            })
+        }
     }
 }
 

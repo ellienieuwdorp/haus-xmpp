@@ -1,5 +1,6 @@
 import ImageIO
 import MessagingCore
+import UniformTypeIdentifiers
 import XCTest
 @testable import HausXMPP
 
@@ -17,12 +18,30 @@ import XCTest
         }
     }
 
-    func testShareCardStatesFollowTheFailure() {
-        XCTAssertEqual(ShareRules.Preparation(.failure(AttachmentPreparer.Failure.tooLong(seconds: 75))).offer?.length, "1:15")
-        XCTAssertEqual(ShareRules.Preparation(.failure(AttachmentPreparer.Failure.tooLarge(limit: 10))), .failed("Too large to send"))
-        XCTAssertEqual(ShareRules.Preparation(.failure(AttachmentPreparer.Failure.unreadable)), .failed("Can't be read"))
-        let ready = PreparedAttachment(data: Data(count: 12), name: "a.jpg", mediaType: "image/jpeg", width: 1, height: 1)
-        XCTAssertEqual(ShareRules.Preparation(.success(ready)), .ready(size: 12))
+    func testAnAnimationGoesOutMovingOrAsksBeforeItBecomesAStill() async throws {
+        let gif = try XCTUnwrap(DemoMedia.animationGIF())
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".gif")
+        try gif.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let moving = try await AttachmentPreparer.prepare(fileURL: file, name: "party.gif", type: .gif, limit: gif.count)
+        XCTAssertEqual([moving.name, moving.mediaType], ["party.gif", "image/gif"])
+        let frames = AnimatedImageFrames(file: file)
+        let count = await frames.count, delay = await frames.frame(1)?.delay
+        XCTAssertEqual(count, DemoMedia.animationFrames)
+        XCTAssertEqual(delay, .milliseconds(100))
+
+        let source = try MediaSourceStore.shared.keep(copyOf: file, kind: .image, name: "party")
+        let original = PickedOriginal(source)
+        var offered: Int?
+        do { _ = try await original.prepare(keepingFirst: nil, limit: moving.data.count - 1) }
+        catch AttachmentPreparer.Failure.tooLong(let seconds) { offered = seconds }
+        XCTAssertEqual(AttachmentPreparer.Shortening(seconds: try XCTUnwrap(offered)).confirmation, "Send Photo")
+        let still = try await original.prepare(keepingFirst: offered, limit: moving.data.count - 1)
+        XCTAssertEqual([still.prepared.name, still.prepared.mediaType], ["party.jpg", "image/jpeg"])
+        XCTAssertNotNil(still.source, "a still can be edited")
+    }
+
+    func testTheOfferToShortenSaysHowMuchIsSent() {
         XCTAssertFalse(AttachmentPreparer.Failure.tooLarge(limit: 10 << 20).localizedDescription.contains("server"))
         let shortening = AttachmentPreparer.Shortening(seconds: 220)
         XCTAssertEqual(shortening.message, "This video is too long to send at an acceptable quality. Send the first 3:40?")

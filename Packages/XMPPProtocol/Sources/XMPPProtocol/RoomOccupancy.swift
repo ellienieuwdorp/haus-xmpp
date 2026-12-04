@@ -43,8 +43,11 @@ extension XMPPClient {
     public static let selfPingTimeout: Duration = .seconds(10)
 
     func countInbound(_ node: XMLNode) async throws -> XMPPInboundToken? {
-        guard ["message", "iq", "presence"].contains(node.name), node.namespace == "jabber:client",
-              let token = try await streamManagement?.receive() else { return nil }
+        guard ["message", "iq", "presence"].contains(node.name), node.namespace == "jabber:client" else { return nil }
+        guard let token = try await streamManagement?.receive() else {
+            try await settleAcceptancePing(node)
+            return nil
+        }
         lastInboundSequence = token.sequence
         return token
     }

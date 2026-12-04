@@ -9,6 +9,7 @@ struct DeviceTrustFacts: Equatable {
     var peerKnown: Bool
     // A group member without devices keeps the group from reading as verified.
     var everyPeerHasDevice: Bool
+    var waitsForKeys = false
 
     init(peerTrust: [DeviceTrust], needsReview: Bool, peerKnown: Bool, everyPeerHasDevice: Bool = true) {
         self.peerTrust = peerTrust; self.needsReview = needsReview; self.peerKnown = peerKnown
@@ -26,6 +27,7 @@ struct DeviceTrustFacts: Equatable {
         let owners = Set(active.map(\.jid))
         self.init(peerTrust: active.map(\.trust), needsReview: group.needsReview(account: account), peerKnown: true,
                   everyPeerHasDevice: group.members.allSatisfy { $0 == account || owners.contains($0) })
+        waitsForKeys = !group.withoutKeys.isEmpty
     }
 }
 
@@ -59,7 +61,7 @@ struct ChatCapabilities: Equatable {
 
     static func derive(isDemo: Bool, isGroup: Bool, knowledge: EncryptionKnowledge, reviewPending: Bool,
                        groupJoined: Bool = false, groupIssue: String? = nil, uploadAvailable: Bool, sessionReady: Bool) -> ChatCapabilities {
-        let canAttach = !isGroup && (isDemo || uploadAvailable)
+        let canAttach = isDemo || uploadAvailable
         if isDemo { return ChatCapabilities(encryption: .encrypted(verified: false), canAttach: canAttach, canSend: true, deviceCount: nil) }
         // A 1:1 message is queued and sealed later, so it is always accepted; a group send needs our own room presence.
         let canSend = isGroup ? sessionReady && groupJoined : true
@@ -68,7 +70,8 @@ struct ChatCapabilities: Equatable {
         if reviewPending || facts?.needsReview == true { encryption = .needsReview }
         else if isGroup, let groupIssue, !groupJoined { encryption = .unavailable(groupIssue) }
         else if let facts {
-            if facts.peerTrust.contains(where: \.permitsEncryption) {
+            if facts.waitsForKeys { encryption = .unavailable("Waiting for encryption keys") }
+            else if facts.peerTrust.contains(where: \.permitsEncryption) {
                 encryption = .encrypted(verified: facts.everyPeerHasDevice && facts.peerTrust.allSatisfy { $0 == .verified })
             } else if case .refreshed = knowledge { encryption = .unavailable(Self.noDevices(isGroup)) }
             else if facts.peerKnown { encryption = .unavailable(Self.noDevices(isGroup)) }
@@ -88,6 +91,11 @@ struct EncryptionAttention: Equatable {
     private(set) var diagnostics = ""
     private(set) var heldForTrust: Set<String> = []
     private(set) var groupProblems: [String: String] = [:]
+    // Direct chats whose messages wait because no keys are published for the address.
+    private(set) var waitingForKeys: Set<String> = []
+    private var foundWithoutKeys: Set<String> = []
+    // Every connection and retry checks the keys again; a failure alerts once until they are good.
+    private var alertedKeys = false
 
     // The outbox reports holds as user-facing text, so a trust hold is recognised by that text.
     static func needsTrustDecision(issue: String) -> Bool {
@@ -96,15 +104,30 @@ struct EncryptionAttention: Equatable {
 
     mutating func note(_ text: String) { diagnostics = text }
 
+    mutating func keysFailed(_ detail: String) -> Bool {
+        diagnostics = "Setup failed at publishing keys: \(detail)"
+        defer { alertedKeys = true }
+        return !alertedKeys
+    }
+
+    mutating func keysPublished() { alertedKeys = false }
+
     @discardableResult
     mutating func hold(_ blocked: [String: String], shownChat: String?) -> Set<String> {
         let trust = Set(blocked.filter { Self.needsTrustDecision(issue: $0.value) }.keys)
         heldForTrust.formUnion(trust)
+        let keyless = blocked.filter { $0.value == OMEMOError.noDevices.errorDescription }.keys
+        waitingForKeys.formUnion(keyless)
+        foundWithoutKeys.formUnion(keyless)
         if let shownChat, let reason = blocked[shownChat] { diagnostics = reason }
         return trust
     }
 
-    mutating func settlePass(heldForTrust held: Set<String>) { heldForTrust = held }
+    mutating func settlePass(heldForTrust held: Set<String>) {
+        heldForTrust = held
+        waitingForKeys = foundWithoutKeys
+        foundWithoutKeys = []
+    }
 
     mutating func trustDecided(in chatID: String) { heldForTrust.remove(chatID) }
 

@@ -39,7 +39,7 @@ public enum GraceEnd: Sendable, Equatable {
     case foreground
     /// The stream ended, so nothing more can go out before the next connection.
     case streamLost
-    /// No stream holding the lease to send on.
+    /// No stream holding the lease to send on, or no published keys.
     case noSession
 }
 
@@ -70,6 +70,8 @@ extension SessionEngine {
         quiescing = true
         backgroundExpired = false
         backgroundPhase = grace ? .grace : .quiescing
+        pathProbe?.cancel()
+        repairTask?.cancel()
         Self.lifecycleLog.notice("background requested, grace allowed \(grace, privacy: .public)")
     }
 
@@ -130,13 +132,17 @@ extension SessionEngine {
         quiescing = false
         backgroundExpired = false
         delegate?.unsentNotice(false)
-        return returning && streamOnline && hasTransportOwnership && client != nil
+        startRoomCatchUp()
+        let kept = returning && streamOnline && hasTransportOwnership && client != nil
+        // The path may have changed during the grace, where nothing probes.
+        if kept { networkPathChanged(usable: pathUsable) }
+        return kept
     }
 
     /// Waits until nothing is sendable and everything written is acknowledged, at most `limit`, starting a pass first.
     /// For a termination the platform announced; true when the outbox emptied in time.
     public func flushOutbox(within limit: Duration) async -> Bool {
-        guard hasTransportOwnership, streamOnline, client != nil else { return false }
+        guard hasTransportOwnership, streamOnline, !keysUnpublished, client != nil else { return false }
         let deadline = QuiesceDeadline(at: clock.now() + limit, clock: clock)
         defer { deadline.cancel() }
         startOutbox()
@@ -149,7 +155,7 @@ extension SessionEngine {
     }
 
     private func holdGrace() async -> GraceEnd {
-        guard hasTransportOwnership, streamOnline, let client else { return .noSession }
+        guard hasTransportOwnership, streamOnline, !keysUnpublished, let client else { return .noSession }
         var limit = limits.grace
         if let remaining = backgroundTimeRemaining() { limit = min(limit, remaining - limits.margin - limits.quiesceReserve) }
         guard limit > .zero else { return .deadline }
@@ -196,7 +202,7 @@ extension SessionEngine {
         if let client, await client.awaitsAcknowledgement() { return true }
         guard let store, !account.isEmpty else { return false }
         let account = account, held = heldChats
-        let ready = (try? await store.queuedOutgoing(accountID: account)) ?? []
+        let ready = (try? await store.queuedOutgoing(accountID: account, dueBy: .distantFuture)) ?? []
         let uploading = (try? await store.attachmentsAwaitingUpload(accountID: account)) ?? []
         return (ready + uploading).contains { !held.contains($0.chatID) }
     }

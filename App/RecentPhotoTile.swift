@@ -5,9 +5,6 @@ final class RecentPhotoTile: UIView {
     private let imageView = UIImageView()
     private let durationLabel = UILabel()
     private let scrim = CAGradientLayer()
-    private let dimming = UIView()
-    private let badge = UILabel()
-    private let spinner = UIActivityIndicatorView(style: .medium)
     private var assetID: String?
     private var request: PHImageRequestID?
     private weak var manager: PHImageManager?
@@ -32,30 +29,9 @@ final class RecentPhotoTile: UIView {
         durationLabel.textColor = .white
         durationLabel.translatesAutoresizingMaskIntoConstraints = false
         addSubview(durationLabel)
-        dimming.backgroundColor = UIColor.black.withAlphaComponent(0.3)
-        dimming.frame = bounds
-        dimming.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(dimming)
-        spinner.color = .white
-        spinner.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(spinner)
-        badge.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: .systemFont(ofSize: 13, weight: .bold))
-        badge.textAlignment = .center
-        badge.layer.cornerRadius = 12
-        badge.layer.borderColor = UIColor.white.cgColor
-        badge.layer.borderWidth = 1.5
-        badge.clipsToBounds = true
-        badge.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(badge)
         NSLayoutConstraint.activate([
             durationLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
             durationLabel.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -12),
-            spinner.centerXAnchor.constraint(equalTo: centerXAnchor),
-            spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
-            badge.widthAnchor.constraint(equalToConstant: 24),
-            badge.heightAnchor.constraint(equalToConstant: 24),
-            badge.topAnchor.constraint(equalTo: topAnchor, constant: 12),
-            badge.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
         ])
         // The rail's elements speak for the tiles.
         accessibilityElementsHidden = true
@@ -110,14 +86,7 @@ final class RecentPhotoTile: UIView {
         durationLabel.text = duration
     }
 
-    func setState(selected position: Int?, loading: Bool, compact: Bool) {
-        cornerConfiguration = .uniformCorners(radius: .fixed(compact ? 20 : 36))
-        let selected = position != nil
-        dimming.isHidden = !(selected || loading)
-        badge.isHidden = !selected
-        badge.text = position.map(String.init)
-        badge.backgroundColor = AccentTheme.current.bubble
-        badge.textColor = AccentTheme.current.bubbleText
-        if loading { spinner.startAnimating() } else { spinner.stopAnimating() }
-    }
+    var image: UIImage? { imageView.image }
+
+    func setCompact(_ compact: Bool) { cornerConfiguration = .uniformCorners(radius: .fixed(compact ? 20 : 36)) }
 }

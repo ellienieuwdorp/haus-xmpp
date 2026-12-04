@@ -90,7 +90,7 @@ import MessageStore
         }
         let timeline = MacTimelineController.current
         let focused = focusedElement(in: window).map(describe) ?? "none"
-        let ids = timeline?.rows.map(\.message.id) ?? []
+        let ids = timeline?.messages.map(\.id) ?? []
         let index = timeline?.focusedID.flatMap(ids.firstIndex(of:)).map { " (\($0 + 1) of \(ids.count))" } ?? ""
         let intent = MacComposerTour.intent.map { "replying \($0.replyingTo?.id ?? "-"), editing \($0.editing?.id ?? "-")" } ?? "no composer"
         MacDebugHooks.log("focus after \(what): responder \(name); timeline focused \(timeline?.hasKeyboardFocus ?? false), message "

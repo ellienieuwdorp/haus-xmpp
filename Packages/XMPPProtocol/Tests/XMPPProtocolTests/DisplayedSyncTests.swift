@@ -20,7 +20,7 @@ private func item(_ chat: String, id: String, by: String) -> String {
 @Test func displayedItemRoundTripsThroughPublishAndResult() throws {
     let direct = XMPPDisplayedItem(chat: "romeo@montegue.lit", stanzaID: "0f710f2b-52ed-4d52-b928-784dad74a52b", by: account)
     let room = XMPPDisplayedItem(chat: "orchard@rooms.capulet.lit", stanzaID: "room-7", by: "orchard@rooms.capulet.lit")
-    let publish = try DisplayedSync.publishXML(direct)
+    let publish = try DisplayedSync.publication(direct).publishXML
     // The XEP's publish options, all four.
     for option in ["pubsub#persist_items'><value>true", "pubsub#max_items'><value>max", "pubsub#send_last_published_item'><value>never", "pubsub#access_model'><value>whitelist"] {
         #expect(publish.contains(option))
@@ -97,6 +97,6 @@ private func item(_ chat: String, id: String, by: String) -> String {
     let result = try node("<iq type='result' from='\(account)' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:bookmarks:1'>\(items)</items></pubsub></iq>")
     #expect(throws: XMPPIQError.malformedResponse) { try DisplayedSync.items(fromResult: result) }
     let logged = XMPPClient.shape(result)
-    #expect(logged == "iq#1[pubsub#1[items#2[item#1[…],item#1[…]]]]")
+    #expect(logged == "iq#1[pubsub#1[items#2[item#1[displayed#1[stanza-id]],item#1[displayed#1[stanza-id]]]]]")
     for value in ["romeo", "orchard", "capulet", "juliet", "secret", "room-7", "bookmarks"] { #expect(!logged.contains(value)) }
 }

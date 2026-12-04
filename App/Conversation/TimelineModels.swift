@@ -19,17 +19,14 @@ enum BubbleInsetCorners {
 // A photo or video fills its bubble edge to edge. It takes the bubble's own curve on each corner it reaches and is
 // square where a quote above or a caption below meets it, so its shape is the part of the bubble it covers.
 struct BubbleMediaCorners: Equatable {
-    var topLeading: CGFloat
-    var topTrailing: CGFloat
-    var bottomLeading: CGFloat
-    var bottomTrailing: CGFloat
+    var topLeading: CGFloat = 0
+    var topTrailing: CGFloat = 0
+    var bottomLeading: CGFloat = 0
+    var bottomTrailing: CGFloat = 0
 
-    // From the bubble's own corner radii.
-    init(top: CGFloat, bottomLeading: CGFloat, bottomTrailing: CGFloat, belowQuote: Bool, reachesBottom: Bool) {
-        topLeading = belowQuote ? 0 : top
-        topTrailing = topLeading
-        self.bottomLeading = reachesBottom ? bottomLeading : 0
-        self.bottomTrailing = reachesBottom ? bottomTrailing : 0
+    func covering(belowQuote: Bool, reachesBottom: Bool) -> BubbleMediaCorners {
+        BubbleMediaCorners(topLeading: belowQuote ? 0 : topLeading, topTrailing: belowQuote ? 0 : topTrailing,
+                           bottomLeading: reachesBottom ? bottomLeading : 0, bottomTrailing: reachesBottom ? bottomTrailing : 0)
     }
 }
 
@@ -40,11 +37,12 @@ enum MediaOverlay {
     static let scrimOpacity: CGFloat = 0.42
     static let strongScrimOpacity: CGFloat = 0.72
     static func opacity(strong: Bool) -> CGFloat { strong ? strongScrimOpacity : scrimOpacity }
-    // Round the ink inside each capsule.
     static let padding = CGSize(width: 6, height: 2.5)
     // From the bubble's bottom edge to the ink, on the iPhone and the Mac.
     static let bottomInset: CGFloat = 8
     static let playDiameter: CGFloat = 56
+    // Clear of the length on the narrowest tile of an album.
+    static let tilePlayScale: CGFloat = 0.6
     // The tallest a photo or video is shown, and the shortest, so one tall shot never fills the screen.
     static let tallest: CGFloat = 340
     static let shortest: CGFloat = 120
@@ -137,33 +135,45 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var sentAt: Date? = nil
     var status: Status? = nil
     var failure: String? = nil
+    var returned: ReturnedRevision? = nil
     var reply: TimelineReply? = nil
     var securityNotice: String? = nil
     var reactions: [TimelineReaction] = []
     var canReact: Bool = false
     var reactionUnavailableReason: String? = nil
+    // The address a run and its colour follow.
     var author: String? = nil
+    var authorName: String? = nil
+    var contactName: String? = nil
     var isRetracted = false
+    var isModerated = false
     var isEdited = false
     var canEdit = false
     var canUnsend = false
     var canReport = false
     var unreadable: UnreadableReason? = nil
+    // Listed by search or the starred filter, out of its place in the chat.
+    var isResult = false
+
+    var authorLine: String? { author.map { authorName ?? ContactName.display(for: $0, title: nil) } }
 
     var showsPlaceholder: Bool { isRetracted || unreadable != nil }
     var placeholder: String {
         if let unreadable { return UnreadableCopy.bubble(unreadable, isOutgoing: isOutgoing) }
-        return isOutgoing ? "You unsent a message" : "Message unsent"
+        return isOutgoing && !isModerated ? "You unsent a message" : Self.removal(isModerated: isModerated)
     }
+
+    static func removal(isModerated: Bool) -> String { isModerated ? "Removed by a moderator" : "Message unsent" }
 
     var displayedText: String { showsPlaceholder ? placeholder : body }
 
     var links: [DetectedLink] { showsPlaceholder ? [] : LinkScan.links(in: body) }
 
     var footerText: String {
-        [isEdited ? "Edited" : nil, securityNotice, sentAt?.formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · ")
+        [returned?.notice, isEdited ? "Edited" : nil, securityNotice, sentAt?.formatted(date: .omitted, time: .shortened)]
+            .compactMap { $0 }.joined(separator: " · ")
     }
-    var showsFooterText: Bool { sentAt != nil || securityNotice != nil || isEdited }
+    var showsFooterText: Bool { sentAt != nil || returned != nil || securityNotice != nil || isEdited }
     var statusGlyph: MessageStatusGlyph? { isOutgoing ? status.map(MessageStatusGlyph.glyph(for:)) : nil }
 
     var accessibilityDescription: String { accessibilityDescription(sender: nil) }
@@ -171,7 +181,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     // `videoDuration` is the attached video's length once read from its file.
     func accessibilityDescription(sender: String?, videoDuration: TimeInterval? = nil) -> String {
         let shown = displayedText
-        let speaker = isOutgoing ? "You" : (sender ?? author ?? "Contact")
+        let speaker = isOutgoing ? "You" : (sender ?? authorLine ?? contactName ?? "Contact")
         var descriptions = [shown.isEmpty ? speaker : "\(speaker): \(shown)"]
         if unreadable != nil { descriptions.append("not readable on this device") }
         if isEdited { descriptions.append("edited") }
@@ -185,7 +195,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
         if isStarred { descriptions.append("starred") }
         if let date = sentAt { descriptions.append(date.formatted(date: .abbreviated, time: .shortened)) }
         if isOutgoing, let state = status {
-            descriptions.append(failure.flatMap { state == .failed ? "Not delivered: \($0)" : nil } ?? state.accessibilityDescription)
+            descriptions.append(failure.flatMap { state == .failed ? "\(returned?.notice ?? "Not delivered"): \($0)" : nil } ?? state.accessibilityDescription)
         }
         if let notice = securityNotice { descriptions.append(notice) }
         if !reactions.isEmpty { descriptions.append(reactions.map(\.accessibilityDescription).joined(separator: ", ")) }
@@ -245,14 +255,21 @@ enum TimelineHighlight {
     }
 }
 
-// Neighbours decide the day header, run start (spacing, sender name) and run end (tail corner).
+// Neighbours decide the day header, run start (spacing, sender name) and run end (tail corner). The unread divider comes
+// below the day header and above the bubble.
 struct TimelineRow: Equatable {
     let message: TimelineMessage
     let dateHeader: String?
     let startsRun: Bool
     let endsRun: Bool
+    var showsUnreadDivider = false
+    // Set on each photo and video of an album; its first one's row holds the others.
+    var album: TimelineAlbum?
+    var furtherTiles: [TimelineRow] = []
+    // Follows an album and closes its bubble.
+    var isCaption = false
 
-    static func rows(for messages: [TimelineMessage]) -> [TimelineRow] {
+    static func rows(for messages: [TimelineMessage], firstUnreadID: String? = nil) -> [TimelineRow] {
         let calendar = Calendar.current
         var headers: [String?] = []
         var starts: [Bool] = []
@@ -268,11 +285,11 @@ struct TimelineRow: Equatable {
             let previous = index > 0 ? messages[index - 1] : nil
             let continues = previous.map { $0.isOutgoing == message.isOutgoing && $0.author == message.author } ?? false
             headers.append(header)
-            starts.append(header != nil || !continues)
+            starts.append(header != nil || !continues || message.id == firstUnreadID)
         }
         return messages.indices.map { index in
             TimelineRow(message: messages[index], dateHeader: headers[index], startsRun: starts[index],
-                        endsRun: index == messages.count - 1 || starts[index + 1])
+                        endsRun: index == messages.count - 1 || starts[index + 1], showsUnreadDivider: messages[index].id == firstUnreadID)
         }
     }
 }

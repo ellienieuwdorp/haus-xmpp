@@ -21,6 +21,7 @@ Run `UISmoke`, plus `-only-testing` for the suites of the screens you touched. R
 | `AppearanceUITests` | Accent and scheme changes repainting the open Settings sheet and its pages |
 | `MediaGalleryUITests` | Paging the chat's photos and videos by swipe and by a tap on the thumbnail strip, a short drag springing back, a long drag and a flick closing into the bubble, arrow keys and Command-W. Its dark-mode screenshots run only with `HAUS_UI_CAPTURES=1` |
 | `ChatMediaOverviewUITests` | Media, Links and Docs from a direct chat's details, a document in Quick Look, the remembered tab; a group's empty tabs |
+| `AccessibilityAuditUITests` | Xcode's accessibility audit for hit areas, undetected elements and labels: the chats, a message request, a chat, the panel and tray, chat details and Settings in one launch, the signed-out screens in another. The test says which checks a screen skips |
 | `MediaEditorUITests` | Cropping, turning and drawing on a tray photo and its updated tile; trimming a video, in dark mode |
 | `MediaBubbleUITests` | Screenshots only, and skipped without `HAUS_UI_CAPTURES=1`: photos and videos with and without captions, in a direct chat and a group |
 
@@ -43,11 +44,11 @@ xcodebuild test ... -only-testing:HausXMPPUITests/MessageActionsUITests -only-te
 
 Rebuild with the scheme you are about to test. If `HausXMPPLifecycle` shares a derived data folder with a later `HausXMPP` build, running it without rebuilding fails unrelated tests that compare errors.
 
-The attachment suites need an iOS 26.5 simulator with the stock photos.
+The attachment suites and `AccessibilityAuditUITests` need a simulator with the stock photos. `AttachmentPanelUITests`, `MediaEditorUITests` and `AccessibilityAuditUITests` reset the app's photo access before each launch, so an answer left from an earlier run does not matter.
 
 ### A keyboard that never shows
 
-A simulator that has seen a hardware keyboard minimises the software keyboard: it exists, but its frame sits below the screen, and the composer stays at rest. Every keyboard test then fails. `showKeyboard(tapping:)` (in `UITestSupport.swift`) fails at once in that case and says so. The usual cause is `AutomaticMinimizationEnabled` in `com.apple.keyboard.preferences`, which a cloned simulator can have on. Turn it off:
+A simulator that has seen a hardware keyboard minimises the software keyboard: it exists, but its frame sits below the screen, and the composer stays at rest. Every keyboard test then fails. `showKeyboard(tapping:)` (in `UITestSupport.swift`) fails in that case and says so. The usual cause is `AutomaticMinimizationEnabled` in `com.apple.keyboard.preferences`, which a cloned simulator can have on. Turn it off:
 
 ```bash
 xcrun simctl spawn <udid> defaults write com.apple.keyboard.preferences AutomaticMinimizationEnabled -bool NO
@@ -118,6 +119,6 @@ xcrun xcresulttool get test-results activities --path <bundle>.xcresult --test-i
 
 Keep tests fast:
 
-- Don't wait out a fixed timeout for something that may not appear, such as a permission prompt that only shows once per install. Wait for the first of the possible outcomes instead: `allowPhotoAccessIfAsked` returns as soon as the prompt or the rail's first photo shows, and `waitForBackground` accepts either background state.
+- Don't wait out a fixed timeout for something that may not appear, such as a permission prompt that shows only while access is undecided. Wait for the first of the possible outcomes instead: `allowPhotoAccessIfAsked` returns as soon as the prompt or the rail's first photo shows, and `waitForBackground` accepts either background state.
 - Read many frames from one `XCUIElement.snapshot()`. Each `frame` or `value` read on a query element is a separate round trip.
 - Scroll a long way with a hard fling (`swipeDown(velocity: 4000)`) rather than many `.fast` ones.

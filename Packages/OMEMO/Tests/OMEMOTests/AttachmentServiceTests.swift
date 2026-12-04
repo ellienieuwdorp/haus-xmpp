@@ -7,6 +7,17 @@ import XMPPProtocol
 // A file is sealed once, replayable as its exact envelope, and decoded into a stored attachment without network.
 @MainActor
 final class AttachmentServiceTests: XCTestCase {
+    func testALegacyLinkSharesItsCachedFileOnlyWithTheSameKey() throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        func cacheKey(_ key: UInt8) throws -> String {
+            let link = "aesgcm://uploads.localhost/a/photo.jpg#" + Data(repeating: key, count: 44).hexString
+            return try f.a.storedAttachment(try XCTUnwrap(MessageContent.FileSharing.fromAESGCMBody(link)), account: f.alice).hash
+        }
+        XCTAssertEqual(try cacheKey(1), try cacheKey(1))
+        XCTAssertNotEqual(try cacheKey(1), try cacheKey(2))
+        XCTAssertNil(Data(hex: try cacheKey(1)), "never taken for the hash of the file")
+    }
+
     func testUploadedFileMessageSealsReplaysAndArrivesAsAttachment() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
@@ -73,5 +84,36 @@ final class AttachmentServiceTests: XCTestCase {
             let stored = try await f.aStore.messages(accountID: f.alice, chatID: f.bob).first { $0.id == "file-1" }
             XCTAssertEqual(stored?.reply, profile == .modern ? reply : nil, "\(profile)")
         }
+    }
+
+    func testGroupFilesArriveWithTheirKeyAndUnencryptedOnesNeverSeal() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let room = RoomFixture(), roomID = "private@conference.localhost", url = "https://uploads.localhost:5281/get/beach.jpg"
+        let at = GroupTransport(base: f.aTransport, room: room), bt = GroupTransport(base: f.bTransport, room: room)
+        let plain = Data("photo bytes".utf8), sealed = try AttachmentTransfer.seal(plain)
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
+        for (id, key, iv) in [("plain", nil, nil), ("photo", sealed.key, sealed.iv)] {
+            let attachment = StoredAttachment(name: "beach.jpg", mediaType: "image/jpeg", size: plain.count, hash: Data.sha256(plain).hexString,
+                                              cipherHash: key == nil ? nil : Data.sha256(sealed.ciphertext).hexString,
+                                              secret: try f.a.sealAttachmentSecret(account: f.alice, key: key, iv: iv), url: url, uploadState: .uploaded)
+            _ = try await f.aStore.enqueueOutgoing(StoredMessage(id: id, accountID: f.alice, chatID: roomID, senderID: f.alice, body: "",
+                                                                 isOutgoing: true, attachment: attachment))
+        }
+        do { try await f.a.prepareGroupMessage(account: f.alice, messageID: "plain", room: roomID, transport: at); XCTFail("No key, no message") }
+        catch { XCTAssertEqual(error as? OMEMOError, .invalidContent) }
+        try await f.a.prepareGroupMessage(account: f.alice, messageID: "photo", room: roomID, transport: at)
+        let prepared = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: "photo", room: roomID, transport: at)
+        let incoming = try XMPPEncryptedGroupMessage(id: "photo", room: roomID, occupant: roomID + "/nickname", sender: f.alice, envelope: prepared.envelope)
+        let inserted = try await f.b.receiveGroup(account: f.bob, message: incoming, transport: bt)
+        XCTAssertTrue(inserted)
+        let stored = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
+        XCTAssertEqual(stored.map(\.body), [""])
+        let received = try XCTUnwrap(stored.first?.attachment)
+        XCTAssertEqual(received.url, url)
+        let secret = try XCTUnwrap(try f.b.openAttachmentSecret(account: f.bob, secret: received.secret))
+        XCTAssertEqual([secret.key, secret.iv], [sealed.key, sealed.iv])
+        let alerts = try await f.bStore.pendingNotifications(accountID: f.bob).candidates
+        XCTAssertEqual(alerts.filter(\.isGroup).map(\.chatID), [roomID])
     }
 }

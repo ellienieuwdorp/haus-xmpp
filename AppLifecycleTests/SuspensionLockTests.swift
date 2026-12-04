@@ -283,7 +283,7 @@ import MessagingCore
 }
 
 // Moves only when the test moves it; `sleeps(n)` is fulfilled once n sleeps have begun on it. `lock` guards all state.
-private final class ManualClock: Clock, @unchecked Sendable {
+final class ManualClock: Clock, @unchecked Sendable {
     struct Instant: InstantProtocol {
         var offset: Duration
         func advanced(by duration: Duration) -> Instant { Instant(offset: offset + duration) }

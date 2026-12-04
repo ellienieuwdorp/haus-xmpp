@@ -213,7 +213,7 @@ struct SASL2Tests {
         try await server.send(LoopbackServer.header + Self.features())
         _ = try await server.next()
         try await server.send(Self.success(additional: Data(repeating: 7, count: 32), inner: Self.bound) + Self.postFeatures)
-        await #expect(throws: XMPPClientError.authenticationFailed) { _ = try await session.value }
+        await #expect(throws: XMPPClientError.serverUnverified) { _ = try await session.value }
         await server.stop()
     }
 

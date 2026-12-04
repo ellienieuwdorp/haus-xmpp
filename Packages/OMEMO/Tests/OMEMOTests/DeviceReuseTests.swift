@@ -34,6 +34,10 @@ private struct StreamTransport: OMEMOGroupTransport {
         await stream.readRoom()
         return try XMPPGroupRoomSnapshot(room: room, members: members, revision: 1, joined: true)
     }
+    func refreshGroupRoom(_ room: String, reusingValidation: Bool) async throws -> XMPPGroupRoomSnapshot {
+        if !reusingValidation { await stream.readRoom() }
+        return try XMPPGroupRoomSnapshot(room: room, members: members, revision: 1, joined: true)
+    }
     func omemoDeviceEpoch() async -> XMPPDeviceEpoch? { await stream.epoch }
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
         await stream.lookedUp()
@@ -115,6 +119,18 @@ private struct StreamTransport: OMEMOGroupTransport {
         try await expectLookups(5, f, stream, transport, "after its window")
     }
 
+    // Keys published after the device list raise no event, so a list naming a device without keys is asked again.
+    func testAnIncompleteAnswerIsReusedOnlyInsideTheWindow() async throws {
+        let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
+        let listed = await f.server.devices(f.bob, .modern)
+        await f.server.publish(f.bob, listed + [4_242], .modern)
+        await stream.notify([f.alice, f.bob])
+        try await expectLookups(6, f, stream, transport, "first")
+        try await expectLookups(0, f, stream, transport, "inside")
+        clock.advance(DeviceFreshness.window)
+        try await expectLookups(6, f, stream, transport, "after the window")
+    }
+
     // An event that arrives while the lookups are out may postdate their answers: nothing is recorded.
     func testAnEventDuringTheLookupsIsNotRecordedAsCurrent() async throws {
         let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
@@ -176,6 +192,15 @@ private struct StreamTransport: OMEMOGroupTransport {
         XCTAssertGreaterThan(again, lookups)
         reads = await stream.roomReads
         XCTAssertEqual(reads, 7)
+        // A send reads the room as it is sealed and relies on that until it is written.
+        transport.members = [f.alice, f.bob]
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: room, title: "Room")
+        let message = StoredMessage(id: "once", accountID: f.alice, chatID: room, senderID: f.alice, body: "Hi", isOutgoing: true)
+        _ = try await f.aStore.enqueueOutgoing(message)
+        try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: room, transport: transport)
+        _ = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: message.id, room: room, transport: transport)
+        reads = await stream.roomReads
+        XCTAssertEqual(reads, 8)
     }
 }
 

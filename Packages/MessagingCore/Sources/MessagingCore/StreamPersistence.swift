@@ -16,15 +16,20 @@ public struct StreamPersistence: XMPPStreamManagementPersistence {
         self.encryption = encryption
     }
 
-    /// Every journaled message must be exactly one durable outgoing row of ours; otherwise the stream starts fresh and
-    /// the archive reconciles what the server kept.
+    /// Every journaled message a resume may write again must be exactly one durable outgoing row of ours; otherwise the
+    /// stream starts fresh and the archive reconciles what the server kept.
     public func permitsResumption(_ snapshot: XMPPStreamManagementSnapshot) async throws -> Bool {
         guard owns(snapshot) else { return false }
-        // IQ entries carry no bytes and never a message ID; they are never replayed.
-        for entry in snapshot.journal where entry.messageID != nil {
+        for entry in snapshot.journal where entry.kind == .message && entry.messageID != nil {
             guard let xml = entry.xml, try await encryption.canReplay(account: accountID, xml: xml) else { return false }
         }
         return true
+    }
+
+    /// Our own group messages: the room's members may have changed since they were sealed.
+    public func withholdsFromReplay(_ entry: XMPPStreamJournalEntry) async throws -> Bool {
+        guard let id = entry.messageID, let xml = entry.xml else { return false }
+        return try await encryption.sealedForGroup(account: accountID, id: id, xml: xml)
     }
 
     /// An undecodable row, or one for another account or revision, makes the connect bind fresh and replace it rather
@@ -44,6 +49,13 @@ public struct StreamPersistence: XMPPStreamManagementPersistence {
         }
         _ = try await store.saveStreamManagement(accountID: accountID, expectedRevision: expectedRevision,
                                                 data: JSONEncoder().encode(snapshot), acknowledgedMessageIDs: acknowledgedMessageIDs)
+    }
+
+    /// The encryption state has a room from before its join, the chats keep it through an encryption reset. Connection
+    /// setup reports unreadable state itself.
+    public func knownRooms() async throws -> Set<String> {
+        let joined = try await store.roomsWithNickname(accountID: accountID)
+        do { return try await joined.union(encryption.knownGroupRooms(account: accountID).keys) } catch is OMEMOError { return joined }
     }
 
     // Compared in normal form, so a session saved with the typed capitals is still this account's.

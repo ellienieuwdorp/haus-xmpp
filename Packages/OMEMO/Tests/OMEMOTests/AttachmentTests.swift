@@ -31,6 +31,17 @@ final class AttachmentTests: XCTestCase {
         XCTAssertNil(try EncryptedContent.decode(Data("just text".utf8), sender: sender, recipient: recipient, modern: false).fileSharing)
     }
 
+    func testALegacyLinkIsAFileWhateverEndsItsLine() throws {
+        let link = try XCTUnwrap(try file().0.aesgcmURL)
+        for (text, caption) in [(link + "\n", ""), (link + "\r\n\r\n", ""), ("first\r\nsecond\r\n" + link + " \n\n", "first\r\nsecond")] {
+            let decoded = try EncryptedContent.decode(Data(text.utf8), sender: sender, recipient: recipient, modern: false)
+            XCTAssertEqual(decoded.fileSharing?.aesgcmURL, link, text.debugDescription)
+            XCTAssertEqual(decoded.body, caption, text.debugDescription)
+        }
+        let text = "not a link\r\n\n"
+        XCTAssertEqual(try EncryptedContent.decode(Data(text.utf8), sender: sender, recipient: recipient, modern: false).body, text)
+    }
+
     private func envelopeContent(_ data: Data) throws -> XMPPProtocol.XMLNode {
         let root = try XMPPProtocol.XMLNode.parse(standalone: data)
         return try XCTUnwrap(root.child("content", namespace: "urn:xmpp:sce:1"))
@@ -51,6 +62,7 @@ final class AttachmentTests: XCTestCase {
         let decoded = try EncryptedContent.decode(data, sender: sender, recipient: recipient, modern: true)
         XCTAssertEqual(decoded.body, "")
         XCTAssertEqual(decoded.fileSharing?.url, sharing.url)
+        XCTAssertEqual(decoded.reply, MessageReply(messageID: "wire-photo", senderID: sender, body: "", wireID: "wire-photo"))
     }
 
     func testFileReplyThatCannotCarryAReferenceSendsTheBareFile() throws {

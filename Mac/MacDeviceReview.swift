@@ -16,7 +16,7 @@ struct MacDeviceReviewBanner: View {
     // Messages from a device in the other version are held until it is decided.
     private var readingWaits: Bool { !isGroup && model.encryptionOverview(for: chatID)?.needsIncomingReview == true }
     private var waiting: [EncryptionDevice] { MacDeviceReviewSheet.waiting(model: model, chatID: chatID) }
-    private var shows: Bool { !model.isDemo && (sendingWaits || readingWaits) && !dismissed }
+    private var shows: Bool { !model.isDemo && !model.isMessageRequest(chatID) && (sendingWaits || readingWaits) && !dismissed }
 
     // Every device sending waits for is the account's.
     private var ownDevicesOnly: Bool {

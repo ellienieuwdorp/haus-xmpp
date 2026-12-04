@@ -11,7 +11,7 @@ import XMPPProtocol
     var livenessPromiseBroken = false
     var uploads = false
     var giveWay: ExtensionGiveWay.Ask?
-    var unsentWanted = false
+    var notices: Set<String> = []
     var livenessResponder: AppLiveness.Responder?
 }
 
@@ -34,7 +34,7 @@ extension AppModel {
 
     // The answer promises this process keeps the lease and presents what was pushed, for the extension's account.
     private var livenessConditions: LivenessConditions {
-        LivenessConditions(wantsConnection: wantsConnection && testSessionID == nil, quiescing: quiescing,
+        LivenessConditions(wantsConnection: wantsConnection && !reconnection.isPaused && testSessionID == nil, quiescing: quiescing,
                            ownsLease: hasTransportOwnership,
                            servesExtensionAccount: sessionAccount.map { saved in
                                (try? NotificationAccount.load())?.accountID == saved.accountID
@@ -95,12 +95,48 @@ extension AppModel {
         if engine.backgroundPhase == .foreground { quiescing = false }
     }
 
-    // Whichever store holds the lease gives it up, the recovery screen's too; a restore releases its own.
+    var actionHoldsLease: Bool { actionSession.map { $0.holdsLease || $0.acquiringLease } ?? false }
+
+    // A background action leases this same store, so the lease reads as held here too. Joins it and the return to the
+    // foreground behind it; an unsent reply stays queued. False when it outlasts a hard close: it then keeps the lease.
+    @discardableResult
+    func stopNotificationAction() async -> Bool {
+        guard let action = actionSession, !action.isForeground else { return true }
+        action.abort()
+        let stop = TransportQuiesce(gate: TransportGate(), work: [.init("notification action", lifecycleTask)], abort: {
+            // The first abort misses a connection that had not begun.
+            action.abort()
+            action.client?.abort()
+        }, release: nil, clock: engine.clock, deadline: engine.clock.now() + Self.actionEnd)
+        if await !stop.run().stuck.isEmpty {
+            Self.lifecycleLog.fault("a notification action outlasted its hard close, holds lease \(self.actionHoldsLease, privacy: .public)")
+        }
+        return !actionHoldsLease
+    }
+
+    private static let actionEnd: Duration = .seconds(6)
+
+    // Before the credentials go, so a reply the action did not save yet is queued. False when the account changed.
+    func notificationActionStopped(for account: String) async -> Bool {
+        await stopNotificationAction()
+        return accountID == account
+    }
+
+    func readyToConnect() async -> Bool {
+        let token = engine.generation
+        guard await stopNotificationAction() else {
+            error = "A notification is being processed. Try again in a moment."
+            return false
+        }
+        return engine.generation == token && transportWanted && !quiescing
+    }
+
+    // Whichever store holds the lease gives it up, the recovery screen's too; a restore and an action release their own.
     func releaseHeldLeases() async -> Bool {
         guard !restoringData else { return true }
         hasTransportOwnership = false
         var released = true
-        if let store { released = await engine.releaseLease(store) }
+        if let store, !actionHoldsLease { released = await engine.releaseLease(store) }
         if let recoveryStore, await recoveryStore.holdsTransportOwnership { released = await engine.releaseLease(recoveryStore) && released }
         if released, !runsNotificationAction, MessageStore.processHoldsTransportLock {
             Self.lifecycleLog.fault("the transport lock is still held by a store no quiesce knows")
@@ -110,6 +146,7 @@ extension AppModel {
 
     // Kept or taken, never by force: false when another process holds it for ten seconds, or once transport is unwanted.
     func takeLease(_ store: MessageStore, whileWanted: Bool = false) async -> Bool {
+        guard !actionHoldsLease else { return false }
         var leased = await store.holdsTransportOwnership
         for _ in 0..<40 where !leased && (!whileWanted || transportWanted) {
             do { try await store.acquireTransportOwnership(); leased = true }
@@ -202,35 +239,61 @@ extension AppModel {
     }
 
 
-    // Content-free, one at a time; an add that lands after a withdrawal is removed again.
     func unsentNotice(_ visible: Bool) {
+        let unsent = NotificationIdentity.unsent(accountID: accountID)
+        if visible { postNotice(unsent, NotificationPlanner.unsentBody) }
+        else { withdrawNotices([unsent, NotificationIdentity.returned(accountID: accountID)]) }
+    }
+
+    // Content-free, one of each; an add that lands after a withdrawal is removed again.
+    private func postNotice(_ identifier: String, _ body: String) {
         guard testSessionID == nil, !isDemo, !accountID.isEmpty else { return }
-        grace.unsentWanted = visible
-        let identifier = NotificationIdentity.unsent(accountID: accountID)
-        let center = UNUserNotificationCenter.current()
-        guard visible else {
-            center.removePendingNotificationRequests(withIdentifiers: [identifier])
-            center.removeDeliveredNotifications(withIdentifiers: [identifier])
-            return
-        }
+        grace.notices.insert(identifier)
         let content = UNMutableNotificationContent()
-        content.body = NotificationPlanner.unsentBody
+        content.body = body
         content.categoryIdentifier = NotificationIdentity.fallbackCategory
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         Task { [weak self] in
             guard await Self.mayAlert() else { return }
             // A failed add leaves nothing to withdraw.
             try? await UNUserNotificationCenter.current().add(request)
-            if self?.grace.unsentWanted != true { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier]) }
+            if self?.grace.notices.contains(identifier) != true {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
+            }
         }
+    }
+
+    private func withdrawNotices(_ identifiers: [String]) {
+        guard testSessionID == nil, !isDemo, !accountID.isEmpty else { return }
+        grace.notices.subtract(identifiers)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    // An alert where it can be seen (iOS in front; a Mac with a window on screen), else a notice.
+    func showFailure(_ rejected: RejectedOutgoing) {
+        guard Self.attention.showsDeliveryAlert(lifecycle) else {
+            return postNotice(NotificationIdentity.returned(accountID: accountID), NotificationPlanner.returnedBody)
+        }
+        let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
+        self.error = rejected.alert(name: name, isGroup: isGroup(rejected.chatID))
+    }
+
+    // Nothing after a notification action sends a returned message again before the app opens.
+    func returnedToAction(_ outcome: InboundProcessor.Outcome?) {
+        guard case .rejected(let rejected)? = outcome else { return }
+        if rejected.isRetried { postNotice(NotificationIdentity.returned(accountID: accountID), NotificationPlanner.returnedBody) }
+        else if rejected.showsFailure { showFailure(rejected) }
     }
 
     // A notification action's drain may have sent what the notice was about.
     func withdrawUnsentNoticeIfSent() async {
-        guard grace.unsentWanted, let store, !accountID.isEmpty,
-              let ready = try? await store.queuedOutgoing(accountID: accountID),
+        let unsent = NotificationIdentity.unsent(accountID: accountID)
+        guard grace.notices.contains(unsent), let store, !accountID.isEmpty,
+              let ready = try? await store.queuedOutgoing(accountID: accountID, dueBy: .distantFuture),
               let uploading = try? await store.attachmentsAwaitingUpload(accountID: accountID) else { return }
-        if ready.isEmpty, uploading.isEmpty { unsentNotice(false) }
+        if ready.isEmpty, uploading.isEmpty { withdrawNotices([unsent]) }
     }
 
     private func postNotificationFallback() {

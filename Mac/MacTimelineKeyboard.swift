@@ -38,8 +38,59 @@ enum MacTimelineKey: Equatable {
     #endif
 }
 
+extension MacTimelineTableView {
+    // The focused message speaks for the table, with or without its ring.
+    override var accessibilityFocusedUIElement: Any? { timeline?.focusedElement ?? super.accessibilityFocusedUIElement }
+}
+
+extension MacTimelineController {
+    // A click leaves the ring off: the jump's highlight marks where it landed, and the next arrow key starts from there.
+    var ringID: String? { focusedByKey ? focusedID : nil }
+
+    // A choice in a menu the keyboard opened may not arrive as a key, so any other event leaves the ring as it was.
+    var jumpsByKey: Bool {
+        switch NSApp.currentEvent?.type {
+        case .keyDown: true
+        case .leftMouseDown, .leftMouseUp, .rightMouseUp: false
+        default: focusedByKey
+        }
+    }
+
+    func bubbleTextKey(_ key: MacTimelineKey, in id: String) {
+        switch key {
+        case .scroll(let move):
+            scroll(move)
+        case .focus(let forward):
+            requestKeyboardFocus()
+            moveFocus(forward: forward, from: id)
+        case .escape:
+            onEscape()
+        }
+    }
+}
+
+extension MacTimelineTableController {
+    fileprivate var focusedElement: MacTimelineMessageElement? {
+        guard view.window?.firstResponder === table, let id = timeline?.focusedID, let row = row(of: id) else { return nil }
+        return (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell)?.tile(showing: id).element
+    }
+
+    // VoiceOver follows the keyboard's focus.
+    func focusVoiceOver(on id: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled, let element = element(for: id) else { return }
+        takeKeyboardFocus()
+        NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
+    }
+}
+
 extension TimelineMessage {
+    func listed(asResult isResult: Bool) -> TimelineMessage {
+        var message = self
+        message.isResult = isResult
+        return message
+    }
+
     func senderName(contactName: String?) -> String? {
-        author.map { ContactName.display(for: $0, title: nil) } ?? contactName
+        authorLine ?? contactName
     }
 }

@@ -25,15 +25,19 @@ public struct BackgroundAccount: Sendable, CustomStringConvertible, CustomDebugS
     /// The app's shared `StreamProfileMemory`: the connection sends ahead with what the server last offered, and
     /// learns or refuses for every process. Nil connects in the plain order.
     public let streamProfiles: (any XMPPStreamProfileStore)?
+    /// Shared with the app: a password the server refused is not tried again.
+    public let rejectedPasswords: RejectedPasswordMemory
     public var accountID: String { username + "@" + domain }
 
     public init(route: XMPPRoute, domain: String, username: String, password: String, pin: XMPPAuthenticationPin = .none,
                 sasl2: XMPPSASL2Configuration? = nil, labCertificateAuthority: Data? = nil, resource: String? = nil,
-                push: XMPPPushConfiguration? = nil, leftForeground: Date? = nil, streamProfiles: (any XMPPStreamProfileStore)? = nil) {
+                push: XMPPPushConfiguration? = nil, leftForeground: Date? = nil, streamProfiles: (any XMPPStreamProfileStore)? = nil,
+                rejectedPasswords: RejectedPasswordMemory = RejectedPasswordMemory()) {
         self.route = route; self.domain = domain
         self.username = username; self.password = password; self.pin = pin; self.sasl2 = sasl2
         self.labCertificateAuthority = labCertificateAuthority
         self.resource = resource; self.push = push; self.leftForeground = leftForeground; self.streamProfiles = streamProfiles
+        self.rejectedPasswords = rejectedPasswords
     }
     public var description: String { "BackgroundAccount(<redacted>)" }
     public var debugDescription: String { description }
@@ -100,33 +104,19 @@ public struct BackgroundSynchronizer: Sendable {
             try await store.recoverInterruptedSubmissions(accountID: account.accountID)
             // Taken before the timer starts, so never later than the real deadline.
             let deadline = ContinuousClock.now + timeBudget - waited
+            let session = BackgroundRooms(account: account.accountID, client: client, encryption: encryption, store: store)
             try await BackgroundCatchUp(
                 connect: {
-                    try await client.connect(route: account.route, domain: account.domain, username: account.username,
-                                             password: account.password, pin: account.pin)
+                    try await account.connect(client)
                     progress?.noteOnline(resumed: await client.sessionResumed)
                 },
                 sessionDuties: { ownArchiveWalked in
-                    // A fresh bind replaced the session the server pushed for, so re-enable push and rejoin rooms.
-                    let fresh = await !client.sessionResumed
-                    BackgroundSession.log.notice("background session resumed=\(!fresh, privacy: .public)")
-                    async let pushEnabled: Void = fresh ? BackgroundSession.enablePush(account.push, client: client) : ()
-                    // Rejoins wait for the own archive, so they cannot use up the direct messages' time. Never fail the run.
-                    @Sendable func rejoin() async -> Set<String> {
-                        while await !ownArchiveWalked.reached {
-                            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return [] }
-                        }
-                        return await BackgroundSession.joinRooms(account: account.accountID, client: client, encryption: encryption,
-                                                                 store: store, within: readSyncTimeout(until: deadline, now: .now))
-                    }
-                    async let joined = fresh ? rejoin() : []
-                    _ = await (pushEnabled, joined)
+                    await session.restore(push: account.push, deadline: deadline, after: ownArchiveWalked)
                 },
                 // No identity initialization, trust acceptance, queued-message preparation or outbox drain. Resumption
                 // may replay only previously authorized exact bytes.
                 walk: { walkProgress, ownArchiveWalked in
-                    try await ArchiveSynchronizer(store: store).synchronize(account: account.accountID, client: client, encryption: encryption,
-                                                                            progress: walkProgress, ownArchiveWalked: ownArchiveWalked)
+                    try await session.walk(progress: walkProgress, ownArchiveWalked: ownArchiveWalked)
                 },
                 pull: { timeout in
                     let apply = try await ReadSync(store: store).fetched(account: account.accountID, encryption: encryption) {
@@ -332,7 +322,11 @@ public enum BackgroundSession {
     @discardableResult
     public static func joinRooms(account: String, client: XMPPClient, encryption: OMEMOService, store: MessageStore,
                                  skipping: Set<String> = [], within limit: Duration?) async -> Set<String> {
-        guard let limit, let known = try? await encryption.knownGroupRooms(account: account).keys.sorted() else { return [] }
+        guard let limit else { return [] }
+        let deadline = ContinuousClock.now + limit
+        // Without an answer the rooms are joined as they were known; the app checks them again.
+        _ = try? await BookmarkSync(account: account, store: store, encryption: encryption, client: client, timeout: min(limit, .seconds(2))).leftElsewhere()
+        guard let known = try? await encryption.joinedGroupRooms(account: account).keys.sorted() else { return [] }
         let rooms = known.filter { !skipping.contains($0) }
         guard !rooms.isEmpty else { return [] }
         let fallback = String(account.prefix { $0 != "@" })
@@ -340,7 +334,7 @@ public enum BackgroundSession {
         for room in rooms { nicknames[room] = (try? await store.groupNickname(accountID: account, room: room)) ?? fallback }
         // Each child returns its room when joined, "" when it failed, and nil for the deadline.
         return await withTaskGroup(of: String?.self) { group in
-            group.addTask { try? await Task.sleep(for: limit); return nil }
+            group.addTask { do { try await Task.sleep(until: deadline); return nil } catch { return nil } }
             var pending = rooms[...], joined: Set<String> = [], running = 0
             func start(_ group: inout TaskGroup<String?>) {
                 while running < concurrentJoins, let room = pending.popFirst(), let nickname = nicknames[room] {
@@ -368,7 +362,7 @@ public enum BackgroundSession {
         guard (try? await client.joinGroupRoom(room, nickname: nickname)) != nil else { return false }
         while !Task.isCancelled, ContinuousClock.now < deadline {
             if (try? await client.groupRoomSnapshot(room))?.joined == true { return true }
-            if await client.groupRoomRefusedJoin(room) { return false }
+            if await client.groupRoomJoinFailure(room) != nil { return false }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return false

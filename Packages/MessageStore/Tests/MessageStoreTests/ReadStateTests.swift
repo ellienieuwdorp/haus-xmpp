@@ -48,6 +48,31 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
     }
 }
 
+@Test func theFirstUnreadMessageFollowsTheCountsRules() async throws {
+    try await withEncryptedStore(account: account) { store, _ in
+        func unread() async throws -> UnreadMessages? { try await store.unreadMessages(accountID: account, chatID: peer) }
+        try await commit(store, digest: "d1", message: message("history", at: 1), archiveStanzaID: "s1")
+        try await store.saveNewestArchivePage(accountID: account, archiveID: account, cursor: "c1", oldestID: "c1", complete: true,
+                                              historyThrough: Date(timeIntervalSince1970: 1_800_000_001))
+        #expect(try await unread() == nil)
+        _ = try await store.recordUnreadableMessage(UnreadableMessage(accountID: account, chatID: peer, senderID: peer, isOutgoing: false,
+            sentAt: Date(timeIntervalSince1970: 1_800_000_002), reason: .rejectedDevice, key: .ciphertext(sender: peer, digest: "quiet")))
+        try await store.insertMessage(message("mine", at: 3, sender: account, outgoing: true))
+        for (id, second) in [("b", 4.0), ("a", 4.0), ("c", 5.0)] { try await store.insertMessage(message(id, at: second)) }
+        #expect(try await unread() == UnreadMessages(count: 3, firstMessageID: "a", badgeCount: 3))
+        #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "a"))
+        #expect(try await unread() == UnreadMessages(count: 2, firstMessageID: "b", badgeCount: 2))
+        for (boundary, oldest) in [("mine", MessagePosition(messageID: "mine", newerCount: 3)), ("unknown", MessagePosition(messageID: "b", newerCount: 1))] {
+            let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: boundary) { $0?.newerCount ?? 0 }
+            #expect(page.oldest == oldest)
+            #expect(page.unread?.firstMessageID == "b")
+            #expect(page.messages.count == oldest.newerCount)
+        }
+        #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "c"))
+        #expect(try await unread() == nil)
+    }
+}
+
 @Test func readMessagesNeverBecomeCandidatesAndReadingRemovesThem() async throws {
     try await withEncryptedStore(account: account) { store, _ in
         try await commit(store, digest: "d1", message: message("m1", at: 10))
@@ -103,7 +128,9 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
         #expect(try await store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s2", by: account))
         #expect(try await !store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s1", by: account))
         #expect(try await store.readPointer(accountID: account, chatID: peer)?.messageID == "m2")
-        // That older item means another device overwrote the node: publish our newer state again until the server holds it.
+        // Only a pull shows that the node is behind: publish our newer state again until the server holds it.
+        #expect(try await store.pendingDisplayedSyncPublications(accountID: account).isEmpty)
+        #expect(try await !store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s1", by: account, pulled: true))
         #expect(try await store.pendingDisplayedSyncPublications(accountID: account).map(\.stanzaID) == ["s2"])
         #expect(try await !store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s2", by: account))
         #expect(try await store.pendingDisplayedSyncPublications(accountID: account).isEmpty)
@@ -114,6 +141,34 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
         #expect(try await !store.applyDisplayedSync(accountID: account, chatID: room, stanzaID: "room-7", by: account))
         #expect(try await store.applyDisplayedSync(accountID: account, chatID: room, stanzaID: "room-7", by: room))
         #expect(try await store.unreadCounts(accountID: account).isEmpty)
+    }
+}
+
+@Test func messagesTakenBackAreNotUnread() async throws {
+    try await withEncryptedStore(account: account) { store, _ in
+        func retract(_ target: String, in chat: String = peer, by actor: String, payload: String = "{}") async throws {
+            let event = MessageEvent(id: payload == "{}" ? "r-\(target)" : target, chatID: chat, actorID: actor, targetWireID: target,
+                                     kind: .retraction, payload: payload, updatedAt: Date(timeIntervalSince1970: 1_800_000_100))
+            try await store.recordEvent(accountID: account, event: event, groupRoom: chat == room ? room : nil)
+        }
+        func counts(_ chat: String) async throws -> UnreadMessages? { try await store.unreadMessages(accountID: account, chatID: chat) }
+        for (index, id) in ["m1", "m2", "m3"].enumerated() { try await commit(store, digest: id, message: message(id, at: Double(index))) }
+        let none = try await store.newestRetraction(accountID: account)
+        try await retract("m1", by: peer)
+        try await retract("m2", by: account)
+        #expect(try await counts(peer) == UnreadMessages(count: 2, firstMessageID: "m2", badgeCount: 2))
+        #expect(try await store.newestRetraction(accountID: account) != none)
+        let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: "m1") { _ in 10 }
+        #expect(page.oldest == MessagePosition(messageID: "m2", newerCount: 1))
+        for (index, id) in ["g1", "g2", "g3"].enumerated() {
+            let sent = StoredMessage(id: id, accountID: account, chatID: room, senderID: "member@x", body: "Synthetic group",
+                                     sentAt: Date(timeIntervalSince1970: 1_800_000_010 + Double(index)), encryptionProfile: "modern", wireID: "origin-" + id)
+            try await commit(store, digest: id, sender: "member@x", message: sent, groupRoom: room, roomStanzaID: "room-" + id)
+        }
+        try await retract("room-g1", in: room, by: "member@x")
+        try await retract("room-g3", in: room, by: room, payload: MessageEvent.moderation)
+        #expect(try await counts(room) == UnreadMessages(count: 1, firstMessageID: "g2", badgeCount: 1))
+        #expect(try await store.unreadCounts(accountID: account) == [peer: 2, room: 1])
     }
 }
 

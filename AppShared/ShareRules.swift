@@ -5,7 +5,7 @@ import MessagingCore
 enum ShareRules {
     // More than five is a broadcast, not a share (WhatsApp forwards to five at most).
     static let maximumRecipients = 5
-    static let recentChats = 30
+    static let recentChats = 25
 
     struct Chat: Identifiable, Equatable, Sendable {
         let id: String
@@ -18,20 +18,10 @@ enum ShareRules {
         var displayTitle: String { ContactName.display(for: id, title: title) }
     }
 
-    // A linked contact's name and photo come first (`ContactLink`); rooms are never linked.
-    static func chat(id: String, storedTitle: String, isGroup: Bool, isPinned: Bool, verifiedAvatarHash: String?, lastActivity: Date?,
-                     link: ContactLink?) -> Chat {
-        let link = isGroup ? nil : link
-        return Chat(id: id, title: link?.name ?? storedTitle, isGroup: isGroup, isPinned: isPinned,
-                    avatarHash: ContactLink.avatarHash(verified: verifiedAvatarHash, link: link), lastActivity: lastActivity, encryption: .pending)
-    }
-
     static func unavailableReason(_ chat: Chat, hasFiles: Bool, filesAccepted: Bool?, isBlocked: Bool) -> String? {
         if isBlocked { return "Blocked" }
         if case .unavailable(let reason) = chat.encryption { return reason }
         guard hasFiles else { return nil }
-        // The composer refuses files in groups.
-        if chat.isGroup { return "Files can't be sent to groups yet" }
         switch filesAccepted {
         case false?: return "Your server doesn't accept files"
         case nil: return "Haus XMPP hasn't checked this server for files yet"
@@ -39,18 +29,33 @@ enum ShareRules {
         }
     }
 
-    // Without a search only pinned and the most recent chats show; a search lists every chat.
-    static func listed(_ chats: [Chat], search: String) -> [Chat] {
-        let ordered = chats.sorted {
-            if $0.isPinned != $1.isPinned { return $0.isPinned }
-            return ($0.lastActivity ?? .distantPast, $1.id) > ($1.lastActivity ?? .distantPast, $0.id)
-        }
+    struct Section: Identifiable, Equatable, Sendable {
+        enum Kind: Sendable { case recent, contacts, groups }
+        let kind: Kind
+        let chats: [Chat]
+        var id: Kind { kind }
+    }
+
+    // Pinned chats lead the recent ones; every other chat is listed by name below them. A search lists all it finds by name.
+    static func sections(_ chats: [Chat], search: String) -> [Section] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard query.isEmpty else {
-            return ordered.filter { $0.displayTitle.localizedStandardContains(query) || $0.id.localizedStandardContains(query) }
+        var recent: [Chat] = [], rest = chats
+        if query.isEmpty {
+            let ordered = chats.sorted {
+                if $0.isPinned != $1.isPinned { return $0.isPinned }
+                return ($0.lastActivity ?? .distantPast, $1.id) > ($1.lastActivity ?? .distantPast, $0.id)
+            }
+            recent = Array(ordered.prefix(recentChats))
+            rest = Array(ordered.dropFirst(recentChats))
+        } else {
+            rest = chats.filter { $0.displayTitle.localizedStandardContains(query) || $0.id.localizedStandardContains(query) }
         }
-        let pinned = ordered.filter(\.isPinned)
-        return pinned + ordered.filter { !$0.isPinned }.prefix(recentChats)
+        rest.sort {
+            let order = $0.displayTitle.localizedStandardCompare($1.displayTitle)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        return [Section(kind: .recent, chats: recent), Section(kind: .contacts, chats: rest.filter { !$0.isGroup }),
+                Section(kind: .groups, chats: rest.filter(\.isGroup))].filter { !$0.chats.isEmpty }
     }
 
     // The identifier is account-scoped, so another account's suggestion matches nothing and shows the picker.
@@ -69,46 +74,29 @@ enum ShareRules {
         return parts.joined(separator: "\n")
     }
 
-    // A file that could not be prepared blocks Send until the user removes it, so nothing they still see is left out.
-    static func canSend(files: Int, unsendableFiles: Int, text: String, recipients: Int) -> Bool {
+    static func canSend(files: Int, text: String, recipients: Int) -> Bool {
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return recipients > 0 && recipients <= maximumRecipients && unsendableFiles == 0 && (files > 0 || hasText)
-            && text.utf8.count <= OutgoingEnqueue.maximumTextBytes
+        return recipients > 0 && recipients <= maximumRecipients && (files > 0 || hasText) && text.utf8.count <= OutgoingEnqueue.maximumTextBytes
     }
 
-    // A file's state on the review card. A video too long to send whole waits for the user to take its start or not.
-    enum Preparation: Equatable, Sendable {
-        case preparing
-        case ready(size: Int)
-        case failed(String)
-        case tooLong(AttachmentPreparer.Shortening)
-
-        static let declined = "Too long to send"
-
-        init(_ result: Result<PreparedAttachment, any Error>) {
-            self = switch result {
-            case .success(let ready): .ready(size: ready.data.count)
-            case .failure(AttachmentPreparer.Failure.tooLong(let seconds)): .tooLong(.init(seconds: seconds))
-            case .failure(AttachmentPreparer.Failure.tooLarge): .failed("Too large to send")
-            case .failure: .failed("Can't be read")
-            }
-        }
-
-        var offer: AttachmentPreparer.Shortening? { if case .tooLong(let offer) = self { offer } else { nil } }
+    // Preparing a file counts as much as getting one message to the server.
+    static func progress(prepared: Int, of files: Int, sent: Int, of messages: Int) -> Double {
+        files + messages == 0 ? 0 : Double(prepared + sent) / Double(files + messages)
     }
 
     enum Delivery: Equatable, Sendable { case queued, sending, sent, failed, incomplete }
 
     // Sent only once the server acknowledged every message; otherwise it stays queued for the app's next connection.
     static func delivery(_ states: [ShareItemState], finished: Bool) -> Delivery {
-        if states.contains(.failed) { return .failed }
+        if states.contains(where: \.isFailed) { return .failed }
         if !states.isEmpty, states.allSatisfy({ $0 == .sent }) { return .sent }
         return finished ? .queued : .sending
     }
 
     // An unsaved item has no row anywhere, so the app can neither send nor retry it: the note says so whatever happened
     // to the rest.
-    static func outcome(_ states: [String: [ShareItemState]], unsaved: Set<String>) -> (deliveries: [String: Delivery], note: String?) {
+    static func outcome(_ states: [String: [ShareItemState]], unsaved: Set<String>,
+                        signedOut: Bool = false) -> (deliveries: [String: Delivery], note: String?) {
         var deliveries: [String: Delivery] = [:]
         for (chat, values) in states {
             deliveries[chat] = values.isEmpty ? .failed : unsaved.contains(chat) ? .incomplete : delivery(values, finished: true)
@@ -116,11 +104,16 @@ enum ShareRules {
         let saved = states.values.flatMap { $0 }
         var notes: [String] = []
         if !unsaved.isEmpty { notes.append(saved.isEmpty ? "Nothing could be saved. Share it again." : "Some of this couldn't be saved. Share what's missing again.") }
-        if saved.contains(.failed) { notes.append("Some of this wasn't sent. Open Haus XMPP to retry it.") }
+        if saved.contains(where: \.isFailed) { notes.append("Some of this wasn't sent. Open Haus XMPP to retry it.") }
         if saved.contains(where: { $0 == .queued || $0 == .sending }) {
-            notes.append("Haus XMPP will finish sending. Open it if a device needs your review.")
+            notes.append(signedOut ? "This account was signed out before everything was sent. What was saved goes out when you sign in again."
+                : "Haus XMPP will finish sending. Open it if a device needs your review.")
         }
         return (deliveries, notes.isEmpty ? nil : notes.joined(separator: " "))
+    }
+
+    static func reason(_ states: [ShareItemState], isGroup: Bool) -> String? {
+        states.lazy.compactMap { if case .failed(let rejection?) = $0 { RejectionCopy.reason(rejection, isGroup: isGroup) } else { nil } }.first
     }
 
     // Mirrors the extensions' `NSExtensionActivationRule`; Safari sends the page and its preview as two items.

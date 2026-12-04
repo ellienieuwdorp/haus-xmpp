@@ -4,11 +4,24 @@ import MessagingCore
 import os
 
 extension ShareModel {
+    enum Phase: Equatable {
+        case loading
+        case unavailable(String)
+        case ready
+        case sending
+        case finished
+    }
+
     // What `load` and the checks before queueing and connecting read; tests give their own store and account.
     struct Sources {
         var directory: @Sendable () async throws -> URL = { try await SharedStorage.directory(migrate: false) }
         var account: @Sendable () throws -> NotificationAccount? = { try NotificationAccount.load() }
         var encryptionKey: @Sendable () throws -> Data = { try EncryptionKeychain.load(storageID: "primary", allowCreation: false) }
+        var defaults: @Sendable () -> UserDefaults = { SharedSession.groupDefaults ?? .standard }
+
+        func authorization(root: URL, accountID: String) -> Result<NotificationAccount, ShareAuthorization.Refusal> {
+            ShareAuthorization.check(groupRoot: root.deletingLastPathComponent(), accountID: accountID, load: account)
+        }
     }
 }
 

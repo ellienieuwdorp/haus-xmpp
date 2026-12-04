@@ -8,7 +8,7 @@ An XMPP client stack in Swift: transport, stream management, archive recovery an
 - Sending: `sendMessage`, `sendEncryptedMessage`, `sendEncryptedGroupMessage`, `sendReaction`, `sendRetraction`, `sendReceipt`, `sendChatState`; preflight with `messageProblem` / `validateMessage`; pure encoders such as `encryptedMessageXML` for persisting exact bytes before a write.
 - Recovery: `configureStreamManagement(persistence:)` with an `XMPPStreamManagementPersistence` adapter, `acknowledgeInbound`, `fetchArchivePage(_:limit:room:)`, `probeLiveness(within:)`.
 - Presence and state: `setAvailability`, `setClientActive`, `fetchRoster`, `sendSubscription`, `lastActivity`, `fetchBlocklist`, `block`, `unblock`, `fetchDisplayedSync`, `publishDisplayedSync`.
-- OMEMO PEP: `fetchOMEMODevices`, `fetchOMEMOBundle`, `publishOMEMODevices`, `publishOMEMOBundle` for both `XMPPOMEMOProfile` values (legacy `eu.siacs.conversations.axolotl` and `urn:xmpp:omemo:2`).
+- OMEMO PEP: `fetchOMEMODevices`, `publishedOMEMODevices`, `fetchOMEMOBundle`, `publishOMEMODevices`, `publishOMEMOBundle` for both `XMPPOMEMOProfile` values (legacy `eu.siacs.conversations.axolotl` and `urn:xmpp:omemo:2`).
 - Groups: `joinGroupRoom`, `leaveGroupRoom`, `refreshGroupRoom`, `groupRoomSnapshot`.
 - Push and uploads: `enablePush`, `disablePush`, `updatePushRegistration`, `uploadService`, `requestUploadSlot`.
 - Value types: `JID` (RFC 7622 normal form), `MessageContent` (payload grammar shared by plain stanzas and SCE `<content>`), `FileSharing`, `LinkMetadata`, `LinkDetection`, `EntityCapabilities`.
@@ -19,8 +19,8 @@ An XMPP client stack in Swift: transport, stream management, archive recovery an
 - SASL: SCRAM-SHA-256, SCRAM-SHA-1, then PLAIN. PLAIN is refused when the caller passes `requireSCRAM`, as the app does once an account has authenticated with SCRAM; a SCRAM success without a valid server signature fails the login.
 - The server binds the resource, never the account: a bind for another bare JID ends the session.
 - `sendMessage` sends plaintext for tests and lab tools; it is never a fallback for an encrypted chat.
-- A completed send means the local socket accepted the bytes. A XEP-0198 acknowledgement means server acceptance only, never recipient delivery.
-- Every counted outbound stanza is journaled before its socket write. Resumption replays only the exact saved bytes, and only after `permitsResumption` approves the snapshot; encrypted applications must override it to revalidate recipient trust. A refused resume never retransmits.
+- A completed send means the local socket accepted the bytes. A XEP-0198 acknowledgement means server acceptance only, never recipient delivery. On a stream without XEP-0198 the result of a ping sent after the message means the same.
+- Every counted outbound stanza is journaled before its socket write. Resumption replays only the exact saved bytes, and only after `permitsResumption` approves the snapshot; encrypted applications must override it to revalidate recipient trust. A message `withholdsFromReplay` names is not written again and stays unacknowledged unless the server counted it. A refused resume never retransmits.
 - An inbound message that produced events is followed by `.streamManagementBarrier(token)`. The advertised `h` never exceeds the persisted handled count, which advances only after the consumer acknowledges contiguous tokens.
 - Archive pages carry `handledTokens`: persist every result and the cursor before acknowledging them. A partial page that fails disconnects, so no acknowledgement gap stays on a live connection.
 - Only own-account wrappers are unwrapped (carbons from our bare JID, MAM results from our archive); foreign or nested wrappers are discarded whole. Recognized OMEMO content never falls back to its plaintext body.

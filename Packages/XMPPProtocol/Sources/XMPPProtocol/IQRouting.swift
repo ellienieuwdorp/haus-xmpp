@@ -48,6 +48,11 @@ extension XMPPClient {
         try OMEMOWire.messageXML(to: to, envelope: envelope, id: id, requestReceipt: requestReceipt, markable: markable, replaces: replaces)
     }
 
+    /// The exact bytes `sendEncryptedGroupMessage` writes.
+    public nonisolated static func encryptedGroupMessageXML(room: String, envelope: XMPPOMEMOEnvelope, id: String) throws -> String {
+        try GroupChatWire.outgoing(room: room, envelope: envelope, id: id)
+    }
+
     /// The plain XEP-0424 twin of `decodeOutgoingReactionXML`.
     public nonisolated static func decodeOutgoingRetractionXML(_ xml: String, from account: String) -> XMPPRetraction? {
         guard OMEMOWire.bareJID(account) == account else { return nil }

@@ -92,11 +92,83 @@ final class MediaEditTests: XCTestCase {
         XCTAssertEqual(squeezed.name, "IMG_2.jpg")
     }
 
-    func testCropHandlesStopAtTheImageAndTheSmallestSize() {
-        let rect = CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5), minimum = CGSize(width: 0.1, height: 0.1)
-        XCTAssertEqual(CropHandle.topLeading.adjust(rect, by: CGSize(width: -1, height: -1), minimum: minimum), CGRect(x: 0, y: 0, width: 0.7, height: 0.7))
-        XCTAssertEqual(CropHandle.trailing.adjust(rect, by: CGSize(width: -1, height: 0), minimum: minimum).width, 0.1, accuracy: 1e-9)
-        XCTAssertEqual(CropHandle.body.adjust(rect, by: CGSize(width: 1, height: -1), minimum: minimum), CGRect(x: 0.5, y: 0, width: 0.5, height: 0.5))
+    // Mirroring flips what the crop shows and keeps the same part of the picture.
+    func testMirroringFlipsWhatTheCropShows() throws {
+        let source = try XCTUnwrap(Self.quadrants(width: 80, height: 40, orientation: 1))
+        var edit = ImageEdit(crop: CGRect(x: 0, y: 0, width: 0.75, height: 1))
+        edit.mirror()
+        let image = try XCTUnwrap(MediaEditRenderer.render(source, edit: edit, maxPixels: 2048))
+        XCTAssertEqual([image.width, image.height], [60, 40])
+        assertColour(image, x: 4, y: 4, is: .topRight, "the cut-off half is now on the left")
+        assertColour(image, x: 56, y: 36, is: .bottomLeft)
+        edit.mirror()
+        XCTAssertEqual(edit, ImageEdit(crop: CGRect(x: 0, y: 0, width: 0.75, height: 1)))
+    }
+
+    // What the drawing's mapping says is under a point of the crop is what the renderer puts there, whatever the edit.
+    func testTheRendererAndTheDrawingsMappingAgreeOnATurnedPicture() throws {
+        let size = CGSize(width: 80, height: 40)
+        let source = try XCTUnwrap(Self.quadrants(width: 80, height: 40, orientation: 1))
+        for (turns, mirrored) in [(0, false), (1, false), (3, true), (2, true)] {
+            var edit = ImageEdit(quarterTurns: turns, mirrored: mirrored, straighten: 20)
+            edit.crop = CropGeometry(edit, upright: size).clamped().normalized
+            let image = try XCTUnwrap(MediaEditRenderer.render(source, edit: edit, maxPixels: 2048))
+            let map = edit.uprightToCrop(upright: size, canvas: CGSize(width: image.width, height: image.height))
+            for (quadrant, upright) in [(Quadrant.topLeft, CGPoint(x: 33, y: 13)), (.topRight, CGPoint(x: 47, y: 13)),
+                                        (.bottomLeft, CGPoint(x: 33, y: 27)), (.bottomRight, CGPoint(x: 47, y: 27))] {
+                let point = upright.applying(map)
+                assertColour(image, x: Int(point.x), y: Int(point.y), is: quadrant, "\(turns) turns, mirrored \(mirrored)")
+            }
+        }
+    }
+
+    func testCropEdgesStopAtThePictureAndTheSmallestSize() {
+        let whole = CropGeometry(ImageEdit(), upright: CGSize(width: 100, height: 200))
+        let cut = whole.resized(.topLeading, by: CGSize(width: 30, height: 50), smallest: 10)
+        XCTAssertEqual(cut.normalized, CGRect(x: 0.3, y: 0.25, width: 0.7, height: 0.75))
+        XCTAssertEqual(cut.resized(.topLeading, by: CGSize(width: -90, height: -90), smallest: 10), whole, "no further than the picture")
+        XCTAssertEqual(whole.resized(.trailing, by: CGSize(width: -500, height: 0), smallest: 10).size, CGSize(width: 10, height: 200))
+    }
+
+    // Straightening keeps the crop inside the turned picture and gives back what it cut off.
+    @MainActor func testStraighteningNeverShowsOutsideThePictureAndTurnsBack() throws {
+        let image = try XCTUnwrap(Self.marker(width: 200, height: 100))
+        let state = PhotoEditState(image: image, originalSize: CGSize(width: 200, height: 100), edit: nil)
+        state.crop(state.geometry.resized(.leading, by: CGSize(width: 40, height: 0), smallest: 10))
+        let before = state.current
+        for degrees in stride(from: -45.0, through: 45, by: 7.5) {
+            state.straighten(to: degrees)
+            let crop = state.geometry
+            for (x, y) in [(-0.5, -0.5), (0.5, -0.5), (-0.5, 0.5), (0.5, 0.5)] {
+                let corner = crop.point(crop.size.width * x, crop.size.height * y)
+                XCTAssertTrue(CGRect(x: -0.01, y: -0.01, width: 200.02, height: 100.02).contains(corner), "\(corner) at \(degrees) degrees")
+            }
+        }
+        state.straighten(to: 0)
+        XCTAssertEqual(state.current, before)
+    }
+
+    // The frame moves by exactly what the finger moves, in every step of a drag and from wherever in the handle it began.
+    @MainActor func testADraggedCornerStaysUnderTheFinger() throws {
+        let image = try XCTUnwrap(Self.marker(width: 400, height: 400))
+        let state = PhotoEditState(image: image, originalSize: CGSize(width: 400, height: 400), edit: nil)
+        let stage = CropStage(state: state)
+        stage.layout(bounds: CGRect(x: 0, y: 0, width: 300, height: 500), rest: CGRect(x: 20, y: 100, width: 200, height: 200))
+        let start = CGPoint(x: 26, y: 93)
+        stage.begin([start], reach: 30)
+        for step in 1...40 {
+            let moved = CGFloat(step) * 1.5
+            XCTAssertFalse(stage.move([CGPoint(x: start.x + moved, y: start.y + moved / 2)]))
+            XCTAssertEqual(stage.layer.shownFrame.minX, 20 + moved, accuracy: 0.001)
+            XCTAssertEqual(stage.layer.shownFrame.minY, 100 + moved / 2, accuracy: 0.001)
+            XCTAssertEqual(stage.layer.shownFrame.maxX, 220, accuracy: 0.001, "the opposite edges stay")
+        }
+        XCTAssertFalse(state.canUndo, "the edit changes once, when the drag ends")
+        XCTAssertTrue(stage.move([CGPoint(x: start.x - 50, y: start.y)]), "held back at the picture's edge")
+        stage.move([CGPoint(x: start.x + 60, y: start.y + 30)])
+        stage.end()
+        XCTAssertEqual(state.current.crop.minX, 0.3, accuracy: 0.001)
+        XCTAssertEqual(state.current.crop.minY, 0.15, accuracy: 0.001)
     }
 
     // "Send first m:ss" is the range from zero.

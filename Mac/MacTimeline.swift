@@ -47,54 +47,6 @@ private struct MacTimelineTable: NSViewControllerRepresentable {
     }
 }
 
-// Over an opaque backing, so rows passing under it never show through; its own view, so its movement redraws nothing.
-private struct MacDayChip: View {
-    let controller: MacTimelineController
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            if let chip = controller.dayChip {
-                Text(chip.text)
-                    .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 10).padding(.vertical, 4)
-                    .frame(height: MacTimelineController.chipHeight)
-                    .background(.quaternary, in: Capsule())
-                    .background(Color(nsColor: .textBackgroundColor), in: Capsule())
-                    .opacity(chip.opacity)
-                    // Reduce Motion: it fades where it rests instead of being pushed up.
-                    .offset(y: reduceMotion ? MacTimelineController.chipLine : chip.top)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-                    .transition(.opacity)
-            }
-        }
-        // Only its coming and going; it follows the rows unanimated.
-        .animation(.easeOut(duration: controller.dayChipFade), value: controller.dayChip != nil)
-    }
-}
-
-private struct MacJumpToNewest: View {
-    let controller: MacTimelineController
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        ZStack {
-            if controller.showsJumpToNewest {
-                Button { controller.scroll(.bottom) } label: {
-                    Image(systemName: "chevron.down").font(.system(size: 15, weight: .semibold))
-                }
-                .buttonStyle(CircularGlassButtonStyle(diameter: 36, tinted: false))
-                .accessibilityLabel("Scroll to Newest Message")
-                .help("Scroll to the newest message")
-                .padding(.trailing, MacTimelineController.jumpTrailing).padding(.bottom, MacTimelineController.jumpBottom)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.8)))
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: controller.showsJumpToNewest)
-    }
-}
-
 // Responsive scrolling needs an opaque document view and no `scrollWheel` override. Not flipped: the newest message is
 // row 0, at the bottom.
 final class MacTimelineTableView: NSTableView, @preconcurrency NSAccessibilityElementLoading {
@@ -180,140 +132,6 @@ final class MacTimelineClipView: NSClipView {
     override class var isCompatibleWithResponsiveScrolling: Bool { true }
 }
 
-// Eases the knob when the content's height changes under it (a page above, heights landing, an arrival) instead of
-// jumping. The easing is an offset fading from where the scroll view puts the knob, so the reader's scrolling still
-// moves it at once; only a change of the knob's length starts one, and the display link runs only while an easing does.
-final class MacTimelineScroller: NSScroller {
-    private static let duration: CFTimeInterval = 0.3
-
-    override class var isCompatibleWithOverlayScrollers: Bool { self == MacTimelineScroller.self }
-
-    private var value: Double = 0
-    private var proportion: CGFloat = 0
-    private var valueOffset: Double = 0
-    private var proportionOffset: CGFloat = 0
-    // The scroll view moves the knob, then sets its length.
-    private var valueBefore: Double = 0
-    private var started: CFTimeInterval = 0
-    private var starting = false
-    private var link: CADisplayLink?
-    private var tracking = false
-
-    override var doubleValue: Double {
-        get { super.doubleValue }
-        set {
-            valueBefore = super.doubleValue
-            // The timeline restoring the reader's row in the same turn is part of the change that started the easing,
-            // so the knob eases from where it showed before rather than jumping by the correction first.
-            if starting { valueOffset = valueBefore - newValue }
-            value = newValue
-            show()
-        }
-    }
-
-    override var knobProportion: CGFloat {
-        get { super.knobProportion }
-        set {
-            let shown = super.knobProportion
-            let changed = proportion > 0 && abs(newValue - proportion) > 0.0001
-            proportion = newValue
-            if changed, eases {
-                valueOffset = valueBefore - value
-                proportionOffset = shown - newValue
-                started = CACurrentMediaTime()
-                if !starting {
-                    starting = true
-                    RunLoop.main.perform(inModes: [.common]) { [weak self] in
-                        MainActor.assumeIsolated { self?.starting = false }
-                    }
-                }
-                if link == nil {
-                    let link = displayLink(target: self, selector: #selector(step))
-                    link.add(to: .main, forMode: .common)
-                    self.link = link
-                }
-            } else if changed {
-                // An easing under way stops too, rather than carrying its offset onto the new geometry.
-                stop()
-            }
-            show()
-        }
-    }
-
-    // Off every screen or hidden, the display link never fires and the knob would wait mid-way.
-    private var eases: Bool {
-        guard !tracking, !isHiddenOrHasHiddenAncestor, let window, window.screen != nil, !window.inLiveResize else { return false }
-        return !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    }
-
-    private var remaining: Double {
-        guard link != nil else { return 0 }
-        let progress = (CACurrentMediaTime() - started) / Self.duration
-        return progress >= 1 ? 0 : pow(1 - progress, 3)
-    }
-
-    private func show() {
-        let remaining = remaining
-        super.doubleValue = min(1, max(0, value + valueOffset * remaining))
-        super.knobProportion = min(1, max(0, proportion + proportionOffset * CGFloat(remaining)))
-    }
-
-    @objc private func step(_ link: CADisplayLink) {
-        if remaining == 0 { settle() } else { show() }
-    }
-
-    private func settle() {
-        stop()
-        show()
-    }
-
-    private func stop() {
-        link?.invalidate()
-        link = nil
-        starting = false
-        valueOffset = 0
-        proportionOffset = 0
-    }
-
-    // A press is tested against the knob as it shows, so a press on an easing knob drags it. The drag moves the content
-    // to where the scroller says, so the knob settles as the drag starts.
-    override func mouseDown(with event: NSEvent) {
-        whileTracking { super.mouseDown(with: event) }
-    }
-
-    override func trackKnob(with event: NSEvent) {
-        settle()
-        whileTracking { super.trackKnob(with: event) }
-    }
-
-    private func whileTracking(_ track: () -> Void) {
-        let was = tracking
-        tracking = true
-        defer { tracking = was }
-        track()
-    }
-
-    // Round ends: the slot stops mid-window, below the toolbar and above the composer, where square ends look cut off.
-    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
-        let radius = slotRect.width / 2
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: slotRect, xRadius: radius, yRadius: radius).addClip()
-        super.drawKnobSlot(in: slotRect, highlight: flag)
-        NSGraphicsContext.restoreGraphicsState()
-    }
-
-    override func viewWillMove(toWindow newWindow: NSWindow?) {
-        super.viewWillMove(toWindow: newWindow)
-        if newWindow == nil { settle() }
-    }
-
-    // Hidden once everything fits, it has nothing to ease, and its display link may not fire again until it shows.
-    override func viewDidHide() {
-        super.viewDidHide()
-        settle()
-    }
-}
-
 final class MacTimelineRootView: NSView {
     var endedLiveResize: () -> Void = {}
 
@@ -342,7 +160,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     private let mainMeasurer: MacRowMeasurer
     private let queueMeasurer: MacRowMeasurer
 
-    private enum Entry: Equatable {
+    enum Entry: Equatable {
         // The room a short timeline leaves, so its messages start at the top. A row cannot be under a point tall, so
         // the bottom inset takes that point back.
         case filler
@@ -358,18 +176,20 @@ final class MacTimelineGeneration: @unchecked Sendable {
             case .typing: TimelineItems.typingID
             }
         }
+
+        var messages: [TimelineMessage] { if case .message(let row) = self { row.tiles.map(\.message) } else { [] } }
     }
 
     // Newest first: `entries[0]` is the bottom row.
-    private var entries: [Entry] = []
-    private var indexByID: [String: Int] = [:]
+    private(set) var entries: [Entry] = []
+    private(set) var indexByID: [String: Int] = [:]
     // A record holds for one revision. An update measured on the queue keeps its new revisions to itself until
     // `commit`.
     private var revisions: [String: Int] = [:]
     private var revisionCounter = 0
     // The record each cell shows, changed only together with its row's height (`publish`, a reload, a commit). Rows not
     // measured yet have none and an estimated height.
-    private var layouts: [String: MacRowLayout] = [:]
+    private(set) var layouts: [String: MacRowLayout] = [:]
     private var layoutWidths: [String: CGFloat] = [:]
     private var inputs: [String: MacRowInput] = [:]
     private var hostedHeights: [String: CGFloat] = [:]
@@ -413,7 +233,10 @@ final class MacTimelineGeneration: @unchecked Sendable {
     let replySwipe = MacReplySwipe()
     private var scrollMonitor: Any?
     private var resignObservers: [any NSObjectProtocol] = []
-    private var pendingReload: MacTimelinePlace? = .newest
+    private var pendingReload: MacTimelinePlace? = .opening
+    // Until the chat's first frame, each change of the table's size or bars opens it afresh.
+    private var opening = false
+    private var seen: (id: String?, scheduled: Bool) = (nil, false)
 
     init() {
         let natural = MacNaturalWidths()
@@ -494,6 +317,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         updateInsets()
         applyWidth()
         if followsEnd { scrollToNewest() }
+        endOpeningSoon()
         // The reply swipe sees the window's scroll events before the scroll view does: an override of `scrollWheel`
         // would cost the table its responsive scrolling.
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
@@ -608,13 +432,14 @@ final class MacTimelineGeneration: @unchecked Sendable {
         adjust { scroll(toY: clip.minY + delta) }
     }
 
-    private func adjust(_ move: () -> Void) {
+    // Within `followingWithin` of the newest message the list follows it; nil leaves whether it does.
+    private func adjust(followingWithin limit: CGFloat? = TimelineScrollPolicy.nearBottomDistance, _ move: () -> Void) {
         let was = adjusting
         adjusting = true
         move()
         adjusting = was
         if !was {
-            followsEnd = distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
+            if let limit { followsEnd = distanceFromBottom < limit }
             noteRestingPlace()
             clipBoundsChanged()
         }
@@ -628,21 +453,23 @@ final class MacTimelineGeneration: @unchecked Sendable {
         let was = adjusting
         adjusting = true
         defer { adjusting = was }
-        if followsEnd {
+        if opening {
+            placeOpening()
+        } else if followsEnd {
             scroll(toDistanceFromBottom: 0)
-        } else if let rest = restingPlace, let row = indexByID[rest.id] {
+        } else if let rest = restingPlace, let row = row(of: rest.id) {
             let height = table.rect(ofRow: row).height
             place(row: row, top: TimelineScrollPolicy.reachableTop(rest.top, rowHeight: height, frameHeight: frameHeight))
         }
     }
 
-    private func frameEdges(ofRow row: Int) -> (top: CGFloat, bottom: CGFloat) {
+    func frameEdges(ofRow row: Int) -> (top: CGFloat, bottom: CGFloat) {
         let rect = table.rect(ofRow: row)
         let top = visibleFrame.maxY
         return (top - rect.maxY, top - rect.minY)
     }
 
-    func placedRows() -> [TimelineScrollPolicy.PlacedRow] {
+    func placedEntries() -> [TimelineScrollPolicy.PlacedRow] {
         let range = table.rows(in: visibleFrame)
         guard range.length > 0, let timeline else { return [] }
         let count = timeline.rows.count
@@ -656,8 +483,8 @@ final class MacTimelineGeneration: @unchecked Sendable {
     }
 
     func isOnScreen(_ id: String?) -> Bool {
-        guard let id, let row = indexByID[id] else { return false }
-        let edges = frameEdges(ofRow: row)
+        guard let id, let row = row(of: id) else { return false }
+        let edges = frameEdges(of: id, row: row)
         return edges.bottom > 0 && edges.top < frameHeight
     }
 
@@ -667,20 +494,19 @@ final class MacTimelineGeneration: @unchecked Sendable {
     }
 
     func readerPlace() -> MacTimelinePlace {
-        guard distanceFromBottom >= TimelineScrollPolicy.nearBottomDistance,
-              let reader = TimelineScrollPolicy.readerRow(placedRows(), visibleTop: 0, visibleBottom: frameHeight) else { return .newest }
+        guard !followsEnd, let reader = readerRow() else { return .newest }
         return .row(id: reader.id, top: reader.top)
     }
 
     func readerRow() -> TimelineScrollPolicy.PlacedRow? {
-        TimelineScrollPolicy.readerRow(placedRows(), visibleTop: 0, visibleBottom: frameHeight)
+        TimelineScrollPolicy.readerRow(placedEntries(), visibleTop: 0, visibleBottom: frameHeight)
     }
 
     // What changes below the reader are compensated against: the lowest row in sight and its bottom above the clip
     // origin.
     private struct Anchor {
-        let id: String
-        let offset: CGFloat
+        let id: String, offset: CGFloat
+        let edges: MacAnchorEdges
     }
 
     private func captureAnchor() -> Anchor? {
@@ -690,28 +516,30 @@ final class MacTimelineGeneration: @unchecked Sendable {
         var row = range.location
         while row < min(entries.count, NSMaxRange(range)) - 1, !isMessage(row) { row += 1 }
         guard row < entries.count else { return nil }
-        return Anchor(id: entries[row].id, offset: table.rect(ofRow: row).minY - clip.minY)
+        return Anchor(id: entries[row].id, offset: table.rect(ofRow: row).minY - clip.minY, edges: anchorEdges(of: entries[row].id, row: row, from: clip.minY))
     }
 
     private func restore(_ anchor: Anchor?) {
-        guard let anchor, let row = indexByID[anchor.id] else { return }
-        adjust { scroll(toY: table.rect(ofRow: row).minY - anchor.offset) }
+        guard let anchor, let row = row(of: anchor.id) else { return }
+        adjust(followingWithin: nil) { scroll(toY: anchorEdges(of: anchor.id, row: row).origin(holding: anchor.edges)) }
     }
 
     func center(_ id: String) {
-        guard let row = indexByID[id] else { return }
+        guard let row = row(of: id) else { return }
         measureForJump(around: row)
         let height = table.rect(ofRow: row).height
         let top = TimelineScrollPolicy.reachableTop(max(0, (frameHeight - height) / 2), rowHeight: height, frameHeight: frameHeight)
         adjust { place(row: row, top: top) }
+        // An album may be taller than the frame.
+        reveal(id, margin: MacTimelineController.focusMargin)
     }
 
     func reveal(_ id: String, margin: CGFloat) {
-        guard let row = indexByID[id] else { return }
+        guard let row = row(of: id) else { return }
         measureForJump(around: row)
-        let edges = frameEdges(ofRow: row)
+        let edges = frameEdges(of: id, row: row)
         guard let top = TimelineMessageFocus.revealTop(top: edges.top, bottom: edges.bottom, frameHeight: frameHeight, margin: margin) else { return }
-        adjust { place(row: row, top: TimelineScrollPolicy.reachableTop(top, rowHeight: edges.bottom - edges.top, frameHeight: frameHeight)) }
+        adjust { place(row: row, top: rowTop(at: top, row: row, message: edges)) }
     }
 
     // A frame's height of rows each side of the target, measured now so it lands where it is put; the cost is bounded
@@ -747,10 +575,6 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     private func isMessage(_ row: Int) -> Bool {
         if case .message = entries[row] { true } else { false }
-    }
-
-    func noteReaderMoved() {
-        followsEnd = distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
     }
 
     private func entries(_ content: MacTimelineContent) -> [Entry] {
@@ -799,7 +623,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         let listed = Set(old.map(\.id))
         return new.compactMap { entry in
             guard case .message(let row) = entry, !listed.contains(row.message.id), let input = inputs[row.message.id],
-                  input.message != row.message || input.header != row.dateHeader || input.startsRun != row.startsRun else { return nil }
+                  input.row != row else { return nil }
             return row.message.id
         }
     }
@@ -832,6 +656,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     // The rows around where the reader lands are measured here, the rest on the queue.
     func reload(_ content: MacTimelineContent, at place: MacTimelinePlace) {
         replySwipe.cancel()
+        seen.id = nil
         let next = entries(content)
         bumpRevisions(changedMessages(from: entries, to: next) + returningMessages(from: entries, to: next))
         isGroup = content.isGroup
@@ -875,15 +700,17 @@ final class MacTimelineGeneration: @unchecked Sendable {
         table.reloadData()
         updateFiller()
         switch target {
+        case .opening:
+            open()
         case .newest:
             scroll(toDistanceFromBottom: 0)
             followsEnd = true
         case .row(let id, let top):
-            if let row = indexByID[id] {
+            if let row = row(of: id) {
                 // Its place depends on the height of every row below it.
                 measureForJump(around: row)
                 place(row: row, top: top)
-                followsEnd = distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
+                followsEnd = distanceFromBottom < 1
             } else {
                 scroll(toDistanceFromBottom: 0)
                 followsEnd = true
@@ -1138,7 +965,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     func update(_ content: MacTimelineContent) {
         guard isViewLoaded, view.window != nil, timeline?.isLoaded == true, content.isLoaded else {
             timeline?.apply(content)
-            reload(content, at: .newest)
+            reload(content, at: .opening)
             return
         }
         if isApplying {
@@ -1261,8 +1088,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
                 timeline?.update()
             }
         }
-        let wasNearBottom = followsEnd || distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
-        let placement = timeline?.placement(for: content, wasNearBottom: wasNearBottom) ?? .keepAnchor
+        let update = timeline?.scrollUpdate(for: content, follows: followsEnd, distanceFromBottom: distanceFromBottom)
         #if DEBUG
         let reader = readerRow()
         #endif
@@ -1302,21 +1128,17 @@ final class MacTimelineGeneration: @unchecked Sendable {
         // During a gesture only a change that moves nothing in sight lands (`update`, `land`), and the offset is the
         // reader's: nothing is corrected.
         if !isLiveScrolling {
-            switch placement {
-            case .newestAtOnce, .slideToNewest, .followNewest:
-                scroll(toDistanceFromBottom: 0)
-                followsEnd = true
-            case .keepAnchor:
-                // One exact compensation: the lowest row in sight back where it was.
-                if let anchor, let row = indexByID[anchor.id] { scroll(toY: table.rect(ofRow: row).minY - anchor.offset) }
-            }
+            if update?.stopsAtUnread == true, let row = unreadRow { measureForJump(around: row) }
+            // One exact compensation: the lowest row in sight back where it was.
+            if let anchor, let row = row(of: anchor.id) { scroll(toY: anchorEdges(of: anchor.id, row: row).origin(holding: anchor.edges)) }
+            if let update { travel(update) }
         }
         adjusting = false
         noteRestingPlace()
         // Rows the change brought into sight are measured there (`measureAhead`).
         clipBoundsChanged()
         #if DEBUG
-        if case .keepAnchor = placement, let reader { MacTimelineDebug.held(reader, by: self) }
+        if update?.placement == .keepAnchor, let reader { MacTimelineDebug.held(reader, by: self) }
         #endif
     }
 
@@ -1452,30 +1274,25 @@ final class MacTimelineGeneration: @unchecked Sendable {
             clipSize = clip.size
             if !first, !adjusting, !isLiveScrolling { keepPlace() }
         }
-        timeline.setShowsJumpToNewest(!followsEnd && TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: distance, viewportHeight: frameHeight))
+        timeline.placedAboveNewest(distance, follows: followsEnd)
         timeline.scrolled(byReader: byReader, moving: byReader || timeline.readerIsScrolling)
         updateShown()
+        noteSeen()
         if !isLiveScrolling { updateHover() }
         if !adjusting { measureAhead() }
     }
 
     private func updateShown() {
         let range = table.rows(in: visibleFrame)
-        var now = Set<String>()
-        var appeared: [TimelineMessage] = []
-        for row in range.location..<min(entries.count, NSMaxRange(range)) {
-            guard case .message(let message) = entries[row] else { continue }
-            now.insert(message.message.id)
-            if !shownIDs.contains(message.message.id) { appeared.append(message.message) }
-        }
+        let shown = (range.location..<max(range.location, min(entries.count, NSMaxRange(range)))).flatMap { entries[$0].messages.reversed() }
+        let now = Set(shown.map(\.id))
+        let appeared = shown.filter { !shownIDs.contains($0.id) }
         let gone = shownIDs.subtracting(now)
         shownIDs = now
         // Oldest first, as rows appear in a list.
         for message in appeared.reversed() { timeline?.onShown(message) }
         for id in gone { timeline?.onHidden(id) }
     }
-
-    var visibleMessageIDs: Set<String> { shownIDs }
 
     private func scrollWheel(_ event: NSEvent) -> Bool {
         guard let window = view.window else { return false }
@@ -1499,7 +1316,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     private func replySwipeCell(at point: NSPoint) -> MacTimelineMessageCell? {
         guard table.visibleRect.contains(point), visibleFrame.contains(point) else { return nil }
         let row = table.row(at: point)
-        guard row >= 0, let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell,
+        guard row >= 0, let cell = (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell)?.tile(at: point, in: table),
               cell.ownsReplySwipe(at: table.convert(point, to: cell)) else { return nil }
         return cell
     }
@@ -1510,7 +1327,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
             let point = table.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             if table.visibleRect.contains(point), visibleFrame.contains(point) {
                 let row = table.row(at: point)
-                if row >= 0 { cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell }
+                if row >= 0 { cell = (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell)?.tile(at: point, in: table) }
             }
         }
         guard cell !== hovered else { return }
@@ -1536,18 +1353,16 @@ final class MacTimelineGeneration: @unchecked Sendable {
     }
 
     func focusChanged() {
-        let ringID = tableHasFocus ? timeline?.focusedID : nil
+        let ringID = tableHasFocus ? timeline?.ringID : nil
         table.enumerateAvailableRowViews { rowView, _ in
-            guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell else { return }
-            cell.showsFocusRing = cell.message?.id == ringID && ringID != nil
+            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.tiles.forEach { $0.showsFocusRing = $0.message?.id == ringID && ringID != nil }
         }
     }
 
     func highlightChanged() {
         let id = timeline?.highlightedID
         table.enumerateAvailableRowViews { rowView, _ in
-            guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell else { return }
-            cell.highlighted = cell.message?.id == id && id != nil
+            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.tiles.forEach { $0.highlighted = $0.message?.id == id && id != nil }
         }
     }
 
@@ -1576,7 +1391,8 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     // Includes what a click on the bubble does, which a keyboard cannot otherwise reach.
     func openMenu(for id: String) {
-        guard let row = indexByID[id], let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return }
+        guard let row = row(of: id), let host = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return }
+        let cell = host.tile(showing: id)
         let menu = cell.keyboardMenu()
         #if DEBUG
         // A menu runs its own event loop, which nothing ends in a scripted run: the tour reads it instead.
@@ -1604,7 +1420,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     // Each entry resolves to its message's element when VoiceOver moves to it, which scrolls it in.
     private func rotorEntries(_ rotor: NSAccessibilityCustomRotor) -> [(token: String, label: String)] {
         guard let timeline else { return [] }
-        let messages = timeline.rows.map(\.message)
+        let messages = timeline.rows.flatMap(\.tiles).map(\.message)
         let contactName = context.contactName
         if rotor.type == .link {
             return messages.flatMap { message in
@@ -1632,10 +1448,10 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     func element(for token: String) -> MacTimelineMessageElement? {
         let id = String(token.split(separator: "\u{0}", maxSplits: 1).first ?? "")
-        guard indexByID[id] != nil else { return nil }
+        guard row(of: id) != nil else { return nil }
         reveal(id, margin: MacTimelineController.focusMargin)
-        guard let row = indexByID[id], let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return nil }
-        return cell.element
+        guard let row = row(of: id), let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return nil }
+        return cell.tile(showing: id).element
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
@@ -1699,12 +1515,17 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     private func configure(_ cell: MacTimelineMessageCell, row: Int, layout: MacRowLayout, message: TimelineMessage) {
         cell.configure(layout, message: message)
-        cell.highlighted = timeline?.highlightedID == message.id
-        cell.showsFocusRing = tableHasFocus && timeline?.focusedID == message.id
-        if cell === hovered, hovered?.message?.id != message.id { cell.hovering = false }
-        #if DEBUG
-        cell.updateToolbarVisibility()
-        #endif
+        // A record may be for an earlier state of the row, until it is measured again.
+        for (tile, record) in zip(cell.album.further, layout.furtherTiles) {
+            tile.configure(record, message: entries[row].messages.first { $0.id == record.key.id } ?? record.input.message)
+        }
+        for cell in cell.tiles {
+            cell.highlighted = timeline?.highlightedID == cell.message?.id
+            cell.showsFocusRing = tableHasFocus && timeline?.ringID == cell.message?.id
+            #if DEBUG
+            cell.updateToolbarVisibility()
+            #endif
+        }
     }
 
     private func hostedCell(_ view: AnyView) -> NSView {
@@ -1716,7 +1537,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
 
     func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
-        guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell, cell === hovered else { return }
+        guard let cell = hovered, cell.isDescendant(of: rowView) else { return }
         hovered = nil
         cell.hovering = false
     }
@@ -1777,7 +1598,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     func debugHoverChanged() {
         table.enumerateAvailableRowViews { rowView, _ in
-            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.updateToolbarVisibility()
+            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.tiles.forEach { $0.updateToolbarVisibility() }
         }
     }
 
@@ -1936,6 +1757,82 @@ final class MacTimelineGeneration: @unchecked Sendable {
         return "a short quote \(before) pt, the same message's longer quote \(after) pt (the same height again would be the first's: stale)"
     }
     #endif
+}
+
+// Where the unread divider puts the reader, and what they have seen.
+extension MacTimelineTableController {
+    private var unreadRow: Int? {
+        entries.firstIndex { if case .message(let row) = $0 { row.showsUnreadDivider } else { false } }
+    }
+
+    // From the top of the visible area; the row's headings are part of it.
+    var unreadTop: CGFloat? { unreadRow.map { frameEdges(ofRow: $0).top } }
+
+    func scrollToUnread() {
+        guard let row = unreadRow else { return }
+        measureForJump(around: row)
+        adjust(followingWithin: 1) { place(row: row, top: 0) }
+    }
+
+    // With the new rows laid out and the reader still in place.
+    private func travel(_ update: TimelineScrollPolicy.Update) {
+        guard update.placement != .keepAnchor else { return }
+        scroll(toY: clip.minY - update.travel(unreadTop: update.stopsAtUnread ? unreadTop : nil, distanceFromBottom: distanceFromBottom))
+        followsEnd = update.followsAfterwards(distanceFromBottom: distanceFromBottom)
+    }
+
+    private func open() {
+        opening = true
+        placeOpening()
+        if view.window != nil { endOpeningSoon() }
+    }
+
+    private func placeOpening() {
+        if let row = unreadRow { measureForJump(around: row) }
+        scroll(toDistanceFromBottom: 0)
+        let rows = entries.compactMap { if case .message(let row) = $0 { row } else { nil } }
+        travel(TimelineScrollPolicy.Update(previousTailID: nil, rows: rows, wasNearBottom: true, typingChanged: false, typingLeft: false,
+                                           canAnimate: false))
+    }
+
+    // The bars and the pane's width reach the table over the turns in which it appears.
+    private func endOpeningSoon() {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                self.opening = false
+                self.noteSeen()
+            }
+        }
+    }
+
+    // Judged in a turn of its own: a row that passes by while the table is placed was never seen.
+    private func noteSeen() {
+        guard !seen.scheduled else { return }
+        seen.scheduled = true
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                self.seen.scheduled = false
+                self.reportSeen()
+            }
+        }
+    }
+
+    private func reportSeen() {
+        guard !opening, view.window != nil else { return }
+        let visible = table.rows(in: visibleFrame)
+        for row in visible.location..<min(entries.count, NSMaxRange(visible)) {
+            guard case .message(let newest) = entries[row], !newest.message.isOutgoing,
+                  let read = newestRead(in: row) else { continue }
+            guard read != seen.id, timeline?.seen(read) == true else { return }
+            seen.id = read
+            return
+        }
+    }
+
+    func reportSeenAgain() {
+        seen.id = nil
+        noteSeen()
+    }
 }
 
 enum MacTimelineRotorLabel {

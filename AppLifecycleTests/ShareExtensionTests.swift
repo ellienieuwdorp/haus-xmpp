@@ -23,6 +23,7 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertNil(SharedItemIntake.kind(of: ["public.data"]), "nothing concrete to send")
         XCTAssertNil(SharedItemIntake.kind(of: ["com.apple.property-list"]))
         XCTAssertEqual(SharedItemIntake.preferredType(for: .image, registeredTypes: ["com.apple.live-photo", "public.heic"]), .heic)
+        XCTAssertEqual(SharedItemIntake.preferredType(for: .image, registeredTypes: ["public.png", "com.compuserve.gif"]), .gif)
         XCTAssertEqual(SharedItemIntake.preferredType(for: .file, registeredTypes: ["public.file-url", "com.adobe.pdf"]), .pdf)
     }
 
@@ -99,42 +100,24 @@ final class ShareExtensionTests: XCTestCase {
                         lastActivity: seconds.map { Date(timeIntervalSince1970: $0) }, encryption: encryption)
     }
 
-    func testPickerListsPinnedThenRecentAndSearchesEverything() {
-        var chats = (0..<40).map { chat("c\($0)@x", at: TimeInterval($0)) }
-        chats.append(chat("old-pinned@x", pinned: true, at: 0))
-        let listed = ShareRules.listed(chats, search: "")
-        XCTAssertEqual(listed.first?.id, "old-pinned@x")
-        XCTAssertEqual(listed[1].id, "c39@x")
-        XCTAssertEqual(listed.count, 1 + ShareRules.recentChats)
-        XCTAssertEqual(ShareRules.listed(chats, search: "c3").map(\.id).sorted(), (["c3@x"] + (30..<40).map { "c\($0)@x" }).sorted(),
-                       "a search reaches chats beyond the recent ones")
-    }
-
-    // A linked contact's name first, its photo after a verified avatar unless the user chose the photo; a room is never
-    // linked.
-    func testThePickerNamesAndPicturesALinkedChatAsTheAppDoes() {
-        let verified = String(repeating: "a", count: 40), photo = String(repeating: "b", count: 40)
-        var link = ContactLink(accountID: "me@x", jid: "bob@x", contactIdentifier: "C-1", source: .picker, displayName: "Robin Okafor",
-                               imageHash: photo, isReachable: false)
-        func listed(_ link: ContactLink?, id: String = "bob@x", group: Bool = false, avatar: String? = verified) -> ShareRules.Chat {
-            ShareRules.chat(id: id, storedTitle: id, isGroup: group, isPinned: false, verifiedAvatarHash: avatar, lastActivity: nil, link: link)
-        }
-        XCTAssertEqual(listed(nil).displayTitle, "bob")
-        XCTAssertEqual(listed(link).displayTitle, "Robin Okafor")
-        XCTAssertEqual(listed(link).avatarHash, verified)
-        XCTAssertEqual(listed(link, avatar: nil).avatarHash, photo)
-        link.usesContactPhoto = true
-        XCTAssertEqual(listed(link).avatarHash, photo)
-        let room = listed(link, id: "room@muc.x", group: true)
-        XCTAssertEqual(room.title, "room@muc.x")
-        XCTAssertEqual(room.avatarHash, verified)
+    func testPickerListsPinnedAndRecentChatsThenEveryOtherByName() {
+        var chats = (10..<40).map { chat("c\($0)@x", at: TimeInterval($0)) }
+        chats += [chat("old-pinned@x", pinned: true, at: 0), chat("room@muc.x", group: true, at: 1)]
+        let sections = ShareRules.sections(chats, search: "")
+        XCTAssertEqual(sections.map(\.kind), [.recent, .contacts, .groups])
+        XCTAssertEqual(sections[0].chats.prefix(2).map(\.id), ["old-pinned@x", "c39@x"])
+        XCTAssertEqual(sections[0].chats.count, ShareRules.recentChats, "pinned ones included")
+        XCTAssertEqual(sections[1].chats.map(\.id), (10..<16).map { "c\($0)@x" })
+        XCTAssertEqual(sections[2].chats.map(\.id), ["room@muc.x"])
+        let found = ShareRules.sections(chats, search: "m")
+        XCTAssertEqual(found.map(\.kind), [.groups], "a search leaves out sections with nothing in them")
+        XCTAssertEqual(ShareRules.sections(chats, search: "c1").map { $0.chats.count }, [10], "and reaches chats beyond the recent ones")
     }
 
     func testChatsThatCannotTakeTheShareSayWhy() {
         let direct = chat("a@x"), room = chat("room@muc.x", group: true)
         XCTAssertNil(ShareRules.unavailableReason(direct, hasFiles: true, filesAccepted: true, isBlocked: false))
-        XCTAssertEqual(ShareRules.unavailableReason(room, hasFiles: true, filesAccepted: true, isBlocked: false), "Files can't be sent to groups yet")
-        XCTAssertNil(ShareRules.unavailableReason(room, hasFiles: false, filesAccepted: nil, isBlocked: false), "groups take text and links")
+        XCTAssertNil(ShareRules.unavailableReason(room, hasFiles: true, filesAccepted: true, isBlocked: false))
         XCTAssertEqual(ShareRules.unavailableReason(direct, hasFiles: true, filesAccepted: false, isBlocked: false), "Your server doesn't accept files")
         XCTAssertEqual(ShareRules.unavailableReason(direct, hasFiles: true, filesAccepted: nil, isBlocked: false), "Haus XMPP hasn't checked this server for files yet")
         XCTAssertEqual(ShareRules.unavailableReason(direct, hasFiles: false, filesAccepted: true, isBlocked: true), "Blocked")
@@ -157,26 +140,21 @@ final class ShareExtensionTests: XCTestCase {
     }
 
     func testSendNeedsContentAChatAndAtMostFiveChats() {
-        XCTAssertTrue(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "", recipients: 1))
-        XCTAssertTrue(ShareRules.canSend(files: 0, unsendableFiles: 0, text: "Hi", recipients: ShareRules.maximumRecipients))
-        XCTAssertFalse(ShareRules.canSend(files: 0, unsendableFiles: 0, text: " \n", recipients: 1))
-        XCTAssertFalse(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "", recipients: 0))
-        XCTAssertFalse(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "", recipients: ShareRules.maximumRecipients + 1))
-        XCTAssertFalse(ShareRules.canSend(files: 0, unsendableFiles: 0, text: String(repeating: "a", count: OutgoingEnqueue.maximumTextBytes + 1),
-                                          recipients: 1))
-    }
-
-    func testAFileThatCouldNotBePreparedHoldsSendUntilRemoved() {
-        XCTAssertFalse(ShareRules.canSend(files: 1, unsendableFiles: 1, text: "", recipients: 1), "a readable PDF beside an oversized one")
-        XCTAssertFalse(ShareRules.canSend(files: 0, unsendableFiles: 1, text: "Caption", recipients: 1), "a caption beside a file that can't go")
-        XCTAssertTrue(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "Caption", recipients: 1), "once it is removed")
+        XCTAssertTrue(ShareRules.canSend(files: 1, text: "", recipients: 1))
+        XCTAssertTrue(ShareRules.canSend(files: 0, text: "Hi", recipients: ShareRules.maximumRecipients))
+        XCTAssertFalse(ShareRules.canSend(files: 0, text: " \n", recipients: 1))
+        XCTAssertFalse(ShareRules.canSend(files: 1, text: "", recipients: 0))
+        XCTAssertFalse(ShareRules.canSend(files: 1, text: "", recipients: ShareRules.maximumRecipients + 1))
+        XCTAssertFalse(ShareRules.canSend(files: 0, text: String(repeating: "a", count: OutgoingEnqueue.maximumTextBytes + 1), recipients: 1))
     }
 
     func testOneChatsResultIsSentOnlyWhenTheServerAcknowledgedAllOfIt() {
         XCTAssertEqual(ShareRules.delivery([.sent, .sent], finished: true), .sent)
         XCTAssertEqual(ShareRules.delivery([.sent, .sending], finished: true), .queued, "unacknowledged at the end stays with the app")
         XCTAssertEqual(ShareRules.delivery([.sent, .queued], finished: false), .sending)
-        XCTAssertEqual(ShareRules.delivery([.sent, .failed], finished: true), .failed)
+        XCTAssertEqual(ShareRules.delivery([.sent, .failed(rejection: nil)], finished: true), .failed)
+        XCTAssertNil(ShareRules.reason([.sent, .failed(rejection: nil)], isGroup: false), "a failed upload has none")
+        XCTAssertEqual(ShareRules.reason([.sent, .failed(rejection: "remote-server-not-found")], isGroup: false), "Their server couldn't be found.")
     }
 
     func testAnItemThatCouldNotBeSavedIsReportedWhateverBecameOfTheRest() {
@@ -197,10 +175,11 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(nothing.deliveries, ["a@x": .failed, "b@x": .failed])
         XCTAssertEqual(nothing.note, "Nothing could be saved. Share it again.")
         // Everything saved: a refused row has Retry in the chat, an unacknowledged one is the app's to finish.
-        XCTAssertEqual(ShareRules.outcome(["a@x": [.sent, .failed]], unsaved: []).note, "Some of this wasn't sent. Open Haus XMPP to retry it.")
+        XCTAssertEqual(ShareRules.outcome(["a@x": [.sent, .failed(rejection: nil)]], unsaved: []).note, "Some of this wasn't sent. Open Haus XMPP to retry it.")
         XCTAssertEqual(ShareRules.outcome(["a@x": [.sending]], unsaved: []).deliveries, ["a@x": .queued])
         XCTAssertEqual(ShareRules.outcome(["a@x": [.sending]], unsaved: []).note, promise)
         XCTAssertNil(ShareRules.outcome(["a@x": [.sent]], unsaved: []).note)
+        XCTAssertNotEqual(ShareRules.outcome(["a@x": [.queued]], unsaved: [], signedOut: true).note, promise, "nothing sends for a signed-out account")
     }
 
     // MARK: Authorization
@@ -327,14 +306,13 @@ final class ShareExtensionTests: XCTestCase {
     }
 
     func testTheSuggestedConversationNamesTheChatAndRoomMembersLikeTheirChats() {
-        let direct = SuggestedConversation.outgoing(accountID: "me@x", chatID: "bob@x", title: "bob@x", avatarHash: "h", roomMembers: nil,
-                                                    titles: [:], links: [:])
+        let direct = SuggestedConversation(accountID: "me@x", names: PeerNames(), links: [:]).outgoing(chatID: "bob@x", avatarHash: "h", roomMembers: nil)
         XCTAssertEqual(direct.recipients.map(\.displayName), ["bob"])
         XCTAssertEqual(direct.recipients.first?.avatarHash, "h")
         XCTAssertEqual(direct.recipients.first?.contactIdentifier, nil)
         XCTAssertFalse(direct.isGroup)
-        let room = SuggestedConversation.outgoing(accountID: "me@x", chatID: "room@muc.x", title: "Book club", avatarHash: nil,
-                                                  roomMembers: ["me@x", "carol@x"], titles: ["carol@x": "Carol"], links: [:])
+        let room = SuggestedConversation(accountID: "me@x", names: PeerNames(contacts: ["carol@x": "Carol", "room@muc.x": "Book club"]), links: [:])
+            .outgoing(chatID: "room@muc.x", avatarHash: nil, roomMembers: ["me@x", "carol@x"])
         XCTAssertEqual(room.groupName, "Book club")
         XCTAssertEqual(room.recipients.map(\.displayName), ["Carol"])
         XCTAssertEqual(room.conversationIdentifier, NotificationIdentity.thread(accountID: "me@x", chatID: "room@muc.x"))
@@ -348,8 +326,8 @@ final class ShareExtensionTests: XCTestCase {
                         isReachable: reachable)
         }
         func bob(_ links: [String: ContactLink], avatar: String? = verified) -> NotificationCommunication.Person? {
-            SuggestedConversation.outgoing(accountID: "me@x", chatID: "bob@x", title: "bob@x", avatarHash: avatar, roomMembers: nil, titles: [:],
-                                           links: links).recipients.first
+            SuggestedConversation(accountID: "me@x", names: PeerNames(contacts: links.compactMapValues(\.name)), links: links)
+                .outgoing(chatID: "bob@x", avatarHash: avatar, roomMembers: nil).recipients.first
         }
         XCTAssertEqual(bob(["bob@x": link("bob@x", "C-1")]),
                        NotificationCommunication.Person(handle: "bob@x", displayName: "Robin Okafor", avatarHash: verified, contactIdentifier: "C-1"))
@@ -361,9 +339,10 @@ final class ShareExtensionTests: XCTestCase {
         // Another chat's link names nobody here.
         XCTAssertNil(bob(["carol@x": link("carol@x", "C-2")])?.contactIdentifier)
 
-        let room = SuggestedConversation.outgoing(accountID: "me@x", chatID: "room@muc.x", title: "Book club", avatarHash: nil,
-                                                  roomMembers: ["carol@x", "dave@x"], titles: ["dave@x": "Dave"],
-                                                  links: ["carol@x": link("carol@x", "C-2"), "room@muc.x": link("room@muc.x", "C-3")])
+        let room = SuggestedConversation(
+            accountID: "me@x", names: PeerNames(contacts: ["carol@x": "Robin Okafor", "dave@x": "Dave", "room@muc.x": "Book club"]),
+            links: ["carol@x": link("carol@x", "C-2"), "room@muc.x": link("room@muc.x", "C-3")]
+        ).outgoing(chatID: "room@muc.x", avatarHash: nil, roomMembers: ["carol@x", "dave@x"])
         XCTAssertEqual(room.groupName, "Book club")
         XCTAssertEqual(room.recipients.map(\.displayName), ["Robin Okafor", "Dave"])
         XCTAssertEqual(room.recipients.map(\.contactIdentifier), ["C-2", nil])

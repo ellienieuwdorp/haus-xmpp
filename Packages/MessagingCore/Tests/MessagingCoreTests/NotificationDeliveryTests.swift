@@ -68,6 +68,7 @@ func receive(_ store: MessageStore, chat: String = "bob@example.org", body: Stri
     let revision = try #require(try await store.encryptionStateRevision(accountID: account))
     try await store.commitEncryptedIncoming(accountID: account, sender: chat, digest: message.id, expectedRevision: revision,
                                             state: Data([UInt8(revision % 250 + 1)]), message: message)
+    try await store.acceptRequests(accountID: account, chatIDs: [chat])
     return message
 }
 
@@ -272,6 +273,23 @@ struct NotificationPresenterTests {
         }
     }
 
+    @Test func aReturnedMessageLeavesOneQuietNoticeThatNamesNothingAndOutlivesLaterRuns() async throws {
+        try await withStore { store in
+            let posting = FakePosting(), presenter = NotificationPresenter(posting: posting, noticesReturns: true)
+            try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress())
+            #expect(await posting.added.isEmpty)
+            try await store.upsertChat(accountID: account, chatID: "bob@example.org", title: "Bob")
+            try await store.enqueueOutgoing(StoredMessage(id: "m", accountID: account, chatID: "bob@example.org", senderID: account, body: "Secret",
+                                                          isOutgoing: true))
+            try await store.finishOutgoingSubmission(#require(await store.claimNextOutgoing(accountID: account)))
+            _ = try await store.rejectOutgoing(accountID: account, chatID: "bob@example.org", wireID: "m", rejection: "service-unavailable")
+            for _ in 0..<2 { try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress()) }
+            let notice = try #require(await posting.added.first)
+            #expect(notice.title.isEmpty && notice.body == NotificationPlanner.returnedBody && !notice.playsSound && notice.destination == nil)
+            #expect(await posting.delivered.map(\.identifier) == [notice.identifier])
+        }
+    }
+
     @Test func messagesReadElsewhereLeaveNotificationCenterAtTheEndOfARun() async throws {
         try await withStore { store in
             let first = try await receive(store, body: "One", at: 1)
@@ -287,6 +305,24 @@ struct NotificationPresenterTests {
             #expect(!remaining.contains(NotificationIdentity.message(accountID: account, messageID: first.id)))
             #expect(remaining.contains(NotificationIdentity.message(accountID: account, messageID: second.id)))
             #expect(progress.report.removedStale == 1)
+        }
+    }
+
+    // In a muted chat too: its delivered notifications outlive the mute.
+    @Test func cleanupRemovesNotificationsTheUserAnsweredFromAnotherClient() async throws {
+        try await withStore { store in
+            let answered = try await receive(store, at: 1), newer = try await receive(store, at: 3)
+            let posting = FakePosting(), presenter = NotificationPresenter(posting: posting)
+            try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress())
+            try await store.setChatNotificationSetting(accountID: account, chatID: answered.chatID,
+                                                       ChatNotificationSetting(mutedUntil: ChatNotificationSetting.always))
+            let reply = StoredMessage(id: "reply", accountID: account, chatID: answered.chatID, senderID: account, body: "Synthetic",
+                                      sentAt: Date(timeIntervalSince1970: 2), isOutgoing: true, encryptionProfile: "modern")
+            let revision = try #require(try await store.encryptionStateRevision(accountID: account))
+            try await store.commitEncryptedIncoming(accountID: account, sender: account, digest: "reply", expectedRevision: revision,
+                                                    state: Data([9]), message: reply)
+            try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress())
+            #expect(await posting.delivered.map(\.identifier) == [NotificationIdentity.message(accountID: account, messageID: newer.id)])
         }
     }
 
@@ -321,13 +357,18 @@ struct NotificationBadgeAndReactionDeliveryTests {
             try await receive(store, chat: "carol@example.org", body: "Two", at: 2)
             try await receive(store, chat: "carol@example.org", body: "Three", at: 3)
             try await store.setChatNotificationSetting(accountID: account, chatID: "bob@example.org", ChatNotificationSetting(mutedUntil: ChatNotificationSetting.always))
+            let team = "team@example.org"
+            try await store.upsertChat(accountID: account, chatID: team, title: "Team")
+            try await store.setChatNotificationSetting(accountID: account, chatID: team, ChatNotificationSetting(level: .mentions))
+            try await receive(store, chat: team, body: "Lunch?", at: 4)
+            try await receive(store, chat: team, body: "Lunch, \(account)?", at: 5)
             let posting = FakePosting()
             let progress = NotificationRunProgress()
             try await NotificationPresenter(posting: posting).present(store: store, accountID: account, progress: progress)
-            // Bob is muted: his unread message neither alerts nor counts.
-            #expect(await posting.added.map(\.badge) == [2, 2])
-            #expect(progress.report.badge == 2)
-            #expect(try await NotificationBadge.count(store: store, accountID: account) == 2)
+            // Bob is muted: his unread message neither alerts nor counts, nor does a message without a mention in Team.
+            #expect(await posting.added.map(\.badge) == [3, 3, 3])
+            #expect(progress.report.badge == 3)
+            #expect(try await NotificationBadge.count(store: store, accountID: account) == 3)
         }
     }
 

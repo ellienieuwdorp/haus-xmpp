@@ -107,8 +107,8 @@ final class MacFooterView: MacTimelineDrawnView {
 
 extension MacFooterView.Content {
     init(_ input: MacRowInput, message: TimelineMessage, accent: AccentTheme) {
-        self.init(isOutgoing: input.isOutgoing, accent: accent, isStarred: message.isStarred, text: input.footer, glyph: message.statusGlyph,
-                  overMedia: input.footerOverMedia)
+        self.init(isOutgoing: input.isOutgoing, accent: accent, isStarred: message.isStarred, text: input.footer,
+                  glyph: input.hasStatus ? message.statusGlyph : nil, overMedia: input.footerOverMedia)
     }
 }
 
@@ -145,12 +145,13 @@ extension MacRowInput.Extras {
 extension MacTimelineMessageCell {
     // VoiceOver's label for the row, with an attached video's length once its file has been read.
     func labelElement(_ message: TimelineMessage, sender: String?) {
+        element.message = message
         let video = message.attachment?.isVideo == true && !message.showsPlaceholder ? message.attachment?.localURL : nil
         let duration = video.flatMap(AttachmentThumbnails.cachedDuration(for:))
         element.setAccessibilityLabel(message.accessibilityDescription(sender: sender, videoDuration: duration))
-        guard let video, duration == nil else { return }
+        guard let video, let mediaType = message.attachment?.mediaType, duration == nil else { return }
         Task { [weak self] in
-            let seconds = await AttachmentThumbnails.duration(for: video)
+            let seconds = await AttachmentThumbnails.duration(for: video, mediaType: mediaType)
             guard let self, let seconds, let shown = self.message, shown.id == message.id, shown.attachment?.localURL == video else { return }
             element.setAccessibilityLabel(shown.accessibilityDescription(sender: shown.senderName(contactName: context.contactName), videoDuration: seconds))
         }

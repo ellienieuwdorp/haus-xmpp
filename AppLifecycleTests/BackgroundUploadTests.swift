@@ -254,6 +254,25 @@ final class BackgroundUploadTests: XCTestCase {
         XCTAssertEqual(message?.attachment?.uploadState, .uploaded)
     }
 
+    func testSignOutStopsUploadsWithoutCountingAFailure() async throws {
+        let (store, journal) = try await fixture(messages: ["m1"])
+        let attempt = tag("m1", "https://u/1")
+        try await store.setAttachmentUploadTask(accountID: account, messageID: "m1", taskID: 4, url: attempt.url)
+        let other = UploadTag(account: "carol@example.org", messageID: "m9", url: "https://u/9")
+        let tasks = FakeTasks([UploadTaskState(taskID: 4, tag: attempt, phase: .live), UploadTaskState(taskID: 5, tag: other, phase: .live)])
+        let settler = UploadSettler(store: store, tasks: tasks, journal: journal)
+        await settler.stop(account: account)
+        let applied = await tasks.applied
+        XCTAssertEqual(applied.cancel, [4])
+
+        await tasks.set([])
+        journal.record(outcome(attempt, succeeded: false))
+        let afterSignIn = await settler.settle(account: account, detectsStranded: true, now: finishedAt)
+        XCTAssertEqual(afterSignIn, UploadSettler.Settlement())
+        let waiting = try await store.attachmentsAwaitingUpload(accountID: account)
+        XCTAssertEqual(waiting.map(\.attachment?.url), [nil], "still queued, and due a new slot")
+    }
+
     private func scratch() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appending(path: "BackgroundUploadTests-" + UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

@@ -4,6 +4,7 @@ import XMPPProtocol
 struct MessageAction: Identifiable {
     enum Kind: String {
         case reply, copy, selectText, star, retry, edit, unsend, encryptionDetails, report
+        case showInChat
         case openLink, messageNumber, copyLink, shareLink
 
         // Reply and edit focus the composer themselves; text selection, the unsend dialog, links and share sheets must
@@ -11,7 +12,7 @@ struct MessageAction: Identifiable {
         var returnsFocusToComposer: Bool {
             switch self {
             case .copy, .star, .retry, .copyLink: true
-            case .reply, .edit, .selectText, .unsend, .encryptionDetails, .report, .openLink, .messageNumber, .shareLink: false
+            case .showInChat, .reply, .edit, .selectText, .unsend, .encryptionDetails, .report, .openLink, .messageNumber, .shareLink: false
             }
         }
     }
@@ -41,7 +42,8 @@ enum MessageActionMenu {
     }
 
     static func items(for message: TimelineMessage, link: URL? = nil) -> [Item] {
-        let own = messageItems(for: message)
+        let show = Item(kind: .showInChat, title: showInChatTitle, symbol: "text.bubble")
+        let own = (message.isResult ? [show] : []) + messageItems(for: message)
         guard let link, !message.showsPlaceholder else { return own }
         return linkItems(for: link) + own
     }
@@ -74,6 +76,7 @@ enum MessageActionMenu {
     }
 
     static let showQuoteTitle = "Show Quoted Message"
+    static let showInChatTitle = "Show in Conversation"
 
     static func linkAccessibilityTitle(for link: DetectedLink) -> String {
         switch link.kind {
@@ -100,7 +103,7 @@ enum MessageActionMenu {
             Item(kind: .selectText, title: "Select text", symbol: "text.cursor"),
         ]
         if message.isOutgoing, message.status?.canRetry == true {
-            items.append(Item(kind: .retry, title: "Retry message", symbol: "arrow.clockwise"))
+            items.append(Item(kind: .retry, title: message.returned?.retryTitle ?? "Retry message", symbol: "arrow.clockwise"))
         }
         if message.canEdit { items.append(Item(kind: .edit, title: "Edit", symbol: "pencil")) }
         if message.canUnsend { items.append(Item(kind: .unsend, title: "Unsend", symbol: "trash")) }

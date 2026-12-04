@@ -84,13 +84,38 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertFalse(member.mayRejoin, "nothing to rejoin without a removal")
     }
 
-    // Groups never show the attach button.
+    func testOnlyAMembershipChangeOrAFailureRestartsTheGroup() throws {
+        let me = "me@example.org", connection = UUID()
+        var room = GroupChatState(members: [me])
+        let first = try XMPPGroupRoomSnapshot(room: "r@example.org", members: [me], revision: 1, joined: true)
+        XCTAssertTrue(room.noteMembership(first, connection: connection))
+        XCTAssertFalse(room.noteMembership(first, connection: connection), "someone went away")
+        room.noteFailure(XMPPGroupError.incompleteMembership, issue: "Could not read the members.")
+        XCTAssertTrue(room.noteMembership(first, connection: connection), "a failed send is tried again")
+        XCTAssertTrue(room.noteMembership(first, connection: UUID()), "another connection counts anew")
+    }
+
+    func testAJoinFailureHoldsUntilTheRoomAdmitsUsAndALostConnectionIsNone() {
+        let me = "me@example.org"
+        var room = GroupChatState(members: [me])
+        room.noteJoinFailure(XMPPClientError.notConnected)
+        XCTAssertNil(room.joinFailure)
+        room.noteJoinFailure(XMPPGroupJoinFailure.refused(condition: "conflict"))
+        room.joined = false
+        XCTAssertEqual(room.status(account: me), "Another member uses your nickname.")
+        room.joined = true
+        XCTAssertNil(room.joinFailure)
+        room.noteJoinFailure(XMPPGroupError.notMember)
+        XCTAssertEqual(room.removal, .notMember, "a removal, not a failure to retry")
+        XCTAssertNil(room.joinFailure)
+    }
+
     func testAttachFollowsRememberedUploadsNotTheSocket() {
         XCTAssertFalse(direct(.stored(verified), uploads: false, ready: true).canAttach)
         XCTAssertTrue(direct(.stored(verified), uploads: true, ready: false).canAttach)
         XCTAssertTrue(direct(.stored(verified), ready: false).canSend, "a 1:1 message is queued offline")
         XCTAssertTrue(direct(.pending, uploads: true, ready: false).canAttach)
-        XCTAssertFalse(group(.stored(verified), joined: true, ready: true).canAttach)
+        XCTAssertTrue(group(.stored(verified), joined: false, ready: false).canAttach)
         let demo = ChatCapabilities.derive(isDemo: true, isGroup: false, knowledge: .pending, reviewPending: false, uploadAvailable: false, sessionReady: false)
         XCTAssertTrue(demo.canAttach)
     }
@@ -196,6 +221,35 @@ final class ChatCapabilitiesTests: XCTestCase {
         room.devices = [bobVerified, try device(carol, 12, .accepted)]
         XCTAssertEqual(group(.stored(DeviceTrustFacts(room, account: me)), joined: true, ready: true).encryption, .encrypted(verified: false),
                        "accepted is not verified")
+    }
+
+    // Only a message that could be sealed, or a later check of the members, ends the wait.
+    func testGroupWaitingForAMembersKeysIsNotEncrypted() throws {
+        let me = "me@example.org", bob = "bob@example.org", carol = "carol@example.org"
+        var room = GroupChatState(members: [me, bob, carol], devices: [try device(bob, 11, .accepted)])
+        room.joined = true
+        func encryption() -> ChatCapabilities.Encryption { group(.stored(DeviceTrustFacts(room, account: me)), joined: true, ready: true).encryption }
+        room.noteFailure(OMEMOError.membersWithoutKeys([carol]))
+        XCTAssertEqual(encryption(), .unavailable("Waiting for encryption keys"))
+        room.noteFailure(OMEMOError.concurrentChange)
+        XCTAssertEqual(room.withoutKeys, [carol])
+        room.noteFailure(OMEMOError.trustRequired)
+        XCTAssertEqual(room.withoutKeys, [], "only a review is left")
+        room.noteFailure(OMEMOError.membersWithoutKeys([carol]))
+        room.notePrepared()
+        XCTAssertEqual(encryption(), .encrypted(verified: false))
+    }
+
+    func testAMessageWaitingForKeysIsNotedUntilAPassFindsThem() throws {
+        var attention = EncryptionAttention()
+        let noDevices = try XCTUnwrap(OMEMOError.noDevices.errorDescription)
+        for _ in 0..<2 {
+            attention.hold(["bob@example.org": noDevices], shownChat: nil)
+            attention.settlePass(heldForTrust: [])
+            XCTAssertEqual(attention.waitingForKeys, ["bob@example.org"])
+        }
+        attention.settlePass(heldForTrust: [])
+        XCTAssertEqual(attention.waitingForKeys, [])
     }
 
     // The group pill follows `groupRecipients`: an undecided own device and another member's rejected device still hold

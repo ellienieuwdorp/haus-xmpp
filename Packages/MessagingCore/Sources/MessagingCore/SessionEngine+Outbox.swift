@@ -5,6 +5,9 @@ import os
 import XMPPProtocol
 
 extension SessionEngine {
+    // Only a contact's new keys are announced, so others are asked for again.
+    static let holdRetryDelay: Duration = .seconds(60)
+
     /// No pass runs or waits to run.
     public var outboxIdle: Bool { drainTask == nil && !outboxRequested }
 
@@ -22,7 +25,8 @@ extension SessionEngine {
         let token = generation
         let endActivity = delegate?.backgroundActivity("Send the outbox")
         if milestones.outboxStarted == nil { milestones.outboxStarted = .now }
-        let hooks = delegate?.outboxHooks(token: token) ?? OutboxDrain.Hooks()
+        holdMayEnd = false
+        let hooks = notingHolds(delegate?.outboxHooks(token: token) ?? OutboxDrain.Hooks(), token: token)
         drainTask = Task { [weak self] in
             defer { endActivity?() }
             let result: Result<Set<String>, any Error>
@@ -37,8 +41,27 @@ extension SessionEngine {
         }
     }
 
+    /// Tries held messages again. The pass in flight may have looked too early.
+    public func retryHeldMessages() { if holdMayEnd || drainTask != nil { startOutbox() } }
+
+    func notingHolds(_ hooks: OutboxDrain.Hooks, token: UUID) -> OutboxDrain.Hooks {
+        var noting = hooks
+        noting.hold = { [weak self] blocked in
+            let held = hooks.hold(blocked)
+            if let self, generation == token, !held.isSuperset(of: blocked.keys) { holdMayEnd = true }
+            return held
+        }
+        noting.groupFailed = { [weak self] room, error in
+            let held = hooks.groupFailed(room, error)
+            if let self, generation == token, !held.contains(room) { holdMayEnd = true }
+            return held
+        }
+        return noting
+    }
+
     private func outboxPassEnded(_ result: Result<Set<String>, any Error>, token: UUID) async {
         await delegate?.outboxPassEnded(result, token: token)
+        if generation == token { await scheduleRetry() }
         if generation == token, case .success(let held) = result { heldChats = held }
         drainTask = nil
         drainPasses += 1
@@ -46,6 +69,23 @@ extension SessionEngine {
         // A different account or session may have become ready while this attempt settled.
         if outboxRequested || generation != token { startOutbox() }
         if generation == token { delegate?.outboxIdle(token: token) }
+        startRepairs()
+    }
+
+    // Without a ready session the request waits for the next one, as any other does.
+    func scheduleRetry() async {
+        let token = generation, now = wallClock()
+        guard let store else { return }
+        let returned = try? await store.nextRetry(accountID: account, after: now)
+        guard generation == token else { return }
+        let waits = [returned.map { Duration.seconds($0.timeIntervalSince(now)) }, holdMayEnd ? Self.holdRetryDelay : nil].compactMap(\.self)
+        guard let wait = waits.min() else { return }
+        let clock = clock, due = clock.now() + wait
+        retryTimer?.cancel()
+        retryTimer = Task { [weak self] in
+            guard (try? await clock.sleep(due)) != nil else { return }
+            self?.startOutbox()
+        }
     }
 
     /// Publishes pending bundle changes, then starts the outbox: key transports are ordinary durable updates the
@@ -57,8 +97,9 @@ extension SessionEngine {
             logFirstMessage()
             Self.syncLog.notice("live stored +\(self.syncElapsed(), privacy: .public) ms")
         }
-        // A failed publication stays pending in the stored state, and the next flush publishes it.
-        try? await encryption?.flushBundlePublications(account: account, transport: client)
+        // A failed publication stays pending in the stored state, and the next flush publishes it. Before `.ready` the
+        // identity check publishes it, and a server slow to answer would hold back every live message here.
+        if isReady { try? await encryption?.flushBundlePublications(account: account, transport: client) }
         startOutbox()
     }
 

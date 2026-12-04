@@ -24,9 +24,12 @@ final class ConversationPresenterTests: XCTestCase {
         var linkPreviewUploadHosts: Set<String> = []
         var encryptionOverview: EncryptionOverview?
         var openChatTyping: [String]?
+        let openUnread = OpenChatUnread()
         var groups: Set<String> = []
         var reactable = false
         func isGroup(_ chatID: String) -> Bool { groups.contains(chatID) }
+        var peerNames = PeerNames()
+        func names(in room: String, including people: [String]) -> [String: String] { peerNames.names(in: room, including: people) }
         func canSend(to chatID: String) -> Bool { true }
         func canReact(to message: StoredMessage) -> Bool { reactable }
         var revisable: Set<String> = []
@@ -34,6 +37,8 @@ final class ConversationPresenterTests: XCTestCase {
         func isBackfilling(chat: String) -> Bool { false }
         var blocked: Set<String> = []
         func isBlocked(_ chatID: String) -> Bool { blocked.contains(chatID) }
+        var held = 0
+        func heldMessages(in chatID: String) -> Int { held }
         func linkPreviewDisplayed(_ messageID: String) {}
         // The rule itself is `LinkPreviewPolicyTests`'.
         var fetchedFor: Set<String> = [ConversationPresenterTests.peer]
@@ -47,9 +52,9 @@ final class ConversationPresenterTests: XCTestCase {
     }
 
     private func message(_ id: String, from sender: String = peer, chat: String = peer, body: String = "Hi", transport: OutgoingTransportState? = nil,
-                         reply: MessageReply? = nil, unreadable: UnreadableReason? = nil, retracted: Bool = false) -> ChatMessage {
+                         reply: MessageReply? = nil, unreadable: UnreadableReason? = nil, retracted: Bool = false, wire: String? = nil) -> ChatMessage {
         var message = StoredMessage(id: id, accountID: Self.account, chatID: chat, senderID: sender, body: body,
-                                    isOutgoing: sender == Self.account, transportState: transport, reply: reply, encryptionProfile: "modern",
+                                    isOutgoing: sender == Self.account, transportState: transport, reply: reply, encryptionProfile: "modern", wireID: wire,
                                     unreadableReason: unreadable)
         message.isRetracted = retracted
         return message
@@ -109,10 +114,12 @@ final class ConversationPresenterTests: XCTestCase {
     // snapshot's media type before the photo loads.
     func testQuotesFollowTheQuotedMessage() throws {
         source.messages = [
-            message("unsent", body: "", retracted: true),
+            message("unsent", body: "", retracted: true, wire: "wire"),
             message("text", from: Self.account, reply: MessageReply(messageID: "unsent", senderID: Self.peer, body: "See you at ten")),
             message("photo", reply: MessageReply(messageID: "elsewhere", senderID: Self.account, body: "Photo", mediaType: "image/jpeg")),
+            message("alone", reply: MessageReply(messageID: "missing", senderID: Self.peer, body: "", wireID: "missing")),
         ]
+        XCTAssertNil(try shown("alone").reply, "a reference whose original is not stored has no words to show")
         let text = try XCTUnwrap(try shown("text").reply)
         XCTAssertEqual(text.author, "Alex")
         XCTAssertEqual(text.body, "Message unsent")
@@ -121,6 +128,8 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(photo.author, "You")
         XCTAssertEqual(photo.thumbnail?.mediaType, "image/jpeg")
         XCTAssertNil(photo.thumbnail?.localURL, "not loaded, so nothing to show in the slot yet")
+        source.messages.append(message("received", reply: MessageReply(messageID: "wire", senderID: Self.peer, body: "See you at ten")))
+        XCTAssertEqual(try shown("received").reply?.body, "Message unsent", "a received reply names the wire ID")
     }
 
     // A reply without a reference carries its quotation in the body: the bubble shows it as a quote of the loaded
@@ -147,6 +156,19 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertNil(try shown("bare").reply, "a quotation with nothing after it is not a reply")
         XCTAssertEqual(try shown("bare").body, quotation)
         XCTAssertEqual(try shown("kept").reply?.messageID, "source")
+    }
+
+    func testAQuoteOfOneOfSeveralFilesNamesNoneOfThem() throws {
+        let files = ["one", "two"].map { id in
+            var file = message(id, body: "")
+            file.attachment = StoredAttachment(name: id + ".jpg", mediaType: "image/jpeg", size: 1, hash: "", secret: Data([0]))
+            return file
+        }
+        let answer = message("answer", from: Self.account, body: ReplyQuotation.text(author: Self.peer, quoting: files[0].quoteText) + "Nice")
+        source.messages = [files[0], answer]
+        XCTAssertEqual(try shown("answer").reply?.messageID, "one")
+        source.messages = files + [answer]
+        XCTAssertEqual(try shown("answer").reply, TimelineReply(author: "Alex", body: files[0].quoteText))
     }
 
     // A plain quote names no author, so it takes the author of the message whose words it copied, if one is loaded.
@@ -337,6 +359,19 @@ final class ConversationPresenterTests: XCTestCase {
         return ~crc
     }
 
+    func testVoiceOverNamesTheContactInADirectChatAndTheAuthorInAGroup() {
+        func openings(_ presenter: ConversationPresenter) -> [String] {
+            presenter.timelineMessagesNamingContact.map { String($0.accessibilityDescription.prefix { $0 != ":" && $0 != "," }) }
+        }
+        source.messages = [message("received"), message("unreadable", body: "", unreadable: .decryptFailed), message("own", from: Self.account)]
+        XCTAssertEqual(openings(presenter()), ["Alex", "Alex", "You"])
+        source.groups = [Self.room]
+        source.messages = [message("group", from: "maya@example.org", chat: Self.room)]
+        XCTAssertEqual(openings(presenter(chatID: Self.room)), ["maya"])
+        source.peerNames.contacts = ["maya@example.org": "Maya Berg"]
+        XCTAssertEqual(openings(presenter(chatID: Self.room)), ["Maya Berg"])
+    }
+
     func testTypingShowsAtTheEndOfTheWholeChatOnly() {
         source.openChatTyping = [Self.peer]
         XCTAssertEqual(presenter().typing, TimelineTyping(author: nil, colorKey: Self.peer, accessibilityLabel: "Alex is typing…"))
@@ -352,17 +387,19 @@ final class ConversationPresenterTests: XCTestCase {
                        TimelineTyping(author: "maya, sam", colorKey: "maya@example.org", accessibilityLabel: "maya and sam are typing…"))
     }
 
-    // A marker covers everything before it: the newest readable message tells the peer, the newest of any kind moves
-    // the read pointer.
-    func testOnlyTheNewestReceivedMessagesMoveTheReadMarker() {
-        source.messages = [message("older"), message("readable"), message("unreadable", body: "", unreadable: .notForThisDevice),
-                           message("own", from: Self.account)]
-        XCTAssertFalse(presenter().marksDisplayed("older"))
-        XCTAssertTrue(presenter().marksDisplayed("readable"))
-        XCTAssertTrue(presenter().marksDisplayed("unreadable"))
-        XCTAssertFalse(presenter().marksDisplayed("own"))
+    // A slice of history leaves messages out, so it has no divider and what it shows reads nothing.
+    func testSearchAndTheStarredFilterShowNoUnreadDividerAndReadNothing() {
+        source.openUnread.opened(firstUnread: "first", count: 2)
+        XCTAssertEqual(presenter().firstUnreadID, "first")
+        XCTAssertTrue(presenter(searching: true).showsWholeChat, "an empty search hides nothing")
+        for filtered in [presenter(search: "ten", searching: true), presenter(starred: true)] {
+            XCTAssertNil(filtered.firstUnreadID)
+            XCTAssertFalse(filtered.showsWholeChat)
+        }
     }
+}
 
+extension ConversationPresenterTests {
     // Skips a file with no caption and a message that can no longer be revised.
     func testUpArrowEditsTheNewestMessageThatOffersEdit() {
         source.messages = [message("older", from: Self.account, body: "First"), message("photo", from: Self.account, body: ""),
@@ -392,5 +429,39 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(presenter(starred: true).emptyNotice?.title, "No starred messages")
         XCTAssertEqual(presenter(search: "eleven").emptyNotice?.title, "No matching messages")
         XCTAssertNil(presenter(search: "ten").emptyNotice, "search ignores case")
+    }
+
+    func testAMessageStillWaitingToBeSentIsNotCalledUnencrypted() throws {
+        source.messages = [("pending", "waiting"), (nil, "plain")].map { profile, id in
+            StoredMessage(id: id, accountID: Self.account, chatID: Self.peer, senderID: Self.account, body: "Hi", isOutgoing: true, encryptionProfile: profile)
+        }
+        XCTAssertEqual(try shown("waiting").reactionUnavailableReason, "This message hasn’t been sent yet")
+        XCTAssertEqual(try shown("plain").reactionUnavailableReason, "This message isn't encrypted")
+    }
+
+    // A stranger's first message waits encrypted: the person did write, and nothing of it shows yet.
+    func testAChatWithOnlyHeldMessagesSaysTheyWait() {
+        source.held = 1
+        XCTAssertEqual(presenter().emptyNotice?.title, "An encrypted message is waiting")
+        source.held = 2
+        XCTAssertEqual(presenter().emptyNotice?.title, "2 encrypted messages are waiting")
+        XCTAssertEqual(presenter(starred: true).emptyNotice?.title, "No starred messages")
+    }
+
+    func testAnUnsentReplyQuotesNothing() throws {
+        source.messages = [message("text", body: "", reply: MessageReply(messageID: "first", senderID: Self.peer, body: "See you at ten"), retracted: true)]
+        XCTAssertNil(try shown("text").reply)
+    }
+
+    // The message was delivered; only its unsend was not.
+    func testAReturnedUnsendFailsOnADeliveredMessage() throws {
+        var own = message("own", from: Self.account, transport: .serverAccepted)
+        own.returnedRevision = ReturnedRevision(body: nil, rejection: "remote-server-timeout")
+        source.messages = [own]
+        source.messageReceipts = ["own": .delivered]
+        let shown = try shown("own")
+        XCTAssertEqual(shown.status, .failed)
+        XCTAssertEqual(shown.footerText.components(separatedBy: " · ").first, "Not unsent")
+        XCTAssertTrue(shown.accessibilityDescription.contains("Not unsent: Their server didn't answer."))
     }
 }

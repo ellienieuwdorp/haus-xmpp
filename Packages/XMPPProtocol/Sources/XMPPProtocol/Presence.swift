@@ -31,8 +31,10 @@ public struct XMPPRosterItem: Sendable, Equatable {
     public let jid: String
     public let subscription: Subscription
     public let askPending: Bool
-    public init(jid: String, subscription: Subscription, askPending: Bool = false) {
-        self.jid = jid; self.subscription = subscription; self.askPending = askPending
+    /// What the account calls this contact.
+    public let name: String?
+    public init(jid: String, subscription: Subscription, askPending: Bool = false, name: String? = nil) {
+        self.jid = jid; self.subscription = subscription; self.askPending = askPending; self.name = name
     }
 }
 
@@ -62,9 +64,16 @@ enum PresenceWire {
         return .contactPresence(XMPPContactPresence(contact: bare, resource: resource, available: available, idleSince: idleSince))
     }
 
-    static func subscriptionXML(_ kind: XMPPSubscriptionRequest, to bare: String) throws -> String {
+    // XEP-0172 §4.1: only a request carries the name.
+    static func subscriptionXML(_ kind: XMPPSubscriptionRequest, to bare: String, name: String? = nil) throws -> String {
         guard OMEMOWire.bareJID(bare) == bare, MessageContent.validXMLText(bare) else { throw XMPPClientError.invalidConfiguration }
-        return "<presence to='\(xmlEscaped(bare))' type='\(kind.rawValue)'/>"
+        let nick = kind == .subscribe ? name.flatMap(ProfileWire.name).map(ProfileWire.nick) : nil
+        return "<presence to='\(xmlEscaped(bare))' type='\(kind.rawValue)'" + (nick.map { ">\($0)</presence>" } ?? "/>")
+    }
+
+    static func probeXML(to bare: String) throws -> String {
+        guard OMEMOWire.bareJID(bare) == bare, MessageContent.validXMLText(bare) else { throw XMPPClientError.invalidConfiguration }
+        return "<presence to='\(xmlEscaped(bare))' type='probe'/>"
     }
 
     // Items that are not bare user addresses or carry an unknown subscription are skipped, not fatal.
@@ -75,7 +84,8 @@ enum PresenceWire {
         return items.compactMap { item in
             guard let raw = item.attributes["jid"], !raw.contains("/"), let jid = OMEMOWire.bareJID(raw),
                   let subscription = XMPPRosterItem.Subscription(rawValue: item.attributes["subscription"] ?? "none") else { return nil }
-            return XMPPRosterItem(jid: jid, subscription: subscription, askPending: item.attributes["ask"] == "subscribe")
+            return XMPPRosterItem(jid: jid, subscription: subscription, askPending: item.attributes["ask"] == "subscribe",
+                                  name: item.attributes["name"].flatMap(ProfileWire.name))
         }
     }
 
@@ -121,5 +131,13 @@ enum PresenceWire {
             return "<iq type='result' id='\(xmlEscaped(id))'\(to)><query xmlns='\(lastActivityNamespace)' seconds='0'/></iq>"
         }
         return "<iq type='error' id='\(xmlEscaped(id))'\(to)><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+    }
+}
+
+extension XMPPClient {
+    /// RFC 6121 §4.3: the contact's server answers with every available resource, as presence.
+    public func probePresence(of bare: String) async throws {
+        guard phase == .online else { throw XMPPClientError.notConnected }
+        try await write(PresenceWire.probeXML(to: bare))
     }
 }

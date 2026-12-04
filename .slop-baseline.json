@@ -47,16 +47,12 @@
   },
   "App/AppModel.swift" : {
     "unsafe.discarded-try" : [
-      "Task { try? await client.sendSubscription(.subscribe, to: chatID) }",
       "Task { try? await store.dismissReactionNotifications(accountID: account, chatID: chatID) }",
-      "_ = try? await ReadSync(store: store).push(account: session.account, client: client)",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await client.updatePushRegistration(revoke, configuration: old, environment: PushService.environment ?? .sandbox)",
-      "_ = try? await processor.process(event)",
-      "if alsoSubscribe { try? await client.sendSubscription(.subscribe, to: event.from) }",
       "if let store { try? await DeliveredNotificationCleaner.removeRead(accountID: message.accountID, store: store) }",
       "let watchdog = Task { try? await Task.sleep(for: timeout); presentation.cancel() }",
       "ownTypingSend = Task { await previous?.value; try? await client.sendChatState(state, to: chatID, groupchat: group) }",
@@ -68,8 +64,6 @@
       "try? await Task.sleep(for: .seconds(2))",
       "try? await Task.sleep(for: duration)",
       "try? await center.add(request)",
-      "try? await client.sendSubscription(.subscribed, to: event.from)",
-      "try? await client.sendSubscription(.unsubscribed, to: event.from)",
       "try? await client.setAvailability(presence == .available ? .active : self.awayAvailability,",
       "try? await client.setAvailability(self.awayAvailability, clientActive: transition.clientActive ?? false)",
       "try? await client.setClientActive(active)",
@@ -354,19 +348,9 @@
       "35"
     ]
   },
-  "Packages/MessageStore/Tests/MessageStoreTests/ContactLinkTests.swift" : {
-    "comment.density" : [
-      "25"
-    ]
-  },
   "Packages/MessageStore/Tests/MessageStoreTests/MessageStoreTestSupport.swift" : {
     "comment.density" : [
       "7"
-    ]
-  },
-  "Packages/MessageStore/Tests/MessageStoreTests/MigrationTests.swift" : {
-    "comment.density" : [
-      "25"
     ]
   },
   "Packages/MessageStore/Tests/MessageStoreTests/PendingLimitTests.swift" : {
@@ -391,7 +375,6 @@
   },
   "Packages/MessagingCore/Sources/MessagingCore/BackgroundSynchronizer.swift" : {
     "unsafe.discarded-try" : [
-      "group.addTask { try? await Task.sleep(for: limit); return nil }",
       "try? await Task.sleep(for: .milliseconds(50))"
     ]
   },
@@ -481,16 +464,10 @@
   "Packages/OMEMO/Sources/OMEMO/OMEMOService.swift" : {
     "unsafe.discarded-try" : [
       "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: reaction.id, expectedWire: wire)",
-      "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: receipt.id, expectedWire: wire)",
-      "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: retraction.id, expectedWire: wire)"
+      "_ = try? await store.reconcileArchivedUpdate(accountID: account, updateID: receipt.id, expectedWire: wire)"
     ]
   },
   "Packages/OMEMO/Sources/OMEMO/OwnDevices.swift" : {
-    "comment.density" : [
-      "7"
-    ]
-  },
-  "Packages/OMEMO/Tests/OMEMOTests/OwnBundleLabTests.swift" : {
     "comment.density" : [
       "7"
     ]
@@ -522,11 +499,6 @@
       "nonisolated(unsafe) private static let wholeTimestamp: ISO8601DateFormatter = {"
     ]
   },
-  "Packages/XMPPProtocol/Sources/XMPPProtocol/DisplayedSync.swift" : {
-    "comment.density" : [
-      "8"
-    ]
-  },
   "Packages/XMPPProtocol/Sources/XMPPProtocol/MessageContent.swift" : {
     "comment.restates-name" : [
       "/// `node` is a `<message>` or an SCE `<content>`."
@@ -540,7 +512,6 @@
   "Packages/XMPPProtocol/Sources/XMPPProtocol/XMPPClient.swift" : {
     "unsafe.discarded-try" : [
       "_ = try? await requestIQ(type: \"get\", to: nil, payload: \"<ping xmlns='urn:xmpp:ping'/>\", timeout: Self.farewellRoundTripLimit)",
-      "else { Task { [weak self] in _ = try? await self?.requestIQ(type: \"get\", to: nil, payload: \"<ping xmlns='urn:xmpp:ping'/>\") } }",
       "else { Task { [weak self] in _ = try? await self?.requestIQ(type: \"get\", to: nil, payload: \"<ping xmlns='urn:xmpp:ping'/>\") } }",
       "try? await Task.sleep(until: held.until, clock: .continuous)",
       "try? await withFarewellDeadline {",
@@ -582,14 +553,6 @@
     "unsafe.discarded-try" : [
       "try? FileManager.default.removeItem(at: probe)",
       "} catch { try? await old.close(); throw error }"
-    ]
-  },
-  "ShareExtension/ShareModel.swift" : {
-    "unsafe.discarded-try" : [
-      "group.addTask { try? await Task.sleep(for: limit) }",
-      "if let file = item.file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }",
-      "let watchdog = Task { try? await Task.sleep(for: .seconds(3)); run.cancel() }",
-      "try? await store?.close()"
     ]
   }
 }

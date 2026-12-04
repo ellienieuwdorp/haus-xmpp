@@ -66,7 +66,7 @@ final class AccountResourceTests: XCTestCase {
     }
 
     // Every key the writers leave is one the declarations spell.
-    func testTheDeclaredKeysAreTheOnesTheWritersUse() throws {
+    @MainActor func testTheDeclaredKeysAreTheOnesTheWritersUse() async throws {
         let app = try suite("app"), group = try suite("group")
         BlockedAddresses.save(XMPPBlocklist(["spam@example.org"]), accountID: account, defaults: group)
         BlockedAddresses.recordBlocked("spam@example.org", at: Date(timeIntervalSince1970: 1_800_000_000), accountID: account, defaults: group)
@@ -75,6 +75,12 @@ final class AccountResourceTests: XCTestCase {
         _ = SharedSession.clientID(accountID: account, defaults: group)
         _ = UploadServiceMemory(defaults: app, mirror: group)
             .settle(account: account, previous: nil, discovery: .success(XMPPUploadService(jid: "upload.example.org", maximumFileSize: 1)))
+        try? await RejectedPasswordMemory(defaults: group) { _ in "old" }
+            .signIn(account: account, password: "old", unattended: true) { throw XMPPClientError.authenticationFailed }
+        let consent = ArchiveConsent(defaults: app)
+        consent.select(account: account)
+        await consent.check { XMPPArchivePreferences(standard: .never) }
+        try? await consent.choose(keepsAll: false) { XMPPArchivePreferences(standard: $0) }
         let profiles = ServerProfileMemory(defaults: app, streamProfiles: group)
         profiles.discovered(["urn:xmpp:mam:2"], account: account)
         profiles.carbonsEnabled(account: account, stream: "stream-1")

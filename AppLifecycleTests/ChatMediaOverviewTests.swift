@@ -37,13 +37,6 @@ final class ChatMediaOverviewTests: XCTestCase {
         XCTAssertEqual(sized, "\(ChatMediaFormat.size(2_500_000) ?? "") · You · Dec 1, 2026")
     }
 
-    func testSendersReadAsTheChatShowsThem() {
-        XCTAssertEqual(ChatMediaFormat.sender("me@example.org", isOutgoing: true, isGroup: false, chatTitle: "Alex"), "You")
-        XCTAssertEqual(ChatMediaFormat.sender("alex@example.org", isOutgoing: false, isGroup: false, chatTitle: "Alex"), "Alex")
-        XCTAssertEqual(ChatMediaFormat.sender("trail@rooms.example.org/Maya", isOutgoing: false, isGroup: true, chatTitle: "Trail crew"), "Maya")
-        XCTAssertEqual(ChatMediaFormat.sender("trail@rooms.example.org", isOutgoing: false, isGroup: true, chatTitle: "Trail crew"), "trail")
-    }
-
     func testGridItemsReadAsKindLengthSenderAndDay() {
         let day = ChatMediaFormat.day(Self.date("2026-11-30T23:30:00Z"), calendar: Self.calendar, locale: Self.locale, style: .long)
         XCTAssertEqual(day, "December 1, 2026")

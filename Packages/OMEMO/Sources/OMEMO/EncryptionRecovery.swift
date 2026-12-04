@@ -22,7 +22,7 @@ public struct EncryptionLossCounts: Sendable, Equatable {
     /// Retained ciphertext that would have been a message bubble; each becomes an unreadable placeholder. Key
     /// transports and other non-bubble rows are consumed and not counted.
     public let waitingMessages: Int
-    /// Queued messages with a file and no prepared ciphertext: their key material was sealed, so they cannot be sent.
+    /// Queued messages with a file: its key material was sealed, so they cannot be sent.
     public let unsendableFiles: Int
     public init(waitingMessages: Int, unsendableFiles: Int) { self.waitingMessages = waitingMessages; self.unsendableFiles = unsendableFiles }
 }
@@ -86,7 +86,8 @@ extension OMEMOService {
             let deviceID = try Self.newDeviceID(avoiding: oldIDs)
             let legacy = try OMEMOEngine(profile: .legacy, deviceID: deviceID)
             let modern = try OMEMOEngine(profile: .modern, sharingIdentityWith: legacy)
-            let state = AccountEncryptionState(engines: ["legacy": try legacy.snapshot(), "modern": try modern.snapshot()])
+            var state = AccountEncryptionState(engines: ["legacy": try legacy.snapshot(), "modern": try modern.snapshot()])
+            state.retiredBundles = try await bundlesToRetract(account: account, replacing: states.first { $0.accountID == account }?.deviceID)
             replacement = EncryptionReset.Replacement(accountID: account, deviceID: deviceID, data: try encode(state, account: account))
         }
         for item in states { forgetState(item.accountID) }
@@ -110,7 +111,7 @@ extension OMEMOService {
                 placeholders.append(UnreadableMessage(accountID: account, chatID: group.message.room, senderID: group.message.sender,
                                                       isOutgoing: group.message.sender == account, sentAt: group.sentAt, reason: .encryptionReset, key: key))
             } else if let value = try? JSONDecoder().decode(RetainedEnvelope.self, from: item.wire) {
-                placeholders.append(placeholder(for: Self.retainedMessage(value, digest: item.digest), account: account,
+                placeholders.append(placeholder(for: value.message(digest: item.digest), account: account,
                                                 reason: .encryptionReset, sentAt: value.sentAt, key: key))
             } else {
                 consumed.append(CiphertextIdentity(sender: item.sender, digest: item.digest))
@@ -125,12 +126,7 @@ extension OMEMOService {
             return !group.recordsBubbleHint || expectsBubble(group.message)
         }
         guard let value = try? JSONDecoder().decode(RetainedEnvelope.self, from: wire) else { return false }
-        return expectsBubble(retainedMessage(value, digest: ""))
-    }
-
-    private static func retainedMessage(_ value: RetainedEnvelope, digest: String) -> XMPPEncryptedMessage {
-        XMPPEncryptedMessage(id: digest, from: value.from, to: value.to, originID: nil, envelope: value.envelope,
-                             provenance: value.provenance, hasFallbackBody: value.expectsBubble ?? true, replaces: value.replaces)
+        return expectsBubble(value.message(digest: ""))
     }
 
     static func newDeviceID(avoiding used: Set<UInt32>, random: () throws -> UInt32 = OMEMOEngine.randomDeviceID) throws -> UInt32 {

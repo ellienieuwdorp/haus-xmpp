@@ -276,6 +276,7 @@ final class AttachmentDownloadCenter {
     private(set) var states: [String: AttachmentDownloadState] = [:]
     @ObservationIgnored var onFile: (_ account: String, _ messageIDs: [String], _ file: URL) -> Void = { _, _, _ in }
     @ObservationIgnored var openSecret: (AttachmentDownloadJob) throws -> (key: Data, iv: Data)? = { _ in throw CancellationError() }
+    @ObservationIgnored var onSaved: (AttachmentDownloadJob) async -> Void = { _ in }
     @ObservationIgnored private let downloader: AttachmentDownloader
     @ObservationIgnored private let lookahead: Int
     @ObservationIgnored private var queue: AttachmentDownloadQueue
@@ -288,13 +289,15 @@ final class AttachmentDownloadCenter {
         self.lookahead = lookahead
     }
 
-    // `known` is a group or a pinned chat; a 1:1 chat is also known once the window holds an own message.
-    func load(_ messages: [StoredMessage], known: Bool, files: AttachmentFiles, account: String, onDisk: (String) -> Bool) {
+    // `known` is a group or a pinned chat; a 1:1 chat is also known once the window holds an own message. A group still
+    // delivers what a blocked member sends, so their files wait for a tap.
+    func load(_ messages: [StoredMessage], known: Bool, blocked: XMPPBlocklist = XMPPBlocklist(), files: AttachmentFiles, account: String,
+              onDisk: (String) -> Bool) {
         // Writing back is what lets a stranger's files download on sight. The roster is no signal: opening a chat
         // asks for a subscription.
         let knownChat = known || messages.contains { $0.isOutgoing }
-        if knownChat, states.values.contains(.tapToDownload(.sender)) {
-            states = states.filter { $0.value != .tapToDownload(.sender) }
+        if knownChat {
+            for message in messages where states[message.id] == .tapToDownload(.sender) { states[message.id] = nil }
         }
         var ahead = lookahead
         for message in messages.reversed() {
@@ -307,7 +310,8 @@ final class AttachmentDownloadCenter {
             guard attachment.url != nil, attachment.uploadState == nil, states[message.id] == nil else { continue }
             let job = AttachmentDownloadJob(messageID: message.id, sentAt: message.sentAt, attachment: attachment, account: account,
                                             destination: files.cacheURL(attachment, messageID: message.id),
-                                            automatic: true, knownSender: knownChat || message.isOutgoing)
+                                            automatic: true,
+                                            knownSender: message.isOutgoing || knownChat && !blocked.blocks(message.senderID))
             switch AttachmentDownloadPolicy.decide(bodyLength: AttachmentDownloadPolicy.bodyLength(declaredSize: attachment.size),
                                                    automatic: true, knownSender: job.knownSender) {
             case .tooLarge: states[message.id] = .tooLarge
@@ -364,6 +368,7 @@ final class AttachmentDownloadCenter {
                     await downloader.download(job.attachment, secret: secret, automatic: job.automatic, knownSender: job.knownSender, to: job.destination)
                 case .failure: .state(.failed)
                 }
+                if outcome == .saved { await self?.onSaved(job) }
                 self?.finish(key, job: job, outcome: outcome)
             }
         }

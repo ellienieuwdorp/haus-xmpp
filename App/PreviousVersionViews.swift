@@ -46,7 +46,7 @@ struct UpgradeBlockingView: View {
         blocking(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Backup before update failed",
                  body: reason + "\n\nNothing has been changed yet: your data is still in the previous version’s format.") {
             Button { run { await model.retryUpgrade() } } label: { Text("Try again").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .filledActionStyle()
                 .accessibilityIdentifier("upgradeTryAgain")
             Button { confirmingWithoutBackup = true } label: { Text("Continue without a backup").frame(maxWidth: .infinity, minHeight: 44) }
                 .accessibilityIdentifier("upgradeWithoutBackup")
@@ -158,7 +158,7 @@ struct UpgradeChoiceView: View {
                 if state.thisVersion != nil {
                     option(caption: returnCaption) {
                         Button { confirmingReturn = true } label: { Text("Return to This Version’s Data").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent)
+                            .filledActionStyle()
                             .accessibilityIdentifier("returnToThisVersion")
                             .confirmationDialog("Return to this version’s data?", isPresented: $confirmingReturn, titleVisibility: .visible) {
                                 Button("Return to This Version’s Data") { run { await model.returnToThisVersion() } }
@@ -311,6 +311,7 @@ struct PreviousVersionBackupView: View {
         if !rolledBack.isEmpty {
             text += "In \(rolledBackList), messages received after your first reply here will be unreadable on the previous version, and group chats cannot be repaired there. "
         }
+        if !backup.accountRecord { text += "You’ll need your password to sign in there. " }
         if model.keptCopyUnreadable { text += "The unreadable copy of this version’s data from an earlier restore is replaced. " }
         return text + "This version keeps a copy of its own data. The backups stay on this \(ThisDevice.noun) until you open this version again and delete them. Then install the previous version."
     }

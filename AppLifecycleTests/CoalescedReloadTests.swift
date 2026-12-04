@@ -45,67 +45,6 @@ final class CoalescedReloadTests: XCTestCase {
     }
 }
 
-@MainActor
-final class TimelinePageCacheTests: XCTestCase {
-    private typealias Cache = AppModel.TimelinePageCache
-
-    private func page(_ chat: String, count: Int, newestAt: TimeInterval = 1000, newestOutgoing: Bool = false) -> AppModel.TimelinePage {
-        AppModel.TimelinePage(messages: (1...count).map { index in
-            StoredMessage(id: "\(chat)-\(index)", accountID: "a@example.org", chatID: chat, senderID: chat, body: "\(index)",
-                          sentAt: Date(timeIntervalSince1970: newestAt - Double(count - index)), isOutgoing: index == count && newestOutgoing)
-        })
-    }
-
-    private func summary(_ chat: String, newestAt: TimeInterval = 1000, preview: String = "last", outgoing: Bool = false) -> ChatSummary {
-        ChatSummary(id: chat, title: chat, preview: preview, isPinned: false, lastMessageAt: Date(timeIntervalSince1970: newestAt), lastMessageIsOutgoing: outgoing)
-    }
-
-    func testAPageIsShownOnlyWhileTheListShowsTheSameNewestMessage() {
-        var cache = Cache()
-        cache.store(page("alex", count: 3), for: summary("alex"), account: "a")
-        XCTAssertEqual(cache.page(for: summary("alex"), account: "a")?.messages.map(\.id), ["alex-1", "alex-2", "alex-3"])
-        // A newer message, an edited last message or a changed receipt all show as a different list row.
-        XCTAssertNil(cache.page(for: summary("alex", newestAt: 1001), account: "a"))
-        // The stale entry is gone, not just skipped.
-        XCTAssertNil(cache.page(for: summary("alex"), account: "a"))
-        cache.store(page("maya", count: 2), for: summary("maya"), account: "a")
-        XCTAssertNil(cache.page(for: summary("maya", preview: "edited"), account: "a"))
-    }
-
-    func testAPageThatDisagreesWithTheListIsNotKept() {
-        var cache = Cache()
-        // Read before a message arrived that the list already shows.
-        cache.store(page("alex", count: 3, newestAt: 999), for: summary("alex", newestAt: 1000), account: "a")
-        XCTAssertNil(cache.page(for: summary("alex", newestAt: 1000), account: "a"))
-        cache.store(page("alex", count: 3, newestOutgoing: false), for: summary("alex", outgoing: true), account: "a")
-        XCTAssertNil(cache.page(for: summary("alex", outgoing: true), account: "a"))
-        cache.store(page("alex", count: 1), for: nil, account: "a")
-        XCTAssertNil(cache.page(for: summary("alex"), account: "a"))
-    }
-
-    func testPagesNeverCrossAccounts() {
-        var cache = Cache()
-        cache.store(page("alex", count: 3), for: summary("alex"), account: "a")
-        XCTAssertNil(cache.page(for: summary("alex"), account: "b"))
-    }
-
-    func testPrefetchAsksForTheTopChatsLackingACurrentPage() {
-        var cache = Cache()
-        let chats = (1...10).map { summary("chat\($0)") }
-        cache.store(page("chat2", count: 2), for: chats[1], account: "a")
-        cache.store(page("chat3", count: 2), for: chats[2], account: "a")
-        var listed = chats
-        listed[2] = summary("chat3", newestAt: 2000)
-        let wanted = cache.missing(from: listed, account: "a", excluding: "chat1").map(\.id)
-        // chat1 is open, chat2 is current, chat3 moved on; only the first eight are prefetched.
-        XCTAssertEqual(wanted, ["chat3", "chat4", "chat5", "chat6", "chat7", "chat8"])
-        XCTAssertNil(cache.page(for: listed[2], account: "a"))
-        XCTAssertNotNil(cache.page(for: listed[1], account: "a"))
-        // Another account's list drops this account's pages, so chat2 is wanted again.
-        XCTAssertEqual(cache.missing(from: listed, account: "b", excluding: nil).count, Cache.prefetchCount)
-    }
-}
-
 // Offsets are decided inside `update`, so no frame can show a window at the wrong position.
 @MainActor
 final class TimelineOffsetTests: XCTestCase {

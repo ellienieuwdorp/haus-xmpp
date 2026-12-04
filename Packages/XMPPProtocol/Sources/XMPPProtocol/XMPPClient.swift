@@ -32,23 +32,23 @@ public struct XMPPMessage: Sendable, Equatable {
 
 /// An unencrypted XEP-0444 reaction as widely deployed clients send it. The actor is only
 /// server-authenticated; the target identifier is untrusted until the store resolves it uniquely.
-public struct XMPPReaction: Sendable, Equatable {
-    public let id: String
-    public let from: String
+public struct XMPPReaction: Sendable, Equatable, XMPPHeldUpdate {
+    public let id: String, from: String
     public let to: String?
     public let targetID: String
     public let reactions: [String]
     public let provenance: XMPPMessageProvenance
+    public var serverStamp: Date?
 }
 
 /// A peer's unencrypted XEP-0184 receipt or XEP-0333 marker. The actor is server-authenticated only.
-public struct XMPPReceipt: Sendable, Equatable {
-    public let id: String
-    public let from: String
+public struct XMPPReceipt: Sendable, Equatable, XMPPHeldUpdate {
+    public let id: String, from: String
     public let to: String?
     public let targetID: String
     public let kind: MessageContent.Receipt.Kind
     public let provenance: XMPPMessageProvenance
+    public var serverStamp: Date?
     public init(id: String, from: String, to: String?, targetID: String, kind: MessageContent.Receipt.Kind, provenance: XMPPMessageProvenance = .direct) {
         self.id = id; self.from = from; self.to = to; self.targetID = targetID; self.kind = kind; self.provenance = provenance
     }
@@ -67,19 +67,23 @@ public struct XMPPReply: Sendable, Equatable {
 }
 
 /// An unencrypted XEP-0424 retraction; same trust as a plain reaction.
-public struct XMPPRetraction: Sendable, Equatable {
-    public let id: String
-    public let from: String
+public struct XMPPRetraction: Sendable, Equatable, XMPPHeldUpdate {
+    public let id: String, from: String
     public let to: String?
     public let targetID: String
     public let provenance: XMPPMessageProvenance
-    public init(id: String, from: String, to: String?, targetID: String, provenance: XMPPMessageProvenance = .direct) {
-        self.id = id; self.from = from; self.to = to; self.targetID = targetID; self.provenance = provenance
+    /// XEP-0425: the room at `from` removed a member's message.
+    public let isModeration: Bool
+    public var serverStamp: Date?
+    public init(id: String, from: String, to: String?, targetID: String, provenance: XMPPMessageProvenance = .direct, isModeration: Bool = false) {
+        self.id = id; self.from = from; self.to = to; self.targetID = targetID; self.provenance = provenance; self.isModeration = isModeration
     }
 }
 
 public enum XMPPEvent: Sendable, Equatable {
     case state(XMPPConnectionState)
+    /// Why the server ended the stream, just before `.disconnected`.
+    case streamError(XMPPStreamError)
     case message(XMPPMessage)
     case reaction(XMPPReaction)
     case retraction(XMPPRetraction)
@@ -88,10 +92,11 @@ public enum XMPPEvent: Sendable, Equatable {
     case chatState(XMPPChatState)
     case encryptedMessage(XMPPEncryptedMessage)
     case encryptedGroupMessage(XMPPEncryptedGroupMessage)
-    case groupPresence(room: String)
+    /// `roomDetails`: what the room says about itself changed, or is new on this connection.
+    case groupPresence(room: String), roomDetails(room: String, XMPPRoomDetails)
     case omemoDevices(owner: String, profile: XMPPOMEMOProfile, devices: [UInt32])
-    /// nil means the avatar was removed. The bytes are fetched lazily.
-    case avatarMetadata(owner: String, metadata: XMPPAvatarMetadata?)
+    /// nil means the avatar, or the name a contact published (XEP-0172), was removed. The avatar's bytes are fetched lazily.
+    case avatarMetadata(owner: String, metadata: XMPPAvatarMetadata?), publishedName(owner: String, name: String?)
     case encryptionFailure(from: String, id: String?)
     /// A server bounced one of our stanzas. Routed before content parsing; never decrypted.
     case messageError(XMPPMessageError)
@@ -100,8 +105,8 @@ public enum XMPPEvent: Sendable, Equatable {
     case subscription(XMPPSubscriptionEvent)
     /// A roster fetch result (`replacesAll`) or one server push, in stream order.
     case rosterItems([XMPPRosterItem], replacesAll: Bool)
-    /// XEP-0490 items from our own bare JID's PEP node.
-    case displayedSync([XMPPDisplayedItem])
+    /// XEP-0490 items or XEP-0402 entries from our own bare JID's PEP nodes.
+    case displayedSync([XMPPDisplayedItem]), bookmarks([XMPPBookmark])
     /// A XEP-0191 block list fetch result (`.replaceAll`) or one server push, in stream order.
     case blocklist(XMPPBlocklistChange)
     /// Consume earlier events durably before acknowledging this token.
@@ -118,7 +123,7 @@ public enum XMPPAvailability: Sendable, Equatable, Codable {
 }
 
 public enum XMPPClientError: Error, Sendable {
-    case invalidConfiguration, alreadyConnected, notConnected, authenticationUnavailable
+    case invalidConfiguration, alreadyConnected, notConnected, authenticationUnavailable, serverUnverified
     case authenticationFailed, bindingFailed, unexpectedProtocol, connectionClosed, timedOut, eventConsumerTooSlow
     /// The server could not check the credentials right now (`temporary-auth-failure`, `aborted`): retry later.
     case authenticationRetryable
@@ -145,7 +150,7 @@ public actor XMPPClient {
     private var deadline: Task<Void, Never>?
     private var liveness: Task<Void, Never>?
     // A liveness probe that does not move this counter means the socket is dead.
-    private var inboundActivity: UInt64 = 0
+    private(set) var inboundActivity: UInt64 = 0
     #if DEBUG
     private var silencedGeneration: UUID?
     // The stream that answers no `<r/>` until the deadline; its one answer at the end is already scheduled.
@@ -226,6 +231,9 @@ public actor XMPPClient {
     /// earlier stream still holds.
     public private(set) var sessionResumed = false
     var groupRooms: [String: GroupRoomState] = [:]
+    // Rooms the owner saved, joined or not, and those validated since. `groupRooms` also holds addresses that turned
+    // out not to be rooms, such as a contact's.
+    var knownRooms: Set<String> = []
     // The sequence of the last inbound stanza counted on this connection, nil before the first.
     var lastInboundSequence: UInt64?
     // Concurrent refreshes of one room share one read.
@@ -294,7 +302,7 @@ public actor XMPPClient {
         authenticatedWithSCRAM = false; loadProfile()
         phase = .features; generation = UUID()
         let token = generation
-        do { resumeSnapshot = try await streamManagement?.restore(accountID: username + "@" + domain) }
+        do { resumeSnapshot = try await restoreSession(accountID: username + "@" + domain) }
         catch { if generation == token { phase = .idle; self.password = "" }; throw error }
         stampFloor = ServerStampWindow.floor(after: resumeSnapshot)
         guard generation == token else { throw XMPPClientError.connectionClosed }
@@ -445,21 +453,21 @@ public actor XMPPClient {
     /// write with the same ID.
     @discardableResult public func sendMessage(to: String, body: String, id: String = UUID().uuidString, reply: XMPPReply? = nil) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.messageXML(to: to, body: body, id: id, reply: reply))
+        try await submit(Self.messageXML(to: to, body: body, id: id, reply: reply))
         return id
     }
 
     /// Unencrypted XEP-0444, the only form legacy-OMEMO peers such as Conversations send or accept.
     @discardableResult public func sendReaction(to: String, targetID: String, reactions: [String], id: String = UUID().uuidString) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.reactionXML(to: to, targetID: targetID, reactions: reactions, id: id))
+        try await submit(Self.reactionXML(to: to, targetID: targetID, reactions: reactions, id: id))
         return id
     }
 
     /// Unencrypted XEP-0424 for legacy-OMEMO peers; the reference cannot ride inside their ciphertext.
     @discardableResult public func sendRetraction(to: String, targetID: String, id: String = UUID().uuidString) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.retractionXML(to: to, targetID: targetID, id: id))
+        try await submit(Self.retractionXML(to: to, targetID: targetID, id: id))
         return id
     }
 
@@ -472,7 +480,7 @@ public actor XMPPClient {
     /// Unencrypted receipt/marker for legacy peers; modern peers get the same element inside SCE.
     @discardableResult public func sendReceipt(to: String, targetID: String, kind: MessageContent.Receipt.Kind, id: String = UUID().uuidString) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.receiptXML(to: to, targetID: targetID, kind: kind, id: id))
+        try await submit(Self.receiptXML(to: to, targetID: targetID, kind: kind, id: id))
         return id
     }
 
@@ -614,13 +622,14 @@ public actor XMPPClient {
             }
         } catch {
             guard generation == token, attempt == attemptID else { return }
-            if pipelined, pipeliningAllowed { abandonAttempt(attemptID, error: error, retry: true) }
+            let mayBlameEarlyData = (error as? XMPPStreamError)?.mayBlameEarlyData ?? true
+            if pipelined, pipeliningAllowed, mayBlameEarlyData { abandonAttempt(attemptID, error: error, retry: true) }
             else if committed { finish(Self.safeDescription(error), error: error) } else { abandonAttempt(attemptID, error: error) }
         }
     }
 
     private func handle(_ node: XMLNode, token: UUID) async throws {
-        if node.name == "error", node.namespace == "http://etherx.jabber.org/streams" { throw XMPPClientError.unexpectedProtocol }
+        if let error = XMPPStreamError(node) { throw error.logged() }
         switch phase {
         case .features: try await handleFeatures(node)
         case .authentication, .sasl2: try await phase == .sasl2 ? handleSASL2(node, token: token) : handleSASL(node)
@@ -670,11 +679,8 @@ public actor XMPPClient {
                 return
             }
             if node.name == "presence", node.namespace == "jabber:client",
-               let occupant = node.attributes["from"], let room = OMEMOWire.bareJID(occupant), var state = groupRooms[room] {
-                guard let account = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
-                GroupChatWire.applyPresence(node, room: room, account: account, state: &state)
-                groupRooms[room] = state
-                try emit(.groupPresence(room: room))
+               let room = node.attributes["from"].flatMap(OMEMOWire.bareJID), groupRooms[room] != nil {
+                try await receiveGroupPresence(node, room: room)
             } else if node.name == "presence", node.namespace == "jabber:client", let account = OMEMOWire.bareJID(boundJID),
                       let event = PresenceWire.event(node, accountBareJID: account, accountFullJID: boundJID, rooms: Set(groupRooms.keys)) {
                 try emit(event)
@@ -765,11 +771,6 @@ public actor XMPPClient {
     /// Acknowledges a page's tokens together after every result and its cursor are durable.
     public func acknowledgeInbound(_ tokens: [XMPPInboundToken]) async throws {
         try await streamManagement?.handled(tokens)
-    }
-
-    public func requestAcknowledgement() async throws {
-        guard phase == .online, streamManagement != nil, smOffered else { throw XMPPClientError.notConnected }
-        try await write("<r xmlns='urn:xmpp:sm:3'/>")
     }
 
     /// After a lost connection every pending query fails with `timedOut`; a query that timed out while this is still
@@ -871,38 +872,6 @@ public actor XMPPClient {
         }
     }
 
-    /// Asks the server for proof of life now, for a caller with reason to doubt the socket (a server push means an
-    /// overdue acknowledgement). Any inbound bytes within `limit` answer it; otherwise the stream ends so the owner
-    /// reconnects. True when the stream answered.
-    public func probeLiveness(within limit: Duration) async -> Bool {
-        guard phase == .online else { return false }
-        let token = generation, seen = inboundActivity, deadline = ContinuousClock.now + limit
-        // Started before the write: a send stuck on a dead socket holds the probe no longer than `limit`, and ending
-        // the stream cancels the socket, which completes the stuck send.
-        let watchdog = Task { [weak self] in
-            guard (try? await Task.sleep(until: deadline, clock: .continuous)) != nil else { return }
-            await self?.endUnansweredProbe(token, seen: seen)
-        }
-        defer { watchdog.cancel() }
-        do {
-            if smOffered, streamManagement != nil { try await write("<r xmlns='urn:xmpp:sm:3'/>") }
-            else { Task { [weak self] in _ = try? await self?.requestIQ(type: "get", to: nil, payload: "<ping xmlns='urn:xmpp:ping'/>") } }
-        } catch {
-            // A send that failed on this stream will not carry an answer either; a cancelled caller ends nothing.
-            if !Task.isCancelled { endUnansweredProbe(token, seen: seen) }
-            return false
-        }
-        while generation == token, phase == .online {
-            if inboundActivity != seen { return true }
-            guard ContinuousClock.now < deadline else {
-                endUnansweredProbe(token, seen: seen)
-                return false
-            }
-            guard (try? await Task.sleep(for: .milliseconds(50))) != nil else { return false }
-        }
-        return false
-    }
-
     #if DEBUG
     /// Debug builds only: the online stream reads and writes nothing from now on, as when the network path dies without
     /// an error. Only liveness probing notices. False when no stream is online.
@@ -928,48 +897,24 @@ public actor XMPPClient {
     }
     #endif
 
-    private func endUnansweredProbe(_ token: UUID, seen: UInt64) {
-        guard generation == token, phase == .online, inboundActivity == seen else { return }
-        finish("Connection lost", error: XMPPClientError.timedOut)
-    }
-
     func groupAccount() throws -> String {
         guard phase == .online, let account = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
         return account
     }
     func groupWrite(_ xml: String, snapshot: XMPPGroupRoomSnapshot? = nil) async throws {
         _ = try groupAccount()
-        try await write(xml, groupSnapshot: snapshot)
+        if snapshot == nil { try await write(xml) } else { try await submit(xml, groupSnapshot: snapshot) }
     }
 
     // `serverStamp` is our own server's delay on the stanza (`ServerStamp`).
     private func emitMessage(_ node: XMLNode, provenance: XMPPMessageProvenance, serverStamp: Date? = nil) throws {
         deviceLists.see(node, provenance: provenance, session: generation)
-        if node.attributes["type"] == "error" {
-            // A bounce echoes what we sent, ciphertext included: never parsed as content or handed to OMEMO. Carbons
-            // never unwrap one.
-            guard provenance == .direct, let error = XMPPMessageError.parse(node) else { return }
-            if error.meansNotInRoom, var state = groupRooms[error.from], state.joined {
-                // The room no longer counts us as an occupant: sends wait until a join succeeds again.
-                state.joined = false; state.restored = false; state.revision &+= 1
-                groupRooms[error.from] = state
-                try emit(.groupPresence(room: error.from))
-            }
-            try emit(.messageError(error))
-            return
-        }
+        if node.attributes["type"] == "error" { return try emitBounce(node, provenance: provenance) }
+        if let account = OMEMOWire.bareJID(boundJID), RoomPrivateMessages.contains(node, account: account, rooms: knownRooms) { return }
         if provenance == .direct, let account = OMEMOWire.bareJID(boundJID),
            let state = Self.parsedChatState(node, account: account, rooms: groupRooms) { try emit(.chatState(state)) }
-        if node.attributes["type"] == "groupchat" {
-            if provenance == .direct, let room = node.attributes["from"].flatMap(OMEMOWire.bareJID),
-               let state = groupRooms[room], let account = OMEMOWire.bareJID(boundJID), OMEMOWire.hasEncryptedContent(node) {
-                do {
-                    var message = try GroupChatWire.message(node, account: account, room: room, state: state)
-                    message.serverStamp = serverStamp
-                    try emit(.encryptedGroupMessage(message))
-                }
-                catch { try emit(.encryptionFailure(from: room, id: node.attributes["id"])) }
-            }
+        if GroupChatWire.isFromRoom(node) {
+            if provenance == .direct { try emitGroupMessage(node, serverStamp: serverStamp) }
             return
         }
         if OMEMOWire.hasEncryptedContent(node) {
@@ -981,18 +926,18 @@ public actor XMPPClient {
                 try emit(.encryptedMessage(message))
             }
             catch { try emit(.encryptionFailure(from: node.attributes["from"] ?? "", id: node.attributes["id"])) }
-        } else if provenance == .direct, let account = OMEMOWire.bareJID(boundJID), let items = DisplayedSync.event(node, accountBareJID: account) {
-            if !items.isEmpty { try emit(.displayedSync(items)) }
+        } else if provenance == .direct, let account = OMEMOWire.bareJID(boundJID), let events = Self.ownNodeEvents(node, account: account) {
+            for event in events { try emit(event) }
         } else if provenance == .direct, let update = DeviceListObservation.deviceUpdate(node) {
             try emit(.omemoDevices(owner: update.owner, profile: update.profile, devices: update.devices))
         } else if let retraction = Self.parsedRetraction(node, provenance: provenance) {
-            try emit(.retraction(retraction))
-        } else if provenance == .direct, let update = Self.avatarUpdate(node) {
-            try emit(.avatarMetadata(owner: update.owner, metadata: update.metadata))
+            try emit(.retraction(retraction.stamped(serverStamp)))
+        } else if provenance == .direct, let update = ProfileWire.event(node) {
+            try emit(update)
         } else if let reaction = Self.parsedReaction(node, provenance: provenance) {
-            try emit(.reaction(reaction))
+            try emit(.reaction(reaction.stamped(serverStamp)))
         } else if let receipt = Self.parsedReceipt(node, provenance: provenance) {
-            try emit(.receipt(receipt))
+            try emit(.receipt(receipt.stamped(serverStamp)))
         } else if let message = Self.parsedMessage(node, provenance: provenance) {
             try emit(.message(message))
         }
@@ -1006,7 +951,7 @@ public actor XMPPClient {
     /// `replaces` is the legacy-OMEMO correction reference, which has to travel outside the ciphertext.
     @discardableResult public func sendEncryptedMessage(to: String, envelope: XMPPOMEMOEnvelope, id: String, requestReceipt: Bool = false, markable: Bool = false, replaces: String? = nil) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.encryptedMessageXML(to: to, envelope: envelope, id: id, requestReceipt: requestReceipt, markable: markable, replaces: replaces))
+        try await submit(Self.encryptedMessageXML(to: to, envelope: envelope, id: id, requestReceipt: requestReceipt, markable: markable, replaces: replaces))
         return id
     }
 
@@ -1083,9 +1028,9 @@ public actor XMPPClient {
         _ = try await requestIQ(type: "set", to: nil, payload: BlockingWire.unblockXML(addresses))
     }
 
-    public func sendSubscription(_ kind: XMPPSubscriptionRequest, to bare: String) async throws {
+    public func sendSubscription(_ kind: XMPPSubscriptionRequest, to bare: String, name: String? = nil) async throws {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(PresenceWire.subscriptionXML(kind, to: bare))
+        try await write(PresenceWire.subscriptionXML(kind, to: bare, name: name))
     }
 
     /// XEP-0012 seconds since the contact's last session ended. Only the queried bare address may answer; `forbidden`
@@ -1115,22 +1060,20 @@ public actor XMPPClient {
         return Set(features.compactMap { $0.attributes["var"] })
     }
 
-    public func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
+    /// Nil when no list is published: no node, or a node without an item. A published list can be empty.
+    public func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]? {
         guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
         do {
             let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(profile.devicesNode)' max_items='1'/></pubsub>")
-            return try Self.logged(response, "devices \(profile.rawValue) of \(jid)") { try Self.decodeDeviceList(response, profile: profile) }
-        } catch XMPPIQError.stanza(condition: "item-not-found") { return [] }
+            let isOwn = jid == OMEMOWire.bareJID(boundJID)
+            return try Self.logged(response, "\(profile.rawValue) device list") { try Self.decodeDeviceList(response, profile: profile, isOwn: isOwn) }
+        } catch XMPPIQError.stanza(condition: "item-not-found") { return nil }
     }
 
-    // A node with no item is an empty list, like a missing node.
-    static func decodeDeviceList(_ response: XMLNode, profile: XMPPOMEMOProfile) throws -> [UInt32] {
+    // A node with no item publishes no list, like a missing node.
+    static func decodeDeviceList(_ response: XMLNode, profile: XMPPOMEMOProfile, isOwn: Bool = false) throws -> [UInt32]? {
         let items = try pubsubItems(response, node: profile.devicesNode)
-        if items.children.isEmpty { return [] }
-        guard items.children.count == 1 else { throw XMPPIQError.malformedResponse }
-        let item = try OMEMOWire.singleton(items, "item", OMEMOWire.pubsub)
-        guard item.attributes["id"] == "current", item.children.count == 1 else { throw XMPPIQError.malformedResponse }
-        return try OMEMOWire.parseDevices(item.children[0], profile: profile)
+        return items.children.isEmpty ? nil : try OMEMOWire.parseDeviceItem(items, profile: profile, isOwn: isOwn)
     }
 
     public func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
@@ -1138,7 +1081,7 @@ public actor XMPPClient {
         let node = profile.bundlesNode(deviceID: deviceID)
         let selection = profile == .modern ? "<item id='\(deviceID)'/>" : ""
         let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(node)' max_items='1'>\(selection)</items></pubsub>")
-        return try Self.logged(response, "bundle \(deviceID) of \(jid)") { try Self.decodeBundle(response, deviceID: deviceID, profile: profile) }
+        return try Self.logged(response, "\(profile.rawValue) bundle") { try Self.decodeBundle(response, deviceID: deviceID, profile: profile) }
     }
 
     // A bundle node with no item behaves like a missing one, so the caller skips that device.
@@ -1152,35 +1095,17 @@ public actor XMPPClient {
         return try OMEMOWire.parseBundle(item.children[0], deviceID: deviceID, profile: profile)
     }
 
-    // Logs the element outline (names and attributes, never text) of a public PEP response that failed to decode.
-    private static func logged<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
-        do { return try decode() }
-        catch XMPPIQError.malformedResponse {
-            #if canImport(os)
-            Logger(subsystem: "haus.xmpp.ios", category: "xmpp").error("Malformed \(what, privacy: .public): \(outline(response), privacy: .public)")
-            #endif
-            throw XMPPIQError.malformedResponse
-        }
-    }
-
-    static func outline(_ node: XMLNode, depth: Int = 0) -> String {
-        guard depth < 6 else { return "…" }
-        let attributes = node.attributes.keys.sorted().map { "\($0)=\(node.attributes[$0]!.prefix(24))" }.joined(separator: " ")
-        let children = node.children.prefix(12).map { outline($0, depth: depth + 1) }.joined(separator: ",")
-        return "\(node.name)" + (attributes.isEmpty ? "" : "{\(attributes)}") + (node.children.isEmpty ? "" : "[\(children)]")
-    }
-
     /// XEP-0490: every chat's displayed state from our own PEP node; a missing node is no state.
     public func fetchDisplayedSync(timeout: Duration = XMPPClient.iqTimeout) async throws -> [XMPPDisplayedItem] {
         guard phase == .online, let ownBare = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
         do {
             let response = try await requestIQ(type: "get", to: ownBare, payload: DisplayedSync.fetchXML, timeout: timeout)
-            return try Self.loggedPrivately(response, "displayed sync") { try DisplayedSync.items(fromResult: response) }
+            return try Self.logged(response, "displayed sync") { try DisplayedSync.items(fromResult: response) }
         } catch XMPPIQError.stanza(condition: "item-not-found") { return [] }
     }
 
-    // XEP-0490 item ids are contact and room JIDs: a decoding failure logs only element names and child counts.
-    private static func loggedPrivately<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
+    // Attributes hold contact and room JIDs: a response that fails to decode is logged by `shape` and `what` alone.
+    private static func logged<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
         do { return try decode() }
         catch XMPPIQError.malformedResponse {
             #if canImport(os)
@@ -1190,46 +1115,11 @@ public actor XMPPClient {
         }
     }
 
-    // Element names and child counts only, 4 levels deep and 4 children wide.
+    // Element names and child counts only, 6 levels deep and 12 children wide.
     static func shape(_ node: XMLNode, depth: Int = 0) -> String {
-        guard depth < 4 else { return "…" }
-        let children = node.children.prefix(4).map { shape($0, depth: depth + 1) }.joined(separator: ",")
+        guard depth < 6 else { return "…" }
+        let children = node.children.prefix(12).map { shape($0, depth: depth + 1) }.joined(separator: ",")
         return node.name + (node.children.isEmpty ? "" : "#\(node.children.count)[\(children)]")
-    }
-
-    /// XEP-0490: publishes one chat's displayed state with the required node options. A node with other options is
-    /// reconfigured once, then the publish is repeated.
-    public func publishDisplayedSync(_ item: XMPPDisplayedItem) async throws {
-        guard phase == .online else { throw XMPPClientError.notConnected }
-        let payload = try DisplayedSync.publishXML(item)
-        do { _ = try await requestIQ(type: "set", to: nil, payload: payload) }
-        catch XMPPIQError.stanza(condition: "conflict") {
-            _ = try await requestIQ(type: "set", to: nil, payload: DisplayedSync.configureXML())
-            _ = try await requestIQ(type: "set", to: nil, payload: payload)
-        }
-    }
-
-    public func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws {
-        try await publishPEP(node: profile.devicesNode, itemID: "current", item: OMEMOWire.devicesXML(devices, profile: profile), multipleItems: false)
-    }
-
-    public func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws {
-        try await publishPEP(node: bundle.profile.bundlesNode(deviceID: bundle.deviceID),
-                             itemID: bundle.profile == .modern ? String(bundle.deviceID) : "current",
-                             item: OMEMOWire.bundleXML(bundle), multipleItems: bundle.profile == .modern)
-    }
-
-    private func publishPEP(node: String, itemID: String, item: String, multipleItems: Bool) async throws {
-        let fields = "<field var='pubsub#access_model'><value>open</value></field>" + (multipleItems ? "<field var='pubsub#max_items'><value>max</value></field>" : "")
-        let options = "<publish-options><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#publish-options</value></field>\(fields)</x></publish-options>"
-        let payload = "<pubsub xmlns='\(OMEMOWire.pubsub)'><publish node='\(node)'><item id='\(itemID)'>\(item)</item></publish>\(options)</pubsub>"
-        do { _ = try await requestIQ(type: "set", to: nil, payload: payload) }
-        catch XMPPIQError.stanza(condition: "conflict") {
-            // Existing PEP nodes may have default access/max-items settings incompatible with OMEMO.
-            let configure = "<pubsub xmlns='http://jabber.org/protocol/pubsub#owner'><configure node='\(node)'><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#node_config</value></field>\(fields)</x></configure></pubsub>"
-            _ = try await requestIQ(type: "set", to: nil, payload: configure)
-            _ = try await requestIQ(type: "set", to: nil, payload: payload)
-        }
     }
 
     private static func pubsubItems(_ response: XMLNode, node: String) throws -> XMLNode {
@@ -1244,7 +1134,7 @@ public actor XMPPClient {
     public func fetchAvatarMetadata(for jid: String) async throws -> XMPPAvatarMetadata? {
         guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
         let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(AvatarWire.metadataNode)' max_items='1'/></pubsub>")
-        return try Self.logged(response, "avatar metadata of \(jid)") { try Self.decodeAvatarMetadata(response) }
+        return try Self.logged(response, "avatar metadata") { try Self.decodeAvatarMetadata(response) }
     }
 
     static func decodeAvatarMetadata(_ response: XMLNode) throws -> XMPPAvatarMetadata? {
@@ -1260,7 +1150,7 @@ public actor XMPPClient {
     public func fetchAvatarData(for jid: String, id: String) async throws -> Data {
         guard OMEMOWire.bareJID(jid) == jid, AvatarWire.validHash(id) else { throw XMPPClientError.invalidConfiguration }
         let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(AvatarWire.dataNode)'><item id='\(id)'/></items></pubsub>")
-        return try Self.logged(response, "avatar data of \(jid)") { try Self.decodeAvatarData(response, id: id) }
+        return try Self.logged(response, "avatar data") { try Self.decodeAvatarData(response, id: id) }
     }
 
     static func decodeAvatarData(_ response: XMLNode, id: String) throws -> Data {
@@ -1277,7 +1167,7 @@ public actor XMPPClient {
     public func fetchVCardPhoto(for jid: String) async throws -> (id: String, type: String, data: Data)? {
         guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
         let response = try await requestIQ(type: "get", to: jid, payload: "<vCard xmlns='\(AvatarWire.vcardNamespace)'/>")
-        return try Self.logged(response, "vCard photo of \(jid)") {
+        return try Self.logged(response, "vCard photo") {
             let vcard = try OMEMOWire.singleton(response, "vCard", AvatarWire.vcardNamespace)
             guard let photo = try AvatarWire.parseVCardPhoto(vcard) else { return nil }
             return (AvatarWire.hash(photo.data), photo.type, photo.data)
@@ -1370,7 +1260,9 @@ public actor XMPPClient {
         for refresh in roomRefreshes.values { refresh.task.cancel() }
         roomRefreshes.removeAll()
         let pending = iqRequests; iqRequests.removeAll()
-        for request in pending.values { request.timeout.cancel(); request.continuation.resume(throwing: error) }
+        // To a request the stream's end is a lost connection, whatever the server's reason.
+        let lost: any Error = error is XMPPStreamError ? XMPPClientError.connectionClosed : error
+        for request in pending.values { request.timeout.cancel(); request.continuation.resume(throwing: lost) }
         boundJID = ""; stampWindow = nil
         handshake?.resume(throwing: error); handshake = nil
         connection?.cancel(); connection = nil
@@ -1380,6 +1272,7 @@ public actor XMPPClient {
         deadline?.cancel(); deadline = nil
         liveness?.cancel(); liveness = nil
         password = ""; sasl = nil; signIn.attempt = nil; phase = .idle; csiOffered = false; bindRetried = false
+        if let error = error as? XMPPStreamError { continuation.yield(.streamError(error)) }
         if case .dropped = continuation.yield(.state(.disconnected(reason))) { continuation.finish() }
     }
     func write(_ xml: String, groupSnapshot: XMPPGroupRoomSnapshot? = nil) async throws {
@@ -1387,19 +1280,20 @@ public actor XMPPClient {
         await writeGate.enter()
         do {
             guard token == generation else { throw XMPPClientError.connectionClosed }
+            // Once journaled, a stanza counts as sent: the next one takes the server's following count, so nothing but a
+            // lost connection may keep it from being written.
+            try Task.checkCancellation()
             try validateGroupWrite(groupSnapshot)
             if xml.hasPrefix("<message") || xml.hasPrefix("<iq") || xml.hasPrefix("<presence") {
                 try await streamManagement?.record(xml)
             }
             guard generation == token else { throw XMPPClientError.connectionClosed }
-            try validateGroupWrite(groupSnapshot)
             try await rawWrite(xml, expectedGeneration: token)
             await writeGate.leave()
         } catch { await writeGate.leave(); throw error }
     }
 
     func rawWrite(_ xml: String, expectedGeneration: UUID) async throws {
-        try Task.checkCancellation()
         guard generation == expectedGeneration else { throw XMPPClientError.connectionClosed }
         guard let connection else { throw XMPPClientError.notConnected }
         let token = generation
@@ -1457,7 +1351,7 @@ public actor XMPPClient {
     }
     private static func safeDescription(_ error: any Error, otherwise: String = "Connection ended") -> String {
         switch error {
-        case XMPPClientError.authenticationFailed: "Authentication failed"
+        case XMPPClientError.authenticationFailed, XMPPClientError.serverUnverified: "Authentication failed"
         case XMPPClientError.authenticationUnavailable: "Server offers no supported authentication mechanism"
         case XMPPClientError.authenticationRetryable: "Server could not authenticate now"
         case XMPPClientError.authenticationDowngrade: "Server no longer offers the sign-in this account used"
@@ -1465,6 +1359,7 @@ public actor XMPPClient {
         case XMPPClientError.serviceNotOffered: "Domain offers no XMPP client service"
         case XMPPClientError.bindingFailed: "Resource binding failed"
         case XMPPClientError.eventConsumerTooSlow: "Event consumer could not keep up"
+        case let error as XMPPStreamError: error.summary
         case is XMLStreamError: "Invalid or oversized server XML"
         default: otherwise
         }

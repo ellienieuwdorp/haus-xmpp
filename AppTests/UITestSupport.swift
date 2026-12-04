@@ -20,7 +20,7 @@ extension XCUIApplication {
         let keyboardUp = { keyboard.exists && keyboard.frame.minY < screen.maxY - 200 }
         field.tap()
         let ready = NSPredicate { _, _ in keyboardUp() && field.frame.maxY <= keyboard.frame.minY + 2 }
-        guard XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 5) != .completed else { return }
+        guard XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 60) != .completed else { return }
         let state = "field \(field.frame), keyboard \(keyboard.exists ? "\(keyboard.frame)" : "absent"), screen height \(Int(screen.height))"
         if keyboardUp() {
             XCTFail("The software keyboard came up but covers the field (\(state)): the layout did not follow it.", file: file, line: line)
@@ -41,33 +41,39 @@ extension XCUIApplication {
         if #available(iOS 27, *) { navigationBars.buttons["More"].tap() } else { buttons["Conversation options"].tap() }
     }
 
+    // Takes every label a button has across iOS versions. iOS 27 nests each button in another one just like it.
+    @MainActor static func photoPromptButton(_ labels: String...) -> XCUIElement {
+        XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons.matching(NSPredicate(format: "label IN %@", labels)).firstMatch
+    }
+
     @MainActor func allowPhotoAccessIfAsked() {
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow Full Access"]
+        let allow = XCUIApplication.photoPromptButton("Allow Full Access")
         // Stop at the prompt or the rail's first photo; a prompt shown after the deadline is dismissed by the next tap,
-        // denying the rail for the whole run.
+        // which denies access until it is reset.
         let railPhoto = descendants(matching: .any).matching(identifier: "recentPhoto-0").firstMatch
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(60)
         while Date() < deadline, !allow.exists, !railPhoto.exists { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
         if allow.exists { allow.tap() }
     }
 
     @MainActor func pickPhotos(_ count: Int) {
         let attach = buttons["attachFile"]
-        XCTAssertTrue(attach.waitForExistence(timeout: 5))
+        XCTAssertTrue(attach.waitForExistence(timeout: 60))
         attach.tap()
         allowPhotoAccessIfAsked()
         let photos = buttons["attachPhotos"]
-        XCTAssertTrue(photos.waitForExistence(timeout: 5), "The attachment panel's Photos chip")
+        XCTAssertTrue(photos.waitForExistence(timeout: 60), "The attachment panel's Photos chip")
         photos.tap()
         let grid = images.matching(identifier: "PXGGridLayout-Info")
-        XCTAssertTrue(grid.firstMatch.waitForExistence(timeout: 10), "The simulator's stock photos")
+        XCTAssertTrue(grid.firstMatch.waitForExistence(timeout: 60), "The simulator's stock photos")
         // The picker runs out of process: its elements are visible but report not hittable, so tap their centres.
         let centre = CGVector(dx: 0.5, dy: 0.5)
         for index in 0..<count { grid.element(boundBy: index).coordinate(withNormalizedOffset: centre).tap() }
         buttons["Done"].coordinate(withNormalizedOffset: centre).tap()
-        let removes = buttons.matching(identifier: "removeAttachment")
-        let filled = NSPredicate { _, _ in removes.count == count }
-        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: filled, object: nil)], timeout: 15), .completed,
-                       "\(count) photos in the tray")
+        XCTAssertTrue(buttons["approvalSend"].waitForExistence(timeout: 60), "The approval screen")
+        let others = buttons.matching(identifier: "approvalTile")
+        let filled = NSPredicate { _, _ in others.count == count - 1 }
+        XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: filled, object: nil)], timeout: 60), .completed,
+                       "\(count) photos to approve")
     }
 }

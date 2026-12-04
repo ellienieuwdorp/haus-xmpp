@@ -101,7 +101,7 @@
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
-    16
+    14
    ],
    [
     "func loadAvatar(for chatID: String) async {",
@@ -109,7 +109,7 @@
    ],
    [
     "func loadDemo() async {",
-    19
+    14
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -117,7 +117,7 @@
    ],
    [
     "private func openStorageOnce(withoutSnapshot: Bool) async {",
-    16
+    15
    ],
    [
     "private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {",
@@ -127,21 +127,21 @@
   "file_length": [
    [
     "",
-    3595
+    3429
    ]
   ],
   "function_body_length": [
    [
     "func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {",
-    64
+    63
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
-    76
+    66
    ],
    [
     "func loadDemo() async {",
-    88
+    69
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -149,17 +149,11 @@
    ],
    [
     "private func openStorageOnce(withoutSnapshot: Bool) async {",
-    95
+    94
    ],
    [
     "private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {",
     72
-   ]
-  ],
-  "function_parameter_count": [
-   [
-    "nonisolated static func filesAloneCanReply(to source: ChatMessage, accountID: String, chatID: String, isGroup: Bool,",
-    6
    ]
   ],
   "line_length": [
@@ -204,14 +198,6 @@
     0
    ],
    [
-    "guard let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), limit: AppModel.timelinePage),",
-    0
-   ],
-   [
-    "guard page.messages.last?.sentAt == chat.lastMessageAt, (page.messages.last?.isOutgoing ?? false) == chat.lastMessageIsOutgoing else { remove(chat.id); return }",
-    0
-   ],
-   [
     "guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration else { throw CancellationError() }",
     0
    ],
@@ -244,27 +230,7 @@
     0
    ],
    [
-    "if messagesLoadedFor != chatID, let store, let page = try? await loadTimeline(store: store, account: account, chat: chatID, isGroup: isGroup(chatID), limit: timelineWindow),",
-    0
-   ],
-   [
-    "lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,",
-    0
-   ],
-   [
     "let endpoint = savedEndpoint ?? Self.retainingSavedState(previous: sessionAccount, replacement: NotificationAccount(accountID: username + \"@\" + requestedDomain,",
-    0
-   ],
-   [
-    "let failed = [(StoredMessage(id: \"sample-failed-0\", accountID: account, chatID: DemoSamples.alex, senderID: account, body: \"Did the photo come through?\",",
-    0
-   ],
-   [
-    "let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size, contentType: \"application/octet-stream\")",
-    0
-   ],
-   [
-    "let unread = [(DemoSamples.maya, \"Also, bring the map \ud83d\uddfa\ufe0f\"), (DemoSamples.maya, \"The trail opens at nine.\"), (DemoSamples.alex, \"Bringing pastries \ud83e\udd50\")]",
     0
    ],
    [
@@ -273,10 +239,6 @@
    ],
    [
     "openChatID = chatID; timelineWindow = AppModel.timelinePage; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]",
-    0
-   ],
-   [
-    "self.error = \"A message to \\(name) wasn't delivered. \\(RejectionCopy.reason(rejected.rejection, isGroup: isGroup(rejected.chatID))) You can retry it from the message.\"",
     0
    ],
    [
@@ -330,10 +292,6 @@
     0
    ],
    [
-    "if case .needsAttention = session {} else { session = .offline(reason: reason) }",
-    0
-   ],
-   [
     "lifecycleTask = Task { await previous?.value; for await _ in gate {} }",
     0
    ],
@@ -342,16 +300,10 @@
     0
    ]
   ],
-  "redundant_nil_coalescing": [
-   [
-    "let queued = (try? await encryption.queueReceipt(account: account, chatID: message.chatID, messageID: messageID, kind: .marker)) ?? nil",
-    0
-   ]
-  ],
   "type_body_length": [
    [
     "final class AppModel {",
-    3127
+    2975
    ]
   ]
  },
@@ -383,7 +335,7 @@
   "file_length": [
    [
     "",
-    601
+    499
    ]
   ],
   "implicitly_unwrapped_optional": [
@@ -393,10 +345,6 @@
    ],
    [
     "private var chipHeight: NSLayoutConstraint!",
-    0
-   ],
-   [
-    "private var collapse: NSLayoutConstraint!",
     0
    ],
    [
@@ -447,10 +395,6 @@
    ]
   ],
   "line_length": [
-   [
-    "Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }",
-    0
-   ],
    [
     "ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 40)",
     0
@@ -503,7 +447,7 @@
   "file_length": [
    [
     "",
-    1669
+    1591
    ]
   ],
   "force_unwrapping": [
@@ -520,10 +464,6 @@
    [
     "func configure(row: TimelineRow, toggleStar: @escaping () -> Void, retry: @escaping () -> Void, reply: @escaping () -> Void, reaction: @escaping (String) -> Void,",
     90
-   ],
-   [
-    "func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = \"\", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },",
-    79
    ],
    [
     "override func loadView() {",
@@ -648,10 +588,6 @@
   ],
   "line_length": [
    [
-    "UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.collectionView.contentOffset.y = end } completion: { [weak self] _ in",
-    0
-   ],
-   [
     "UIView.animate(withDuration: 0.3, delay: 0, usingSpringWithDamping: 0.8, initialSpringVelocity: 0, options: [.beginFromCurrentState, .allowUserInteraction]) { self.bubble.transform = .identity }",
     0
    ],
@@ -661,14 +597,6 @@
    ],
    [
     "collectionView.addGestureRecognizer(TouchGate(down: { [weak self] point in self?.reserveSwipe(at: point) }, up: { [weak self] in self?.releaseSwipe() }))",
-    0
-   ],
-   [
-    "collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingAnchor(itemTop: attributes.frame.minY, distanceFromTop: anchor.distanceFromTop, in: viewport)",
-    0
-   ],
-   [
-    "controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,",
     0
    ],
    [
@@ -704,14 +632,6 @@
     0
    ],
    [
-    "path.addArc(withCenter: CGPoint(x: rect.maxX - bottomRight, y: rect.maxY - bottomRight), radius: bottomRight, startAngle: 0, endAngle: .pi / 2, clockwise: true)",
-    0
-   ],
-   [
-    "path.addArc(withCenter: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY - bottomLeft), radius: bottomLeft, startAngle: .pi / 2, endAngle: .pi, clockwise: true)",
-    0
-   ],
-   [
     "presentActions: @escaping (MessageActionsContext) -> Bool, openAttachment: @escaping (URL) -> Void = { _ in }, download: @escaping () -> Void = {},",
     0
    ],
@@ -722,12 +642,8 @@
   ],
   "type_body_length": [
    [
-    "final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {",
-    545
-   ],
-   [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    783
+    736
    ]
   ]
  },
@@ -735,7 +651,7 @@
   "file_length": [
    [
     "",
-    652
+    547
    ]
   ],
   "line_length": [
@@ -881,7 +797,7 @@
   "closure_body_length": [
    [
     "GroupedList {",
-    55
+    54
    ]
   ]
  },
@@ -1422,10 +1338,6 @@
   ],
   "line_length": [
    [
-    "ChatSummary(id: chat, title: chat, preview: preview, isPinned: false, lastMessageAt: Date(timeIntervalSince1970: newestAt), lastMessageIsOutgoing: outgoing)",
-    0
-   ],
-   [
     "max(-collectionView.adjustedContentInset.top, collectionView.contentSize.height - collectionView.bounds.height + collectionView.adjustedContentInset.bottom)",
     0
    ],
@@ -1515,7 +1427,7 @@
   "type_body_length": [
    [
     "final class ConnectionSetupTests: XCTestCase {",
-    382
+    374
    ]
   ]
  },
@@ -1938,10 +1850,6 @@
    [
     "func testDeleteBackupAndSignOutRemoveSavedReplies() async throws {",
     0
-   ],
-   [
-    "private func previousBuildData(in installation: Installation, schema: Int = 21) async throws {",
-    0
    ]
   ],
   "file_length": [
@@ -2020,12 +1928,6 @@
    [
     "@MainActor final class PreUpgradeSnapshotTests: XCTestCase {",
     676
-   ]
-  ],
-  "unneeded_throws_rethrows": [
-   [
-    "private func keychainAdd(_ service: String, _ key: String, _ data: Data) throws {",
-    0
    ]
   ]
  },
@@ -2169,14 +2071,6 @@
    ]
   ]
  },
- "AppShared/AttachmentPreparation.swift": {
-  "line_length": [
-   [
-    "guard let source = CGImageSourceCreateWithURL(fileURL as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { throw Failure.unreadable }",
-    0
-   ]
-  ]
- },
  "AppShared/ChatCapabilities.swift": {
   "function_parameter_count": [
    [
@@ -2192,12 +2086,6 @@
   ]
  },
  "AppShared/ShareRules.swift": {
-  "function_parameter_count": [
-   [
-    "static func chat(id: String, storedTitle: String, isGroup: Bool, isPinned: Bool, verifiedAvatarHash: String?, lastActivity: Date?,",
-    7
-   ]
-  ],
   "line_length": [
    [
     "if !unsaved.isEmpty { notes.append(saved.isEmpty ? \"Nothing could be saved. Share it again.\" : \"Some of this couldn't be saved. Share what's missing again.\") }",
@@ -2210,14 +2098,6 @@
    [
     "private static func copiedFile(at url: URL, suggestedName: String?) async -> SharedItem? {",
     0
-   ]
-  ]
- },
- "AppShared/SuggestedConversation.swift": {
-  "function_parameter_count": [
-   [
-    "static func outgoing(accountID: String, chatID: String, title: String?, avatarHash: String?, roomMembers: [String]?,",
-    7
    ]
   ]
  },
@@ -2251,10 +2131,6 @@
  },
  "AppTests/AttachmentPanelUITests.swift": {
   "function_body_length": [
-   [
-    "@MainActor func testRailPickerAndPanelLifecycle() throws {",
-    70
-   ],
    [
     "@MainActor func testSelectMoreGivesThePanelBackUnlessItWasClosed() throws {",
     65
@@ -2987,7 +2863,7 @@
   "file_length": [
    [
     "",
-    1634
+    1549
    ]
   ],
   "function_body_length": [
@@ -3071,7 +2947,7 @@
   "file_length": [
    [
     "",
-    677
+    646
    ]
   ],
   "line_length": [
@@ -3083,7 +2959,7 @@
   "type_body_length": [
    [
     "final class MacTimelineMessageCell: NSView, NSTextViewDelegate {",
-    401
+    391
    ]
   ]
  },
@@ -3091,10 +2967,6 @@
   "line_length": [
    [
     "guard let next = TimelineMessageFocus.step(from: id ?? focusedID, forward: forward, ids: ids, placed: table.placedRows(), frameHeight: table.frameHeight) else { return }",
-    0
-   ],
-   [
-    "setFocused(TimelineMessageFocus.step(from: nil, forward: false, ids: rows.map(\\.message.id), placed: table.placedRows(), frameHeight: table.frameHeight))",
     0
    ]
   ]
@@ -3191,14 +3063,6 @@
    ]
   ]
  },
- "Mac/MacTimelineLayout.swift": {
-  "function_body_length": [
-   [
-    "func layout(_ input: MacRowInput, tableWidth: CGFloat, previous: MacRowLayout? = nil) -> MacRowLayout {",
-    62
-   ]
-  ]
- },
  "Mac/MacUnobtrusive.swift": {
   "line_length": [
    [
@@ -3239,7 +3103,7 @@
   "closure_body_length": [
    [
     "try connection.transaction {",
-    338
+    330
    ]
   ],
   "cyclomatic_complexity": [
@@ -3251,14 +3115,10 @@
   "file_length": [
    [
     "",
-    2402
+    2257
    ]
   ],
   "force_unwrapping": [
-   [
-    "[.text(accountID), .text(row[0].string)]).first.map(decodeRow)!",
-    0
-   ],
    [
     "let bytes = sqlite3_column_text(statement, column)!",
     0
@@ -3279,7 +3139,7 @@
   "function_body_length": [
    [
     "private static func migrate(_ connection: Connection) throws {",
-    341
+    333
    ]
   ],
   "function_parameter_count": [
@@ -3350,10 +3210,6 @@
     0
    ],
    [
-    "event = MessageEvent(id: event.id, chatID: event.chatID, actorID: event.actorID, targetWireID: original, kind: event.kind, payload: event.payload, updatedAt: event.updatedAt)",
-    0
-   ],
-   [
     "expectedEncryptedWire: Data, groupRoom: String? = nil, roomStanzaID: String? = nil) throws -> Bool {",
     0
    ],
@@ -3394,10 +3250,6 @@
     0
    ],
    [
-    "guard let row = try connection.query(\"SELECT message_id FROM outbox WHERE account_id=? AND state='queued'\" + selection + Self.uploadedOnly + \" ORDER BY sequence LIMIT 1\", parameters).first else { return nil }",
-    0
-   ],
-   [
     "guard let row = try connection.query(\"SELECT previews,delivery_receipts,read_receipts,last_seen,reaction_alerts FROM account_preferences WHERE account_id=?\", [.text(accountID)]).first else { return AccountPreferences() }",
     0
    ],
@@ -3418,19 +3270,7 @@
     0
    ],
    [
-    "guard values.count == 7, let url = values[0].optionalString, let source = values[6].optionalString.flatMap(StoredLinkPreview.Source.init) else { return nil }",
-    0
-   ],
-   [
     "if clearLinkPreview { try connection.execute(\"DELETE FROM message_link_previews WHERE account_id=? AND message_id=?\", [.text(accountID), .text(messageID)]) }",
-    0
-   ],
-   [
-    "if event.kind == .retraction, let target = try reactionTarget(accountID: accountID, chatID: event.chatID, wireID: event.targetWireID), target.senderID == event.actorID {",
-    0
-   ],
-   [
-    "if let attachment = try connection.query(\"SELECT name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id,sealed_account FROM attachments WHERE account_id=? AND message_id=?\",",
     0
    ],
    [
@@ -3458,10 +3298,6 @@
     0
    ],
    [
-    "let original = try connection.query(\"SELECT target_wire_id FROM message_events WHERE account_id=? AND chat_id=? AND actor_id=? AND id=? AND kind='correction'\",",
-    0
-   ],
-   [
     "let paths = try connection.query(\"SELECT image_path FROM link_preview_cache WHERE \\(condition) AND image_path IS NOT NULL\", values).map { $0[0].string }",
     0
    ],
@@ -3475,14 +3311,6 @@
    ],
    [
     "let posted = try connection.query(\"SELECT actor_id,reactions_json FROM reaction_notifications_posted WHERE account_id=? AND chat_id=? AND target_message_id=?\",",
-    0
-   ],
-   [
-    "let rows = try connection.query(\"SELECT \\(Self.columns) FROM messages WHERE account_id=? AND chat_id=? AND (wire_id=? OR id IN (SELECT message_id FROM group_message_references WHERE account_id=? AND room=? AND stanza_id=?)) ORDER BY wire_id_authenticated DESC LIMIT 2\", [.text(accountID), .text(chatID), .text(wireID), .text(accountID), .text(chatID), .text(wireID)])",
-    0
-   ],
-   [
-    "let rows = try connection.query(\"SELECT \\(Self.eventColumns) FROM message_events WHERE account_id=? AND chat_id=? AND target_wire_id=? ORDER BY updated_at DESC,id DESC\", [.text(accountID), .text(chatID), .text(wireID)])",
     0
    ],
    [
@@ -3511,10 +3339,6 @@
    ],
    [
     "return StoredUpdate(id: row[1].string, accountID: row[0].string, kind: kind, chatID: row[3].string, transportState: OutgoingTransportState(rawValue: row[4].string),",
-    0
-   ],
-   [
-    "return try connection.query(\"SELECT changes()\").first?[0].integer == 1 ? RejectedOutgoing(chatID: chatID, messageID: nil, rejection: rejection) : nil",
     0
    ],
    [
@@ -3566,19 +3390,11 @@
     0
    ],
    [
-    "try connection.execute(\"DELETE FROM reaction_notification_candidates WHERE account_id=? AND target_message_id=?\", [.text(accountID), .text(target.id)])",
-    0
-   ],
-   [
     "try connection.execute(\"INSERT INTO account_preferences(account_id,previews,delivery_receipts,read_receipts,last_seen,reaction_alerts) VALUES(?,?,?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET previews=excluded.previews,delivery_receipts=excluded.delivery_receipts,read_receipts=excluded.read_receipts,last_seen=excluded.last_seen,reaction_alerts=excluded.reaction_alerts\",",
     0
    ],
    [
     "try connection.execute(\"INSERT INTO archive_rejections(account_id,archive_id,message_id,reason) VALUES(?,?,?,?) ON CONFLICT(account_id,archive_id,message_id) DO NOTHING\", [.text(accountID), .text(archiveID), .text(messageID), .text(reason)])",
-    0
-   ],
-   [
-    "try connection.execute(\"INSERT INTO chats(account_id,id,title) VALUES(?,?,?) ON CONFLICT(account_id,id) DO NOTHING\", [.text(accountID), .text(message.chatID), .text(message.chatID)])",
     0
    ],
    [
@@ -3622,10 +3438,6 @@
     0
    ],
    [
-    "try connection.execute(\"UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?2 WHERE sequence IN (SELECT o.sequence FROM outbox o WHERE \\(Self.unsendableFileCondition))\",",
-    0
-   ],
-   [
     "try connection.execute(\"UPDATE outgoing_updates SET reactions_json=? WHERE account_id=? AND id=?\", [.text(plain), .text(accountID), .text(updateID)])",
     0
    ],
@@ -3639,10 +3451,6 @@
    ],
    [
     "try connection.execute(\"UPDATE outgoing_updates SET state='serverAccepted',attempt_id=NULL WHERE account_id=? AND id=? AND returned=0\", [.text(accountID), .text(updateID)])",
-    0
-   ],
-   [
-    "try connection.execute(\"UPDATE outgoing_updates SET state='serverAccepted',attempt_id=NULL WHERE account_id=? AND id=? AND state IN ('submitting','unconfirmed','serverAccepted')\", [.text(accountID), .text(id)])",
     0
    ],
    [
@@ -3674,10 +3482,6 @@
     0
    ],
    [
-    "try connection.query(\"SELECT \\(Self.updateColumns) FROM outgoing_updates WHERE account_id=? AND kind IN ('receipt','marker') AND state='queued' ORDER BY sequence LIMIT 1000\", [.text(accountID)]).map(Self.decodeUpdate)",
-    0
-   ],
-   [
     "try connection.query(\"SELECT \\(Self.updateColumns) FROM outgoing_updates WHERE account_id=? AND kind=? AND state='queued' ORDER BY sequence LIMIT 1000\", [.text(accountID), .text(kind.rawValue)]).map(Self.decodeUpdate)",
     0
    ],
@@ -3692,16 +3496,12 @@
    [
     "try connection.query(\"SELECT state FROM outbox WHERE account_id=? AND message_id=?\", [.text(accountID), .text(messageID)]).first?[0].string == \"queued\" else { throw MessageStoreError.invalidTransition }",
     0
-   ],
-   [
-    "uploadState: text(attachment[9]).flatMap(StoredAttachment.UploadState.init(rawValue:)), uploadTaskID: integer(attachment[10]))",
-    0
    ]
   ],
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2125
+    1980
    ]
   ]
  },
@@ -4007,10 +3807,6 @@
  },
  "Packages/MessageStore/Tests/MessageStoreTests/MigrationTests.swift": {
   "line_length": [
-   [
-    "#expect(sqliteExecute(url: url, sql: \"ALTER TABLE outbox DROP COLUMN rejection; ALTER TABLE outbox DROP COLUMN returned; ALTER TABLE outgoing_updates DROP COLUMN rejection; ALTER TABLE outgoing_updates DROP COLUMN returned; PRAGMA user_version=23\"))",
-    0
-   ],
    [
     "for (chat, sender, offset) in [(\"Bob@Example.org\", typed, 0.0), (\"bob@example.org\", \"bob@example.org\", 60), (\"Bob@Example.org\", \"Bob@Example.org\", 120)] {",
     0
@@ -4361,7 +4157,7 @@
    ],
    [
     "func process(account: String, archived: XMPPArchiveMessage, encryption: OMEMOService, transport: XMPPClient) async throws {",
-    15
+    14
    ]
   ],
   "line_length": [
@@ -4376,12 +4172,6 @@
   ]
  },
  "Packages/MessagingCore/Sources/MessagingCore/BackgroundSynchronizer.swift": {
-  "function_body_length": [
-   [
-    "public func synchronize(databaseURL: URL, wrappingKey: Data, account: BackgroundAccount,",
-    65
-   ]
-  ],
   "line_length": [
    [
     "try await consumeBackgroundEvents(client.events, processor: InboundProcessor(encryption: encryption, client: client, account: account.accountID))",
@@ -4393,7 +4183,7 @@
   "cyclomatic_complexity": [
    [
     "public func process(_ event: XMPPEvent) async throws -> Outcome {",
-    16
+    15
    ]
   ]
  },
@@ -4820,14 +4610,6 @@
  "Packages/MessagingCore/Tests/MessagingCoreTests/ReadSyncTests.swift": {
   "line_length": [
    [
-    "#expect(try await !sync.pull(account: account, encryption: encryption, fetch: { [XMPPDisplayedItem(chat: \"bob@localhost\", stanzaID: \"unknown\", by: \"alice@localhost\")] }))",
-    0
-   ],
-   [
-    "#expect(try await sync.pull(account: account, encryption: encryption, fetch: { [XMPPDisplayedItem(chat: \"bob@localhost\", stanzaID: \"s-m3\", by: \"alice@localhost\")] }))",
-    0
-   ],
-   [
     "message: StoredMessage(id: \"m3\", accountID: account, chatID: peer, senderID: peer, body: \"Synthetic\", sentAt: Date(timeIntervalSince1970: 1_800_000_010),",
     0
    ]
@@ -4964,10 +4746,6 @@
   ],
   "line_length": [
    [
-    "!content.body.isEmpty || content.reaction != nil || content.receipt != nil || content.fileSharing != nil || content.retraction != nil else { throw OMEMOError.invalidContent }",
-    0
-   ],
-   [
     "guard MessageContent.validAddress(sender), MessageContent.validAddress(recipient), let contents = try? content.xml() else { throw OMEMOError.invalidContent }",
     0
    ],
@@ -4989,7 +4767,7 @@
   "cyclomatic_complexity": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    35
+    30
    ]
   ],
   "force_unwrapping": [
@@ -5001,16 +4779,12 @@
   "function_body_length": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    157
+    135
    ]
   ],
   "line_length": [
    [
     "_ = try await store.reconcileArchivedOutgoing(accountID: account, messageID: message.id, expectedEncryptedWire: wire, groupRoom: message.room, roomStanzaID: message.roomStanzaID)",
-    0
-   ],
-   [
-    "func outgoingGroupReactionEnvelope(account: String, updateID: String, room: String, transport: any OMEMOGroupTransport) async throws -> PreparedGroupMessage {",
     0
    ],
    [
@@ -5032,10 +4806,6 @@
    [
     "try await store.reactionTarget(accountID: account, chatID: room, wireID: reference)?.id == messageID else { throw OMEMOError.unsupportedEncryptedReactions }",
     0
-   ],
-   [
-    "try await store.reactionTarget(accountID: account, chatID: room, wireID: update.targetWireID)?.id == update.targetMessageID else { throw OMEMOError.unsupportedEncryptedReactions }",
-    0
    ]
   ]
  },
@@ -5051,7 +4821,7 @@
   "cyclomatic_complexity": [
    [
     "private func receiveLocked(account: String, message: XMPPEncryptedMessage, sentAt: Date?, transport: any OMEMOTransport) async throws -> Bool {",
-    36
+    35
    ],
    [
     "public func retryPendingIncoming(account: String, transport: any OMEMOTransport,",
@@ -5061,7 +4831,7 @@
   "file_length": [
    [
     "",
-    1111
+    1002
    ]
   ],
   "function_body_length": [
@@ -5070,19 +4840,9 @@
     144
    ]
   ],
-  "function_parameter_count": [
-   [
-    "func mergeAdvertised(_ ids: [UInt32], owner: String, profile: XMPPOMEMOProfile, skipping: Set<UInt32>,",
-    6
-   ]
-  ],
   "line_length": [
    [
     "? placeholder(for: message, account: account, reason: .retentionLimit, sentAt: retained.sentAt, key: .ciphertext(sender: sender, digest: digest)) : nil",
-    0
-   ],
-   [
-    "_ = try await receive(account: account, message: XMPPEncryptedMessage(id: item.digest, from: value.from, to: value.to, originID: nil, envelope: value.envelope, provenance: value.provenance,",
     0
    ],
    [
@@ -5130,14 +4890,6 @@
     0
    ],
    [
-    "let event = MessageEvent(id: retraction.id, chatID: peer, actorID: actor, targetWireID: retraction.targetID, kind: .retraction, payload: \"{}\", updatedAt: min(sentAt ?? Date(), Date()))",
-    0
-   ],
-   [
-    "let group = try await outgoingGroupReactionEnvelope(account: account, updateID: claim.update.id, room: claim.update.chatID, transport: groupTransport)",
-    0
-   ],
-   [
     "localFingerprint: try OMEMOEngine.fingerprintBytes(for: local.identityKey, profile: profile.crypto).map { String(format: \"%02x\", $0) }.joined(),",
     0
    ],
@@ -5157,7 +4909,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    1062
+    963
    ]
   ]
  },
@@ -5175,10 +4927,6 @@
    ]
   ],
   "line_length": [
-   [
-    "case .state, .omemoDevices, .avatarMetadata, .streamAcknowledged, .streamManagementBarrier, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break",
-    0
-   ],
    [
     "guard let submission = try await store.claimNextOutgoing(accountID: credentials.jid), submission.message.id == message.id else { throw Failure.unexpectedState }",
     0
@@ -5547,7 +5295,7 @@
   "file_length": [
    [
     "",
-    1410
+    1398
    ]
   ],
   "force_unwrapping": [
@@ -5575,10 +5323,6 @@
    ],
    [
     "_ = try await store.insertMessage(StoredMessage(id: \"wrote-\\(owner)\", accountID: account, chatID: sender, senderID: account, body: \"Hi\", isOutgoing: true))",
-    0
-   ],
-   [
-    "await f.server.publish(f.bob, XMPPOMEMOBundle(profile: .modern, deviceID: bundle.deviceID, identityKey: bundle.identityKey, signedPreKeyID: bundle.signedPreKeyID, signedPreKey: bundle.signedPreKey, signedPreKeySignature: signature, preKeys: bundle.preKeys))",
     0
    ],
    [
@@ -5680,10 +5424,6 @@
     0
    ],
    [
-    "do { _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport); XCTFail(\"Accepted invalid signature\") } catch {}",
-    0
-   ],
-   [
     "do { _ = try await f.b.receive(account: f.bob, message: f.message(envelope, fallbackBody: true), transport: f.bTransport, sentAt: stamp); XCTFail(\"Trust missing\") } catch {}",
     0
    ],
@@ -5715,7 +5455,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1182
+    1170
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -5799,7 +5539,7 @@
   "file_length": [
    [
     "",
-    405
+    403
    ]
   ],
   "force_unwrapping": [
@@ -5835,18 +5575,10 @@
    ],
    [
     "static func run() async throws {",
-    83
+    82
    ]
   ],
   "line_length": [
-   [
-    "case .state, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break",
-    0
-   ],
-   [
-    "case .state, .encryptedGroupMessage, .groupPresence, .reaction, .retraction, .receipt, .chatState, .contactPresence, .subscription, .rosterItems, .displayedSync, .blocklist: break",
-    0
-   ],
    [
     "let id = try await client.sendMessage(to: to, body: env[\"HAUS_LAB_BODY\"] ?? \"Local protocol smoke test\", id: env[\"HAUS_LAB_ID\"] ?? UUID().uuidString)",
     0
@@ -5985,7 +5717,7 @@
   "type_body_length": [
    [
     "@main struct Lab {",
-    376
+    374
    ]
   ]
  },
@@ -6033,10 +5765,6 @@
  },
  "Packages/XMPPProtocol/Sources/XMPPProtocol/DisplayedSync.swift": {
   "line_length": [
-   [
-    "\"<pubsub xmlns='\\(OMEMOWire.pubsub)'><publish node='\\(node)'>\\(try itemXML(item))</publish><publish-options><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#publish-options</value></field>\\(nodeOptions)</x></publish-options></pubsub>\"",
-    0
-   ],
    [
     "let identifiers = message.children.filter { $0.name == \"stanza-id\" && $0.namespace == stanzaIDNamespace && $0.attributes[\"by\"].flatMap(JID.normalized) == accountBareJID }",
     0
@@ -6102,14 +5830,6 @@
    [
     "guard let putURL = put.attributes[\"url\"].flatMap(Self.https), let getURL = get.attributes[\"url\"].flatMap(Self.https) else { throw XMPPIQError.malformedResponse }",
     0
-   ],
-   [
-    "let payload = \"<request xmlns='\\(XMPPUploadService.namespace)' filename='\\(xmlEscaped(filename))' size='\\(size)' content-type='\\(xmlEscaped(contentType))'/>\"",
-    0
-   ],
-   [
-    "size > 0, !contentType.isEmpty, contentType.utf8.count <= 128, MessageContent.validXMLText(contentType) else { throw XMPPClientError.invalidConfiguration }",
-    0
    ]
   ]
  },
@@ -6165,19 +5885,13 @@
    ],
    [
     "public static func decode(_ node: XMLNode, strict: Bool) throws -> MessageContent {",
-    29
+    24
    ]
   ],
   "function_body_length": [
    [
     "public static func decode(_ node: XMLNode, strict: Bool) throws -> MessageContent {",
-    88
-   ]
-  ],
-  "line_length": [
-   [
-    "if strict { guard bodies.count <= 1, bodies.allSatisfy({ !$0.text.isEmpty && $0.children.isEmpty }) else { throw XMPPClientError.invalidConfiguration } }",
-    0
+    69
    ]
   ]
  },
@@ -6279,11 +5993,11 @@
   "cyclomatic_complexity": [
    [
     "private func emitMessage(_ node: XMLNode, provenance: XMPPMessageProvenance, serverStamp: Date? = nil) throws {",
-    17
+    15
    ],
    [
     "private func handle(_ node: XMLNode, token: UUID) async throws {",
-    26
+    25
    ],
    [
     "public func connect(route: XMPPRoute, domain: String, username: String, password: String,",
@@ -6293,19 +6007,13 @@
   "file_length": [
    [
     "",
-    1192
-   ]
-  ],
-  "force_unwrapping": [
-   [
-    "let attributes = node.attributes.keys.sorted().map { \"\\($0)=\\(node.attributes[$0]!.prefix(24))\" }.joined(separator: \" \")",
-    0
+    1100
    ]
   ],
   "function_body_length": [
    [
     "private func handle(_ node: XMLNode, token: UUID) async throws {",
-    91
+    88
    ],
    [
     "public func connect(route: XMPPRoute, domain: String, username: String, password: String,",
@@ -6331,10 +6039,6 @@
    ],
    [
     "guard let port = NWEndpoint.Port(rawValue: endpoint.port), port.rawValue > 0 else { throw CandidateFailure(error: XMPPClientError.invalidConfiguration) }",
-    0
-   ],
-   [
-    "let fields = \"<field var='pubsub#access_model'><value>open</value></field>\" + (multipleItems ? \"<field var='pubsub#max_items'><value>max</value></field>\" : \"\")",
     0
    ],
    [
@@ -6365,7 +6069,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1079
+    985
    ]
   ]
  },
@@ -6967,18 +6671,6 @@
    ],
    [
     "for malformed in [Data(\"<message><body>x</wrong></message>\".utf8), Data(\"<bad:message/>\".utf8), Data([60,109,101,115,115,97,103,101,62,255,60,47,109,101,115,115,97,103,101,62])] {",
-    0
-   ]
-  ]
- },
- "ShareExtension/ShareModel.swift": {
-  "line_length": [
-   [
-    "if SharedSession.groupDefaults?.bool(forKey: ShareModel.queueOnlyKey) == true { return await ShareStateReader(store: store, accountID: accountID).states(ids) }",
-    0
-   ],
-   [
-    "knowledge = devices.map { .stored(DeviceTrustFacts(GroupChatState(members: roomMembers[chat.id] ?? [], devices: $0), account: account)) } ?? .pending",
     0
    ]
   ]

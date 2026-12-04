@@ -17,6 +17,10 @@ struct MessageDeliveryTests {
             .replacingOccurrences(of: "</message>", with: extra + "</message>")
     }
 
+    private static func plainReaction(_ id: String, extra: String) -> String {
+        "<message from='bob@localhost/phone' type='chat' id='\(id)'><reactions xmlns='urn:xmpp:reactions:0' id='target'><reaction>👍</reaction></reactions>\(extra)</message>"
+    }
+
     private static func delay(_ from: String, _ stamp: String) -> String { "<delay xmlns='urn:xmpp:delay' from='\(from)' stamp='\(stamp)'/>" }
 
     // `message` as a received carbon our server wrote, with `extra` on the wrapper.
@@ -62,15 +66,21 @@ struct MessageDeliveryTests {
             + Self.encrypted("future", extra: Self.delay("alice@localhost", "2099-01-01T00:00:00Z"))
             // Prosody's mod_smacks puts its delay on the carbon wrapper it queued, not inside the forwarded copy.
             + Self.carbon(Self.encrypted("carbon", extra: Self.delay("bob@localhost", "2026-09-01T00:00:00Z")), extra: Self.delay("alice@localhost", held))
+            + Self.plainReaction("held-reaction", extra: Self.delay("alice@localhost", held))
+            + Self.plainReaction("peer-reaction", extra: Self.delay("bob@localhost", held))
             + Self.encrypted("live")
             + "<message from='bob@localhost/phone' id='end'><body>end</body></message>")
         var stamps: [String: Date?] = [:]
-        for case .encryptedMessage(let message) in await collect(until: "end", from: &events) { stamps[message.id] = message.serverStamp }
+        for event in await collect(until: "end", from: &events) {
+            if case .encryptedMessage(let message) = event { stamps[message.id] = message.serverStamp }
+            if case .reaction(let reaction) = event { stamps[reaction.id] = reaction.serverStamp }
+        }
         let heldDate = try #require(ArchiveQuery.timestamp(held)), offlineDate = try #require(ArchiveQuery.timestamp(offline))
         #expect(stamps["hibernated"] == heldDate)
         #expect(stamps["offline"] == offlineDate)
         #expect(stamps["carbon"] == heldDate)
-        for id in ["peer", "resource", "ambiguous", "live"] { #expect(stamps[id] == .some(nil), "\(id)") }
+        #expect(stamps["held-reaction"] == heldDate)
+        for id in ["peer", "resource", "ambiguous", "peer-reaction", "live"] { #expect(stamps[id] == .some(nil), "\(id)") }
         let future = try #require(stamps["future"] ?? nil)
         #expect(future <= Date())
         await client.disconnect()
@@ -142,6 +152,18 @@ struct MessageDeliveryTests {
         func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) { value = snapshot }
     }
 
+    @Test func aCancelledSendStillReachesTheServer() async throws {
+        let (server, client, _) = try await online()
+        let send = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = try await client.sendMessage(to: "bob@localhost", body: "hi", id: "m1")
+        }
+        try await send.value
+        #expect(try await server.next().attributes["id"] == "m1")
+        await client.disconnect()
+        await server.stop()
+    }
+
     @Test func returnedStanzasAreRoutedBeforeContentAndNeverReachDecryption() async throws {
         let (server, client, iterator) = try await online()
         var events = iterator
@@ -168,10 +190,11 @@ struct MessageDeliveryTests {
         await server.stop()
     }
 
-    @Test func aRoomThatReturnsOurMessageAsNotAcceptableIsNoLongerJoined() async throws {
+    private let room = "room@rooms.localhost"
+
+    private func joined() async throws -> (LoopbackServer, XMPPClient, AsyncStream<XMPPEvent>.Iterator) {
         let (server, client, iterator) = try await online()
         var events = iterator
-        let room = "room@rooms.localhost"
         async let joining = client.joinGroupRoom(room, nickname: "alice")
         // Discovery and the affiliation lists, read twice (nothing is cached yet), then the join presence. A read's
         // four queries are in flight together, in no fixed order.
@@ -192,6 +215,25 @@ struct MessageDeliveryTests {
         try await server.send("<presence from='\(room)/alice' to='alice@localhost/r'><x xmlns='\(GroupChatWire.user)'><item affiliation='owner' jid='alice@localhost/r'/><status code='110'/></x></presence>")
         while let event = await events.next() { if case .groupPresence = event { break } }
         #expect(try await client.groupRoomSnapshot(room)?.joined == true)
+        return (server, client, events)
+    }
+
+    // XEP-0045 §9.4: a member who is not in the room gets no presence when their membership ends.
+    @Test func theRoomsWordOnAnAbsentMemberHasTheMembersReadAgain() async throws {
+        let (server, client, iterator) = try await joined()
+        var events = iterator
+        let before = try await client.groupRoomSnapshot(room)?.revision
+        try await server.send("<message from='\(room)'><x xmlns='\(GroupChatWire.user)'><item affiliation='none' jid='carol@localhost'/></x></message>"
+            + "<message from='bob@localhost/phone' id='end'><body>end</body></message>")
+        #expect(await collect(until: "end", from: &events).contains(.groupPresence(room: room)))
+        #expect(try await client.groupRoomSnapshot(room)?.revision != before)
+        await client.disconnect()
+        await server.stop()
+    }
+
+    @Test func aRoomThatReturnsOurMessageAsNotAcceptableIsNoLongerJoined() async throws {
+        let (server, client, iterator) = try await joined()
+        var events = iterator
         // A server restart or a kick we never saw: the room answers our next message as from a non-occupant.
         try await server.send("<message from='\(room)' to='alice@localhost/r' type='error' id='g1'><error type='cancel'><not-acceptable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></message>"
             + "<message from='bob@localhost/phone' id='end'><body>end</body></message>")

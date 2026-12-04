@@ -53,14 +53,19 @@ extension OMEMOService {
 
     nonisolated func fileSharing(for attachment: StoredAttachment, account: String) throws -> MessageContent.FileSharing {
         guard attachment.uploadState == .uploaded, let url = attachment.url, let hash = Data(hex: attachment.hash), hash.count == 32 else { throw OMEMOError.unavailable }
-        let secret = try openAttachmentSecret(account: account, secret: attachment.secret, sealedAs: attachment.sealedAccount)
+        // A message never shares a file that was uploaded unencrypted.
+        guard let secret = try openAttachmentSecret(account: account, secret: attachment.secret, sealedAs: attachment.sealedAccount)
+        else { throw OMEMOError.invalidContent }
         return MessageContent.FileSharing(name: attachment.name, mediaType: attachment.mediaType, size: attachment.size, width: attachment.width, height: attachment.height,
-                                          hash: hash, url: url, key: secret?.key, iv: secret?.iv, cipherHash: attachment.cipherHash.flatMap { Data(hex: $0) })
+                                          hash: hash, url: url, key: secret.key, iv: secret.iv, cipherHash: attachment.cipherHash.flatMap { Data(hex: $0) })
     }
 
     nonisolated func storedAttachment(_ file: MessageContent.FileSharing, account: String) throws -> StoredAttachment {
-        StoredAttachment(name: file.name, mediaType: file.mediaType, size: file.size, width: file.width, height: file.height,
-                         hash: file.hash.hexString, cipherHash: file.cipherHash?.hexString,
-                         secret: try sealAttachmentSecret(account: account, key: file.key, iv: file.iv), url: file.url)
+        // The whole link with its key, so a link that only shares the address never shows another message's file.
+        let link = Data((file.url + "#").utf8) + (file.iv ?? Data()) + (file.key ?? Data())
+        return StoredAttachment(name: file.name, mediaType: file.mediaType, size: file.size, width: file.width, height: file.height,
+                                hash: file.hash.isEmpty ? "l-" + Data.sha256(link).hexString.prefix(62) : file.hash.hexString,
+                                cipherHash: file.cipherHash?.hexString,
+                                secret: try sealAttachmentSecret(account: account, key: file.key, iv: file.iv), url: file.url)
     }
 }

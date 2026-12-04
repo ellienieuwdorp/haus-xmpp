@@ -10,13 +10,15 @@ public enum ShareItemState: Sendable, Equatable {
     /// Written to the stream, waiting for the server's acknowledgement.
     case sending
     case sent
-    /// Refused by the server, or its file could not be uploaded.
-    case failed
+    /// Its file could not be uploaded, or it was refused for a reason (an RFC 6120 condition).
+    case failed(rejection: String?)
+
+    public var isFailed: Bool { if case .failed = self { true } else { false } }
 
     public init(_ message: StoredMessage?) {
         switch message?.transportState {
         case .serverAccepted?: self = .sent
-        case .failed?: self = .failed
+        case .failed?: self = .failed(rejection: message?.rejection)
         case .submitting?, .unconfirmed?: self = .sending
         case .queued?, nil: self = .queued
         }
@@ -97,9 +99,11 @@ public actor ShareSession {
             try await withTaskCancellationHandler {
                 try await connect(rooms: rooms, deadline: deadline)
                 await progress(await states(messageIDs))
-                try await uploadFiles(inChatsOf: Set(messageIDs))
                 guard let client else { throw CancellationError() }
-                let joined = await joinedRooms(rooms, client: client)
+                // Beside the uploads: a session that ends during one is in its rooms for the extension that resumes it.
+                async let joining = joinedRooms(rooms, client: client)
+                try await uploadFiles(inChatsOf: Set(messageIDs))
+                let joined = await joining
                 // Past the deadline nothing more is sealed.
                 try Task.checkCancellation()
                 _ = try await OutboxDrain(account: account.accountID, client: client, encryption: encryption, store: store,
@@ -221,8 +225,7 @@ public actor ShareSession {
             }
         }
         try Task.checkCancellation()
-        try await client.connect(route: account.route, domain: account.domain, username: account.username,
-                                 password: account.password, pin: account.pin)
+        try await account.connect(client)
         let resumed = await client.sessionResumed
         Self.log.notice("share session online resumed=\(resumed, privacy: .public)")
         // An identity mismatch fails closed before anything can be sealed.
@@ -267,8 +270,7 @@ public actor ShareSession {
             let staged = files.stagingURL(messageID: message.id)
             guard let size = try? FileManager.default.attributesOfItem(atPath: staged.path)[.size] as? Int else { continue }
             do {
-                let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size,
-                                                              contentType: "application/octet-stream")
+                let slot = try await client.requestUploadSlot(service: service, fileExtension: attachment.uploadExtension, size: size)
                 guard try await upload(staged, slot, size) else { continue }
                 try await store.recordAttachmentUploaded(accountID: accountID, messageID: message.id, url: slot.get.absoluteString)
                 try? FileManager.default.removeItem(at: staged)
@@ -292,7 +294,7 @@ public actor ShareSession {
     public static let urlSessionUpload: Upload = { file, slot, size in
         var request = URLRequest(url: slot.put)
         request.httpMethod = "PUT"
-        request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+        request.setValue(XMPPUploadSlot.contentType, forHTTPHeaderField: "Content-Type")
         request.setValue(String(size), forHTTPHeaderField: "Content-Length")
         for (name, value) in slot.headers { request.setValue(value, forHTTPHeaderField: name) }
         let session = URLSession(configuration: .ephemeral)

@@ -6,15 +6,16 @@ final class AttachmentSendLabUITests: XCTestCase {
         let lab = try LabFixture(orSkip: "Requires disposable local OMEMO peer")
         let app = lab.launch()
         app.connectToLab()
-        let input = app.startChat(with: lab.peer)
+        _ = app.startChat(with: lab.peer)
         app.openEncryptionDetails()
         app.acceptPendingDevices()
         app.closeEncryptionDetails()
         app.pickPhotos(4)
-        input.tap()
+        let captionField = app.textViews["approvalCaption"]
+        captionField.tap()
         let caption = "After four photos \(UUID().uuidString.prefix(6))"
-        input.typeText(caption)
-        app.buttons["sendMessage"].tap()
+        captionField.typeText(caption)
+        app.buttons["approvalSend"].tap()
         // A file still uploading holds everything queued after it, so once the server holds the caption every photo has
         // gone. Our own bubble: the echo's can come first in the query.
         let sent = app.textViews.matching(NSPredicate(format: "value == %@ AND label BEGINSWITH %@", caption, "You:")).firstMatch
@@ -25,10 +26,12 @@ final class AttachmentSendLabUITests: XCTestCase {
 
         XCTContext.runActivity(named: "A photo sent just before leaving finishes while the app is away") { _ in
             app.pickPhotos(1)
-            input.tap()
+            captionField.tap()
             let after = "After leaving \(UUID().uuidString.prefix(6))"
-            input.typeText(after)
-            app.buttons["sendMessage"].tap()
+            captionField.typeText(after)
+            app.buttons["approvalSend"].tap()
+            // Still preparing until the screen closes; only then is there an upload to finish away.
+            XCTAssertTrue(app.buttons["approvalSend"].waitForNonExistence(timeout: 60))
             XCUIDevice.shared.press(.home)
             XCTAssertTrue(app.waitForBackground())
             // Until suspended, or long enough for the PUT to finish away: the simulator can report the app running in

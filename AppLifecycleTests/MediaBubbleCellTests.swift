@@ -174,10 +174,11 @@ final class MediaBubbleCellTests: XCTestCase {
     func testACaptionlessVideoShowsItsLengthBesideTheFooter() async throws {
         let clip = await DemoMedia.clipMP4(.ferry, width: 320, height: 180, seconds: 2)
         let data = try XCTUnwrap(clip, "the simulator encodes a clip")
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mp4")
+        // No extension, as after a link without one: the media type alone says it is a video.
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try data.write(to: file)
         defer { try? FileManager.default.removeItem(at: file) }
-        let length = await AttachmentThumbnails.duration(for: file)
+        let length = await AttachmentThumbnails.duration(for: file, mediaType: "video/mp4")
         let seconds = try XCTUnwrap(length)
         show([TimelineMessage(id: "video", body: "", isOutgoing: true, isStarred: false,
                               attachment: TimelineAttachment(name: "ferry.mp4", mediaType: "video/mp4", size: data.count, width: 320, height: 180,
@@ -204,5 +205,18 @@ final class MediaBubbleCellTests: XCTestCase {
         XCTAssertTrue(badge.accessibilityElementsHidden)
         let label = try XCTUnwrap(try speaker("video").accessibilityLabel)
         XCTAssertTrue(label.hasPrefix("You, Video, \(MediaDuration.spokenLabel(seconds)), ferry.mp4"), label)
+    }
+
+    // A direct chat's bubbles show no author, so only VoiceOver names the contact.
+    func testARenamedContactIsNamedAnewOnTheBubblesOnScreen() throws {
+        let photo = TimelineAttachment(name: "IMG_0001.jpg", mediaType: "image/jpeg", size: 120_000, width: 1200, height: 900)
+        for name in ["Alex", "Alex Jansen"] {
+            show([TimelineMessage(id: "text", body: "Ten it is", isOutgoing: false, isStarred: false, sentAt: sentAt, contactName: name),
+                  TimelineMessage(id: "photo", body: "", isOutgoing: false, isStarred: false, attachment: photo, sentAt: sentAt, contactName: name)])
+            for (id, opening) in [("text", "\(name): Ten it is, "), ("photo", "\(name), Photo IMG_0001.jpg")] {
+                let label = try speaker(id).accessibilityLabel ?? "no label"
+                XCTAssertTrue(label.hasPrefix(opening), label)
+            }
+        }
     }
 }

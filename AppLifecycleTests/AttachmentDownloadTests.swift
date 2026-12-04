@@ -172,6 +172,17 @@ final class AttachmentDownloadTests: XCTestCase {
     }
 
     @MainActor
+    func testABlockedMembersFilesWaitForATapInAGroup() {
+        let (center, _) = center()
+        let messages = [incoming("m1", file(1)), incoming("m2", file(2))]
+        // The gallery loads one item at a time; that leaves the others as they were.
+        for shown in [messages, [messages[1]]] {
+            center.load(shown, known: true, blocked: XMPPBlocklist([Self.peer]), files: files, account: Self.account, onDisk: { _ in false })
+            XCTAssertEqual(center.states, ["m1": .tapToDownload(.sender), "m2": .tapToDownload(.sender)])
+        }
+    }
+
+    @MainActor
     func testAnOpenedChatDownloadsTwoAtATimeAndOlderFilesOnceSeen() async throws {
         let (center, saved) = center()
         let sent = Date()

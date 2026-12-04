@@ -9,6 +9,7 @@ struct EncryptedContent: Equatable {
     let body: String
     let reply: MessageReply?
     var reaction: ReactionContent? = nil
+    var ignoresReaction = false
     // XEP-0424 / XEP-0308 references, authenticated only inside a modern envelope.
     var retraction: String? = nil
     var correction: String? = nil
@@ -96,11 +97,11 @@ struct EncryptedContent: Equatable {
         guard data.count <= 131_072, let text = String(data: data, encoding: .utf8) else { throw OMEMOError.invalidContent }
         if !modern {
             guard !text.isEmpty else { throw OMEMOError.invalidContent }
-            // A trailing `aesgcm://` line is a shared file; everything above it is the caption.
-            var lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            if let last = lines.last, let file = MessageContent.FileSharing.fromAESGCMBody(String(last)) {
-                lines.removeLast()
-                return EncryptedContent(body: lines.joined(separator: "\n").trimmingCharacters(in: .newlines), reply: nil, fileSharing: file)
+            // A last line with an `aesgcm://` link is a shared file; everything above it is the caption.
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let link = trimmed.lastIndex(where: \.isNewline).map(trimmed.index(after:)) ?? trimmed.startIndex
+            if let file = MessageContent.FileSharing.fromAESGCMBody(String(trimmed[link...])) {
+                return EncryptedContent(body: trimmed[..<link].trimmingCharacters(in: .newlines), reply: nil, fileSharing: file)
             }
             return EncryptedContent(body: text, reply: nil)
         }
@@ -131,12 +132,14 @@ struct EncryptedContent: Equatable {
             timestamp = parsed
         }
         guard let content = try? MessageContent.decode(root.children("content", namespace: ns)[0], strict: true),
-              !content.body.isEmpty || content.reaction != nil || content.receipt != nil || content.fileSharing != nil || content.retraction != nil else { throw OMEMOError.invalidContent }
+              !content.body.isEmpty || content.reaction != nil || content.ignoresReaction || content.receipt != nil
+                || content.fileSharing != nil || content.retraction != nil else { throw OMEMOError.invalidContent }
         let reply = content.reply.flatMap { reply in
             reply.id.map { MessageReply(messageID: $0, senderID: reply.to, body: unquote(reply.quote, author: reply.to), wireID: $0) }
         }
         return EncryptedContent(body: content.body, reply: reply,
                                 reaction: content.reaction.map { ReactionContent(targetWireID: $0.targetID, reactions: $0.reactions) },
+                                ignoresReaction: content.ignoresReaction,
                                 retraction: content.retraction, correction: content.correction, receipt: content.receipt,
                                 originID: content.originID, timestamp: timestamp, fileSharing: content.fileSharing,
                                 linkMetadata: content.linkMetadata.first)
@@ -165,7 +168,7 @@ struct ReactionContent: Equatable, Sendable {
     let targetWireID: String
     let reactions: [String]
     static func normalized(_ values: [String]) throws -> [String] {
-        guard let normalized = try? MessageContent.normalizedReactions(values) else { throw OMEMOError.invalidContent }
+        guard let normalized = try? MessageContent.normalizedReactions(MessageContent.canonicalReactions(values)) else { throw OMEMOError.invalidContent }
         return normalized
     }
     static func isEmoji(_ value: String) -> Bool { MessageContent.isEmoji(value) }

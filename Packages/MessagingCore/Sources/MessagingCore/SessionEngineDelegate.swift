@@ -11,6 +11,7 @@ import XMPPProtocol
     var mayDrainOutbox: Bool { get }
     /// The rooms joined on this connection, whose queued group messages a pass sends.
     var joinedRooms: Set<String> { get }
+    var blocklist: XMPPBlocklist { get }
     func nickname(in room: String, account: String) -> String
     func uploadsFresh(account: String) -> Bool
     /// Seconds of background time for named transport work, ended by the returned closure; nil when none is needed.
@@ -41,6 +42,8 @@ import XMPPProtocol
     func unsentNotice(_ visible: Bool)
     /// Every transport state, after the engine's own bookkeeping for it.
     func connectionChanged(_ state: XMPPConnectionState)
+    /// The server ended the stream with this error; the disconnect follows.
+    func streamRefused(_ error: XMPPStreamError)
     /// The stream is online, before setup starts.
     func streamOnline(client: XMPPClient?, resumed: Bool) async
     /// Any event the engine does not consume itself.
@@ -48,15 +51,18 @@ import XMPPProtocol
 
     func setupStep(_ step: String)
     func setupReady()
-    /// At `.ready`, before the outbox starts.
+    /// At `.ready`, before the outbox starts, and after a later quiet catch-up.
     func readyRefresh() async
-    /// After the outbox started, beside the roster fetch and the room rejoins.
+    /// After the outbox started, beside the roster fetch and the room rejoins; again when the keys were published late.
     func outboxStartedAtReady(account: String, client: XMPPClient, token: UUID) async
     func catchUpChanged(_ progress: CatchUpProgress?)
     func walkFinished(account: String, client: XMPPClient, token: UUID)
     func setupSettled()
     /// A half-alive session: the engine disconnects after this returns.
     func setupFailed(step: String, detail: String) async
+    /// The stream stays and receives; nothing is sent until a later check passes and `setupReady` follows. Called after
+    /// every failed check.
+    func keysUnpublished(detail: String)
     func uploadDiscoveryStarted(discovers: Bool)
     func uploadsDiscovered(_ discovery: Result<XMPPUploadService?, any Error>, account: String, token: UUID) async
 
@@ -72,8 +78,6 @@ import XMPPProtocol
 
     /// Before an inbound stanza is processed.
     func inboundArrived(_ event: XMPPEvent, token: UUID)
-    /// Processed under the current generation, before a stored outcome's flush.
-    func inboundProcessed(_ event: XMPPEvent, token: UUID)
     /// Processed under the current generation, after a stored outcome's flush.
     func inboundSettled(_ event: XMPPEvent, outcome: InboundProcessor.Outcome, token: UUID) async
     func inboundFailed(_ event: XMPPEvent, error: any Error)
@@ -83,6 +87,7 @@ extension SessionEngineDelegate {
     public var wantsTransport: Bool { true }
     public var mayDrainOutbox: Bool { true }
     public var joinedRooms: Set<String> { [] }
+    public var blocklist: XMPPBlocklist { XMPPBlocklist() }
     public func nickname(in room: String, account: String) -> String { String(account.prefix { $0 != "@" }) }
     public func uploadsFresh(account: String) -> Bool { false }
     public func backgroundActivity(_ name: String) -> (@MainActor () -> Void)? { nil }
@@ -99,6 +104,7 @@ extension SessionEngineDelegate {
     public func graceEnding(_ end: GraceEnd) {}
     public func unsentNotice(_ visible: Bool) {}
     public func connectionChanged(_ state: XMPPConnectionState) {}
+    public func streamRefused(_ error: XMPPStreamError) {}
     public func streamOnline(client: XMPPClient?, resumed: Bool) {}
     public func received(_ event: XMPPEvent, token: UUID) {}
     public func setupStep(_ step: String) {}
@@ -109,6 +115,7 @@ extension SessionEngineDelegate {
     public func walkFinished(account: String, client: XMPPClient, token: UUID) {}
     public func setupSettled() {}
     public func setupFailed(step: String, detail: String) {}
+    public func keysUnpublished(detail: String) {}
     public func uploadDiscoveryStarted(discovers: Bool) {}
     public func uploadsDiscovered(_ discovery: Result<XMPPUploadService?, any Error>, account: String, token: UUID) {}
     public func roomRejoining(_ room: String, members: [String]) {}
@@ -119,7 +126,6 @@ extension SessionEngineDelegate {
     public func outboxPassEnded(_ result: Result<Set<String>, any Error>, token: UUID) {}
     public func outboxIdle(token: UUID) {}
     public func inboundArrived(_ event: XMPPEvent, token: UUID) {}
-    public func inboundProcessed(_ event: XMPPEvent, token: UUID) {}
     public func inboundSettled(_ event: XMPPEvent, outcome: InboundProcessor.Outcome, token: UUID) {}
     public func inboundFailed(_ event: XMPPEvent, error: any Error) {}
 }

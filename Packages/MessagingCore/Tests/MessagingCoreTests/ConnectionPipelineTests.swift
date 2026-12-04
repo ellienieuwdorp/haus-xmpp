@@ -38,7 +38,9 @@ import XMPPProtocol
             initializeEncryption: { await log.mark("initialize") },
             rejoinGroups: { await log.mark("rejoin") },
             catchUp: { _ in await log.mark("walk") },
-            retryPending: { await log.mark("retry") })
+            retryPending: { await log.mark("retry") },
+            catchUpAgain: { await log.mark("walk again"); return true },
+            pause: { _ in await log.mark("pause") })
     }
 
     private func run(_ operations: ConnectionSetup.Operations, _ log: Log, memory: ConnectionSetup.Memory = .init()) async throws {
@@ -60,20 +62,22 @@ import XMPPProtocol
     }
 
     // Unlisted, the request was a guess.
-    @Test func aRefusedCarbonsRequestFailsSetupOnlyWhenTheServerListsThem() async throws {
+    @Test func refusedCarbonsKeepTheConnectionAndAreRetriedOnlyWhenTheServerListsThem() async throws {
         for listed in [false, true] {
             let log = Log()
             var operations = operations(log, features: listed ? Self.both : [ConnectionSetup.archiveFeature])
-            operations.enableCarbons = { throw XMPPIQError.stanza(condition: "service-unavailable") }
+            operations.enableCarbons = {
+                await log.mark("carbons")
+                guard await log.marks.filter({ $0 == "carbons" }).count > 2 else { throw XMPPIQError.stanza(condition: "service-unavailable") }
+            }
             try await run(operations, log)
             let events = await log.events
-            if listed {
-                #expect(events.last == .failed(step: ConnectionSetup.carbonsStep, detail: "service-unavailable"))
-                #expect(!events.contains(.ready))
-            } else {
-                #expect(events.last == .settled)
-                #expect(!events.contains(.step(ConnectionSetup.carbonsStep)))
-            }
+            #expect(events.contains(.ready) && events.last == .settled)
+            #expect(events.contains(.degraded(step: ConnectionSetup.carbonsStep, detail: "service-unavailable")) == listed)
+            // Each round reads what other clients sent meanwhile, the one that enables carbons included.
+            let round = ["pause", "carbons", "walk again"]
+            let retries = Array(await log.marks.drop { $0 != "pause" })
+            #expect(retries == (listed ? round + round : []))
         }
     }
 
@@ -121,16 +125,40 @@ import XMPPProtocol
         #expect(!(await log.marks).contains("rejoin"))
     }
 
-    // Negotiation that ends setup leaves the identity outcome unreported, as if the check had never run.
-    @Test func aCarbonsFailureIsTheOnlyFailureReported() async throws {
+    // Nothing is sent before `.ready`; the walk, the rooms and the rest of setup do not wait for it.
+    @Test func unpublishedKeysHoldBackOnlyReadyUntilARetryPublishesThem() async throws {
+        let log = Log(), settled = Latch()
+        var operations = operations(log)
+        operations.initializeEncryption = {
+            await log.mark("initialize")
+            guard await log.marks.filter({ $0 == "initialize" }).count > 2 else { throw XMPPClientError.timedOut }
+        }
+        operations.pause = { _ in await settled.wait() }
+        let setup = operations
+        try await bounded {
+            await ConnectionSetup(identityExists: true).run(operations: setup) {
+                await log.record($0)
+                if $0 == .settled { await settled.release() }
+            }
+        }
+        let events = await log.events, marks = await log.marks
+        let failed = ConnectionSetup.Event.degraded(step: ConnectionSetup.keysStep, detail: "timedOut")
+        #expect(events.suffix(3) == [.settled, failed, .ready])
+        #expect(events.filter { $0 == failed }.count == 2)
+        #expect(marks.contains("walk") && marks.contains("rejoin") && marks.contains("retry"))
+    }
+
+    @Test func anIdentityMismatchFoundByARetryEndsSetup() async throws {
         let log = Log()
         var operations = operations(log)
-        operations.initializeEncryption = { throw OMEMOError.identityChanged }
-        operations.enableCarbons = { throw XMPPIQError.stanza(condition: "service-unavailable") }
+        operations.initializeEncryption = {
+            await log.mark("initialize")
+            if await log.marks.filter({ $0 == "initialize" }).count > 1 { throw OMEMOError.identityChanged }
+            throw XMPPClientError.timedOut
+        }
         try await run(operations, log)
         let events = await log.events
-        #expect(events.filter { if case .failed = $0 { true } else { false } } == [.failed(step: ConnectionSetup.carbonsStep, detail: "service-unavailable")])
+        #expect(events.last == .failed(step: ConnectionSetup.keysStep, detail: OMEMOError.identityChanged.errorDescription ?? ""))
         #expect(!events.contains(.ready))
-        #expect(!events.contains(.step(ConnectionSetup.keysStep)))
     }
 }

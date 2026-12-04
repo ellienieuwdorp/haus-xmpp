@@ -15,14 +15,16 @@ extension SessionEngine {
         public var pin: XMPPAuthenticationPin
         /// SASL2, Bind 2 and FAST; nil signs in with RFC 6120 SASL.
         public var sasl2: XMPPSASL2Configuration?
+        public var rejectedPasswords: RejectedPasswordMemory
         public var resource: @MainActor @Sendable () -> String
         public var presence: @MainActor @Sendable () -> (availability: XMPPAvailability, clientActive: Bool)
 
         public init(account: String, route: XMPPRoute, domain: String, username: String, password: String, pin: XMPPAuthenticationPin,
-                    sasl2: XMPPSASL2Configuration? = nil, resource: @escaping @MainActor @Sendable () -> String,
+                    sasl2: XMPPSASL2Configuration? = nil, rejectedPasswords: RejectedPasswordMemory = RejectedPasswordMemory(),
+                    resource: @escaping @MainActor @Sendable () -> String,
                     presence: @escaping @MainActor @Sendable () -> (availability: XMPPAvailability, clientActive: Bool)) {
             self.account = account; self.route = route; self.domain = domain; self.username = username; self.password = password
-            self.pin = pin; self.sasl2 = sasl2; self.resource = resource; self.presence = presence
+            self.pin = pin; self.sasl2 = sasl2; self.rejectedPasswords = rejectedPasswords; self.resource = resource; self.presence = presence
         }
     }
 
@@ -54,8 +56,10 @@ extension SessionEngine {
         let presence = login.presence()
         try await connection.setAvailability(presence.availability, clientActive: presence.clientActive)
         guard generation == token else { throw Superseded() }
-        return try await connection.connect(route: login.route, domain: login.domain, username: login.username,
-                                            password: login.password, pin: login.pin)
+        return try await login.rejectedPasswords.signIn(account: account, password: login.password, unattended: false) {
+            try await connection.connect(route: login.route, domain: login.domain, username: login.username,
+                                         password: login.password, pin: login.pin)
+        }
     }
 
     /// The live consumer: one event at a time under `token`.
@@ -76,11 +80,18 @@ extension SessionEngine {
         switch event {
         case .state(let state):
             await connectionChanged(state, token: token)
-        case .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier, .displayedSync, .messageError:
+        case .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier, .displayedSync, .messageError, .roomDetails:
             await processInbound(event, token: token)
+        case .streamError(let error):
+            delegate?.streamRefused(error)
         case .streamAcknowledged:
             graceWakeup.signal()
             await delegate?.received(event, token: token)
+        case .groupPresence(let room):
+            // First, so a new member's read baseline is stored before the room's first walk.
+            await delegate?.received(event, token: token)
+            await roomsAdmitted([room], token: token)
+            await retryHeldMessages(in: room, token: token)
         default:
             await delegate?.received(event, token: token)
         }
@@ -102,8 +113,11 @@ extension SessionEngine {
             setupTask?.cancel()
             backfillTask?.cancel()
             archiveWalkFinished = false
+            admittedRooms = []
+            retriedRooms = []
             walking = false
             drainTask?.cancel()
+            repairTask?.cancel()
             delegate?.connectionChanged(state)
         }
     }
@@ -119,11 +133,12 @@ extension SessionEngine {
         firstMessageLogged = false
         liveStoredLogged = false
         catchUpByArchive = [:]
+        keysUnpublished = false
         let (resumed, carbonsInline) = await client?.onlineSession ?? (false, false)
         Self.syncLog.notice("online resumed=\(resumed, privacy: .public)\(self.connectPhases.summary(online: online), privacy: .public)")
         await delegate?.streamOnline(client: client, resumed: resumed)
         guard generation == token, let encryption, let client, let store else { return }
-        let identityExists: Bool
+        var identityExists: Bool
         // The setup task's initialize reports the real problem.
         do { identityExists = try await store.encryptionState(accountID: account) != nil } catch { identityExists = true }
         guard generation == token else { return }
@@ -132,9 +147,13 @@ extension SessionEngine {
             // before setup runs concurrently.
             delegate?.setupStep(ConnectionSetup.keysStep)
             do { try await encryption.initialize(account: account, transport: client) } catch {
+                // Saved but not published, it receives, and setup publishes it. An identity problem ends setup.
+                if !(error is OMEMOError) { identityExists = (try? await store.encryptionState(accountID: account)) != nil }
                 guard generation == token else { return }
-                await setupFailed(step: ConnectionSetup.keysStep, detail: ConnectionSetup.detail(error), client: client, token: token)
-                return
+                guard identityExists else {
+                    await setupFailed(step: ConnectionSetup.keysStep, detail: ConnectionSetup.detail(error), client: client, token: token)
+                    return
+                }
             }
             guard generation == token else { return }
         }
@@ -166,11 +185,14 @@ extension SessionEngine {
         do {
             let outcome = try await inbound.process(event)
             guard generation == token else { return }
-            delegate?.inboundProcessed(event, token: token)
             if outcome == .stored {
                 await flushEncryptionControls(account: account, client: client)
                 guard generation == token else { return }
+            } else if case .excluded = outcome, archiveWalkFinished {
+                // It may have asked for a session repair.
+                startOutbox()
             }
+            if case .rejected(let returned) = outcome, returned.isRetried { await scheduleRetry() }
             await delegate?.inboundSettled(event, outcome: outcome, token: token)
         } catch {
             guard generation == token else { return }

@@ -29,7 +29,7 @@ extension EncryptedIncomingCommit {
               message.map({ $0.accountID == accountID && $0.senderID == sender && $0.encryptionProfile != nil }) ?? true
         else { throw MessageStoreError.invalidValue }
         if let groupRoom {
-            guard message.map({ $0.chatID == groupRoom }) ?? reaction.map({ $0.chatID == groupRoom }) ?? false else { throw MessageStoreError.invalidValue }
+            guard (message?.chatID ?? reaction?.chatID ?? event?.chatID ?? groupRoom) == groupRoom else { throw MessageStoreError.invalidValue }
         }
     }
 }

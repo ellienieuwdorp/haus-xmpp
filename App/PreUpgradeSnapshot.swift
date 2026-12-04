@@ -88,8 +88,8 @@ struct PreUpgradeSnapshot: Sendable {
         let database: StoreSnapshotSummary
         let installation: String
         let folders: [String]
-        let notificationsDisabled: Bool
-        let accountRecord: Bool
+        var notificationsDisabled: Bool
+        var accountRecord: Bool
         let pushRegistrations: [String]
         var suggestDeletionAfter: Date { takenAt.addingTimeInterval(PreUpgradeSnapshot.suggestedLifetime) }
     }
@@ -187,7 +187,7 @@ struct PreUpgradeSnapshot: Sendable {
                     _ = try await take(from: store, into: .previousVersion, now: now)
                 }
             } catch {
-                Self.log.error("pre-upgrade snapshot failed; not migrating: \(String(describing: error), privacy: .public)")
+                Self.log.error("pre-upgrade snapshot failed; not migrating: \(loggedCause(error), privacy: .public)")
                 tidy()
                 try? await store.close()
                 return .snapshotFailed(Self.describe(error))
@@ -217,7 +217,7 @@ struct PreUpgradeSnapshot: Sendable {
                 try files.moveItem(at: locations.directory(generation: older), to: locations.directory)
                 Self.log.notice("moved the backups of generation \(older.map(String.init) ?? "unnumbered", privacy: .public) to \(PreUpgradeHold.generation, privacy: .public)")
             } catch {
-                Self.log.error("could not move older backups: \(String(describing: error), privacy: .public)")
+                Self.log.error("could not move older backups: \(loggedCause(error), privacy: .public)")
                 return
             }
         }

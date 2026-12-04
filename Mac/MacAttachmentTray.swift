@@ -5,7 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 import MessagingCore
 
-// Refused where the composer would refuse them: a group, a server without uploads, an edit in progress.
+// Refused where the composer would refuse them: no composer, a server without uploads, an edit in progress.
 struct MacAttachmentDrop: DropDelegate {
     static let types: [UTType] = [.fileURL, .image, .pdf]
     let model: AppModel
@@ -14,7 +14,7 @@ struct MacAttachmentDrop: DropDelegate {
     @Binding var targeted: Bool
 
     private var canAttach: Bool {
-        !model.isGroup(chatID) && model.canSendAttachments && !model.isBlocked(chatID) && intent.editing == nil
+        model.canSendAttachments && !model.composerless(chatID) && intent.editing == nil
     }
 
     func validateDrop(info: DropInfo) -> Bool { canAttach && info.hasItemsConforming(to: Self.types) }
@@ -43,18 +43,13 @@ struct MacAttachmentTray: View {
     @State private var hovered: UUID?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if items.count > 1 {
-                Text("\(items.count) attachments").font(.caption).foregroundStyle(.secondary).padding(.leading, 14)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
-                }
-                .padding(.horizontal, 10)
-            }
-            .scrollIndicators(.never)
+            .padding(.horizontal, 10)
         }
+        .scrollIndicators(.never)
         .padding(.top, 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Attachments")

@@ -5,7 +5,7 @@ import XMPPProtocol
 import OMEMOCrypto
 @testable import OMEMO
 
-private actor RoomFixture {
+actor RoomFixture {
     let room = "private@conference.localhost"
     var members = ["alice@localhost", "bob@localhost"]
     func setMembers(_ values: [String]) { members = values }
@@ -14,7 +14,7 @@ private actor RoomFixture {
         return try .init(room: room, members: members, revision: 1, joined: true)
     }
 }
-private struct GroupTransport: OMEMOGroupTransport {
+struct GroupTransport: OMEMOGroupTransport {
     let base: TestTransport
     let room: RoomFixture
     var log: TransportLog? = nil
@@ -148,8 +148,8 @@ private struct GroupTransport: OMEMOGroupTransport {
             XCTAssertEqual(update?.targetWireID, "room-assigned-target")
             let direct = try await f.b.prepareAvailableUpdates(account: f.bob, transport: f.bTransport)
             XCTAssertFalse(direct.messageIDs.contains(updateID), "group reactions are sealed only against a checked membership")
-            try await f.b.prepareGroupReaction(account: f.bob, updateID: updateID, room: roomID, transport: bt)
-            let reaction = try await f.b.outgoingGroupReactionEnvelope(account: f.bob, updateID: updateID, room: roomID, transport: bt)
+            try await f.b.prepareGroupUpdate(account: f.bob, updateID: updateID, room: roomID, transport: bt)
+            let reaction = try await f.b.outgoingGroupUpdateEnvelope(account: f.bob, updateID: updateID, room: roomID, transport: bt)
             let replay = try await f.b.canReplay(account: f.bob, xml: XMPPClient.encryptedMessageXML(to: roomID, envelope: reaction.envelope, id: updateID))
             XCTAssertFalse(replay)
             let incoming = try XMPPEncryptedGroupMessage(id: updateID, room: roomID, occupant: roomID + "/bob", sender: f.bob, envelope: reaction.envelope)
@@ -227,7 +227,7 @@ private struct GroupTransport: OMEMOGroupTransport {
         _ = try await f.aStore.enqueueOutgoing(message)
         await room.setMembers([f.alice, f.bob, "offline@localhost"])
         do { try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() }
-        catch { XCTAssertEqual(error as? OMEMOError, .noDevices) }
+        catch { XCTAssertEqual(error as? OMEMOError, .membersWithoutKeys(["offline@localhost"])) }
         let absent = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: message.id)
         XCTAssertNil(absent)
         await room.setMembers([f.alice, f.bob])

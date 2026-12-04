@@ -68,7 +68,7 @@ final class TimelineCellSemanticsTests: XCTestCase {
         let incoming = try speaker("incoming")
         XCTAssertEqual((own as? UITextView)?.text, "Sent from another device and not encrypted for this iPhone")
         XCTAssertEqual((incoming as? UITextView)?.text, "Couldn't read this message")
-        // VoiceOver hears who it is from and why there is no text; a direct chat's peer is "Contact".
+        // VoiceOver hears who it is from and why there is no text; a sender without a name is "Contact".
         XCTAssertTrue(own.accessibilityLabel?.hasPrefix("You: Sent from another device and not encrypted for this iPhone, not readable on this device") == true,
                       own.accessibilityLabel ?? "no label")
         XCTAssertTrue(incoming.accessibilityLabel?.hasPrefix("Contact: Couldn't read this message, not readable on this device") == true,
@@ -436,10 +436,12 @@ extension TimelineCellSemanticsTests {
     let accountID = "me@example.org"
     let messagesLoadedFor: String? = "alex@example.org"
     let oldestLoadedMessageID: String? = "m0"
+    let openUnread = OpenChatUnread()
     func hasLoaded(_ messageID: String) -> Bool { messageID.hasPrefix("m") }
     func loadOlderMessages(all: Bool) -> Bool { false }
     func isBackfilling(chat: String) -> Bool { false }
-    func quotedMessageID(_ reference: String, in chatID: String) -> String? { reference == "wire-m0" ? "m0" : nil }
+    func quotedMessageID(_ reference: String, in chatID: String) -> String? { ["wire-m0", "m0"].contains(reference) ? "m0" : nil }
+    func couldNotShowMessage(stored: Bool) { XCTFail("the message is there") }
 }
 
 @MainActor private enum PinnedTouch {

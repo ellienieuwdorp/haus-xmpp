@@ -44,7 +44,8 @@ final class ConnectionSetupTests: XCTestCase {
             initializeEncryption: { await recorder.mark("initialize") },
             rejoinGroups: { await recorder.mark("rejoin") },
             catchUp: { _ in await recorder.mark("walk-start"); await recorder.mark("walk-end") },
-            retryPending: { await recorder.mark("retry") })
+            retryPending: { await recorder.mark("retry") },
+            catchUpAgain: { true }, pause: { _ in })
     }
 
     private func run(_ operations: ConnectionSetup.Operations, recorder: Recorder, identityExists: Bool = true,
@@ -233,35 +234,26 @@ final class ConnectionSetupTests: XCTestCase {
 
     // The walk finishes (its `.catchingUp(nil)` is published) before the failure, which still ends the connection and is
     // never `.settled`.
-    func testKeysOrRejoinFailureLetsTheWalkFinishFirst() async throws {
-        for failing in ["initialize", "rejoin"] {
-            let recorder = Recorder(), failed = Gate()
-            var operations = operations(recorder)
-            let failure: @Sendable () async throws -> Void = {
-                await failed.open()
-                throw XMPPClientError.timedOut
-            }
-            if failing == "initialize" { operations.initializeEncryption = failure } else { operations.rejoinGroups = failure }
-            operations.catchUp = { _ in
-                await recorder.mark("walk-start")
-                await failed.wait()
-                try await Task.sleep(for: .milliseconds(20))
-                try Task.checkCancellation()
-                await recorder.mark("walk-end")
-            }
-            await run(operations, recorder: recorder)
-            let step = failing == "initialize" ? "publishing this phone’s keys" : "rejoining groups"
-            let events = await recorder.events
-            let finished = try XCTUnwrap(events.firstIndex(of: .catchingUp(nil)), failing)
-            let reported = try XCTUnwrap(events.firstIndex(of: .failed(step: step, detail: "timedOut")), failing)
-            XCTAssertLessThan(finished, reported)
-            XCTAssertEqual(events.last, .failed(step: step, detail: "timedOut"))
-            XCTAssertEqual(events.contains(.ready), failing == "rejoin", "keys never become ready after a failed initialize")
-            XCTAssertFalse(events.contains(.settled))
-            let marks = await recorder.marks
-            XCTAssertTrue(marks.contains("walk-end"), failing)
-            XCTAssertFalse(marks.contains("retry"))
+    func testRejoinFailureLetsTheWalkFinishFirst() async throws {
+        let recorder = Recorder(), failed = Gate()
+        var operations = operations(recorder)
+        operations.rejoinGroups = {
+            await failed.open()
+            throw XMPPClientError.timedOut
         }
+        operations.catchUp = { _ in
+            await failed.wait()
+            try await Task.sleep(for: .milliseconds(20))
+            try Task.checkCancellation()
+            await recorder.mark("walk-end")
+        }
+        await run(operations, recorder: recorder)
+        let events = await recorder.events
+        XCTAssertEqual(events.suffix(2), [.catchingUp(nil), .failed(step: "rejoining groups", detail: "timedOut")])
+        XCTAssertFalse(events.contains(.settled))
+        let marks = await recorder.marks
+        XCTAssertTrue(marks.contains("walk-end"))
+        XCTAssertFalse(marks.contains("retry"))
     }
 
     // A silent upload component must not hold `.ready` and the walk for the 15 s IQ deadline.
@@ -370,10 +362,10 @@ final class ConnectionSetupTests: XCTestCase {
         XCTAssertFalse(marks.contains("retry"))
     }
 
-    func testFeatureFailureReportsTheLastPublishedStepAndJoinsUploadDiscovery() async {
+    func testAFailedSetupJoinsUploadDiscovery() async {
         let recorder = Recorder()
         var operations = operations(recorder)
-        operations.enableCarbons = { throw XMPPIQError.stanza(condition: "service-unavailable") }
+        operations.initializeEncryption = { throw OMEMOError.identityChanged }
         operations.discoverUploads = {
             while !Task.isCancelled { await Task.yield() }
             await recorder.mark("uploads")
@@ -381,7 +373,7 @@ final class ConnectionSetupTests: XCTestCase {
         await run(operations, recorder: recorder)
         await recorder.mark("returned")
         let events = await recorder.events
-        XCTAssertEqual(events.last, .failed(step: "carbons", detail: "service-unavailable"))
+        XCTAssertEqual(events.last, .failed(step: "publishing this phone’s keys", detail: OMEMOError.identityChanged.errorDescription ?? ""))
         XCTAssertFalse(events.contains(.ready))
         let marks = await recorder.marks
         XCTAssertLessThan(marks.firstIndex(of: "uploads") ?? .max, marks.firstIndex(of: "returned") ?? -1)

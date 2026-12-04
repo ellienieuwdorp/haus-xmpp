@@ -4,8 +4,8 @@ import XMPPProtocol
 // Test seam for durable-before-cursor and interruption ordering; production adapters delegate provenance and
 // cryptography to their packages.
 struct ArchiveSyncOperations: Sendable {
-    let knownRooms: @Sendable () async throws -> [String]
-    let refreshRoom: @Sendable (String) async throws -> Void
+    var knownRooms: @Sendable () async throws -> [String]
+    var refreshRoom: @Sendable (String) async throws -> Void
     let fetchPage: @Sendable (XMPPArchiveBound, String?) async throws -> XMPPArchivePage
     // A room's newest entry without its content; nil walks every room.
     var newestEntry: (@Sendable (String) async throws -> XMPPArchiveNewest)? = nil
@@ -19,10 +19,36 @@ struct ArchiveSyncOperations: Sendable {
     let disconnect: @Sendable () async -> Void
     let progress: @Sendable (ArchiveSyncProgress) async -> Void
     var isOnline: @Sendable () async -> Bool = { true }
+    var admissions: RoomAdmissions? = nil
     var ownArchiveWalked: @Sendable (_ complete: Bool, _ rooms: Int) async throws -> Void = { _, _ in }
 }
 
+// A room that lets us in while the walk runs is asked again.
+struct RoomAdmissions: Sendable {
+    // Waits for one; false once none will follow, or when cancelled.
+    let arrived: @Sendable () async -> Bool
+    let take: @Sendable () async -> Set<String>
+    var holdsWalk = false
+
+    static func reported(by client: XMPPClient, until joined: CatchUpMark? = nil) -> RoomAdmissions {
+        RoomAdmissions(arrived: {
+            while true {
+                let over = await joined?.reached == true
+                if await client.hasAdmittedRooms { return true }
+                guard !over, (try? await Task.sleep(for: .milliseconds(50))) != nil else { return false }
+            }
+        }, take: { await client.takeAdmittedRooms() }, holdsWalk: joined != nil)
+    }
+}
+
 extension ArchiveSyncOperations {
+    // A page fetch validates the membership itself.
+    var validatedByPages: ArchiveSyncOperations {
+        var operations = self
+        operations.refreshRoom = { _ in }
+        return operations
+    }
+
     func processEntries(_ entries: [XMPPArchiveMessage]) async throws {
         if let processPage { return try await processPage(entries) }
         for archived in entries {

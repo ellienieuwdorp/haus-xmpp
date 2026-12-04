@@ -2,52 +2,19 @@ import AVFoundation
 import Photos
 import PhotosUI
 import UIKit
-import UniformTypeIdentifiers
-
-enum CameraCapture {
-    case image(Data)
-    case movie(URL)
-}
 
 // Built by the composer on every open, so it always targets the chat on screen.
 struct AttachmentPanelActions {
     // Looked up on each use: SwiftUI rebuilds the text view.
     var field: () -> UITextView?
-    var select: (PHAsset) async -> Void
-    var deselect: (String) -> Void
-    var capture: (CameraCapture) -> Void
+    // A recent photo or video, with what its tile shows of it.
+    var select: (PHAsset, UIImage?) -> Void
+    var camera: () -> Void
     var photos: () -> Void
     var files: () -> Void
     var refuse: (String) -> Void
     var dismissed: () -> Void
     var restore: () -> Void
-}
-
-// Floating and hardware keyboards report small heights and are not cached.
-enum KeyboardHeightCache {
-    private static let prefix = "attachmentKeyboard.height."
-
-    @MainActor private static func key(for window: UIWindow) -> String {
-        let size = window.bounds.size
-        return prefix + "\(Int(size.width))x\(Int(size.height))|" + (window.traitCollection.verticalSizeClass == .compact ? "compact" : "regular")
-    }
-
-    @MainActor static func record(_ height: CGFloat, in window: UIWindow) {
-        guard height > 170 else { return }
-        UserDefaults.standard.set(Double(height), forKey: key(for: window))
-    }
-
-    @MainActor static func height(in window: UIWindow) -> CGFloat {
-        let stored = UserDefaults.standard.double(forKey: key(for: window))
-        if stored > 170 { return stored }
-        let size = window.bounds.size
-        let landscape = size.width > size.height
-        if window.traitCollection.userInterfaceIdiom == .pad { return landscape ? 422 : 337 }
-        if landscape || window.traitCollection.verticalSizeClass == .compact { return 208 }
-        if size.height >= 926 { return 345 }
-        if size.height <= 667 { return 260 }
-        return 335
-    }
 }
 
 // The panel is the field's `inputView`, swapped with the letters by `reloadInputViews()` while the field stays
@@ -68,12 +35,13 @@ enum KeyboardHeightCache {
     // Set when the field ends editing on its own; the next turn tells a dismissal from SwiftUI replacing the field.
     private var movingToNewField = false
     private var closing = false
-    // Presenting the picker takes the field's focus and UIKit returns it with the panel on close, so the panel stays
-    // attached meanwhile. Detaching clears this, so a picker closing after the panel was put away restores nothing.
+    // Presenting Select More's picker or dialog can take the field's focus and UIKit returns it with the panel on close,
+    // so the panel stays attached meanwhile. Detaching clears this, so one closing after the panel was put away restores
+    // nothing.
     private var pickingMore: UUID?
+    private weak var settingsDialog: UIAlertController?
     private var restoresAfterMenu = false
     private var rotation: (any UITraitChangeRegistration)?
-    private let camera = CameraDelegate()
 
     var isPresented: Bool {
         guard let field, let panel else { return false }
@@ -85,12 +53,20 @@ enum KeyboardHeightCache {
         NotificationCenter.default.addObserver(self, selector: #selector(fieldDidEndEditing(_:)), name: UITextView.textDidEndEditingNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidChangeFrame(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    // A field that lost focus while the app was inactive was not dismissed, so the panel comes back on the current one.
+    @objc private func appDidBecomeActive() {
+        guard movingToNewField else { return }
+        movingToNewField = false
+        moveToNewField()
     }
 
     // A drag-hide that leaves the field first responder with nothing on screen resigns it here. Only a hide ending
     // below the window counts: a panel/letters swap ends on screen.
     @objc private func keyboardWillHide(_ note: Notification) {
-        guard isPresented, let field, let window = field.window,
+        guard UIApplication.shared.applicationState == .active, isPresented, let field, let window = field.window,
               let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
               window.convert(frame, from: window.screen.coordinateSpace).minY >= window.bounds.maxY - 1 else { return }
         _ = field.resignFirstResponder()
@@ -132,14 +108,13 @@ enum KeyboardHeightCache {
         return panel
     }
 
-    func open(actions: AttachmentPanelActions, selection: [String], trayCount: Int) {
+    func open(actions: AttachmentPanelActions) {
         self.actions = actions
         movingToNewField = false
-        guard !isPresented else { update(selection: selection, trayCount: trayCount); return }
+        guard !isPresented else { return }
         guard let field = actions.field(), let window = field.window else { actions.dismissed(); return }
         // Sized before it becomes the input view, so it is presented at the last keyboard's height.
         _ = makePanel(in: window)
-        update(selection: selection, trayCount: trayCount)
         present(in: field)
     }
 
@@ -164,7 +139,9 @@ enum KeyboardHeightCache {
     // Also puts away a panel still installed without focus (Select More is up, moving fields, waiting on the
     // message menu), so it cannot come back.
     func close() {
-        let moving = movingToNewField
+        // The panel stays tappable beside its dialog, which would keep taking back the focus given up here.
+        settingsDialog?.dismiss(animated: false)
+        let moving = movingToNewField || pickingMore != nil
         movingToNewField = false
         restoresAfterMenu = false
         if isPresented, let field {
@@ -217,7 +194,7 @@ enum KeyboardHeightCache {
         // resolves the keyboard backdrop, which a live input view keeps from its presentation.
         movingToNewField = true
         DispatchQueue.main.async { [weak self, weak field] in
-            guard let self, movingToNewField else { return }
+            guard let self, movingToNewField, UIApplication.shared.applicationState == .active else { return }
             movingToNewField = false
             if field?.window == nil { moveToNewField() } else { actions?.dismissed() }
         }
@@ -230,10 +207,6 @@ enum KeyboardHeightCache {
         UIView.performWithoutAnimation { present(in: next) }
     }
 
-    func update(selection: [String], trayCount: Int) {
-        panel?.update(selection: selection, trayCount: trayCount)
-    }
-
     func menuWillPresent() { restoresAfterMenu = isPresented }
 
     // Returns true when the panel comes back, which it does unless the action takes the composer's place.
@@ -244,8 +217,12 @@ enum KeyboardHeightCache {
         return true
     }
 
-    func select(_ asset: PHAsset) async { await actions?.select(asset) }
-    func deselect(_ id: String) { actions?.deselect(id) }
+    // The panel goes first, as for the pickers below.
+    func select(_ asset: PHAsset, showing image: UIImage?) {
+        close()
+        actions?.select(asset, image)
+    }
+
     func refuse(_ reason: String) { actions?.refuse(reason) }
 
     // The panel and focus go first, then the picker comes up: the panel is no longer the input view when the
@@ -263,28 +240,15 @@ enum KeyboardHeightCache {
     func takePhoto() {
         close()
         switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: presentCamera()
+        case .authorized: actions?.camera()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor [weak self] in
-                    if granted { self?.presentCamera() } else { self?.refuse("Allow camera access in Settings to take a photo.") }
+                    if granted { self?.actions?.camera() } else { self?.refuse("Allow camera access in Settings to take a photo.") }
                 }
             }
         default: refuse("Allow camera access in Settings to take a photo.")
         }
-    }
-
-    // Holds the capture action itself: the chat can uninstall the panel while the camera is up and the photo must
-    // still land. Released when the camera closes so the composer is not retained.
-    private func presentCamera() {
-        guard let host, let actions, host.presentedViewController == nil, UIImagePickerController.isSourceTypeAvailable(.camera) else { return }
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
-        picker.videoQuality = .typeHigh
-        picker.delegate = camera
-        camera.onCapture = actions.capture
-        host.present(picker, animated: true)
     }
 
     // The panel stays up behind Select More; the completion covers a dismissal where UIKit does not refocus the field.
@@ -293,18 +257,30 @@ enum KeyboardHeightCache {
         let presentation = UUID()
         pickingMore = isPresented ? presentation : nil
         PHPhotoLibrary.shared().presentLimitedLibraryPicker(from: host) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.limitedPickerClosed(presentation) }
+            Task { @MainActor [weak self] in self?.selectMoreClosed(presentation) }
         }
     }
 
-    private func limitedPickerClosed(_ presentation: UUID) {
+    func confirmSettings(for button: UIView) {
+        guard let host, let panel, host.presentedViewController == nil else { return }
+        let presentation = UUID()
+        pickingMore = isPresented ? presentation : nil
+        let dialog = LimitedAccessRow.settingsDialog(over: host.view, pointingAt: button.convert(button.bounds, to: panel).midX) { [weak self] changes in
+            self?.selectMoreClosed(presentation)
+            if changes { self?.openSettings() }
+        }
+        settingsDialog = dialog
+        host.present(dialog, animated: true)
+    }
+
+    private func selectMoreClosed(_ presentation: UUID) {
         guard pickingMore == presentation else { return }
         pickingMore = nil
-        guard let field, !field.isFirstResponder else { return }
-        if field.window == nil || !field.becomeFirstResponder() {
-            detach()
-            actions?.dismissed()
-        }
+        // An appearance change meanwhile rebuilt the composer.
+        guard let field, field.window != nil else { moveToNewField(); return }
+        guard !field.isFirstResponder, !field.becomeFirstResponder() else { return }
+        detach()
+        actions?.dismissed()
     }
 
     func openSettings() {
@@ -325,28 +301,6 @@ enum KeyboardHeightCache {
 
 extension AttachmentKeyboard: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-}
-
-private final class CameraDelegate: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-    var onCapture: ((CameraCapture) -> Void)?
-
-    func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-        defer { picker.dismiss(animated: true) }
-        guard let onCapture else { return }
-        self.onCapture = nil
-        if let url = info[.mediaURL] as? URL {
-            // The picker deletes its file once it closes; keep a copy for the export.
-            let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "." + (url.pathExtension.isEmpty ? "mov" : url.pathExtension))
-            if (try? FileManager.default.copyItem(at: url, to: copy)) != nil { onCapture(.movie(copy)) }
-        } else if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) {
-            onCapture(.image(data))
-        }
-    }
-
-    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-        onCapture = nil
-        picker.dismiss(animated: true)
-    }
 }
 
 final class AttachmentKeyboardView: UIInputView {
@@ -372,6 +326,7 @@ final class AttachmentKeyboardView: UIInputView {
         accessibilityIdentifier = "attachmentPanel"
         limitedRow.onSelectMore = { [weak keyboard] in keyboard?.presentLimitedPicker() }
         limitedRow.onSettings = { [weak keyboard] in keyboard?.openSettings() }
+        limitedRow.onLongPress = { [weak keyboard] in keyboard?.confirmSettings(for: $0) }
         rail.onAccessChanged = { [weak self] limited in self?.showLimitedRow(limited) }
         for part in [limitedRow, rail, chips] as [UIView] {
             part.translatesAutoresizingMaskIntoConstraints = false
@@ -418,10 +373,6 @@ final class AttachmentKeyboardView: UIInputView {
         }
     }
 
-    func update(selection: [String], trayCount: Int) {
-        rail.update(selection: selection, trayCount: trayCount)
-    }
-
     override func safeAreaInsetsDidChange() {
         super.safeAreaInsetsDidChange()
         if window != nil { followSafeArea(safeAreaInsets) }
@@ -461,74 +412,6 @@ final class AttachmentKeyboardView: UIInputView {
         chips.animateIn()
         UIAccessibility.post(notification: .layoutChanged, argument: rail)
     }
-}
-
-private final class LimitedAccessRow: UIView {
-    var onSelectMore: () -> Void = {}
-    var onSettings: () -> Void = {}
-    private var collapse: NSLayoutConstraint!
-    private weak var selectMore: UIButton?
-    var collapsed = false { didSet { collapse.isActive = collapsed } }
-
-    // Drawn as a small capsule but hit-testable 44 pt tall: the row extends 8 pt above and below its bounds.
-    private static let reach: CGFloat = 8
-
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        !collapsed && bounds.insetBy(dx: 0, dy: -Self.reach).contains(point)
-    }
-
-    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        guard !isHidden, self.point(inside: point, with: event) else { return nil }
-        if let selectMore, selectMore.convert(selectMore.bounds, to: self).insetBy(dx: 0, dy: -Self.reach).contains(point) { return selectMore }
-        return super.hitTest(point, with: event)
-    }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        let label = UILabel()
-        label.text = "You've given access to a selection of photos."
-        label.font = .preferredFont(forTextStyle: .footnote)
-        label.adjustsFontForContentSizeCategory = true
-        label.textColor = .secondaryLabel
-        // Always one line: the text shrinks to fit instead of wrapping.
-        label.numberOfLines = 1
-        label.adjustsFontSizeToFitWidth = true
-        label.minimumScaleFactor = 0.5
-        var configuration = UIButton.Configuration.glass()
-        configuration.title = "Select More"
-        configuration.buttonSize = .small
-        configuration.cornerStyle = .capsule
-        let selectMore = UIButton(configuration: configuration)
-        self.selectMore = selectMore
-        selectMore.tintColor = .label
-        selectMore.accessibilityIdentifier = "selectMorePhotos"
-        selectMore.addAction(UIAction { [weak self] _ in self?.onSelectMore() }, for: .primaryActionTriggered)
-        // A tap adds photos straight away; the settings route stays one long press (or VoiceOver action) away.
-        selectMore.menu = UIMenu(children: [
-            UIAction(title: "Change Settings", image: UIImage(systemName: "gear")) { [weak self] _ in self?.onSettings() },
-        ])
-        selectMore.accessibilityCustomActions = [
-            UIAccessibilityCustomAction(name: "Change Settings") { [weak self] _ in self?.onSettings(); return true },
-        ]
-        selectMore.setContentHuggingPriority(.required, for: .horizontal)
-        selectMore.setContentCompressionResistancePriority(.required, for: .horizontal)
-        let row = UIStackView(arrangedSubviews: [label, selectMore])
-        row.spacing = 12
-        row.alignment = .center
-        row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
-        collapse = heightAnchor.constraint(equalToConstant: 0)
-        let fill = row.bottomAnchor.constraint(equalTo: bottomAnchor)
-        fill.priority = .defaultHigh
-        NSLayoutConstraint.activate([
-            row.topAnchor.constraint(equalTo: topAnchor),
-            row.leadingAnchor.constraint(equalTo: leadingAnchor),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor),
-            fill,
-        ])
-    }
-
-    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 }
 
 // Reads the library off the main thread: the first PhotoKit call connects to photolibraryd and can take tens of ms.

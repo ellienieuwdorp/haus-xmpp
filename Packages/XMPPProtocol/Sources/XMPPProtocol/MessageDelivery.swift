@@ -53,6 +53,9 @@ public struct XMPPMessageError: Sendable, Equatable {
     /// The condition, or `blocked` when our own block list refused it.
     public var rejection: String { blockedByUs ? "blocked" : condition }
 
+    /// The sender may try the same stanza again later (RFC 6120 §8.3.2).
+    public var isTemporary: Bool { type == "wait" && !blockedByUs }
+
     /// XEP-0045 §7.2.1 and XEP-0410: a room that answers with `not-acceptable` or `not-allowed` no longer counts us as
     /// an occupant.
     public var meansNotInRoom: Bool { condition == "not-acceptable" || condition == "not-allowed" }
@@ -72,6 +75,19 @@ enum ServerStamp {
         }
         guard ours.count == 1, let stamp = ours[0].attributes["stamp"], let date = ArchiveQuery.timestamp(stamp) else { return nil }
         return min(date, now)
+    }
+}
+
+// A plain update is dated as `XMPPEncryptedMessage.serverStamp` dates a message.
+protocol XMPPHeldUpdate {
+    var serverStamp: Date? { get set }
+}
+
+extension XMPPHeldUpdate {
+    func stamped(_ stamp: Date?) -> Self {
+        var update = self
+        update.serverStamp = stamp
+        return update
     }
 }
 
@@ -104,5 +120,35 @@ struct ServerStampWindow {
         guard !ends(with: stanza, now: now), let stamp = ServerStamp.of(stanza, accountBareJID: accountBareJID, now: now),
               floor.map({ stamp >= $0 }) ?? true else { return nil }
         return stamp
+    }
+}
+
+extension XMPPClient {
+    func emitGroupMessage(_ node: XMLNode, serverStamp: Date?) throws {
+        guard let room = node.attributes["from"].flatMap(OMEMOWire.bareJID), let state = groupRooms[room],
+              let account = OMEMOWire.bareJID(boundJID) else { return }
+        guard OMEMOWire.hasEncryptedContent(node) else {
+            if state.joined, let moderation = GroupChatWire.moderation(node, room: room) { try emit(.retraction(moderation.stamped(serverStamp))) }
+            else if state.joined, let subject = XMPPRoomDetails.subject(node) { try noteRoomDetails(room, subject: subject) }
+            else { try receiveAffiliationNotice(node, room: room) }
+            return
+        }
+        do {
+            var message = try GroupChatWire.message(node, account: account, room: room, state: state)
+            message.serverStamp = serverStamp
+            try emit(.encryptedGroupMessage(message))
+        } catch { try emit(.encryptionFailure(from: room, id: node.attributes["id"])) }
+    }
+
+    // Echoes what we sent, ciphertext included: never parsed as content or handed to OMEMO.
+    func emitBounce(_ node: XMLNode, provenance: XMPPMessageProvenance) throws {
+        guard provenance == .direct, let error = XMPPMessageError.parse(node) else { return }
+        if error.meansNotInRoom, var state = groupRooms[error.from], state.joined {
+            // The room no longer counts us as an occupant: sends wait until a join succeeds again.
+            state.joined = false; state.restored = false; state.revision &+= 1
+            groupRooms[error.from] = state
+            try emit(.groupPresence(room: error.from))
+        }
+        try emit(.messageError(error))
     }
 }

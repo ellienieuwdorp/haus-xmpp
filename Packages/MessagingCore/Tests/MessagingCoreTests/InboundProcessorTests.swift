@@ -96,6 +96,33 @@ struct InboundProcessorTests {
         #expect(try await store.messages(accountID: account, chatID: room).map(\.sentAt) == [held.addingTimeInterval(60)])
     }
 
+    @Test func ourServersStampIsTheTimeOfAPlainUpdate() async throws {
+        let (store, processor) = try await fixture()
+        let held = Date(timeIntervalSince1970: 1_790_000_000), phone = peer + "/phone"
+        var reaction = try #require(XMPPClient.decodeOutgoingReactionXML(
+            XMPPClient.reactionXML(to: account, targetID: "w", reactions: ["👍"], id: "r1"), from: peer))
+        reaction.serverStamp = held
+        var retraction = XMPPRetraction(id: "u1", from: phone, to: account, targetID: "w")
+        retraction.serverStamp = held
+        var receipt = XMPPReceipt(id: "d1", from: phone, to: account, targetID: "mine", kind: .displayed)
+        receipt.serverStamp = held
+        try await store.insertMessage(StoredMessage(id: "mine", accountID: account, chatID: peer, senderID: account, body: "sent", isOutgoing: true,
+                                                    encryptionProfile: "legacy", wireID: "mine"))
+        for event in [XMPPEvent.reaction(reaction), .receipt(receipt), .retraction(retraction)] {
+            #expect(try await processor.process(event) == .stored)
+        }
+        let events = try await store.eventsForChat(accountID: account, chatID: peer, messageIDs: ["t", "mine"]).values.joined()
+        #expect(Set(events.map(\.kind)) == [.reaction, .displayed, .retraction])
+        #expect(events.allSatisfy { $0.updatedAt == held })
+
+        // Taken back within the stamp's second, under an ID that sorts first.
+        var removal = try #require(XMPPClient.decodeOutgoingReactionXML(
+            XMPPClient.reactionXML(to: account, targetID: "w", reactions: [], id: "r0"), from: peer))
+        removal.serverStamp = held
+        #expect(try await processor.process(.reaction(removal)) == .stored)
+        #expect(try await store.eventsForChat(accountID: account, chatID: peer, messageIDs: ["t"])["t"]?.first { $0.kind == .reaction }?.id == "r0")
+    }
+
     // Only a bounce from the address we sent to fails the send; an error one of the peer's resources wrote does not,
     // nor does `recipient-unavailable`, which Prosody's mod_smacks sends from the peer's bare JID when one of its
     // sessions dies with the message unacknowledged, though the peer's other sessions may have it.

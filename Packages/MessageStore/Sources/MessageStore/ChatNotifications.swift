@@ -42,6 +42,20 @@ public enum Mention {
         return namedOthers(in: text, account: account, ownNames: own, members: members) + 1 <= massMentionLimit
     }
 
+    // Unread messages from before the column; their rooms' members at the time are unknown, so mass mentions count too.
+    static func migrate(_ connection: Connection) throws {
+        try connection.execute("CREATE INDEX IF NOT EXISTS retractions ON message_events(account_id) WHERE kind='retraction'")
+        guard try connection.query("SELECT 1 FROM pragma_table_info('messages') WHERE name='mentions_account'").isEmpty else { return }
+        try connection.execute("ALTER TABLE messages ADD COLUMN mentions_account INTEGER NOT NULL DEFAULT 0")
+        let unread = try connection.query("""
+            SELECT m.account_id,m.id,m.body,c.room_nickname FROM chats c JOIN messages m ON m.account_id=c.account_id AND m.chat_id=c.id
+            \(MessageStore.readJoins) WHERE m.outgoing=0 AND m.sender_id NOT IN (m.account_id,m.chat_id) AND \(MessageStore.unreadCondition)
+            """)
+        for row in unread where mentions(row[2].string, account: row[0].string, nickname: row[3].optionalString, members: []) {
+            try connection.execute("UPDATE messages SET mentions_account=1 WHERE account_id=? AND id=?", Array(row.prefix(2)))
+        }
+    }
+
     // A name equal to one of the user's own (`me` for both me@a and me@b) counts for the user alone. A localpart shared
     // by several other members counts once, and not at all when one of them is already named by full address.
     static func namedOthers(in text: String, account: String, ownNames: [String], members: [String]) -> Int {
@@ -82,5 +96,19 @@ public enum Mention {
     private static func isWordCharacter(_ character: Character?) -> Bool {
         guard let character else { return false }
         return character.isLetter || character.isNumber || character == "_"
+    }
+}
+
+extension MessageStore {
+    // Alerts and the badge share this answer, given as the message commits: the room's members are known only then.
+    func recordMention(in message: StoredMessage, groupMembers: [String]) throws {
+        let nickname = try groupNickname(accountID: message.accountID, room: message.chatID)
+        guard Mention.mentions(message.body, account: message.accountID, nickname: nickname, members: groupMembers) else { return }
+        try connection.execute("UPDATE messages SET mentions_account=1 WHERE account_id=? AND id=?", [.text(message.accountID), .text(message.id)])
+    }
+
+    func mentionsAccount(_ message: StoredMessage) throws -> Bool {
+        try !connection.query("SELECT 1 FROM messages WHERE account_id=? AND id=? AND mentions_account=1",
+                              [.text(message.accountID), .text(message.id)]).isEmpty
     }
 }

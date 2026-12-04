@@ -88,7 +88,7 @@ struct SnapshotTests {
 
     // The notification extension's open: an older store (any previous build's) is refused before anything is
     // written to it, and neither that open nor the snapshot path creates a store that is not there.
-    @Test(arguments: [21, 23, 24, 25, 26]) func currentOnlyRefusesAnOlderStoreWithoutWritingToIt(schema: Int) async throws {
+    @Test(arguments: [21, 23, 24, 25, 26, 27]) func currentOnlyRefusesAnOlderStoreWithoutWritingToIt(schema: Int) async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(path: "messages.sqlite")
@@ -106,7 +106,7 @@ struct SnapshotTests {
     // Every previous build's real store, frames still in its WAL included, migrates to the current schema under the
     // lease, under the normal account spelling, with every message and the state that build kept. The only upgrades a
     // real store can take start here: no store below schema 21 exists.
-    @Test(arguments: [21, 23, 24, 25, 26]) func upgradeAfterTheSnapshotNeedsTheLeaseAndReachesTheCurrentSchema(schema: Int) async throws {
+    @Test(arguments: [21, 23, 24, 25, 26, 27]) func upgradeAfterTheSnapshotNeedsTheLeaseAndReachesTheCurrentSchema(schema: Int) async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(path: "messages.sqlite")

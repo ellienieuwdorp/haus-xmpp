@@ -1,4 +1,5 @@
 import Foundation
+import MessageStore
 import XMPPProtocol
 import OMEMOCrypto
 
@@ -60,6 +61,8 @@ public struct EncryptionOverview: Sendable {
 
 public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
     case unavailable, noDevices, trustRequired, identityChanged, notForThisDevice
+    /// Group members, by address, with no keys or with a device that reads only the other OMEMO version.
+    case membersWithoutKeys([String])
     /// Permanently unreadable here (a trusted device's ciphertext failed to decrypt, or keys addressed this device
     /// ambiguously). Thrown only after the durable outcome exists; nothing is retained for review.
     case undecryptable
@@ -72,7 +75,8 @@ public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
         case .unsupportedMessageUpdate: "This message can't be unsent or edited from here. Nothing was sent unencrypted."
         case .cannotRetireCurrentDevice: "This device cannot be removed while it is in use."
         case .unavailable: "Encryption is not ready. Connect to finish setting it up."
-        case .noDevices: "No compatible encryption devices were found. Your message is waiting safely on this device."
+        case .noDevices: "No encryption keys were found. The address may be wrong, or encryption isn’t set up there yet. Messages are sent once it is."
+        case .membersWithoutKeys: "Some members can’t receive encrypted messages yet. Messages are sent once they can."
         case .trustRequired: "Review the encryption devices before sending or opening messages."
         case .identityChanged: "A device’s encryption identity changed. Compare its new fingerprint before continuing."
         case .notForThisDevice: "This message was not encrypted for this device."
@@ -96,8 +100,22 @@ struct AccountEncryptionState: Codable {
     var incompatiblePeers: [String: Bool] = [:]
     var pendingBundlePublications: Set<String> = []
     var groupRooms: [String: [String]] = [:]
+    // By version, device IDs of this account that left its list and whose bundles are still to be retracted.
+    var retiredBundles: [String: Set<UInt32>] = [:]
+    // Contacts whose device list is gone while devices it named are still stored, each with the connection that first
+    // found it gone (empty when unknown).
+    var unlisted: [String: String] = [:]
+    // Owners with a listed device that a message needs keys for while its lookup went unanswered.
+    var awaitingKeys: Set<String> = []
+    // When a device's message could not be read, by device record, and the last repair tried, by device.
+    var brokenSessions: [String: Date] = [:]
+    var repairAttempts: [String: Date] = [:]
     init(engines: [String: Data]) { self.engines = engines }
-    enum CodingKeys: String, CodingKey { case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms }
+    enum CodingKeys: String, CodingKey {
+        case retiredBundles
+        case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
+        case brokenSessions, repairAttempts
+    }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         format = try values.decode(Int.self, forKey: .format)
@@ -108,6 +126,11 @@ struct AccountEncryptionState: Codable {
         incompatiblePeers = try values.decodeIfPresent([String: Bool].self, forKey: .incompatiblePeers) ?? [:]
         pendingBundlePublications = try values.decodeIfPresent(Set<String>.self, forKey: .pendingBundlePublications) ?? []
         groupRooms = try values.decodeIfPresent([String: [String]].self, forKey: .groupRooms) ?? [:]
+        retiredBundles = try values.decodeIfPresent([String: Set<UInt32>].self, forKey: .retiredBundles) ?? [:]
+        unlisted = try values.decodeIfPresent([String: String].self, forKey: .unlisted) ?? [:]
+        awaitingKeys = try values.decodeIfPresent(Set<String>.self, forKey: .awaitingKeys) ?? []
+        brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]
+        repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
         normalizeOwners()
     }
 
@@ -169,6 +192,8 @@ public struct EncryptionPreparation: Sendable {
     /// Messages and corrections sealed without their queued link preview after a legacy fallback. The stored
     /// preview is dropped too, so the sender's bubble shows what the peer got.
     public var droppedLinkPreviews: Set<String> = []
+    /// Messages failed because their recipient's address takes none.
+    public var failed: [RejectedOutgoing] = []
 }
 
 /// What the transport must write for one claimed update, re-validated against current trust.

@@ -51,7 +51,7 @@ struct KeyRecoveryView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 22)
             }
-            .buttonStyle(.borderedProminent)
+            .filledActionStyle()
             .controlSize(.large)
             .disabled(working)
             .confirmationDialog("Set up encryption again?", isPresented: $confirming, titleVisibility: .visible) {

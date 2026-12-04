@@ -58,14 +58,16 @@ struct DeviceListObservation {
               let event = try? OMEMOWire.singleton(message, "event", OMEMOWire.eventNamespace),
               let items = try? OMEMOWire.singleton(event, "items", OMEMOWire.eventNamespace),
               let profile = XMPPOMEMOProfile.allCases.first(where: { $0.devicesNode == items.attributes["node"] }),
-              items.children.count == 1, let item = try? OMEMOWire.singleton(items, "item", OMEMOWire.eventNamespace),
-              item.attributes["id"] == "current", item.children.count == 1,
-              let devices = try? OMEMOWire.parseDevices(item.children[0], profile: profile) else { return nil }
+              let devices = try? OMEMOWire.parseDeviceItem(items, profile: profile) else { return nil }
         return (owner, profile, devices)
     }
 }
 
 extension XMPPClient {
+    public func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
+        try await publishedOMEMODevices(for: jid, profile: profile) ?? []
+    }
+
     /// Nil unless the stream is online and CSI active: an inactive stream's server may hold notifications back.
     public func omemoDeviceEpoch() -> XMPPDeviceEpoch? {
         guard phase == .online, clientActive else { return nil }

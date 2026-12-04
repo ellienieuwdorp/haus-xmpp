@@ -188,7 +188,7 @@ extension XMPPClient {
         if attempt.request.enablesStreamManagement, let enabled = bound?.child("enabled", namespace: SASL2Wire.smNamespace) {
             smOffered = true
             try await enableStreamManagement(enabled)
-        } else { smOffered = false }
-        try await becomeOnline(token: token)
+            try await becomeOnline(token: token)
+        } else { try await becomeOnlineUncounted(token: token) }
     }
 }

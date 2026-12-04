@@ -28,7 +28,7 @@ public enum AttachmentCrypto {
     let sealed = try AES.GCM.seal(plaintext, using: key, nonce: nonce)
     return EncryptedAttachment(
       ciphertext: Data(sealed.ciphertext) + sealed.tag,
-      key: key.withUnsafeBytes { Data($0) }, iv: nonce.withUnsafeBytes { Data($0) })
+      key: key.data, iv: Data(nonce))
   }
   /// Returns bytes only after GCM authentication succeeds. No partial plaintext escapes.
   public static func open(_ attachment: EncryptedAttachment, maximumBytes: Int = 32 * 1024 * 1024)

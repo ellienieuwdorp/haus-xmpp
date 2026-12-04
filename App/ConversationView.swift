@@ -1,14 +1,21 @@
 import MessageStore
 import MessagingCore
 import OSLog
-import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 import XMPPProtocol
 
 // The draft lives outside `ConversationView`'s state so typing only invalidates the composer, never the timeline.
-@MainActor @Observable final class ComposerState {
-    var draft = ""
+@MainActor @Observable final class ComposerState: DraftingComposer {
+    var draft = "" {
+        didSet {
+            withoutSuggestion = suggestion.map { (draft as NSString).replacingCharacters(in: $0, with: "") }
+            recordDraft()
+        }
+    }
+    @ObservationIgnored var chatDraft: ChatDraft?
+    @ObservationIgnored var loadedEdit: String?
+    @ObservationIgnored var restoredDraft: String?
     // The composer lives in its own hosting controller, where a parent `@FocusState` cannot reach.
     var focused = false
     var attachmentsOpen = false
@@ -16,20 +23,16 @@ import XMPPProtocol
     var tray: [PendingAttachment] = [] {
         didSet {
             PendingAttachment.discardSources(of: oldValue, keeping: tray)
-            if let editingAttachment, !tray.contains(where: { $0.id == editingAttachment }) { closeEditor() }
         }
     }
-    let intake = ComposerIntake()
-    // The attachment editor over the chat; it closes when its item leaves the tray.
-    @ObservationIgnored var editingAttachment: UUID?
-    @ObservationIgnored weak var editor: UIViewController?
+    // Picking and approving, over the chat.
+    @ObservationIgnored weak var mediaFlow: MediaFlowController?
     var dispatching = false
     @ObservationIgnored let linkPreview = ComposerLinkPreview()
-    // A rail pick still preparing when Send took the tray stays out of the next message.
-    @ObservationIgnored var sends = 0
     // A tap outside the field makes UIKit accept a pending autocorrection after touch-down but before the button's
     // action runs.
-    @ObservationIgnored var draftAtSendTouch: (text: String, at: Date)?
+    @ObservationIgnored var draftAtSendTouch: (typed: String, shown: String, at: Date)?
+    @ObservationIgnored var withoutSuggestion: String?
     // The text view SwiftUI made for the field can be found again after `.id` rebuilt it.
     @ObservationIgnored weak var fieldAnchor: UIView?
 
@@ -64,38 +67,7 @@ import XMPPProtocol
         attachmentsOpen = false
     }
 
-    var field: UITextView? { fieldAnchor.flatMap(Self.textView(behind:)) }
     private static let log = Logger(subsystem: "haus.xmpp.ios", category: "composer")
-
-    static func textView(behind anchor: UIView) -> UITextView? {
-        guard let window = anchor.window else { return nil }
-        let frame = anchor.convert(anchor.bounds, to: window)
-        func search(_ view: UIView) -> UITextView? {
-            if let text = view as? UITextView, text.convert(text.bounds, to: window).intersects(frame) { return text }
-            return view.subviews.lazy.compactMap(search).first
-        }
-        var ancestor = anchor.superview
-        while let view = ancestor {
-            if let found = search(view) { return found }
-            ancestor = view.superview
-        }
-        return nil
-    }
-
-    // A suggestion the user never picked stays out of the message.
-    func draftForSend() -> String {
-        defer { draftAtSendTouch = nil }
-        guard let touch = draftAtSendTouch, Date.now.timeIntervalSince(touch.at) < 2 else { return draft }
-        return Self.uncorrected(typed: touch.text, current: draft) ?? draft
-    }
-
-    // Added text (dictation finishing) or a change reaching past the last word returns nil, so it stands.
-    static func uncorrected(typed: String, current: String) -> String? {
-        let shared = zip(typed, current).prefix { $0 == $1 }.count
-        let word = typed.dropFirst(shared)
-        guard !word.isEmpty, !word.contains(where: \.isWhitespace) else { return nil }
-        return typed
-    }
 }
 
 struct ConversationView: View {
@@ -104,9 +76,6 @@ struct ConversationView: View {
     // Still in the navigation path: a chat pushed over this one hides it without leaving it.
     let routed: () -> Bool
     @State private var composerState = ComposerState()
-    @State private var showingPhotoPicker = false
-    @State private var photoItems: [PhotosPickerItem] = []
-    @State private var importingFile = false
     @State private var query = ""
     @State private var showingSearch = false
     @State private var starredOnly = false
@@ -129,7 +98,7 @@ struct ConversationView: View {
     private var lastSeenLabel: String? {
         LastSeen.headerLabel(model.openChatLastSeen, isGroup: isGroup, isBlocked: model.isBlocked(chatID), now: lastSeenClock, calendar: .autoupdatingCurrent)
     }
-    private var headerAccessibilityLabel: String { lastSeenLabel.map { "\(title), \($0)" } ?? title }
+    private var headerAccessibilityLabel: String { [title, isGroup ? "group" : lastSeenLabel].compactMap { $0 }.joined(separator: ", ") }
     // Until measured, the narrowest iPhone's width.
     @State private var barWidth: CGFloat = 375
     private var encryptionRoute: ChatRoute { isGroup ? .groupDetails(chatID) : .encryption(chatID) }
@@ -145,14 +114,17 @@ struct ConversationView: View {
     private func beginEditing(_ message: ChatMessage) {
         editing = message
         replyingTo = nil
+        composerState.loadedEdit = message.id
         composerState.draft = message.body
         showingSearch = false
         query = ""
         composerState.showKeyboard()
     }
 
+    private func openDraft() { composerState.open(model.drafts.draft(account: model.accountID, chat: chatID)) }
+
     private func cancelEditing() {
-        if editing != nil { composerState.clearDraft() }
+        if editing != nil { composerState.endEdit() }
         editing = nil
     }
 
@@ -163,14 +135,16 @@ struct ConversationView: View {
         let reply = replyingTo
         // What the card shows at send goes with the text; a fetch still running is not waited for.
         let linkPreview = editing == nil ? state.linkPreview.frozen(for: text, suppressed: !state.tray.isEmpty) : nil
+        let chatDraft = editing == nil ? state.chatDraft : nil
+        let taken = chatDraft?.take(text)
         // Cleared on the tap, not once the send settles: anything typed meanwhile would otherwise leave the sent
         // text behind. A failure puts the text back if the field is still empty.
         state.clearDraft()
         if let editing {
             Task {
                 if await model.edit(messageID: editing.id, body: text), model.accountID == account {
-                    if self.editing?.id == editing.id { self.editing = nil }
-                } else if model.accountID == account {
+                    if self.editing?.id == editing.id { self.editing = nil; state.endEdit(saved: true) }
+                } else if self.editing?.id == editing.id, model.accountID == account {
                     state.restoreDraft(text)
                 }
             }
@@ -179,11 +153,11 @@ struct ConversationView: View {
         let chatID = chatID
         let files = state.tray
         state.closeAttachments()
-        state.sends += 1
         state.dispatching = true
         let plan = ComposerPlan.ReplyPlan(caption: text, reply: reply) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
         Task {
-            defer { state.dispatching = false }
+            defer { state.dispatching = false; chatDraft?.returned() }
+            await taken?.value
             let sent = await ComposerPlan.dispatch(files, caption: text, sendFile: { item in
                 guard model.accountID == account,
                       await model.sendAttachment(item.prepared, to: chatID, replyingTo: item.id == files.first?.id ? plan.firstFile : nil) else { return false }
@@ -201,23 +175,16 @@ struct ConversationView: View {
         }
     }
 
-    private func attach(capture: CameraCapture) {
-        let limit = model.attachmentLimit
-        guard let source = try? MediaSourceStore.shared.keep(capture: capture) else { model.error = "This file could not be attached."; return }
-        let original = PickedOriginal(source)
-        composerState.intake.add([{ try await original.prepare(keepingFirst: $0, limit: limit) }], to: composerState, model: model)
-    }
-
-    private func attach(files result: Result<[URL], any Error>) {
-        guard case .success(let urls) = result else { return }
-        let limit = model.attachmentLimit
-        composerState.intake.add(urls.map { PickedOriginal.job(file: $0, limit: limit, store: .shared) }, to: composerState, model: model)
+    private func openMedia(_ start: ComposerMediaStart) {
+        let placeholder = ComposerPlan.trayPlaceholder(reply: replyingTo) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
+        let chat = ComposerMediaChat(name: title, captionPlaceholder: placeholder, canSend: { !model.isSending && model.canSend(to: chatID) }, send: send)
+        composerState.openMedia(start, in: chat, model: model)
     }
 
     var body: some View {
         // One layer: the timeline runs under the navigation bar and the banners; UIKit insets it by that safe area.
         ZStack {
-            ConversationTimeline(messages: presenter.timelineMessages, typing: presenter.typing, history: model, chatID: chatID,
+            ConversationTimeline(messages: presenter.timelineMessagesNamingContact, typing: presenter.typing, history: model, chatID: chatID,
                                  loadingEarlier: presenter.loadingEarlier, topBannerHeight: bannerHeight, composer: showingSearch ? nil : AnyView(composer), onToggleStar: { id in Task { await model.toggleStar(id) } }, onRetryMessage: { retryMessageID = $0 }, onReply: { id in
                 guard let message = model.messages.first(where: { $0.id == id }) else { return }
                 cancelEditing()
@@ -233,10 +200,8 @@ struct ConversationView: View {
             }, onUnsend: { composerState.focused = false; unsendMessageID = $0 }, onReport: { id in
                 composerState.focused = false
                 blockRequest = BlockRequest(kind: .report, chatID: chatID, name: title, messageID: id)
-            }, onOpenEncryption: { showDetails(encryptionRoute) }, onDisplayed: { id in
-                guard presenter.marksDisplayed(id) else { return }
-                Task { await model.markDisplayed(id) }
-            }, onRestoreComposerFocus: { composerState.showKeyboard() }, onReachTop: { Task { await model.loadOlderMessages() } },
+            }, onOpenEncryption: { showDetails(encryptionRoute) }, onDisplayed: { if presenter.showsWholeChat { model.messageSeen($0) } },
+            onRestoreComposerFocus: { composerState.showKeyboard() }, onReachTop: { Task { await model.loadOlderMessages() } },
             onAttachmentDisplayed: { model.attachmentDisplayed($0) }, onDownloadAttachment: { model.downloadAttachment($0) },
             onLinkPreviewDisplayed: { model.linkPreviewDisplayed($0) }, onShowQuote: { showingSearch = false; query = ""; starredOnly = false },
             onOpenChat: { address in
@@ -248,11 +213,12 @@ struct ConversationView: View {
                 if room != chatID { model.requestRoute(.chat(room)) }
                 return true
             },
-            // Without "+" (a group, or a server with no upload service) there is no panel to warm up.
-            attachmentKeyboard: isGroup || !model.canSendAttachments ? nil : composerState.attachmentKeyboard, media: model, covered: underDetails,
+            // Without "+" (a server with no upload service) there is no panel to warm up.
+            attachmentKeyboard: model.canSendAttachments ? composerState.attachmentKeyboard : nil, media: model, covered: underDetails,
             dialogs: MessageDialogs(model: model, title: title, isGroup: isGroup, messageID: retryMessageID ?? unsendMessageID ?? blockRequest?.messageID,
                                     retryMessageID: $retryMessageID, unsendMessageID: $unsendMessageID, blockRequest: $blockRequest,
-                                    onUnsend: { if editing?.id == $0 { cancelEditing() } }))
+                                    onUnsend: { if editing?.id == $0 { cancelEditing() } }),
+            unread: presenter.showsWholeChat ? model.openUnread : nil, readingStarts: model.readingStarts)
             // The controller pins the composer to the keyboard itself and insets the messages to match.
             .ignoresSafeArea([.container, .keyboard], edges: [.top, .bottom])
             .overlay {
@@ -263,7 +229,7 @@ struct ConversationView: View {
             // Banners float over the timeline as a bar, so messages scroll under them and blur like under the navigation
             // bar. SwiftUI keeps that inset to itself (the timeline ignores the top safe area), so its height is passed on.
             .safeAreaBar(edge: .top, spacing: 0) {
-                banners
+                SendingHoldBar(model: model, chatID: chatID, banners: banners)
                     .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeOut(duration: 0.25), value: bannerState)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
             }
@@ -313,7 +279,6 @@ struct ConversationView: View {
             }
         }
         .modifier(FixedNavigationBar())
-        .shorteningDialog(composerState.intake.offer) { composerState.intake.answer($0, accepted: $1, state: composerState, model: model) }
         .sheet(isPresented: Binding(get: { joiningGroup != nil }, set: { if !$0 { joiningGroup = nil } })) {
             NavigationStack {
                 GroupJoinView(model: model, room: joiningGroup ?? "") { room in
@@ -336,20 +301,10 @@ struct ConversationView: View {
         .onChange(of: model.encryptionNeedsReview) { reviewDismissed = false }
         .onChange(of: model.encryptionIncomingReview) { reviewDismissed = false }
         .onChange(of: model.encryptionStatus) { reviewDismissed = false }
-        .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItems, maxSelectionCount: max(1, ComposerPlan.trayLimit - composerState.tray.count),
-                      selectionBehavior: .ordered, matching: .any(of: [.images, .videos]))
-        .fileImporter(isPresented: $importingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { attach(files: $0) }
-        .onChange(of: photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            photoItems = []
-            let limit = model.attachmentLimit
-            let jobs: [ComposerIntake.Job] = items.map { item in
-                let original = PickedOriginal { try await MediaSourceStore.shared.keep(photo: item) }
-                return { try await original.prepare(keepingFirst: $0, limit: limit) }
-            }
-            composerState.intake.add(jobs, to: composerState, model: model)
-        }
-        .onChange(of: [chatID, model.accountID]) { composerState.closeAttachments(); composerState.tray = []; composerState.intake.reset() }
+        // Also on coming back: the chat may be in the navigation path twice, and its other composer may have sent the text.
+        .onAppear(perform: openDraft)
+        .onChange(of: [chatID, model.accountID, String(model.drafts.revision)], openDraft)
+        .onChange(of: [chatID, model.accountID]) { composerState.closeAttachments(); composerState.closeMedia(reopening: nil); composerState.tray = [] }
         // The list's search and compose bar goes with the push instead of lingering over the composer after it.
         .toolbarVisibility(.hidden, for: .bottomBar)
         // Before the first frame: a cached page puts the newest messages on screen as the push starts.
@@ -360,17 +315,16 @@ struct ConversationView: View {
         #endif
         // Leaving the chat drops its composer, so a video still converting for it would only be thrown away. Under its own
         // pages (details, and the pages they lead to) the chat stays open; the root closes it if they lead anywhere else.
-        .onDisappear { if !underDetails { model.closeChat(chatID) }; if !routed() { composerState.intake.reset(); composerState.tray = [] } }
+        .onDisappear {
+            if !underDetails { model.closeChat(chatID) }
+            if !routed() { composerState.closeMedia(reopening: nil); composerState.tray = []; composerState.chatDraft = nil }
+        }
     }
 
     // Hosted inside the timeline controller, outside this view's environment, so the accent travels with it.
     private var composer: some View {
         ConversationComposer(model: model, chatID: chatID, state: composerState, replyingTo: $replyingTo, editing: editing,
-                             attaching: composerState.intake.attaching,
-                             authorName: authorName, onSend: send, onCancelEditing: cancelEditing,
-                             onPickPhoto: { showingPhotoPicker = true }, onPickFile: { importingFile = true },
-                             onAttachAsset: { await composerState.intake.attach(asset: $0, to: composerState, model: model) },
-                             onAttachCapture: { attach(capture: $0) })
+                             authorName: authorName, onSend: send, onCancelEditing: cancelEditing, onOpenMedia: openMedia)
             .tint(Color(uiColor: AccentTheme.current.tint))
     }
 
@@ -390,7 +344,7 @@ struct ConversationView: View {
         model.requestRoute(route)
     }
 
-    private var showsReview: Bool { !model.isDemo && (model.encryptionNeedsReview || model.encryptionIncomingReview) && !reviewDismissed }
+    private var showsReview: Bool { !model.isDemo && !reviewDismissed && model.showsDeviceReview(chatID) }
     private var bannerState: [Bool] { [showingSearch, starredOnly, showsReview] }
     private var bannerTransition: AnyTransition {
         reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
@@ -406,7 +360,6 @@ struct ConversationView: View {
                                 showingSearch = false
                                 query = ""
                             }
-                            .padding(.horizontal, 4)
                             if !searchTerm.isEmpty {
                                 Text(messages.isEmpty ? "No results in this conversation" : "\(messages.count) \(messages.count == 1 ? "message" : "messages") found")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -414,7 +367,7 @@ struct ConversationView: View {
                                     .padding(.horizontal, 16).padding(.bottom, 10)
                             }
                         }
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ConversationSearchBar.cornerRadius, style: .continuous))
                         .transition(bannerTransition)
                     }
                     if starredOnly {
@@ -437,31 +390,16 @@ struct ConversationView: View {
     }
 
     private var trustReviewCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "exclamationmark.shield")
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.orange)
-                    .frame(width: 36, height: 36).background(.orange.opacity(0.15), in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    // With no send waiting, only reading waits: the messages came from a device in the OMEMO version
-                    // this chat does not send with.
-                    Text(ChatDeviceReview.headline(sendingWaits: model.encryptionNeedsReview, isGroup: isGroup,
-                        ownDevicesOnly: model.encryptionReviewIsOwnDevice, identityChanged: model.encryptionReviewIdentityChanged, title: title))
-                        .font(.subheadline.weight(.semibold))
-                    Text(ChatDeviceReview.explanation(sendingWaits: model.encryptionNeedsReview, identityChanged: model.encryptionReviewIdentityChanged))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            HStack(spacing: 8) {
-                Button { showDetails(encryptionRoute) } label: { Text("Review device").frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .buttonStyle(.borderedProminent)
-                Button { reviewDismissed = true } label: { Text("Later").frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .buttonStyle(.bordered)
-            }
-            .buttonBorderShape(.capsule)
-        }
-        .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        // With no send waiting, only reading waits: the messages came from a device in the OMEMO version this chat does not
+        // send with.
+        let sendingWaits = model.encryptionNeedsReview, identityChanged = model.encryptionReviewIdentityChanged
+        return ReviewCard(symbol: "exclamationmark.shield",
+                          title: ChatDeviceReview.headline(sendingWaits: sendingWaits, isGroup: isGroup, ownDevicesOnly: model.encryptionReviewIsOwnDevice,
+                                                           identityChanged: identityChanged, title: title),
+                          message: ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: identityChanged),
+                          primary: .init(title: "Review device", identifier: "deviceReview.open") { showDetails(encryptionRoute) },
+                          secondary: .init(title: "Later", identifier: "deviceReview.later") { reviewDismissed = true })
+            .accessibilityIdentifier("deviceReview.card")
     }
 }
 
@@ -472,34 +410,26 @@ struct ConversationComposer: View {
     @Bindable var state: ComposerState
     @Binding var replyingTo: ChatMessage?
     let editing: ChatMessage?
-    let attaching: Bool
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var colorScheme
     let authorName: (String) -> String
     let onSend: () -> Void
     let onCancelEditing: () -> Void
-    let onPickPhoto: () -> Void
-    let onPickFile: () -> Void
-    let onAttachAsset: (PHAsset) async -> Void
-    let onAttachCapture: (CameraCapture) -> Void
+    let onOpenMedia: (ComposerMediaStart) -> Void
     // Counts presses of "+", so the haptic answers the finger and not a programmatic close.
     @State private var attachPresses = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var isGroup: Bool { model.isGroup(chatID) }
-
     private var showsTray: Bool { editing == nil && !state.tray.isEmpty }
 
     private var placeholder: String {
-        if !model.isDemo, model.encryptionNeedsReview { return "Sending paused until you review" }
+        if !model.isDemo, model.encryptionNeedsReview { return "Review to send" }
         guard showsTray else { return "Message" }
         return ComposerPlan.trayPlaceholder(reply: replyingTo) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
     }
 
     private var canSend: Bool {
         guard !model.isSending, !state.dispatching, model.canSend(to: chatID) else { return false }
-        // An edited file still preparing again goes out only once it is ready.
-        if showsTray, state.tray.contains(where: \.reworking) { return false }
         return ComposerPlan.hasContent(draft: state.draft, editing: editing, hasFiles: showsTray)
     }
 
@@ -508,15 +438,11 @@ struct ConversationComposer: View {
                                  suppressed: showsTray || editing != nil)
     }
 
-    private var selectedAssetIDs: [String] { state.tray.compactMap(\.assetIdentifier) }
-
     private var panelActions: AttachmentPanelActions {
         let state = state
         let model = model
-        return AttachmentPanelActions(field: { state.field }, select: onAttachAsset, deselect: { id in
-            guard !state.dispatching else { return }
-            state.tray.removeAll { $0.assetIdentifier == id }
-        }, capture: onAttachCapture, photos: onPickPhoto, files: onPickFile, refuse: { model.error = $0 },
+        return AttachmentPanelActions(field: { state.field }, select: { onOpenMedia(.recent($0, $1)) }, camera: { onOpenMedia(.camera) },
+                                      photos: { onOpenMedia(.photos) }, files: { onOpenMedia(.files) }, refuse: { model.error = $0 },
         dismissed: { state.attachmentsOpen = false }, restore: { if !state.attachmentsOpen { state.attachmentsOpen = true } })
     }
 
@@ -526,17 +452,14 @@ struct ConversationComposer: View {
             state.attachmentsOpen.toggle()
         } label: {
             ZStack {
-                if attaching, !state.attachmentsOpen { ProgressView() }
-                else {
-                    Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
-                        .rotationEffect(.degrees(state.attachmentsOpen ? 135 : 0))
-                        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.3), value: state.attachmentsOpen)
-                }
+                Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
+                    .rotationEffect(.degrees(state.attachmentsOpen ? 135 : 0))
+                    .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.3), value: state.attachmentsOpen)
             }
         }
         .buttonStyle(CircularGlassButtonStyle(diameter: 44, tinted: false))
         // Closing always works; opening waits for anything that is still changing the tray or the text.
-        .disabled(!state.attachmentsOpen && (editing != nil || state.dispatching || attaching || model.isSending))
+        .disabled(!state.attachmentsOpen && (editing != nil || state.dispatching || model.isSending))
         .sensoryFeedback(.impact(weight: .light), trigger: attachPresses)
         .accessibilityLabel(state.attachmentsOpen ? "Close attachments" : "Add attachment")
         .accessibilityHint(state.attachmentsOpen ? "" : "Shows recent photos, the camera and files")
@@ -559,7 +482,7 @@ struct ConversationComposer: View {
     }
 
     private var composer: some View {
-        let showsAttach = !isGroup && model.canSendAttachments
+        let showsAttach = model.canSendAttachments
         return GlassEffectContainer(spacing: 8) {
             VStack(spacing: 8) {
                 if let reply = replyingTo ?? editing {
@@ -587,8 +510,8 @@ struct ConversationComposer: View {
                             ComposerLinkPreviewCard(state: state.linkPreview.state) { state.linkPreview.remove() }
                         }
                         if showsTray {
-                            AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } onEdit: { id in
-                                state.openEditor(id, model: model)
+                            AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } onOpen: {
+                                onOpenMedia(.tray($0))
                             }
                         }
                         HStack(alignment: .bottom, spacing: 4) {
@@ -597,14 +520,14 @@ struct ConversationComposer: View {
                                 .lineLimit(1...5)
                                 .padding(.leading, 16).padding(.vertical, 11)
                                 .focused($focused)
-                                .background(FieldAnchor { [state] in state.fieldAnchor = $0 })
+                                .composerField(state, model: model, editing: editing != nil) { onOpenMedia(.pasted($0)) }
                                 .accessibilityIdentifier("messageComposer")
                             Button(action: onSend) {
                                 Image(systemName: editing == nil ? "arrow.up" : "checkmark").font(.system(size: 17, weight: .bold))
                             }
                             .buttonStyle(CircularGlassButtonStyle(diameter: 34))
                             .disabled(!canSend)
-                            .background(TouchDownProbe { [state] in state.draftAtSendTouch = (state.draft, .now) })
+                            .background(TouchDownProbe { [state] in state.draftAtSendTouch = (state.typed, state.draft, .now) })
                             .accessibilityLabel(editing == nil ? "Send message" : "Save edit").accessibilityIdentifier("sendMessage")
                         }
                         .frame(minHeight: 44)
@@ -618,17 +541,14 @@ struct ConversationComposer: View {
         .id(colorScheme)
         .padding(.top, 8)
         .onChange(of: colorScheme) { if focused, !state.attachmentsOpen { Task { focused = true } } }
-        .onChange(of: state.focused) { _, wanted in focused = wanted }
+        .onChange(of: state.focused) { _, wanted in if focused != wanted { focused = wanted } }
         // Opening focuses the field itself, with the panel already its input view, so it comes up in one animation.
         .onChange(of: state.attachmentsOpen) { _, open in
-            if open { state.attachmentKeyboard.open(actions: panelActions, selection: selectedAssetIDs, trayCount: state.tray.count) }
+            if open { state.attachmentKeyboard.open(actions: panelActions) }
             else { state.attachmentKeyboard.showKeyboard() }
         }
-        .onChange(of: selectedAssetIDs + [String(state.tray.count)]) {
-            state.attachmentKeyboard.update(selection: selectedAssetIDs, trayCount: state.tray.count)
-        }
         .onChange(of: showsAttach) { _, shown in if !shown { state.closeAttachments() } }
-        .onChange(of: state.draft) { _, draft in model.draftChanged(draft, in: chatID) }
+        .onChange(of: state.draft) { _, draft in if draft != state.restoredDraft { model.draftChanged(draft, in: chatID) } }
         .onChange(of: linkPreviewInput, initial: true) { _, input in
             state.linkPreview.update(draft: input.draft, enabled: input.enabled, suppressed: input.suppressed, source: model)
         }
@@ -713,48 +633,5 @@ struct QuoteStill: View {
                 guard let url else { image = nil; return }
                 if let hit = AttachmentThumbnails.cached(for: url) { image = hit } else { image = nil; image = await AttachmentThumbnails.image(for: url, mediaType: mediaType) }
             }
-    }
-}
-
-// Watches the window and never takes part in the touch, so the button on top of it behaves normally.
-struct TouchDownProbe: UIViewRepresentable {
-    let onTouchDown: () -> Void
-
-    func makeUIView(context: Context) -> ProbeView {
-        let view = ProbeView()
-        view.isUserInteractionEnabled = false
-        view.onTouchDown = onTouchDown
-        return view
-    }
-
-    func updateUIView(_ view: ProbeView, context: Context) { view.onTouchDown = onTouchDown }
-
-    final class ProbeView: UIView {
-        var onTouchDown: () -> Void = {}
-        private lazy var watcher = TouchWatcher(probe: self)
-
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            window?.removeGestureRecognizer(watcher)
-            newWindow?.addGestureRecognizer(watcher)
-        }
-    }
-
-    // Fails on the first touch, so it never delays, cancels or claims one.
-    final class TouchWatcher: UIGestureRecognizer {
-        private unowned let probe: ProbeView
-
-        init(probe: ProbeView) {
-            self.probe = probe
-            super.init(target: nil, action: nil)
-            cancelsTouchesInView = false
-            delaysTouchesBegan = false
-            delaysTouchesEnded = false
-        }
-
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            if touches.contains(where: { probe.bounds.contains($0.location(in: probe)) }) { probe.onTouchDown() }
-            state = .failed
-        }
     }
 }

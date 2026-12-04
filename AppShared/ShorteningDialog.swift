@@ -5,7 +5,7 @@ extension View {
     // Cancel. Dismissing it any other way declines; each offer is answered once, so a decline after a tap does nothing.
     func shorteningDialog(_ offer: AttachmentPreparer.Shortening?,
                           answer: @escaping (AttachmentPreparer.Shortening, _ accepted: Bool) -> Void) -> some View {
-        alert(AttachmentPreparer.Shortening.title, isPresented: Binding(
+        alert(offer?.title ?? "", isPresented: Binding(
             get: { offer != nil }, set: { if !$0, let offer { answer(offer, false) } }
         ), presenting: offer) { offer in
             Button(offer.confirmation) { answer(offer, true) }

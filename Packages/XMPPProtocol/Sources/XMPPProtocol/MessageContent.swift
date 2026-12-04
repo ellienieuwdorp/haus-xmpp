@@ -1,8 +1,8 @@
 import Foundation
 
 /// The message payload grammar shared by plain stanzas and decrypted SCE `<content>`. `strict` decoding is for
-/// authenticated content, where any ambiguity is tampering and rejects the payload; lenient decoding is for untrusted
-/// outer stanzas, where an ambiguous extension is dropped and the rest delivered.
+/// authenticated content, where ambiguity about an identity, a target or a file is tampering and rejects the payload;
+/// lenient decoding is for untrusted outer stanzas, where an ambiguous extension is dropped and the rest delivered.
 public struct MessageContent: Sendable, Equatable {
     public struct Reply: Sendable, Equatable {
         /// Wire identity of the quoted message; nil emits only the visible quote.
@@ -30,6 +30,8 @@ public struct MessageContent: Sendable, Equatable {
     public var body: String
     public var reply: Reply?
     public var reaction: Reaction?
+    /// The decoded set held values but no emoji: it changes nothing, where an empty set withdraws.
+    public private(set) var ignoresReaction = false
     public var receipt: Receipt?
     /// `<request xmlns='urn:xmpp:receipts'/>` and `<markable xmlns='urn:xmpp:chat-markers:0'/>` on a message we send.
     public var requestsReceipt: Bool
@@ -130,8 +132,8 @@ public struct MessageContent: Sendable, Equatable {
         func ambiguous() throws { if strict { throw XMPPClientError.invalidConfiguration } }
 
         let bodies = node.children("body", namespace: "jabber:client")
-        if strict { guard bodies.count <= 1, bodies.allSatisfy({ !$0.text.isEmpty && $0.children.isEmpty }) else { throw XMPPClientError.invalidConfiguration } }
-        var body = bodies.first?.text ?? ""
+        if !bodies.allSatisfy(\.children.isEmpty) { try ambiguous() }
+        var body = bodies.first { !$0.text.isEmpty }?.text ?? ""
 
         let origins = node.children("origin-id", namespace: "urn:xmpp:sid:0")
         var originID: String?
@@ -142,18 +144,11 @@ public struct MessageContent: Sendable, Equatable {
         }
 
         let reactionNodes = node.children("reactions", namespace: "urn:xmpp:reactions:0")
-        var reaction: Reaction?
-        if reactionNodes.count > 1 { try ambiguous() }
-        else if let container = reactionNodes.first {
-            // XEP-0444 sends the complete set; an empty set withdraws. Duplicate and non-emoji values are ignored, as
-            // the XEP permits, so a foreign client cannot poison a ratchet.
-            if let target = container.attributes["id"], validIdentifier(target), container.children.count <= 48,
-               container.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-               container.children.allSatisfy({ $0.name == "reaction" && $0.namespace == "urn:xmpp:reactions:0" && $0.children.isEmpty && validXMLText($0.text) }) {
-                let values = Array(Set(container.children.map(\.text).filter(isEmoji))).sorted()
-                if values.count <= maximumReactionCount { reaction = Reaction(targetID: target, reactions: values) } else { try ambiguous() }
-            } else { try ambiguous() }
-        }
+        var reaction = reactionNodes.count == 1 ? decodeReaction(reactionNodes[0]) : nil
+        if reaction == nil, !reactionNodes.isEmpty { try ambiguous() }
+        if reaction != nil, isReactionFallback(body, in: node) { body = "" }
+        let ignoresReaction = reaction?.reactions.isEmpty == true && !reactionNodes[0].children.isEmpty
+        if ignoresReaction { reaction = nil }
 
         var fileSharing: FileSharing?
         let files = node.children("file-sharing", namespace: FileSharing.namespace)
@@ -186,24 +181,7 @@ public struct MessageContent: Sendable, Equatable {
         let requestsReceipt = !node.children("request", namespace: "urn:xmpp:receipts").isEmpty
         let markable = !node.children("markable", namespace: "urn:xmpp:chat-markers:0").isEmpty
 
-        var reply: Reply?
-        let references = node.children("reply", namespace: "urn:xmpp:reply:0")
-        let fallbacks = node.children("fallback", namespace: "urn:xmpp:fallback:0").filter { $0.attributes["for"] == "urn:xmpp:reply:0" }
-        // A malformed fallback never discards message text: the body stays verbatim without a reply.
-        if references.count == 1, fallbacks.count == 1,
-           let id = references[0].attributes["id"], validIdentifier(id),
-           let author = references[0].attributes["to"].map({ JID.normalized($0) ?? $0 }), validAddress(author),
-           fallbacks[0].children("body", namespace: "urn:xmpp:fallback:0").count == 1 {
-            let range = fallbacks[0].children("body", namespace: "urn:xmpp:fallback:0")[0]
-            let scalars = Array(body.unicodeScalars)
-            if range.attributes["start"] == "0", let endText = range.attributes["end"], let end = Int(endText), end > 0, end < scalars.count {
-                let quote = String(String.UnicodeScalarView(scalars[..<end]))
-                if quote.utf8.count <= 16_384 {
-                    reply = Reply(id: id, to: author, quote: quote)
-                    body = String(String.UnicodeScalarView(scalars[end...]))
-                }
-            }
-        }
+        var reply = decodeReply(in: node, body: &body, hasFile: fileSharing != nil)
         // A retraction is the whole message: its fallback body is never shown, and other content beside it is a
         // contradiction.
         let retracts = node.children("retract", namespace: "urn:xmpp:message-retract:1")
@@ -212,29 +190,99 @@ public struct MessageContent: Sendable, Equatable {
         else if let retract = retracts.first {
             if let id = retract.attributes["id"], validIdentifier(id), retract.children.isEmpty { retraction = id } else { try ambiguous() }
         }
-        let replaces = node.children("replace", namespace: "urn:xmpp:message-correct:0")
+        // A reaction alone corrects no text.
+        let replaces = reactionNodes.count == 1 && body.isEmpty ? [] : node.children("replace", namespace: "urn:xmpp:message-correct:0")
         var correction: String?
         if replaces.count > 1 { try ambiguous() }
         else if let replace = replaces.first {
             if let id = replace.attributes["id"], validIdentifier(id), replace.children.isEmpty, !body.isEmpty { correction = id } else { try ambiguous() }
         }
         if retraction != nil {
-            if reaction != nil || correction != nil || receipt != nil || fileSharing != nil { try ambiguous() }
+            if reaction != nil || ignoresReaction || correction != nil || receipt != nil || fileSharing != nil { try ambiguous() }
             body = ""; reply = nil; reaction = nil; correction = nil; receipt = nil
         }
         // Decorative: only authenticated text messages carry it, and a broken description drops the metadata, never the
         // message.
         let linkMetadata = strict && retraction == nil && reaction == nil && receipt == nil && fileSharing == nil
             ? LinkMetadata.decode(in: node, body: body) : []
-        return MessageContent(body: body, reply: reply, reaction: reaction, receipt: receipt, retraction: retraction, correction: correction,
-                              requestsReceipt: requestsReceipt, markable: markable, originID: originID, fileSharing: retraction == nil ? fileSharing : nil,
-                              linkMetadata: linkMetadata)
+        var content = MessageContent(body: body, reply: reply, reaction: reaction, receipt: receipt, retraction: retraction, correction: correction,
+                                     requestsReceipt: requestsReceipt, markable: markable, originID: originID,
+                                     fileSharing: retraction == nil ? fileSharing : nil, linkMetadata: linkMetadata)
+        content.ignoresReaction = ignoresReaction
+        return content
     }
 
-    /// Deduplicated and sorted, so equal intentions produce equal bytes.
+    // A malformed fallback never discards message text: the body stays verbatim without a reply. A reference may also
+    // come alone, but not with a body that opens with its own quotation, which then shows as the quote.
+    private static func decodeReply(in node: XMLNode, body: inout String, hasFile: Bool) -> Reply? {
+        let references = node.children("reply", namespace: "urn:xmpp:reply:0")
+        let fallbacks = node.children("fallback", namespace: "urn:xmpp:fallback:0").filter { $0.attributes["for"] == "urn:xmpp:reply:0" }
+        guard references.count == 1, let id = references[0].attributes["id"], validIdentifier(id),
+              let author = references[0].attributes["to"].map({ JID.normalized($0) ?? $0 }), validAddress(author) else { return nil }
+        guard let fallback = fallbacks.first else { return body.hasPrefix(">") ? nil : Reply(id: id, to: author, quote: "") }
+        let ranges = fallback.children("body", namespace: "urn:xmpp:fallback:0"), scalars = Array(body.unicodeScalars)
+        guard fallbacks.count == 1, ranges.count == 1, ranges[0].attributes["start"] == "0", let end = ranges[0].attributes["end"].flatMap(Int.init),
+              end > 0, end < scalars.count || (hasFile && end == scalars.count) else { return nil }
+        let quote = String(String.UnicodeScalarView(scalars[..<end]))
+        guard quote.utf8.count <= 16_384 else { return nil }
+        body = String(String.UnicodeScalarView(scalars[end...]))
+        return Reply(id: id, to: author, quote: quote)
+    }
+
+    // XEP-0444 sends the complete set; an empty set withdraws. Duplicate, non-emoji and surplus values are ignored, as the
+    // XEP permits, so a foreign client cannot poison a ratchet.
+    private static func decodeReaction(_ container: XMLNode) -> Reaction? {
+        guard let target = container.attributes["id"], validIdentifier(target),
+              container.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              container.children.allSatisfy({ child in
+                  child.name == "reaction" && child.namespace == "urn:xmpp:reactions:0" && child.children.isEmpty && validXMLText(child.text)
+              }) else { return nil }
+        var seen: Set<String> = []
+        let values = container.children.map { canonicalEmoji($0.text) }.filter { isEmoji($0) && seen.insert($0).inserted }
+        return Reaction(targetID: target, reactions: values.prefix(maximumReactionCount).sorted())
+    }
+
+    // XEP-0428: the body only tells clients without XEP-0444 about the reaction, after a reply quotation or not.
+    private static func isReactionFallback(_ body: String, in node: XMLNode) -> Bool {
+        let namespace = "urn:xmpp:fallback:0", reactions = "urn:xmpp:reactions:0"
+        let fallbacks = node.children("fallback", namespace: namespace).filter { [reactions, "urn:xmpp:reply:0"].contains($0.attributes["for"]) }
+        guard fallbacks.contains(where: { $0.attributes["for"] == reactions }) else { return false }
+        let scalars = Array(body.unicodeScalars)
+        var covered = IndexSet()
+        for fallback in fallbacks {
+            if fallback.children.isEmpty { return true }
+            for range in fallback.children("body", namespace: namespace) {
+                guard let start = Int(range.attributes["start"] ?? "0"), let end = Int(range.attributes["end"] ?? "\(scalars.count)"),
+                      start >= 0, start < end, end <= scalars.count else { continue }
+                covered.insert(integersIn: start..<end)
+            }
+        }
+        return scalars.indices.allSatisfy { covered.contains($0) || scalars[$0].properties.isWhitespace }
+    }
+
+    /// Deduplicated and sorted, so equal intentions produce equal bytes. Keeps each spelling, so a queued set still renders
+    /// the stanza already saved for it.
     public static func normalizedReactions(_ values: [String]) throws -> [String] {
         guard values.count <= maximumReactionCount, values.allSatisfy(isEmoji) else { throw XMPPClientError.invalidConfiguration }
         return Array(Set(values)).sorted()
+    }
+
+    /// For comparing and showing a set, whichever client spelled it.
+    public static func canonicalReactions(_ values: [String]) -> [String] { Set(values.map(canonicalEmoji)).sorted() }
+
+    /// Clients differ in the variation selectors they send. This is Unicode's fully-qualified spelling, the one the
+    /// emoji picker offers: U+FE0F after every character that would otherwise be drawn as text, and nowhere else.
+    public static func canonicalEmoji(_ value: String) -> String {
+        let scalars = value.unicodeScalars.filter { $0 != "\u{FE0E}" && $0 != "\u{FE0F}" }
+        var result = String.UnicodeScalarView()
+        for (index, scalar) in zip(scalars.indices, scalars) {
+            result.append(scalar)
+            let next = scalars[scalars.index(after: index)...].first
+            guard scalar.properties.isEmoji, !scalar.properties.isEmojiPresentation, next?.properties.isEmojiModifier != true,
+                  !scalar.isASCII || next == "\u{20E3}" else { continue }
+            result.append("\u{FE0F}")
+        }
+        return String(result)
     }
 
     public static func isEmoji(_ value: String) -> Bool {

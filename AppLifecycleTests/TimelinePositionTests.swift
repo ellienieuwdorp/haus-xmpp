@@ -15,6 +15,8 @@ final class TimelinePositionTests: XCTestCase {
         window.rootViewController = controller
         window.isHidden = false
         controller.view.layoutIfNeeded()
+        // UIKit says so only after its first commit, and nothing counts as seen before the chat is on screen.
+        controller.viewDidAppear(false)
     }
 
     override func tearDown() async throws {
@@ -139,6 +141,133 @@ final class TimelinePositionTests: XCTestCase {
         XCTAssertFalse(controller.showsJumpToNewest)
         let newest = try XCTUnwrap(dataSource?.indexPath(for: "m100"))
         XCTAssertTrue(collectionView.indexPathsForVisibleItems.contains(newest))
+    }
+
+    private func unread(from id: String, count: Int) -> OpenChatUnread {
+        let unread = OpenChatUnread()
+        unread.opened(firstUnread: id, count: count)
+        return unread
+    }
+
+    private var bottomOffset: CGFloat { collectionView.contentSize.height - collectionView.bounds.height + collectionView.adjustedContentInset.bottom }
+
+    // As SwiftUI pushes a chat: its rows are in before the view has a size, and the bars and the composer come last.
+    func testAChatOpensAtItsUnreadDividerAndReadsOnlyWhatIsOnScreen() throws {
+        var displayed: [String] = []
+        controller = ConversationTimelineController()
+        controller.unread = unread(from: "m50", count: 51)
+        controller.update(messages: messages(1...100), onToggleStar: { _ in }, onDisplayed: { displayed.append($0) })
+        window.rootViewController = controller
+        controller.view.layoutIfNeeded()
+        controller.setComposer(AnyView(Color.clear.frame(height: 44)))
+        controller.additionalSafeAreaInsets.top = 60
+        controller.view.layoutIfNeeded()
+        XCTAssertEqual(try distance(of: "m50"), collectionView.adjustedContentInset.top, accuracy: 0.5)
+        XCTAssertEqual(displayed, [], "the chat is not on screen yet")
+
+        controller.viewDidAppear(false)
+        XCTAssertTrue(controller.showsJumpToNewest, "unread messages are below")
+        let read = try XCTUnwrap(displayed.last)
+        let frame = try XCTUnwrap(dataSource?.indexPath(for: read).flatMap { collectionView.layoutAttributesForItem(at: $0) }).frame
+        let end = collectionView.contentOffset.y + collectionView.bounds.height - collectionView.adjustedContentInset.bottom
+        XCTAssertLessThanOrEqual(frame.maxY, end + 0.5, "\(read) ends on screen")
+        XCTAssertGreaterThan(frame.maxY, end - 200, "\(read) is among the last on screen")
+    }
+
+    func testAChatWhoseUnreadMessagesFitOpensAtTheNewest() {
+        controller.unread = unread(from: "m98", count: 3)
+        controller.update(messages: messages(1...100), onToggleStar: { _ in })
+        XCTAssertEqual(collectionView.contentOffset.y, bottomOffset, accuracy: 0.5)
+        XCTAssertFalse(controller.showsJumpToNewest)
+    }
+
+    func testMessagesThatCameInWhileAwayAreNotJumpedPast() throws {
+        controller.unread = OpenChatUnread()
+        controller.update(messages: messages(1...60), onToggleStar: { _ in })
+        controller.unread = unread(from: "m61", count: 40)
+        let arrived = (61...100).map { TimelineMessage(id: "m\($0)", body: "While away \($0)", isOutgoing: false, isStarred: false) }
+        controller.update(messages: messages(1...60) + arrived, onToggleStar: { _ in })
+        XCTAssertEqual(try distance(of: "m61"), collectionView.adjustedContentInset.top, accuracy: 0.5)
+        XCTAssertTrue(controller.showsJumpToNewest)
+        controller.additionalSafeAreaInsets.bottom = 40
+        controller.view.layoutIfNeeded()
+        XCTAssertLessThan(collectionView.contentOffset.y, bottomOffset - 500, "a layout change does not take the list to the newest")
+    }
+
+    // The divider's row is at the top, with less than the follow distance left below.
+    func testAnUpdateWithNoArrivalKeepsAListThatStoppedJustShortOfTheNewest() throws {
+        let unread = unread(from: "m70", count: 31)
+        controller = ConversationTimelineController()
+        controller.unread = unread
+        controller.update(messages: messages(1...100), onToggleStar: { _ in })
+        window.rootViewController = controller
+        controller.view.layoutIfNeeded()
+        // The first resize also changes the safe area.
+        for _ in 0..<2 {
+            window.frame.size.height += bottomOffset - collectionView.contentOffset.y - 40
+            controller.view.layoutIfNeeded()
+        }
+        controller.viewDidAppear(false)
+        XCTAssertEqual(bottomOffset - collectionView.contentOffset.y, 40, accuracy: 1)
+        // Once the catch-up is over, the divider no longer holds the list.
+        _ = unread.setReading(true, newestReceived: nil)
+        for _ in 0..<2 {
+            unread.loaded(.init(asked: "m70", oldest: "m70", firstUnread: "m70", messages: [], catchUp: .finished, uptime: .zero))
+        }
+        XCTAssertFalse(unread.holdsNewest)
+        var starred = messages(1...100)
+        starred[89] = TimelineMessage(id: "m90", body: starred[89].body, isOutgoing: starred[89].isOutgoing, isStarred: true)
+        controller.update(messages: starred, onToggleStar: { _ in })
+        XCTAssertEqual(try distance(of: "m70"), collectionView.adjustedContentInset.top, accuracy: 0.5)
+    }
+
+    func testAnArrivalCountsAsSeenOnlyOnceItHasSlidIn() async {
+        var displayed: [String] = []
+        let arrived = expectation(description: "m101 is seen")
+        controller.unread = OpenChatUnread()
+        controller.update(messages: messages(1...100), onToggleStar: { _ in }, onDisplayed: { displayed.append($0) })
+        displayed = []
+        controller.update(messages: messages(1...101), onToggleStar: { _ in }, onDisplayed: {
+            displayed.append($0)
+            if $0 == "m101" { arrived.fulfill() }
+        })
+        XCTAssertFalse(displayed.contains("m101"), "still below the screen")
+        arrived.assertForOverFulfill = false
+        await fulfillment(of: [arrived], timeout: 10)
+    }
+
+    func testLeavingAFilterReturnsToTheReadersPlace() throws {
+        var displayed: [String] = []
+        func show(_ range: ClosedRange<Int>, filtered: Bool) {
+            controller.unread = filtered ? nil : whole
+            controller.update(messages: messages(range), onToggleStar: { _ in }, onDisplayed: { displayed.append($0) })
+        }
+        let whole = unread(from: "m50", count: 51)
+        func raiseKeyboard(_ height: CGFloat) {
+            controller.additionalSafeAreaInsets.bottom = height
+            controller.view.layoutIfNeeded()
+        }
+        show(1...100, filtered: false)
+        raiseKeyboard(300)
+        show(20...22, filtered: true)
+        raiseKeyboard(0)
+        displayed = []
+        show(1...100, filtered: false)
+        XCTAssertEqual(try distance(of: "m50"), collectionView.adjustedContentInset.top, accuracy: 0.5)
+        XCTAssertFalse(displayed.contains("m100"), "the newest was never on screen")
+    }
+
+    func testTheJumpButtonStopsAtTheDividerAndThenGoesToTheNewest() throws {
+        controller.unread = unread(from: "m50", count: 51)
+        controller.update(messages: messages(1...100), onToggleStar: { _ in })
+        collectionView.contentOffset.y = 300
+        collectionView.layoutIfNeeded()
+        controller.jumpToNewest()
+        XCTAssertEqual(try distance(of: "m50"), collectionView.adjustedContentInset.top, accuracy: 0.5)
+        XCTAssertTrue(controller.showsJumpToNewest)
+        controller.jumpToNewest()
+        XCTAssertEqual(collectionView.contentOffset.y, bottomOffset, accuracy: 0.5)
+        XCTAssertFalse(controller.showsJumpToNewest)
     }
 
     // While a sheet covers the chat nothing counts as read; what is on screen when it closes does.

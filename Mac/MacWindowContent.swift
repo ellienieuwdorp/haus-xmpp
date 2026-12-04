@@ -39,6 +39,11 @@ private struct MacChatsPresenter: View {
                 window.chatSearch = ""
                 window.muteEndRequest = nil
             }
+            // A declined message request leaves the window with its row.
+            .onChange(of: model.chats.map(\.id)) { old, new in
+                guard let selection = window.selection, old.contains(selection), !new.contains(selection) else { return }
+                window.selection = nil
+            }
             .onChange(of: window.selection) { previous, selection in
                 if let previous { model.closeChat(previous) }
                 // Pages of the chat just left; a route that also chose the new chat has already pushed its own.
@@ -127,6 +132,8 @@ private struct MacAccountSheet: View {
             SignInView(model: model)
                 .frame(minWidth: 440, idealWidth: 460, minHeight: 460, idealHeight: 520)
                 .themedRoot()
+                // The first attempt selects the account before it connects; the form stays for its outcome.
+                .onAppear { signingIn = true }
         }
     }
 }

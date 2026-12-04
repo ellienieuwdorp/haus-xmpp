@@ -23,7 +23,7 @@ struct ChatListView: View {
 
     private var visibleChats: [ChatSummary] {
         guard !searchTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.title.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
+        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
     }
 
     private var accountInitial: String? {
@@ -51,6 +51,11 @@ struct ChatListView: View {
         #endif
     }
 
+    private func row(_ chat: ChatSummary) -> some View {
+        ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typingNames(in: chat.id),
+                isBlocked: model.isBlocked(chat.id))
+    }
+
     var body: some View {
         // The empty states are overlays: swapping the content view would crossfade the title bar and toolbar when the
         // first rows arrive.
@@ -65,17 +70,19 @@ struct ChatListView: View {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,
                                     review: { reviewingOwnDevices = true },
                                     later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
+                    .modifier(ReviewCardRow())
+            } else if searchTerm.isEmpty, model.asksAboutArchive {
+                ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }
             let chats = visibleChats
             // Identity includes the pin state, so List animates a pin as delete + insert (a fade in place); a real move
             // slides the row from below the last cell under its siblings (iOS 26.5, 27).
             ForEach(chats, id: \.listIdentity) { chat in
-                Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }
+                Button { path.append(.chat(chat.id)) } label: { row(chat) }
                     .buttonStyle(.plain)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
+                    .onAppear { model.chatRowAppeared(chat.id) }
+                    .onDisappear { model.chatRowDisappeared(chat.id) }
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowSeparator(chat.id == chats.last?.id ? .hidden : .automatic, edges: .bottom)
                     .accessibilityValue([chat.isPinned ? "Pinned" : nil, chat.notification.isMuted() ? "Muted" : nil].compactMap { $0 }.joined(separator: ", "))
@@ -122,12 +129,15 @@ struct ChatListView: View {
                     } actions: {
                         if model.accountID.isEmpty {
                             Button("Sign In") { model.signInRequested = true }
-                                .buttonStyle(.borderedProminent)
+                                .filledActionStyle()
+                                .controlSize(.large)
                                 .accessibilityIdentifier("emptySignIn")
-                            Button("Explore sample conversations") { Task { await model.loadDemo() } }
-                            if model.canRestoreTransfer {
-                                Button("Restore from a transfer…") { showingRestore = true }
-                                    .accessibilityIdentifier("emptyRestoreTransfer")
+                            VStack(spacing: 0) {
+                                Button { Task { await model.loadDemo() } } label: { Text("Explore sample conversations").textButtonTarget() }
+                                if model.canRestoreTransfer {
+                                    Button { showingRestore = true } label: { Text("Restore from a transfer…").textButtonTarget() }
+                                        .accessibilityIdentifier("emptyRestoreTransfer")
+                                }
                             }
                         }
                     }
@@ -199,6 +209,11 @@ struct ChatListView: View {
                             request.anchors.view(for: $0)
                         }
                     })
+                    // The chat under these pages shows the message once it is on top again.
+                    .environment(\.showInChat, ShowInChatAction { [model, path = $path] item in
+                        model.conversationIntent = .message(chatID: chatID, id: item.id)
+                        path.wrappedValue = ChatRoute.withoutPages(path.wrappedValue)
+                    })
             }
         }
         .sheet(isPresented: $showingNewChat) { newChatSheet }
@@ -211,7 +226,7 @@ struct ChatListView: View {
 
     private var suggestedChats: [ChatSummary] {
         guard !recipientTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.title.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
+        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
     }
 
     private var offersNewAddress: Bool {
@@ -280,7 +295,7 @@ struct ChatListView: View {
                                 HStack(spacing: 12) {
                                     ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 40)
                                     VStack(alignment: .leading) {
-                                        Text(chat.displayTitle).foregroundStyle(.primary)
+                                        Text(chat.displayTitle).foregroundStyle(.primary).lineLimit(1)
                                         Text(chat.id).font(.footnote).foregroundStyle(.secondary)
                                     }
                                 }

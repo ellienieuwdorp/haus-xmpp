@@ -18,14 +18,14 @@ import XCTest
             ("hello world", "Hello world.", nil),
         ]
         for (typed, current, sent) in cases {
-            XCTAssertEqual(ComposerState.uncorrected(typed: typed, current: current), sent, "\(typed) → \(current)")
+            XCTAssertEqual(TypedText.uncorrected(typed: typed, current: current), sent, "\(typed) → \(current)")
         }
     }
 
     func testSendTakesTheTextFromTheTouchOnce() {
         let state = ComposerState()
         state.draft = "teh"
-        state.draftAtSendTouch = (state.draft, .distantFuture)
+        state.draftAtSendTouch = (state.typed, state.draft, .distantFuture)
         state.draft = "the"
         XCTAssertEqual(state.draftForSend(), "teh")
         // The next Send without a fresh touch (VoiceOver, a keyboard) sends what is in the field.

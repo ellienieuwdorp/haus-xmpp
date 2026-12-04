@@ -6,9 +6,10 @@ enum TimelineItems {
     static let loadingEarlierID = "loading-earlier\u{0}"
 
     // The store supplies unique IDs; dropping repeats keeps a caller from crashing a diffable apply.
-    static func rows(for messages: [TimelineMessage]) -> [TimelineRow] {
+    static func rows(for messages: [TimelineMessage], firstUnreadID: String? = nil, albums: Bool = false) -> [TimelineRow] {
         var seen = Set<String>()
-        return TimelineRow.rows(for: messages.filter { seen.insert($0.id).inserted })
+        let rows = TimelineRow.rows(for: messages.filter { seen.insert($0.id).inserted }, firstUnreadID: firstUnreadID)
+        return albums ? TimelineAlbum.grouping(rows) : rows
     }
 
     static func identifiers(rows: [TimelineRow], loadingEarlier: Bool, typing: Bool) -> [String] {
@@ -18,7 +19,7 @@ enum TimelineItems {
     static func reconfigured(rows: [TimelineRow], previous: [String: TimelineRow], accentChanged: Bool,
                              typingChangedInPlace: Bool) -> [String] {
         var changed = rows.compactMap { row -> String? in
-            guard let old = previous[row.message.id], old != row || accentChanged else { return nil }
+            guard let old = previous[row.message.id], old.rowID == row.rowID, old != row || accentChanged else { return nil }
             return row.message.id
         }
         if typingChangedInPlace { changed.append(typingID) }

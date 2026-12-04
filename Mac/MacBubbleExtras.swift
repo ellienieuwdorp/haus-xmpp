@@ -8,6 +8,7 @@ struct MacBubbleExtrasContent: View {
     let accent: AccentTheme
     // The record's content width, which a photo or video fills to the bubble's frame.
     let contentWidth: CGFloat
+    var tile: MacAlbumTile?
     let openAttachment: () -> Void
     let openQuote: (String) -> Void
     let menu: (URL?) -> MacMessageMenuContent
@@ -52,7 +53,7 @@ struct MacBubbleExtrasContent: View {
                 Button(action: openAttachment) {
                     if attachment.showsPreview {
                         MacMediaPreview(attachment: attachment, tint: metaColor, width: contentWidth + 2 * MacMediaPreview.edge,
-                                        belowQuote: message.reply != nil, reachesBottom: MacRowInput.Extras.footerOverMedia(message))
+                                        belowQuote: message.reply != nil, reachesBottom: MacRowInput.Extras.footerOverMedia(message), tile: tile)
                             // Edge to edge, as on the iPhone: out to the bubble's sides, and its top unless a quote is there.
                             .padding(.horizontal, -MacMediaPreview.edge)
                             .padding(.top, message.reply == nil ? -MacMediaPreview.top : 0)
@@ -226,8 +227,11 @@ struct MacMediaPreview: View {
     let width: CGFloat
     let belowQuote: Bool
     let reachesBottom: Bool
+    var tile: MacAlbumTile?
     @State private var image: NSImage?
     @State private var duration: TimeInterval?
+    // An animated image that stands still.
+    @State private var resting = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -241,12 +245,13 @@ struct MacMediaPreview: View {
         MediaOverlay.height(width: width, aspectRatio: attachment.aspectRatio)
     }
 
-    init(attachment: TimelineAttachment, tint: Color, width: CGFloat, belowQuote: Bool, reachesBottom: Bool) {
+    init(attachment: TimelineAttachment, tint: Color, width: CGFloat, belowQuote: Bool, reachesBottom: Bool, tile: MacAlbumTile?) {
         self.attachment = attachment
         self.tint = tint
         self.width = width
         self.belowQuote = belowQuote
         self.reachesBottom = reachesBottom
+        self.tile = tile
         // A still decoded before shows in the first frame, so a row that comes back never blinks.
         _image = State(initialValue: attachment.localURL.flatMap(AttachmentThumbnails.cached(for:)))
         _duration = State(initialValue: attachment.isVideo ? attachment.localURL.flatMap(AttachmentThumbnails.cachedDuration(for:)) : nil)
@@ -273,31 +278,36 @@ struct MacMediaPreview: View {
             } else if !attachment.isVideo {
                 Image(systemName: "photo").font(.title).foregroundStyle(tint)
             }
-            if attachment.isVideo, attachment.localURL != nil {
-                // A mark only: a click anywhere on the video opens it.
+            if attachment.isVideo || resting, attachment.localURL != nil {
+                // A mark only: a click anywhere on it opens it.
                 Image(systemName: "play.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                     .offset(x: 2)
                     .frame(width: MediaOverlay.playDiameter, height: MediaOverlay.playDiameter)
                     .background(scrim, in: Circle())
+                    .scaleEffect(tile == nil ? 1 : MediaOverlay.tilePlayScale)
             }
         }
-        .frame(width: width, height: Self.height(for: attachment, width: width))
-        .overlay(alignment: .bottomLeading) { durationBadge }
+        .frame(width: width, height: tile?.frame.height ?? Self.height(for: attachment, width: width))
+        .overlay(alignment: tile == nil ? .bottomLeading : .topLeading) { durationBadge }
         .clipShape(shape)
         .contentShape(Rectangle())
         .task(id: attachment.localURL) {
-            guard image == nil, let url = attachment.localURL else { return }
-            let decoded = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
-            if !Task.isCancelled { image = decoded }
+            guard let url = attachment.localURL else { return }
+            if image == nil {
+                let decoded = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
+                if !Task.isCancelled { image = decoded }
+            }
+            await AnimatedImagePlayback.playInChat(attachment, resting: { resting = $0 }, show: { image = $0 })
         }
         .task(id: attachment.localURL) {
             guard attachment.isVideo, duration == nil, let url = attachment.localURL else { return }
-            let seconds = await AttachmentThumbnails.duration(for: url)
+            let seconds = await AttachmentThumbnails.duration(for: url, mediaType: attachment.mediaType)
             if !Task.isCancelled { duration = seconds }
         }
     }
 
-    // On the footer's line when the footer lies over the video: the same type, height and insets, mirrored.
+    // On the footer's line when the footer lies over the video: the same type, height and insets, mirrored. An album's
+    // tile is too narrow for both, so there it goes to the top.
     @ViewBuilder private var durationBadge: some View {
         if attachment.isVideo, let duration {
             let metrics = MacTimelineMetrics.shared
@@ -313,13 +323,14 @@ struct MacMediaPreview: View {
             .padding(.vertical, padding.height)
             .background(scrim, in: Capsule())
             .padding(.leading, MacTimelineMetrics.bubblePaddingH - padding.width)
-            .padding(.bottom, MediaOverlay.bottomInset - padding.height)
+            .padding(tile == nil ? .bottom : .top, MediaOverlay.bottomInset - padding.height)
         }
     }
 
     private var shape: UnevenRoundedRectangle {
         let radius = MacTimelineMetrics.cornerRadius
-        let corners = BubbleMediaCorners(top: radius, bottomLeading: radius, bottomTrailing: radius, belowQuote: belowQuote, reachesBottom: reachesBottom)
+        let bubble = BubbleMediaCorners(topLeading: radius, topTrailing: radius, bottomLeading: radius, bottomTrailing: radius)
+        let corners = tile?.corners ?? bubble.covering(belowQuote: belowQuote, reachesBottom: reachesBottom)
         return UnevenRoundedRectangle(topLeadingRadius: corners.topLeading, bottomLeadingRadius: corners.bottomLeading,
                                       bottomTrailingRadius: corners.bottomTrailing, topTrailingRadius: corners.topTrailing, style: .continuous)
     }
@@ -364,7 +375,7 @@ struct MacTypingRow: View {
         VStack(alignment: .leading, spacing: 2) {
             if let author = typing.author {
                 Text(author).font(.caption.weight(.semibold))
-                    .foregroundStyle(Color(platform: AvatarPalette.color(for: typing.colorKey)))
+                    .foregroundStyle(Color(platform: AvatarPalette.textColor(for: typing.colorKey)))
                     .padding(.leading, 12)
             }
             Image(systemName: "ellipsis")

@@ -179,6 +179,10 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
     private var fittedBounds: CGSize = .zero
     private var showsFullImage = false
     private var decoding: Task<Void, Never>?
+    // An animated image moves while its page is on screen; with Reduce Motion it waits for the play button.
+    private var playing: Task<Void, Never>?
+    private var moves = false
+    private let playButton = UIButton(configuration: .glass())
 
     override var allowsDismiss: Bool { scroll.zoomScale <= scroll.minimumZoomScale + 0.01 }
     override var accessibleView: UIView { scroll }
@@ -202,6 +206,7 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
         doubleTap.numberOfTapsRequired = 2
         doubleTap.addTarget(self, action: #selector(doubleTapped))
         scroll.addGestureRecognizer(doubleTap)
+        addPlayButton()
         super.viewDidLoad()
         singleTap.require(toFail: doubleTap)
     }
@@ -214,6 +219,7 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         decodeFullImage()
+        playAnimation(asked: false)
     }
 
     // Off screen the page keeps only the thumbnail: a neighbour holds no full-size bitmap.
@@ -221,6 +227,8 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
         super.viewDidDisappear(animated)
         decoding?.cancel()
         decoding = nil
+        playing?.cancel()
+        playing = nil
         scroll.setZoomScale(scroll.minimumZoomScale, animated: false)
         guard showsFullImage, let file, let thumbnail = AttachmentThumbnails.cached(for: file) else { return }
         showsFullImage = false
@@ -238,7 +246,50 @@ final class MediaPhotoPage: MediaGalleryPage, UIScrollViewDelegate {
                 setImage(thumbnail)
             }
         }
-        if viewIfLoaded?.window != nil { decodeFullImage() }
+        if viewIfLoaded?.window != nil { decodeFullImage(); playAnimation(asked: false) }
+    }
+
+    override func togglePlayback() {
+        if !playButton.isHidden { return playAnimation(asked: true) }
+        guard moves else { return }
+        playing?.cancel()
+        playButton.isHidden = false
+    }
+
+    private func addPlayButton() {
+        playButton.configuration?.image = UIImage(systemName: "play.fill")
+        playButton.configuration?.cornerStyle = .capsule
+        playButton.configuration?.baseForegroundColor = .label
+        playButton.accessibilityLabel = "Play"
+        playButton.accessibilityIdentifier = "mediaGallery.play"
+        playButton.isHidden = true
+        playButton.addAction(UIAction { [weak self] _ in self?.playAnimation(asked: true) }, for: .primaryActionTriggered)
+        playButton.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(playButton)
+        let side = MediaOverlay.playDiameter
+        NSLayoutConstraint.activate([
+            playButton.centerXAnchor.constraint(equalTo: view.centerXAnchor), playButton.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            playButton.widthAnchor.constraint(equalToConstant: side), playButton.heightAnchor.constraint(equalToConstant: side),
+        ])
+    }
+
+    private func playAnimation(asked: Bool) {
+        playing?.cancel()
+        guard let file else { return }
+        playing = Task { [weak self] in
+            let frames = AnimatedImageFrames(file: file)
+            guard await frames.count > 1, !Task.isCancelled else { return }
+            let starts = asked || AnimatedImagePlayback.startsByItself
+            self?.playButton.isHidden = starts
+            guard starts else { return }
+            self?.moves = true
+            self?.decoding?.cancel()
+            // With Reduce Motion it stops again by itself, as a tap on the picture doesn't stop it.
+            await AnimatedImagePlayback.play(frames, upTo: AnimatedImagePlayback.startsByItself ? nil : AnimatedImagePlayback.timeInChat,
+                                             while: { asked || AnimatedImagePlayback.startsByItself },
+                                             show: { self?.setImage(UIImage(cgImage: $0)) })
+            if !Task.isCancelled { self?.playButton.isHidden = false }
+        }
     }
 
     override func displayedMediaRect(in target: UIView) -> CGRect? {

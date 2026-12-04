@@ -54,7 +54,15 @@ final class GroupUITests: XCTestCase {
         capture(app, "Authenticated group conversation")
         let incoming = bubbles.matching(NSPredicate(format: "label BEGINSWITH %@", lab["XMPP_OMEMO_PEER"] ?? "omemo-")).firstMatch
         XCTAssertTrue(incoming.exists, "Group bubble identifies its authenticated real sender")
-        incoming.press(forDuration: 1)
+        app.pickPhotos(1)
+        app.buttons["approvalSend"].tap()
+        // The peer decrypts the photo and shares an altered copy, which the app has to download.
+        let photo = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@ AND NOT label CONTAINS[c] %@",
+                                  lab["XMPP_OMEMO_PEER"] ?? "omemo-", "Photo ", "download")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 60), "A photo shared with the group comes back as one")
+        capture(app, "Photos in an encrypted group")
+        incoming.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 1)
         let reaction = app.buttons["👍"]
         XCTAssertTrue(reaction.waitForExistence(timeout: 5)); reaction.tap()
         let reacted = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "2 thumbs up reactions"), object: incoming)

@@ -84,6 +84,41 @@ final class ArchivedReceiveTests: XCTestCase {
         }
     }
 
+    // Servers may stamp whole seconds, so messages sent together share one time, also across pages read backwards.
+    func testMessagesWithOneTimeKeepArchiveOrder() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let second = Date(timeIntervalSince1970: 1_790_000_000)
+        let entries = try await send(f, 12).map { ArchivedEncryptedMessage(message: $0, sentAt: second) }
+        func receive(_ range: Range<Int>) async throws {
+            try await f.b.receiveArchived(account: f.bob, messages: Array(entries[range]), transport: f.bTransport)
+        }
+        try await receive(8..<10)
+        try await IncomingMessageID.olderPage { try await receive(4..<8) }
+        try await receive(10..<12)
+        try await IncomingMessageID.olderPage { try await receive(0..<4) }
+        let stored = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
+        equal(stored.map(\.body), (1...12).map { "Message \($0)" })
+        isTrue(stored.allSatisfy { UUID(uuidString: $0.id)?.uuidString == $0.id })
+    }
+
+    func testTheArchiveCopyCorrectsTheTimeOfALateDelivery() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let message = try await send(f, 1)[0], sent = Date(timeIntervalSince1970: 1_790_000_000)
+        isTrue(try await f.b.receive(account: f.bob, message: message, transport: f.bTransport))
+        equal(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.timeSource), [.delivery])
+        try await f.bStore.recordEmptyArchive(accountID: f.bob, archiveID: f.bob)
+        // A second live copy never corrects, whatever our server stamped on it.
+        var held = message
+        held.serverStamp = sent.addingTimeInterval(-3_600)
+        isFalse(try await f.b.receive(account: f.bob, message: held, transport: f.bTransport, sentAt: held.serverStamp))
+        try await f.b.receiveArchived(account: f.bob, messages: [ArchivedEncryptedMessage(message: message, sentAt: sent)], transport: f.bTransport)
+        let stored = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
+        equal(stored.map(\.sentAt), [sent])
+        equal(stored.map(\.timeSource), [.archive])
+    }
+
     // A tampered copy between two valid messages becomes a placeholder; the engine reverts its step, so the original
     // decrypts right after it in the same run.
     func testTamperedMessageRevertsOnlyItsOwnStep() async throws {

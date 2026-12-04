@@ -2,8 +2,24 @@ import Foundation
 import Testing
 import MessageStore
 @testable import XMPPProtocol
-import OMEMO
+@testable import OMEMO
 @testable import MessagingCore
+
+// `NullTransport` in a room whose only member is the account.
+private struct RoomTransport: OMEMOGroupTransport {
+    let base: NullTransport
+    func refreshGroupRoom(_ room: String) throws -> XMPPGroupRoomSnapshot {
+        try XMPPGroupRoomSnapshot(room: room, members: [base.account], revision: 1, joined: false)
+    }
+    func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
+        try await base.fetchOMEMODevices(for: jid, profile: profile)
+    }
+    func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
+        try await base.fetchOMEMOBundle(for: jid, deviceID: deviceID, profile: profile)
+    }
+    func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws { try await base.publishOMEMODevices(devices, profile: profile) }
+    func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { try await base.publishOMEMOBundle(bundle) }
+}
 
 struct StreamPersistenceTests {
     private func fixture() async throws -> (MessageStore, StreamPersistence) {
@@ -79,6 +95,21 @@ struct StreamPersistenceTests {
         #expect(try await resumed.acknowledge(0, resumed: true).isEmpty)
     }
 
+    // The app and its extensions each open their own adapter, so a room saved before the join is known to all of them.
+    @Test func aRoomIsKnownToEveryLaterConnectionFromBeforeItsJoin() async throws {
+        let (store, adapter) = try await fixture()
+        // An encryption reset leaves only the chat.
+        try await store.upsertChat(accountID: "alice@localhost", chatID: "kept@rooms.localhost", title: "Kept")
+        try await store.upsertChat(accountID: "alice@localhost", chatID: "bob@localhost", title: "Bob")
+        try await store.setGroupNickname(accountID: "alice@localhost", room: "kept@rooms.localhost", nickname: "alice")
+        #expect(try await adapter.knownRooms() == ["kept@rooms.localhost"])
+        let encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
+        let transport = RoomTransport(base: NullTransport(account: "alice@localhost"))
+        try await encryption.initialize(account: "alice@localhost", transport: transport)
+        _ = try await encryption.refreshGroupDevices(account: "alice@localhost", room: "room@rooms.localhost", transport: transport)
+        #expect(try await adapter.knownRooms() == ["kept@rooms.localhost", "room@rooms.localhost"])
+    }
+
     @Test func plaintextAndUnknownCiphertextNeverResume() async throws {
         let (_, adapter) = try await fixture()
         let plain = XMPPStreamJournalEntry(sequence: 1, xml: "<message to='bob@localhost' id='x'><body>clear</body></message>", messageID: "x")
@@ -89,6 +120,35 @@ struct StreamPersistenceTests {
         let wire = try XMPPClient.encryptedMessageXML(to: "bob@localhost", envelope: envelope, id: "missing")
         #expect(try await !adapter.permitsResumption(snapshot(journal: [.init(sequence: 1, xml: wire, messageID: "missing")])))
         #expect(try await !adapter.permitsResumption(snapshot(account: "mallory@localhost")))
+    }
+
+    // Our own group stanza neither refuses the resume nor is written again; beside it, anything else unknown still refuses.
+    @Test func groupStanzasAreWithheldFromAResume() async throws {
+        let account = "alice@localhost", room = "room@rooms.localhost"
+        let (store, adapter) = try await fixture()
+        try await OMEMOService(store: store, protection: StateProtection(key: Data(repeating: 7, count: 32)))
+            .initialize(account: account, transport: NullTransport(account: account))
+        try await store.upsertChat(accountID: account, chatID: room, title: "Room")
+        try await store.insertMessage(.init(id: "target", accountID: account, chatID: room, senderID: "bob@localhost", body: "x",
+                                            encryptionProfile: "modern", wireID: "wire-target"))
+        _ = try await store.enqueueReaction(.init(id: "r1", accountID: account, chatID: room, targetMessageID: "target",
+                                                  targetWireID: "wire-target", actorID: account, reactions: ["👍"]))
+        let envelope = XMPPOMEMOEnvelope(profile: .modern, senderDeviceID: 1,
+                                         keys: [.init(recipientJID: "bob@localhost", deviceID: 2, keyExchange: false, data: Data([1]))], payload: Data([2]))
+        try await store.sealQueuedUpdate(accountID: account, updateID: "r1", wire: JSONEncoder().encode(
+            PreparedEnvelope(envelope: envelope, recipientIdentities: [], groupMembers: [account, "bob@localhost"])))
+
+        let first = StreamManagement(adapter)
+        _ = try await first.restore(accountID: account)
+        try await first.enable(accountID: account, fullJID: account + "/device", streamID: "opaque")
+        try await first.record(XMPPClient.encryptedGroupMessageXML(room: room, envelope: envelope, id: "r1"))
+        let resumed = StreamManagement(adapter)
+        #expect(try await resumed.restore(accountID: account) != nil)
+        #expect(try await resumed.acknowledge(0, resumed: true).isEmpty)
+
+        try await resumed.record(XMPPClient.encryptedGroupMessageXML(room: room, envelope: envelope, id: "r1"))
+        try await resumed.record("<message to='\(room)' type='groupchat' id='x'><body>clear</body></message>")
+        #expect(try await StreamManagement(adapter).restore(accountID: account) == nil)
     }
 
     @Test func journaledUpdatesResumeOnlyAsTheirExactSealedWire() async throws {

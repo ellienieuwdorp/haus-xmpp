@@ -61,7 +61,16 @@ extension View {
     // On the Mac a form's or sheet's main action is a push button; glass is for controls floating over content.
     func prominentActionStyle() -> some View {
         #if os(iOS)
-        buttonStyle(.glassProminent)
+        buttonStyle(.glassProminent).modifier(AccentFill())
+        #else
+        buttonStyle(.borderedProminent)
+        #endif
+    }
+
+    // The same main action where it sits on a card or a plain page.
+    func filledActionStyle() -> some View {
+        #if os(iOS)
+        buttonStyle(.borderedProminent).modifier(AccentFill())
         #else
         buttonStyle(.borderedProminent)
         #endif
@@ -105,6 +114,24 @@ extension View {
         #endif
     }
 }
+
+#if os(iOS)
+private struct AccentFill: ViewModifier {
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearance) private var appearance
+
+    func body(content: Content) -> some View {
+        let label = isEnabled ? AnyShapeStyle(Color(platform: appearance.accent.buttonText)) : AnyShapeStyle(.tertiary)
+        content.tint(Color(platform: appearance.accent.buttonFill)).foregroundStyle(label)
+    }
+}
+
+extension View {
+    func textButtonTarget() -> some View {
+        frame(minHeight: 44).contentShape(Rectangle())
+    }
+}
+#endif
 
 // A Mac grouped `Form` wraps section footers in full, where a Mac list cuts them to one line.
 struct GroupedList<Content: View>: View {

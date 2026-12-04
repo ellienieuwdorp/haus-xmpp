@@ -1,42 +1,31 @@
 import MessagingCore
+import Photos
 import SwiftUI
 
+// Made to send. It waits here while Send works through the tray, and stays when a send is refused or paused.
 struct PendingAttachment: Identifiable {
-    let id = UUID()
-    private(set) var prepared: PreparedAttachment
-    private(set) var preview: UIImage?
+    let id: UUID
+    let picked: PickedMedia
+    let preview: UIImage?
     var assetIdentifier: String?
-    // Nil for a file that is neither a photo nor a video.
-    private(set) var editable: EditableMedia?
-    // Prepared again after an edit; Send waits for it.
-    var reworking = false
 
-    init(_ picked: PickedMedia, preview: UIImage?) {
-        prepared = picked.prepared
-        self.preview = preview
-        editable = EditableMedia(picked, preview: preview)
-    }
+    var prepared: PreparedAttachment { picked.prepared }
 
-    var isEdited: Bool { editable?.isEdited ?? false }
-
-    mutating func apply(_ picked: PickedMedia, preview: UIImage?) {
-        prepared = picked.prepared
-        self.preview = preview
-        editable?.edit = picked.edit
-    }
-
-    mutating func revert() {
-        guard let editable else { return }
-        prepared = editable.original
-        preview = editable.originalPreview
-        self.editable?.edit = editable.baseline
+    // For the approval screen, with the original to edit further when there is one.
+    var item: MediaApprovalItem {
+        let original = picked.source.map { MediaApprovalItem.Original.picked(PickedOriginal($0)) } ?? .prepared(prepared)
+        var item = MediaApprovalItem(id: id, original, edit: picked.edit)
+        item.ready = picked
+        item.assetIdentifier = assetIdentifier
+        item.placeholder = preview
+        return item
     }
 
     // The originals of items that left the tray go now rather than whenever their last holder lets go.
     static func discardSources(of old: [PendingAttachment], keeping new: [PendingAttachment]) {
-        let kept = Set(new.compactMap { $0.editable.map { ObjectIdentifier($0.source) } })
+        let kept = Set(new.compactMap { $0.picked.source.map(ObjectIdentifier.init) })
         for item in old {
-            guard let source = item.editable?.source, !kept.contains(ObjectIdentifier(source)) else { continue }
+            guard let source = item.picked.source, !kept.contains(ObjectIdentifier(source)) else { continue }
             source.discard()
         }
     }
@@ -47,27 +36,22 @@ struct AttachmentTray: View {
     // While Send works through the tray, removing an item could no longer stop it going out.
     let frozen: Bool
     let onRemove: (UUID) -> Void
-    let onEdit: (UUID) -> Void
+    let onOpen: (UUID) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if items.count > 1 {
-                Text("\(items.count) attachments").font(.caption).foregroundStyle(.secondary).padding(.leading, 14)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
-                }
-                .padding(.horizontal, 10)
-                // Room above the tiles for the remove buttons' hit areas, which reach past the top edge.
-                .padding(.top, 14)
-            }
-            .scrollIndicators(.hidden)
+            .padding(.horizontal, 10)
+            // Room above the tiles for the remove buttons' hit areas, which reach past the top edge.
+            .padding(.top, 14)
         }
+        .scrollIndicators(.hidden)
+        // Leaves the tiles as far from the composer's top edge as from its sides; the rest of that room is above it.
+        .padding(.top, -4)
         .accessibilityIdentifier("attachmentTray")
     }
-
-    private func canEdit(_ item: PendingAttachment) -> Bool { item.editable != nil && !item.reworking && !frozen }
 
     private func tile(_ item: PendingAttachment, index: Int) -> some View {
         let attachment = item.prepared
@@ -82,26 +66,24 @@ struct AttachmentTray: View {
                     .clipped()
                     .overlay(alignment: .bottomLeading) {
                         if attachment.mediaType.hasPrefix("video/") {
-                            Image(systemName: "video.fill").font(.caption2).foregroundStyle(.white).shadow(radius: 2).padding(6)
+                            Image(systemName: "video.fill").font(.system(size: 11)).foregroundStyle(.white).shadow(radius: 2).padding(6)
                         }
                     }
             } else {
                 fileCard(attachment)
             }
         }
-        .overlay { if item.reworking { ZStack { Color.black.opacity(0.35); ProgressView().tint(.white) } } }
-        .overlay(alignment: .bottomTrailing) { if item.isEdited, !item.reworking { EditedBadge() } }
+        .overlay(alignment: .bottomTrailing) { if item.picked.edit != nil { EditedBadge() } }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .onTapGesture { if canEdit(item) { onEdit(item.id) } }
+        .onTapGesture { if !frozen { onOpen(item.id) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
-        .accessibilityValue(item.reworking ? "Preparing" : item.isEdited ? "Edited" : "")
-        .accessibilityAddTraits(item.editable != nil ? .isButton : [])
-        .accessibilityAction(named: "Edit") { if canEdit(item) { onEdit(item.id) } }
+        .accessibilityValue(item.picked.edit == nil ? "" : "Edited")
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("attachmentTile")
         .overlay(alignment: .topTrailing) {
-            // The hit area reaches above the tile so a tap on the middle of the tile edits it instead.
+            // The hit area reaches above the tile so a tap on the middle of the tile opens it instead.
             Button { onRemove(item.id) } label: {
                 Image(systemName: "xmark.circle.fill").font(.system(size: 20))
                     .symbolRenderingMode(.palette).foregroundStyle(.white, .black.opacity(0.55))
@@ -141,43 +123,93 @@ private struct EditedBadge: View {
     }
 }
 
+// What the composer adds to what it already holds.
+enum ComposerMediaStart {
+    case recent(PHAsset, UIImage?)
+    case photos, camera, files
+    case pasted([MediaApprovalItem])
+    case tray(UUID)
+}
+
+struct ComposerMediaChat {
+    let name: String
+    let captionPlaceholder: String
+    let canSend: () -> Bool
+    let send: () -> Void
+}
+
 extension ComposerState {
-    // Over the whole screen and above the chat, which stays open beneath it as it does under the photo viewer. Done
-    // prepares the item again from its original, in its place.
-    func openEditor(_ id: UUID, model: AppModel) {
-        guard editor == nil, let item = tray.first(where: { $0.id == id }), let editable = item.editable,
-              var top = fieldAnchor?.window?.rootViewController else { return }
+    // Over the whole screen and above the chat. What is in the tray comes along; closing without sending leaves it as it was.
+    func openMedia(_ start: ComposerMediaStart, in chat: ComposerMediaChat, model: AppModel) {
+        guard mediaFlow == nil, !dispatching, var top = fieldAnchor?.window?.rootViewController else { return }
         while let presented = top.presentedViewController { top = presented }
+        var request = MediaApprovalRequest(items: tray.map(\.item), caption: typed, recipients: [chat.name],
+                                           captionPlaceholder: chat.captionPlaceholder, limit: model.attachmentLimit)
+        var begin = MediaFlowController.Start.items
+        switch start {
+        case .tray(let id): request.focus = id
+        case .photos: begin = .photos
+        case .camera: begin = .camera
+        case .files: begin = .files
+        case .recent(let asset, let image): request.items.append(.library(asset, showing: image))
+        case .pasted(let items): request.add(pasted: items, limit: ComposerPlan.trayLimit)
+        }
+        let adds = if case .tray = start { false } else { true }
+        if adds, tray.count >= ComposerPlan.trayLimit {
+            model.error = "You can attach up to \(ComposerPlan.trayLimit) files at a time."
+            return
+        }
         closeAttachments()
         focused = false
-        editingAttachment = id
-        let account = model.accountID
-        let editor = MediaEditorView(source: editable.source, edit: editable.edit, isEdited: item.isEdited, limit: model.attachmentLimit) { [weak self] edit in
-            guard let self else { return }
-            closeEditor()
-            if model.accountID == account { intake.edit(id, to: edit, state: self, model: model) }
-        } onRevert: { [weak self] in
-            guard let self else { return }
-            closeEditor()
-            intake.revert(id, state: self)
-        } onCancel: { [weak self] in
-            self?.closeEditor()
-        }
-        let host = UIHostingController(rootView: editor)
-        host.modalPresentationStyle = .overFullScreen
-        // A black stage in either appearance, as in the photo viewer.
-        host.overrideUserInterfaceStyle = .dark
-        // Over the full screen the editor's hidden status bar holds only while it captures the status bar from the chat.
-        host.modalPresentationCapturesStatusBarAppearance = true
-        host.view.backgroundColor = .black
-        self.editor = host
-        top.present(host, animated: true)
+        let flow = MediaFlowController(begin, request: request, limit: ComposerPlan.trayLimit, actions: approval(start, in: chat, model: model),
+                                       abandoned: { [weak self] in self?.closeMedia(reopening: start) })
+        mediaFlow = flow
+        flow.present(over: top)
     }
 
-    func closeEditor() {
-        editingAttachment = nil
-        editor?.dismiss(animated: true)
-        editor = nil
+    private func approval(_ start: ComposerMediaStart, in chat: ComposerMediaChat, model: AppModel) -> MediaApprovalActions {
+        let intake = ComposerIntake(), account = model.accountID
+        return MediaApprovalActions(send: { [weak self] items, caption in
+            guard let self, model.accountID == account else { return .cancelled }
+            let outcome = await intake.fill(self, with: items, host: model)
+            guard outcome == .done else { return outcome }
+            guard mediaFlow != nil else { return .cancelled }
+            draft = caption
+            draftAtSendTouch = nil
+            closeMedia(reopening: nil)
+            // Otherwise everything waits in the composer, which says why.
+            if chat.canSend() { chat.send() }
+            return .done
+        }, cancel: { [weak self] caption in
+            self?.draft = caption
+            self?.closeMedia(reopening: start)
+        }, captionChanged: { [weak self] in self?.draft = $0 })
+    }
+
+    // Closing without sending goes back to where the pick began.
+    func closeMedia(reopening start: ComposerMediaStart?) {
+        guard let flow = mediaFlow else { return }
+        mediaFlow = nil
+        let back: () -> Void = { [weak self] in
+            switch start {
+            case .recent, .photos, .camera: self?.attachmentsOpen = true
+            case .files, .pasted: self?.showKeyboard()
+            case .tray, nil: break
+            }
+        }
+        // Dismissed by its presenter, a picker still up goes with it in one animation.
+        flow.presentingViewController?.dismiss(animated: true, completion: back)
+    }
+}
+
+private extension MediaApprovalItem {
+    static func library(_ asset: PHAsset, showing image: UIImage?) -> MediaApprovalItem {
+        let isVideo = asset.mediaType == .video
+        var item = MediaApprovalItem(.picked(PickedOriginal(MediaSource(kind: isVideo ? .video : .image, origin: .library(PhotoLibraryOriginal(asset: asset)),
+                                                                        name: isVideo ? "video" : "photo"))))
+        item.assetIdentifier = asset.localIdentifier
+        item.placeholder = image
+        return item
     }
 }
 
@@ -190,19 +222,14 @@ extension ComposerState {
     func seedDemoTray(model: AppModel, chatID: String) {
         guard model.isDemo, chatID == DemoSamples.alex, !Self.seeded, ProcessInfo.processInfo.arguments.contains("-haus-seed-tray") else { return }
         Self.seeded = true
-        let limit = model.attachmentLimit
-        intake.add([
-            { first in
-                let jpeg = DemoMedia.pierPhotoJPEG() ?? Data()
-                let photo = PickedOriginal(try MediaSourceStore.shared.keep(jpeg, kind: .image, name: "pier", fileExtension: "jpg"))
-                return try await photo.prepare(keepingFirst: first, limit: limit)
-            },
-            { first in
-                let clip = await DemoMedia.clipMP4(.sunset, width: 360, height: 640, seconds: 6) ?? Data()
-                let video = PickedOriginal(try MediaSourceStore.shared.keep(clip, kind: .video, name: "sunset", fileExtension: "mp4"))
-                return try await video.prepare(keepingFirst: first, limit: limit)
-            },
-        ], to: self, model: model)
+        let photo = PickedOriginal {
+            try MediaSourceStore.shared.keep(DemoMedia.pierPhotoJPEG() ?? Data(), kind: .image, name: "pier", fileExtension: "jpg")
+        }
+        let video = PickedOriginal {
+            let clip = await DemoMedia.clipMP4(.sunset, width: 360, height: 640, seconds: 6) ?? Data()
+            return try MediaSourceStore.shared.keep(clip, kind: .video, name: "sunset", fileExtension: "mp4")
+        }
+        Task { _ = await ComposerIntake().fill(self, with: [photo, video].map { MediaApprovalItem(.picked($0)) }, host: model) }
     }
 }
 #endif

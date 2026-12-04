@@ -121,14 +121,15 @@ extension XMPPClient {
         if smOffered, streamManagement != nil {
             phase = .enablingSM
             if earlyEnables == 0 { try await write(Self.enableXML) }
-        } else { try await becomeOnline(token: token) }
+        } else { try await becomeOnlineUncounted(token: token) }
     }
 
     func handleEnabled(_ node: XMLNode, token: UUID) async throws {
         // The resource is stable, so the server may route to it before `<enabled/>`. Those stanzas are uncounted by
         // the server and dropped here; archives cover them.
         if node.namespace == "jabber:client", ["message", "presence", "iq"].contains(node.name) { return }
-        if earlyEnables > 0, node.namespace == "urn:xmpp:sm:3", node.name == "failed" {
+        if node.namespace == "urn:xmpp:sm:3", node.name == "failed" {
+            guard earlyEnables > 0 else { return try await becomeOnlineUncounted(token: token) }
             earlyEnables -= 1
             if earlyEnables == 0 { try await write(Self.enableXML) }
             return

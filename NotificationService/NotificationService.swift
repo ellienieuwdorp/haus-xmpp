@@ -153,7 +153,7 @@ private enum ExtensionRun {
             let donates: @Sendable () -> Bool = { ShareSuggestionSetting.isEnabled(accountID: accountID) }
             let presenter = NotificationPresenter(posting: UserNotificationPoster(donates: donates, avatarData: { hash in
                 AvatarStore.notificationImageData(root: root, account: accountID, hash: hash)
-            }))
+            }), noticesReturns: true)
             // An app that needs the lease asks this run to give way; it then presents what the run left.
             let giveWay = GiveWaySwitch(channel: ExtensionGiveWay.Channel(files: ExtensionGiveWay.Files(groupRoot: root.deletingLastPathComponent())))
             let listener = ExtensionGiveWay.Listener(giveWay)
@@ -166,7 +166,8 @@ private enum ExtensionRun {
                                            resource: SharedSession.resource(accountID: accountID),
                                            push: PushRegistrationState.sessionSubscription(
                                                saved: account.push, state: try? PushRegistrationState.load(accountID: accountID)),
-                                           leftForeground: SharedSession.leftForeground(), streamProfiles: SharedSession.streamProfiles),
+                                           leftForeground: SharedSession.leftForeground(), streamProfiles: SharedSession.streamProfiles,
+                                           rejectedPasswords: SharedSession.rejectedPasswords),
                 liveness: AppLiveness.isOffered
                     ? AppLiveness.ExtensionChannel(files: AppLiveness.Files(groupRoot: root.deletingLastPathComponent())) : nil,
                 giveWay: listening ? giveWay : nil,

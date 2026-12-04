@@ -112,6 +112,12 @@ struct NotificationActionBudget: Sendable, Equatable {
     }
 }
 
+// Whether an action connects on its own, and the saved record it signs in with.
+@MainActor struct NotificationActionConditions {
+    var isInBackground: () -> Bool = { PlatformApplication.isInBackground }
+    var credentials: () throws -> NotificationAccount? = { try NotificationAccount.load() }
+}
+
 // The action's own connection: stream management on the store, the app's resource and stream profile, and the away
 // presence, because the user is not in front and the session must not make them look online.
 enum NotificationActionConnection {
@@ -124,6 +130,13 @@ enum NotificationActionConnection {
         try await client.configureSASL2(sasl2)
         try await client.setAvailability(availability, clientActive: false)
         return client
+    }
+
+    static func signIn(_ client: XMPPClient, with account: NotificationAccount, rejectedPasswords: RejectedPasswordMemory) async throws {
+        try await rejectedPasswords.signIn(account: account.accountID, password: account.password, unattended: true) {
+            try await client.connect(route: account.route, domain: account.domain, username: account.username,
+                                     password: account.password, pin: account.pin)
+        }
     }
 }
 

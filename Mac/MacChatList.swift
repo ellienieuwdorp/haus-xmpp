@@ -13,7 +13,7 @@ struct MacChatList: View {
 
     private var visibleChats: [ChatSummary] {
         guard !searchTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.title.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
+        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
     }
 
     private var showsOwnDeviceReview: Bool {
@@ -35,19 +35,20 @@ struct MacChatList: View {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,
                                     review: { window.reviewingOwnDevices = true },
                                     later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
-                    .selectionDisabled()
-                    .listRowSeparator(.hidden)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 8)
+                    .modifier(ReviewCardRow())
+            } else if searchTerm.isEmpty, model.asksAboutArchive {
+                ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }
             ForEach(visibleChats) { chat in
-                ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], avatarSize: 40,
+                ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typingNames(in: chat.id), avatarSize: 40,
                         isBlocked: model.isBlocked(chat.id))
                     .padding(.vertical, 4)
                     .padding(.horizontal, 8)
                     .listRowSeparator(.hidden)
                     .tag(chat.id)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
+                    .onAppear { model.chatRowAppeared(chat.id) }
+                    .onDisappear { model.chatRowDisappeared(chat.id) }
                     .accessibilityValue([chat.isPinned ? "Pinned" : nil, chat.notification.isMuted() ? "Muted" : nil].compactMap { $0 }.joined(separator: ", "))
                     .accessibilityIdentifier("chat.\(chat.id)")
                     .contextMenu {
@@ -92,7 +93,7 @@ struct MacNewChatSheet: View {
     private var suggestedChats: [ChatSummary] {
         let chats = model.chats.sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
         guard !recipientTerm.isEmpty else { return chats }
-        return chats.filter { $0.title.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
+        return chats.filter { $0.displayTitle.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
     }
 
     private var offersNewAddress: Bool {
@@ -124,7 +125,7 @@ struct MacNewChatSheet: View {
                                 HStack(spacing: 10) {
                                     ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 28)
                                     VStack(alignment: .leading) {
-                                        Text(chat.displayTitle)
+                                        Text(chat.displayTitle).lineLimit(1)
                                         Text(chat.id).font(.footnote).foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 0)

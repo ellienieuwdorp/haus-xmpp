@@ -2,6 +2,7 @@ import QuickLook
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
+import XMPPProtocol
 
 @MainActor
 final class PreviewSource: NSObject, QLPreviewControllerDataSource, @preconcurrency QLPreviewControllerDelegate {
@@ -34,6 +35,15 @@ extension UICollectionView {
     func shown(_ view: UIView?) -> UIView? {
         guard let view, view.window != nil, view.convert(view.bounds, to: self).intersects(bounds.inset(by: adjustedContentInset)) else { return nil }
         return view
+    }
+
+    // A picture of the cell fades where it was, after the cell itself has gone.
+    func fadeOutCell(at path: IndexPath?) {
+        guard let path, let cell = cellForItem(at: path), let ghost = cell.snapshotView(afterScreenUpdates: false) else { return }
+        ghost.frame = cell.frame
+        ghost.isUserInteractionEnabled = false
+        addSubview(ghost)
+        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut]) { ghost.alpha = 0 } completion: { _ in ghost.removeFromSuperview() }
     }
 }
 
@@ -96,6 +106,19 @@ final class MessageTextView: UITextView {
     override func accessibilityElementDidLoseFocus() {
         super.accessibilityElementDidLoseFocus()
         rotorLink = nil
+    }
+
+    // Hit-tested through UITextInput, never the layout manager, which would switch the view to TextKit 1. A few points
+    // of slop around each line make small links easy to hit.
+    func link(at point: CGPoint, among links: [DetectedLink]) -> (url: URL, line: CGRect)? {
+        guard bounds.contains(point) else { return nil }
+        for link in links {
+            guard let start = position(from: beginningOfDocument, offset: link.range.location),
+                  let end = position(from: start, offset: link.range.length), let range = textRange(from: start, to: end) else { continue }
+            let lines = selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }
+            if let hit = lines.first(where: { $0.insetBy(dx: -4, dy: -4).contains(point) }) { return (link.url, hit) }
+        }
+        return nil
     }
 
     private lazy var selectionMenu: UIEditMenuInteraction = {
@@ -161,6 +184,8 @@ final class ConversationCollectionView: UICollectionView {
 // The band behind a message a jump lands on, which fades as the Mac's row tint does; the bubble keeps its colours.
 @MainActor
 final class TimelineHighlightView: UIView {
+    var strength: CGFloat = 0.15
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
@@ -172,7 +197,7 @@ final class TimelineHighlightView: UIView {
 
     func show(_ shown: Bool, animated: Bool) {
         layer.removeAllAnimations()
-        backgroundColor = AccentTheme.current.tint.withAlphaComponent(0.15)
+        backgroundColor = AccentTheme.current.tint.withAlphaComponent(strength)
         guard !shown, animated, alpha > 0, !UIAccessibility.isReduceMotionEnabled else {
             alpha = shown ? 1 : 0
             return
@@ -181,7 +206,7 @@ final class TimelineHighlightView: UIView {
     }
 }
 
-// A tap on a quote looks for its message in `history`, and only while the timeline still shows that chat and account.
+// A jump looks for its message in `history`, and only while the timeline still shows that chat and account.
 @MainActor
 struct TimelineQuoteJump {
     weak var history: (any TimelineHistory)?
@@ -259,7 +284,7 @@ final class TypingIndicatorCell: UICollectionViewCell {
 
     func configure(_ typing: TimelineTyping) {
         author.text = typing.author
-        author.textColor = AvatarPalette.color(for: typing.colorKey)
+        author.textColor = AvatarPalette.textColor(for: typing.colorKey)
         author.isHidden = typing.author == nil
         authorHeight.isActive = typing.author == nil
         bubbleTop.constant = typing.author == nil ? 0 : 3
@@ -342,6 +367,22 @@ struct FieldAnchor: UIViewRepresentable {
     }
 }
 
+extension UIBezierPath {
+    static func bubble(in rect: CGRect, corners: BubbleMediaCorners) -> UIBezierPath {
+        let path = UIBezierPath()
+        func arc(_ corner: CGFloat, _ x: (CGFloat) -> CGFloat, _ y: (CGFloat) -> CGFloat, from start: CGFloat) {
+            let radius = min(corner, rect.height / 2)
+            path.addArc(withCenter: CGPoint(x: x(radius), y: y(radius)), radius: radius, startAngle: start, endAngle: start + .pi / 2, clockwise: true)
+        }
+        arc(corners.topTrailing, { rect.maxX - $0 }, { rect.minY + $0 }, from: -.pi / 2)
+        arc(corners.bottomTrailing, { rect.maxX - $0 }, { rect.maxY - $0 }, from: 0)
+        arc(corners.bottomLeading, { rect.minX + $0 }, { rect.maxY - $0 }, from: .pi / 2)
+        arc(corners.topLeading, { rect.minX + $0 }, { rect.minY + $0 }, from: .pi)
+        path.close()
+        return path
+    }
+}
+
 extension UICornerConfiguration {
     static func bubbleMedia(_ corners: BubbleMediaCorners) -> UICornerConfiguration {
         .corners(topLeftRadius: .fixed(corners.topLeading), topRightRadius: .fixed(corners.topTrailing),
@@ -353,6 +394,10 @@ extension UICornerConfiguration {
 @MainActor
 final class ReactionPill: UIView {
     static let height: CGFloat = 24
+    // Reaches into the footer's bottom padding only, so the pill never covers the time row at any text size.
+    static let hang: CGFloat = 4
+    // The part of the pill below the bubble, plus 6pt, so it never meets the next message.
+    static let roomBelowBubble = height - hang + 6
 
     private let onTap: (() -> Void)?
     let isOverflow: Bool

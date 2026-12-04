@@ -54,9 +54,8 @@ struct TypingTracker {
         }
     }
 
-    static func description(_ participants: [String], isGroup: Bool = true) -> String {
+    static func description(_ names: [String], isGroup: Bool = true) -> String {
         guard isGroup else { return "typing…" }
-        let names = participants.map { ContactName.display(for: $0, title: nil) }
         if names.count > 3 { return "\(names.count) people are typing…" }
         return names.formatted(.list(type: .and)) + (names.count == 1 ? " is typing…" : " are typing…")
     }

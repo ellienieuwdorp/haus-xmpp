@@ -18,12 +18,15 @@ protocol ConversationSource: AnyObject {
     var linkPreviewUploadHosts: Set<String> { get }
     var encryptionOverview: EncryptionOverview? { get }
     var openChatTyping: [String]? { get }
+    var openUnread: OpenChatUnread { get }
     func isGroup(_ chatID: String) -> Bool
+    func names(in room: String, including people: [String]) -> [String: String]
     func canSend(to chatID: String) -> Bool
     func canReact(to message: StoredMessage) -> Bool
     func canRevise(_ message: StoredMessage) -> Bool
     func isBackfilling(chat: String) -> Bool
     func isBlocked(_ chatID: String) -> Bool
+    func heldMessages(in chatID: String) -> Int
     // Fetches start when a message is displayed, never at insert time.
     func linkPreviewDisplayed(_ messageID: String)
     func mayFetchLinkPreview(for message: StoredMessage) -> Bool
@@ -61,12 +64,14 @@ struct ConversationPresenter {
     }
 
     func authorName(_ sender: String) -> String {
-        sender == source.accountID ? "you" : (isGroup ? sender : title)
+        sender == source.accountID ? "you" : (isGroup ? names([sender])[sender] ?? sender : title)
     }
 
+    private func names(_ people: [String]) -> [String: String] { isGroup ? source.names(in: chatID, including: people) : [:] }
+
     // A quote's author line stands alone, so it is capitalized; a quote without an author has none.
-    private func quoteAuthor(_ sender: String) -> String {
-        sender.isEmpty ? "" : (sender == source.accountID ? "You" : authorName(sender))
+    private func quoteAuthor(_ sender: String, names: [String: String]) -> String {
+        sender.isEmpty ? "" : (sender == source.accountID ? "You" : names[sender] ?? authorName(sender))
     }
 
     var newestEditable: ChatMessage? {
@@ -74,15 +79,19 @@ struct ConversationPresenter {
     }
 
     var emptyNotice: (title: String, systemImage: String)? {
-        Self.emptyNotice(isEmpty: messages.isEmpty, loadedFor: source.messagesLoadedFor, chatID: chatID, searchTerm: searchTerm, starredOnly: starredOnly)
+        let isEmpty = messages.isEmpty
+        return Self.emptyNotice(isEmpty: isEmpty, loadedFor: source.messagesLoadedFor, chatID: chatID, searchTerm: searchTerm, starredOnly: starredOnly,
+                                held: isEmpty ? source.heldMessages(in: chatID) : 0)
     }
 
     // Blank, not empty, while this chat's first page is pending or the loaded page is still another chat's.
     static func emptyNotice(isEmpty: Bool, loadedFor: String?, chatID: String, searchTerm: String,
-                            starredOnly: Bool) -> (title: String, systemImage: String)? {
+                            starredOnly: Bool, held: Int = 0) -> (title: String, systemImage: String)? {
         guard isEmpty, loadedFor == chatID else { return nil }
         if !searchTerm.isEmpty { return ("No matching messages", "magnifyingglass") }
-        return starredOnly ? ("No starred messages", "star") : ("No messages yet", "bubble.left")
+        if starredOnly { return ("No starred messages", "star") }
+        if held > 0 { return (held == 1 ? "An encrypted message is waiting" : "\(held) encrypted messages are waiting", "lock") }
+        return ("No messages yet", "bubble.left")
     }
 
     // Search and the starred filter show a slice of history, so they show no loading cell.
@@ -90,14 +99,23 @@ struct ConversationPresenter {
 
     var timelineMessages: [TimelineMessage] {
         let messages = messages
-        let retracted = Set(source.messages.lazy.filter(\.isRetracted).map(\.id))
         let quotations = quotations(in: messages)
         let quoted = Set(messages.lazy.compactMap { $0.reply?.messageID }).union(quotations.values.map(\.reply.messageID))
-        var sources: [String: ChatMessage] = [:]
-        if !quoted.isEmpty {
-            for loaded in source.messages where quoted.contains(loaded.id) { sources[loaded.id] = loaded }
+        let originals = QuotedMessages(named: quoted.subtracting([""]), in: source.messages)
+        let names = names(messages.map(\.senderID))
+        return messages.map { timelineMessage($0, quotation: quotations[$0.id], originals: originals, names: names) }
+    }
+
+    // Reads the title, so a view built on it observes the chat list and a rename updates its rows.
+    var timelineMessagesNamingContact: [TimelineMessage] {
+        let name = isGroup ? nil : title, isResult = !showsWholeChat
+        guard name != nil || isResult else { return timelineMessages }
+        return timelineMessages.map { message in
+            var message = message
+            message.isResult = isResult
+            if !message.isOutgoing { message.contactName = name }
+            return message
         }
-        return messages.map { timelineMessage($0, quotation: quotations[$0.id], retracted: retracted, sources: sources) }
     }
 
     // The quotation a reply without an XEP-0461 reference opens its body with, and the text after it. In a direct chat
@@ -156,25 +174,28 @@ struct ConversationPresenter {
     // Quotes the newest earlier loaded message with the same author and words, or no message when none is loaded.
     private func quotation(in message: ChatMessage) -> (reply: MessageReply, body: String)? {
         guard let parts = Self.quotation(in: message, accountID: source.accountID, chatID: chatID, isGroup: isGroup) else { return nil }
-        let target = source.messages.last {
-            $0.id != message.id && $0.chatID == chatID && $0.senderID == parts.author && $0.sentAt <= message.sentAt && $0.quoteText == parts.quote
+        func matches(_ other: ChatMessage) -> Bool {
+            other.id != message.id && other.chatID == chatID && other.senderID == parts.author && other.sentAt <= message.sentAt
+                && other.quoteText == parts.quote
         }
+        var target = source.messages.last(where: matches)
+        // Files without a caption all quote as their kind, so with several the quote names none of them.
+        if let file = target, file.body.isEmpty, source.messages.contains(where: { $0.id != file.id && matches($0) }) { target = nil }
         return (MessageReply(messageID: target?.id ?? "", senderID: parts.author, body: parts.quote, mediaType: target?.attachment?.mediaType), parts.rest)
     }
 
     // The still's slot comes from the reply snapshot's media type, so the bubble does not widen when the file
     // downloads or an earlier page loads.
-    private func quoteStill(of reply: MessageReply, sources: [String: ChatMessage]) -> TimelineAttachment? {
-        let source = sources[reply.messageID]
-        guard let mediaType = reply.mediaType ?? source?.attachment?.mediaType,
+    private func quoteStill(of reply: MessageReply, original: ChatMessage?) -> TimelineAttachment? {
+        let file = original?.attachment
+        guard let mediaType = reply.mediaType ?? file?.mediaType,
               mediaType.hasPrefix("image/") || mediaType.hasPrefix("video/") else { return nil }
-        return TimelineAttachment(name: source?.attachment?.name ?? "", mediaType: mediaType, size: source?.attachment?.size ?? 0,
-                                  width: source?.attachment?.width, height: source?.attachment?.height,
-                                  localURL: source?.attachment == nil ? nil : self.source.attachmentFiles[reply.messageID])
+        return TimelineAttachment(name: file?.name ?? "", mediaType: mediaType, size: file?.size ?? 0, width: file?.width, height: file?.height,
+                                  localURL: file == nil ? nil : original.flatMap { source.attachmentFiles[$0.id] })
     }
 
-    private func timelineMessage(_ message: ChatMessage, quotation: (reply: MessageReply, body: String)?, retracted: Set<String>,
-                                 sources: [String: ChatMessage]) -> TimelineMessage {
+    private func timelineMessage(_ message: ChatMessage, quotation: (reply: MessageReply, body: String)?,
+                                 originals: QuotedMessages, names: [String: String]) -> TimelineMessage {
         var counts: [String: Int] = [:]
         var selected: Set<String> = []
         for update in source.messageReactions[message.id] ?? [] {
@@ -188,15 +209,18 @@ struct ConversationPresenter {
             let right = ReactionEmojiMemory.quickDefaults.firstIndex(of: $1) ?? Int.max
             return left == right ? $0 < $1 : left < right
         }
-        let reply = message.reply ?? quotation?.reply
-        // A quote keeps its snapshot text unless the quoted message has since been unsent.
-        let quotedUnsent = reply.map { retracted.contains($0.messageID) } ?? false
+        let quoted = message.isRetracted ? nil : message.reply ?? quotation?.reply
+        // A quote keeps its snapshot text unless the quoted message has since been removed.
+        let original = quoted.flatMap(originals.original)
+        let quotedRemoval = original.flatMap { $0.isRetracted ? TimelineMessage.removal(isModerated: $0.isModerated) : nil }
+        // A reference alone has no words to show until its original is stored.
+        let reply = quoted.flatMap { (quotedRemoval ?? $0.body).isEmpty ? nil : $0 }
         if let unreadable = message.unreadableReason {
             // An own send from another device keeps its server-held check (receipts cannot project onto it); an
             // incoming one shows no status.
             return TimelineMessage(id: message.id, body: "", isOutgoing: message.isOutgoing, isStarred: message.isStarred,
                                    sentAt: message.sentAt, status: status(message), author: isGroup && !message.isOutgoing ? message.senderID : nil,
-                                   unreadable: unreadable)
+                                   authorName: names[message.senderID], unreadable: unreadable)
         }
         let canRevise = source.canRevise(message)
         var shown = TimelineMessage(id: message.id, body: quotation?.body ?? message.body, isOutgoing: message.isOutgoing, isStarred: message.isStarred,
@@ -204,17 +228,21 @@ struct ConversationPresenter {
                                                                                        localURL: source.attachmentFiles[message.id],
                                                                                        download: source.attachmentDownloads[message.id] ?? .loading) },
                                sentAt: message.sentAt, status: status(message),
-                               failure: message.transportState == .failed ? message.rejection.map { RejectionCopy.reason($0, isGroup: isGroup) } : nil,
-                               reply: reply.map { TimelineReply(author: quoteAuthor($0.senderID),
-                                                                body: quotedUnsent ? "Message unsent" : $0.body,
-                                                                thumbnail: quotedUnsent ? nil : quoteStill(of: $0, sources: sources),
-                                                                messageID: $0.messageID.isEmpty ? nil : $0.messageID) },
+                               failure: (message.returnedRevision?.rejection ?? (message.transportState == .failed ? message.rejection : nil))
+                                   .map { RejectionCopy.reason($0, isGroup: isGroup) },
+                               returned: message.returnedRevision,
+                               reply: reply.map { TimelineReply(author: quoteAuthor(original?.senderID ?? $0.senderID, names: names),
+                                                                body: quotedRemoval ?? $0.body,
+                                                                thumbnail: quotedRemoval != nil ? nil : quoteStill(of: $0, original: original),
+                                                                messageID: original?.id ?? ($0.messageID.isEmpty ? nil : $0.messageID)) },
                                securityNotice: !source.isDemo && message.encryptionProfile == nil ? "Not encrypted" : nil,
                                reactions: message.isRetracted ? [] : emoji.map { TimelineReaction(emoji: $0, count: counts[$0]!, isSelected: selected.contains($0)) },
                                canReact: !message.isRetracted && source.canReact(to: message),
                                reactionUnavailableReason: message.isRetracted ? nil : reactionUnavailableReason(message),
-                               author: isGroup && !message.isOutgoing ? message.senderID : nil,
-                               isRetracted: message.isRetracted, isEdited: message.isEdited, canEdit: canRevise && !message.body.isEmpty, canUnsend: canRevise,
+                               author: isGroup && !message.isOutgoing ? message.senderID : nil, authorName: names[message.senderID],
+                               isRetracted: message.isRetracted, isModerated: message.isModerated, isEdited: message.isEdited,
+                               canEdit: canRevise && !message.body.isEmpty,
+                               canUnsend: canRevise && message.returnedRevision.map { $0.body != nil } ?? true,
                                canReport: !isGroup && !message.isOutgoing && !message.isRetracted && !source.isBlocked(chatID))
         (shown.linkPreview, shown.wantsLinkPreview) = linkPreview(for: message)
         return shown
@@ -233,15 +261,16 @@ struct ConversationPresenter {
     }
 
     var typing: TimelineTyping? {
-        guard !showingSearch, !starredOnly, let names = source.openChatTyping, let first = names.first else { return nil }
-        return TimelineTyping(author: isGroup ? names.map { ContactName.display(for: $0, title: nil) }.joined(separator: ", ") : nil, colorKey: first,
-                              accessibilityLabel: TypingTracker.description(isGroup ? names : [title]))
+        guard !showingSearch, !starredOnly, let people = source.openChatTyping, let first = people.first else { return nil }
+        let known = names(people), shown = isGroup ? people.map { known[$0] ?? $0 } : [title]
+        return TimelineTyping(author: isGroup ? shown.joined(separator: ", ") : nil, colorKey: first, accessibilityLabel: TypingTracker.description(shown))
     }
 
     // Own messages from the archive or a carbon have no outbox row: the server already holds them, so they start at
     // the single check.
     private func status(_ message: ChatMessage) -> TimelineMessage.Status? {
         guard message.isOutgoing else { return nil }
+        if message.returnedRevision != nil { return .failed }
         let transport = message.transportState ?? .serverAccepted
         guard transport == .serverAccepted else { return TimelineMessage.Status(rawValue: transport.rawValue) }
         switch source.messageReceipts[message.id] {
@@ -254,6 +283,7 @@ struct ConversationPresenter {
     private func reactionUnavailableReason(_ message: ChatMessage) -> String? {
         guard !source.canReact(to: message) else { return nil }
         if source.isDemo { return "Sample messages can't be reacted to" }
+        if message.encryptionProfile == "pending" { return "This message hasn’t been sent yet" }
         guard message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return "This message isn't encrypted" }
         if isGroup { return source.canSend(to: chatID) ? "This message has no group identity yet" : "Join the group to react" }
         guard let overview = source.encryptionOverview else { return "Checking \(title)'s encryption version…" }
@@ -261,10 +291,14 @@ struct ConversationPresenter {
         return message.wireID == nil ? "This message has no identity to react to" : "Reactions aren't available for this message"
     }
 
-    // XEP-0333 makes a marker cover everything before it. A placeholder has no wire ID, so the peer hears about the
-    // newest readable received message, while the read pointer goes to the newest received message of any kind.
-    func marksDisplayed(_ id: String) -> Bool {
-        id == source.messages.last(where: { !$0.isOutgoing && $0.unreadableReason == nil })?.id
-            || id == source.messages.last(where: { !$0.isOutgoing })?.id
-    }
+    // Search and the starred filter leave messages out, so a message they show proves nothing read up to it, and the
+    // unread divider has no place among them.
+    var showsWholeChat: Bool { !starredOnly && searchTerm.isEmpty }
+
+    var firstUnreadID: String? { showsWholeChat ? source.openUnread.firstID : nil }
+
+    var holdsNewest: Bool { showsWholeChat && source.openUnread.holdsNewest }
+
+    // Changes with every message read: read it only in the view that shows it.
+    var unreadCount: Int { source.openUnread.count }
 }

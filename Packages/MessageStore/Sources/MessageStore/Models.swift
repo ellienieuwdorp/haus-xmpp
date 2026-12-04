@@ -1,5 +1,6 @@
 import Foundation
 import CryptoKit
+import XMPPProtocol
 
 public struct StoredMessage: Identifiable, Equatable, Sendable {
     /// Application-generated stable identity, unique within an account. Not an untrusted stanza ID.
@@ -9,11 +10,12 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     public let senderID: String
     /// The stored body is immutable; `applying(_:)` returns a copy carrying the sender's latest correction.
     public var body: String
-    public let reply: MessageReply?
+    public internal(set) var reply: MessageReply?
     public var encryptionProfile: String?
     public let wireID: String?
     public let wireIDAuthenticated: Bool
     public let sentAt: Date
+    public var timeSource: MessageTimeSource?
     public let isOutgoing: Bool
     public var isStarred: Bool
     public var transportState: OutgoingTransportState?
@@ -28,13 +30,16 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     public var linkPreview: StoredLinkPreview?
     /// Set only by `applying(_:)`; never persisted.
     public var isRetracted = false
+    public var isModerated = false
     public var isEdited = false
+    public var returnedRevision: ReturnedRevision?
 
     /// The message as its sender now asserts it: unsent, or carrying the latest correction body.
     /// `events` must come from `events`/`eventsForChat`, which already enforce who may say what.
-    public func applying(_ events: [MessageEvent]) -> StoredMessage {
+    public func applying(_ events: [MessageEvent], returned: ReturnedRevision? = nil) -> StoredMessage {
         var result = self
-        for event in events where event.actorID == senderID {
+        for event in events where event.actorID == senderID || event.isModeration {
+            if event.isModeration { result.isModerated = true }
             switch event.kind {
             case .retraction: result.isRetracted = true; result.isEdited = false; result.body = ""; result.attachment = nil; result.linkPreview = nil
             case .correction:
@@ -44,6 +49,10 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
                 }
             default: break
             }
+        }
+        // A message that did not arrive has its own failure to show, and an edit back to the shown text changes nothing.
+        if !result.isRetracted, (transportState ?? .serverAccepted) == .serverAccepted, returned?.body != result.body {
+            result.returnedRevision = returned
         }
         return result
     }
@@ -86,7 +95,8 @@ public struct StoredAttachment: Sendable, Equatable, Codable {
     public var size: Int
     public var width: Int?
     public var height: Int?
-    /// Hex SHA-256 of the plaintext; empty when the sender gave none (legacy `aesgcm://`).
+    /// Hex SHA-256 of the plaintext. A legacy `aesgcm://` link gives none: "l-" and part of the link's own hash then
+    /// only name the cached file, and rows from older builds are empty.
     public var hash: String
     public var cipherHash: String?
     public var secret: Data
@@ -127,35 +137,12 @@ public struct StoredChat: Identifiable, Equatable, Sendable {
     public var lastMessageReceipt: MessageEventKind? = nil
     /// Local notification level and mute; the default when never changed.
     public var notification = ChatNotificationSetting()
-    /// Incoming messages after the chat's read pointer (`MessageStore.unreadCounts`).
+    /// Incoming messages after the chat's read pointer (`MessageStore.unreadMessages`), and the oldest of them.
     public var unreadCount: Int = 0
-}
-
-/// A chat's read pointer: everything at or below this message (by `sentAt`, then id) has been read on some device.
-public struct ReadPointer: Sendable, Equatable {
-    public let messageID: String
-    public let sentAt: Date
-    /// A local read that XEP-0490 has not published yet.
-    public let publishPending: Bool
-}
-
-/// Another device of this account displayed a peer message (XEP-0333 inside authenticated SCE content).
-public struct OwnReadMarker: Sendable, Equatable {
-    public let chatID: String
-    public let targetWireID: String
-    public init(chatID: String, targetWireID: String) { self.chatID = chatID; self.targetWireID = targetWireID }
-}
-
-/// One XEP-0490 item to publish: `chatID` read through the message the archive `by` named `stanzaID`.
-/// `pointerMessageID` is the read pointer it was computed from, so a newer read is not cleared by an older publish.
-public struct DisplayedSyncPublication: Sendable, Equatable {
-    public let chatID: String
-    public let stanzaID: String
-    public let by: String
-    public let pointerMessageID: String
-    public init(chatID: String, stanzaID: String, by: String, pointerMessageID: String) {
-        self.chatID = chatID; self.stanzaID = stanzaID; self.by = by; self.pointerMessageID = pointerMessageID
-    }
+    public var firstUnreadMessageID: String?
+    /// The part of `unreadCount` the app badge counts (`UnreadMessages.badgeCount`).
+    public var badgeCount: Int = 0
+    public var request: MessageRequest?
 }
 
 public enum MessageStoreError: Error, Equatable, Sendable {
@@ -185,22 +172,12 @@ public enum OutgoingTransportState: String, Equatable, Sendable {
     case queued, submitting, unconfirmed, failed, serverAccepted
 }
 
-/// What `MessageStore.rejectOutgoing` failed: a message row, or an update (reaction, receipt, retraction, correction,
-/// key transport), which has no bubble of its own.
-public struct RejectedOutgoing: Sendable, Equatable {
-    public let chatID: String
-    /// The failed message; nil when the bounce named an update.
-    public let messageID: String?
-    public let rejection: String
-    public init(chatID: String, messageID: String?, rejection: String) {
-        self.chatID = chatID; self.messageID = messageID; self.rejection = rejection
-    }
-}
-
 /// A claim token fences late callbacks after recovery and manual retry.
 public struct OutboxSubmission: Equatable, Sendable {
     public let message: StoredMessage
     public let attemptID: String
+    // No earlier attempt may have written the ciphertext.
+    let isFirstAttempt: Bool
 }
 
 /// Local snapshot of a selected message. This is not a validated incoming protocol reference.
@@ -477,7 +454,8 @@ public struct AuthenticatedReaction: Sendable, Equatable {
     public let reactions: [String]
     public let updatedAt: Date
     public init(id: String, chatID: String, actorID: String, targetWireID: String, reactions: [String], updatedAt: Date) {
-        self.id = id; self.chatID = chatID; self.actorID = actorID; self.targetWireID = targetWireID; self.reactions = reactions.sorted()
+        self.id = id; self.chatID = chatID; self.actorID = actorID; self.targetWireID = targetWireID
+        self.reactions = MessageContent.canonicalReactions(reactions)
         self.updatedAt = Date(timeIntervalSince1970: (updatedAt.timeIntervalSince1970 * 1_000).rounded() / 1_000)
     }
 

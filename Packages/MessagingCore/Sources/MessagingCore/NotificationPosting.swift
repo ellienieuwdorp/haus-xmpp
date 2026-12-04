@@ -1,4 +1,5 @@
 import Foundation
+import MessageStore
 #if canImport(UserNotifications)
 import UserNotifications
 #endif
@@ -124,3 +125,25 @@ public struct UserNotificationPoster: NotificationPosting, @unchecked Sendable {
     }
 }
 #endif
+
+extension PlannedNotification {
+    static func returned(accountID: String) -> PlannedNotification {
+        let identifier = NotificationIdentity.returned(accountID: accountID)
+        return PlannedNotification(identifier: identifier, threadIdentifier: identifier, categoryIdentifier: NotificationIdentity.fallbackCategory,
+                                   title: "", body: NotificationPlanner.returnedBody, playsSound: false, destination: nil)
+    }
+
+    func linkingContactsAsStored(store: MessageStore, accountID: String) async -> PlannedNotification {
+        guard let communication else { return self }
+        var others: [NotificationCommunication.Person] = []
+        for person in communication.otherRecipients { others.append(await CommunicationHistory.linkedNow(person, accountID: accountID, store: store)) }
+        let sender = await CommunicationHistory.linkedNow(communication.sender, accountID: accountID, store: store)
+        let linked = NotificationCommunication(sender: sender, conversationIdentifier: communication.conversationIdentifier,
+                                               account: communication.account, groupName: communication.groupName,
+                                               groupAvatarHash: communication.groupAvatarHash, otherRecipients: others, body: communication.body)
+        guard linked != communication else { return self }
+        return PlannedNotification(identifier: identifier, threadIdentifier: threadIdentifier, categoryIdentifier: categoryIdentifier, title: title,
+                                   body: body, playsSound: playsSound, destination: destination, communication: linked, reference: reference,
+                                   badge: badge)
+    }
+}

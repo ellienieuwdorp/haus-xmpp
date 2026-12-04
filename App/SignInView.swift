@@ -12,6 +12,8 @@ struct SignInView: View {
     @State private var consent = false
     @State private var showingAdvanced = false
     @State private var showingRestore = false
+    // What was tried is no longer what the fields hold.
+    @State private var edited = false
     // What the fields held when the sheet opened (a lab UI test fills them in).
     private let untouched: [String]
     #if os(macOS)
@@ -73,6 +75,12 @@ struct SignInView: View {
     }
 
     var body: some View {
+        page
+            .onChange(of: [address, password, server, port, "\(security)"]) { edited = true }
+            .onChange(of: problem, initial: true) { announceProblem() }
+    }
+
+    private var page: some View {
         #if os(macOS)
         macForm
         #else
@@ -113,7 +121,7 @@ struct SignInView: View {
                     }
                     #endif
                 } footer: {
-                    Text(route)
+                    footnote
                 }
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showingAdvanced) {
@@ -161,21 +169,25 @@ struct SignInView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(.glassProminent)
+            .prominentActionStyle()
             .buttonBorderShape(.capsule)
             .disabled(!canConnect)
             .accessibilityIdentifier("Connect")
             if let sessionNote {
                 Text(sessionNote).font(.subheadline).foregroundStyle(.secondary)
             }
-            if model.canRestoreTransfer {
-                Button("Restore from a transfer…") { showingRestore = true }
-                    .accessibilityIdentifier("signInRestoreTransfer")
+            VStack(spacing: 0) {
+                if model.canRestoreTransfer {
+                    Button { showingRestore = true } label: { Text("Restore from a transfer…").textButtonTarget() }
+                        .accessibilityIdentifier("signInRestoreTransfer")
+                }
+                if model.accountID.isEmpty {
+                    Button(action: exploreSamples) { Text("Explore sample conversations").textButtonTarget() }
+                        .accessibilityIdentifier("exploreSamples")
+                }
             }
-            if model.accountID.isEmpty {
-                Button("Explore sample conversations", action: exploreSamples)
-                    .accessibilityIdentifier("exploreSamples")
-            }
+            // With the automatic style a tap anywhere in the row, the disabled Sign In button included, presses them all.
+            .buttonStyle(.borderless)
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())
@@ -190,6 +202,8 @@ struct SignInView: View {
     }
 
     private func connect() {
+        model.signInProblem = nil
+        edited = false
         Task {
             if await model.connect(username: address, password: password, server: manualServer) {
                 password = ""
@@ -198,9 +212,25 @@ struct SignInView: View {
         }
     }
 
-    // The idle "Offline" says nothing before a first try.
+    private var problem: SignInProblem? { edited ? nil : model.signInProblem }
+
+    private var footnote: some View {
+        Text(problem?.text ?? route)
+            .foregroundStyle(problem == nil ? AnyShapeStyle(.foreground) : AnyShapeStyle(.red))
+            .accessibilityIdentifier("signInNote")
+    }
+
+    // High priority, or the Sign In button's changing label cuts it off.
+    private func announceProblem() {
+        guard let problem else { return }
+        var announcement = AttributedString(problem.text)
+        announcement.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(announcement).post()
+    }
+
+    // Why it is offline is the footnote's to say.
     private var sessionNote: String? {
-        model.session == .offline(reason: nil) ? nil : model.session.label
+        if case .offline = model.session { nil } else { model.session.label }
     }
 
     #if os(macOS)
@@ -239,7 +269,7 @@ struct SignInView: View {
                     }
                     #endif
                 } footer: {
-                    Text(route).frame(maxWidth: .infinity, alignment: .leading)
+                    footnote.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Section {
                     DisclosureGroup("Advanced", isExpanded: $showingAdvanced) {

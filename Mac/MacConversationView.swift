@@ -35,10 +35,7 @@ struct MacConversationView: View {
         #endif
     }
 
-    // A file that failed when encryption was set up again has lost its key, so the store refuses a retry.
-    private var retryIsImpossible: Bool {
-        retryMessageID.flatMap { id in model.messages.first { $0.id == id }?.rejection } == MessageStore.encryptionResetRejection
-    }
+    private func retryCopy(_ id: String?) -> RetryCopy { RetryCopy(model.messages.first { $0.id == id }, isGroup: isGroup) }
 
     var body: some View {
         let presenter = presenter
@@ -52,6 +49,8 @@ struct MacConversationView: View {
         }
         .onAppear {
             linkAction.perform = { open($0) }
+            // Before the timeline is made, so it starts with the cached page.
+            model.prepareChat(chatID)
             guard timeline == nil else { return }
             let model = model, chatID = chatID
             let timeline = MacTimelineController(model: model, chatID: chatID) {
@@ -71,7 +70,6 @@ struct MacConversationView: View {
                 }
             }
             timeline.onShown = { message in
-                markIfReading(message.id)
                 // Fetched on display, never at insert, under the model's policy (setting, contact, demo).
                 if message.wantsLinkPreview { model.linkPreviewDisplayed(message.id) }
                 // As on the iPhone: a file not on disk yet is fetched on sight when its chat allows it.
@@ -98,6 +96,11 @@ struct MacConversationView: View {
             // The banner's review sheet decides each device that sending or reading waits on, by its fingerprint.
             VStack(spacing: 0) {
                 MacDeviceReviewBanner(model: model, chatID: chatID, title: title)
+                if let hold = model.sendingHold(in: chatID) {
+                    SendingHoldNotice(text: hold)
+                        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.horizontal, 16).padding(.top, 8)
+                }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { timeline?.table.setBars(banner: $0) }
         }
@@ -131,29 +134,24 @@ struct MacConversationView: View {
             case .starred(let id) where id == chatID:
                 model.conversationIntent = nil
                 DispatchQueue.main.async { timeline?.setStarredOnly(true) }
+            case .message(chatID, let id):
+                model.conversationIntent = nil
+                DispatchQueue.main.async { timeline?.scrollTo(messageID: id) }
             default: break
             }
         }
         // A reply or an edit needs the composer, which search hides; as on the iPhone, it closes search.
         .onChange(of: composerIntent.focusRequests) { _, _ in timeline?.setSearching(false) }
         .blockConfirmation(model: model, request: $blockRequest)
-        .confirmationDialog(retryIsImpossible ? "This file can’t be sent" : "Send this message again?", item: $retryMessageID,
-                            titleVisibility: .visible) { id in
-            if retryIsImpossible {
-                Button("OK", role: .cancel) {}
-            } else {
-                Button("Send again") { Task { await model.retryMessage(id) } }
+        .confirmationDialog(retryCopy(retryMessageID).title, item: $retryMessageID, titleVisibility: .visible) { id in
+            let copy = retryCopy(id)
+            if copy.isPossible {
+                Button(copy.button) { Task { await model.retryMessage(id) } }
                 Button("Cancel", role: .cancel) {}
-            }
-        } message: { id in
-            if retryIsImpossible {
-                Text(RejectionCopy.reason(MessageStore.encryptionResetRejection, isGroup: isGroup))
-            } else if let rejection = model.messages.first(where: { $0.id == id })?.rejection {
-                Text("It wasn't delivered. \(RejectionCopy.reason(rejection, isGroup: isGroup)) Sending again only helps once that has changed.")
             } else {
-                Text("The recipient may already have it. Sending again could create a duplicate.")
+                Button("OK", role: .cancel) {}
             }
-        }
+        } message: { id in Text(retryCopy(id).explanation) }
         .confirmationDialog("Unsend this message?", item: $unsendMessageID, titleVisibility: .visible) { id in
             Button("Unsend", role: .destructive) {
                 Task { await model.unsend(messageID: id) }
@@ -161,7 +159,7 @@ struct MacConversationView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
-            Text("It disappears here. \(title) may still see it if their app doesn't support unsending.")
+            Text("It disappears here. \(isGroup ? "Members" : title) may still see it if their app doesn't support unsending.")
         }
         .background(Color(nsColor: .textBackgroundColor))
         .macQuickLook(model: model, request: $quickLook)
@@ -248,8 +246,8 @@ struct MacConversationView: View {
             guard let link, case .phone(_, _, let message) = LinkOpening.destination(for: link, inAppBrowser: false) else { return }
             NSWorkspace.shared.open(message)
         case .copyLink: if let link { copy(LinkOpening.copyText(for: link)) }
-        // The row selects its own text; the menus share a link through the system's share menu.
-        case .selectText, .shareLink: break
+        // The row selects its own text and shows itself in the chat; the menus share a link through the system's share menu.
+        case .selectText, .shareLink, .showInChat: break
         }
     }
 
@@ -281,20 +279,10 @@ struct MacConversationView: View {
     private func timeline(_ timeline: MacTimelineController, presenter: ConversationPresenter) -> some View {
         MacTimeline(controller: timeline, contactName: isGroup ? nil : title, handlers: messageHandlers,
                     openAttachment: { openAttachment(of: $0) }, openLink: { linkAction.perform($0) })
-        // Reading started (app active, window key and visible, screen unlocked, user not idle): what was already on
-        // screen counts as seen now.
-        .onChange(of: model.readingStarts) { _, _ in
-            let shownIDs = timeline.table.visibleMessageIDs
-            guard let shown = timeline.rows.last(where: { shownIDs.contains($0.message.id) && presenter.marksDisplayed($0.message.id) }) else { return }
-            markIfReading(shown.message.id)
-        }
-    }
-
-    // The model marks only while the user reads this chat (`LifecycleSignals.readsOpenChat`), so a row appearing in a
-    // window behind other apps marks nothing until reading starts.
-    private func markIfReading(_ id: String) {
-        guard presenter.marksDisplayed(id) else { return }
-        Task { await model.markDisplayed(id) }
+        // The model marks only while the user reads this chat (`LifecycleSignals.readsOpenChat`): what was already on
+        // screen as reading starts (app active, window key and visible, screen unlocked, user not idle) counts as seen
+        // now.
+        .onChange(of: model.readingStarts) { _, _ in timeline.table.reportSeenAgain() }
     }
 }
 
@@ -319,7 +307,7 @@ private struct MacEmptyNotice: View {
 @MainActor enum MacChatSubtitle {
     static func text(model: AppModel, chatID: String, now: Date) -> String {
         let isGroup = model.isGroup(chatID), isBlocked = model.isBlocked(chatID)
-        if !isBlocked, let typing = model.typing[chatID], !typing.isEmpty { return TypingTracker.description(typing, isGroup: isGroup) }
+        if !isBlocked, let typing = model.typingNames(in: chatID), !typing.isEmpty { return TypingTracker.description(typing, isGroup: isGroup) }
         return LastSeen.headerLabel(model.openChatLastSeen, isGroup: isGroup, isBlocked: isBlocked, now: now, calendar: .autoupdatingCurrent) ?? ""
     }
 }
@@ -337,7 +325,7 @@ private struct MacMessageCommandsSource: View {
         // `items` is the observed list the rows go into, so a change of rows reruns whatever reads this.
         _ = timeline.items
         // The reader may have scrolled the focused message away, so a command brings it back into view before acting.
-        if timeline.hasKeyboardFocus, let id = timeline.focusedID, let focused = timeline.rows.first(where: { $0.message.id == id })?.message {
+        if timeline.hasKeyboardFocus, let id = timeline.focusedID, let focused = timeline.messages.first(where: { $0.id == id }) {
             let handlers = handlers, timeline = timeline
             let revealing = MacMessageHandlers(perform: { kind, message, link in
                 timeline.reveal(message.id)
@@ -348,7 +336,7 @@ private struct MacMessageCommandsSource: View {
             })
             return MacMessageCommands(targets: LastMessageTargets(focused: focused), isFocused: true, readOnly: model.composerless(chatID), handlers: revealing)
         }
-        let messages = timeline.isFiltered ? presenter.timelineMessages : timeline.rows.map(\.message)
+        let messages = timeline.isFiltered ? presenter.timelineMessages : timeline.messages
         return MacMessageCommands(targets: LastMessageTargets(messages: messages), isFocused: false, readOnly: model.composerless(chatID), handlers: handlers)
     }
 

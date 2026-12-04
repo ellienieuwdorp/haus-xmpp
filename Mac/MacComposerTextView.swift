@@ -32,7 +32,9 @@ enum MacComposerAttachments {
         return nil
     }
 
+    // An animation comes with a still of itself.
     static let imageTypes: [(NSPasteboard.PasteboardType, UTType)] = [
+        (NSPasteboard.PasteboardType(UTType.gif.identifier), .gif), (NSPasteboard.PasteboardType(UTType.webP.identifier), .webP),
         (.png, .png), (.tiff, .tiff), (NSPasteboard.PasteboardType(UTType.jpeg.identifier), .jpeg), (NSPasteboard.PasteboardType(UTType.heic.identifier), .heic),
     ]
     static let pasteboardTypes: [NSPasteboard.PasteboardType] = [.fileURL] + imageTypes.map(\.0) + [.pdf]
@@ -186,15 +188,43 @@ final class MacComposerTextView: NSTextView {
             // window leaves them in a field already given them (Find Chat's search field).
             if window.firstResponder is NSTableView, NSApp.currentEvent?.type == .keyDown { wantsFocus = false; return }
             if (window.firstResponder as? NSTextView)?.isFieldEditor == true { wantsFocus = false; return }
+            // A jump from a search result closes search, and the message has the keys.
+            if (window.firstResponder as? MacTimelineTableView)?.timeline?.timeline?.highlightedID != nil { wantsFocus = false; return }
             focus()
         }
+    }
+
+    // AppKit shows an inline prediction as marked text too, after the caret, and marks it with this attribute.
+    private static let completion = NSAttributedString.Key("NSTextCompletion")
+    private var marksSuggestion = false
+    private var isComposing: Bool { hasMarkedText() && !marksSuggestion }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        marksSuggestion = Self.isSuggestion(string)
+    }
+
+    static func isSuggestion(_ marked: Any) -> Bool {
+        guard let text = marked as? NSAttributedString, text.length > 0 else { return false }
+        return text.attribute(completion, at: text.length - 1, effectiveRange: nil) != nil
+    }
+
+    // Keeps the composed text, but never a suggestion nobody accepted.
+    func commitMarkedText() {
+        if marksSuggestion, hasMarkedText() {
+            let start = markedRange().location, typed = NSRange(location: start, length: max(0, selectedRange().location - start))
+            setMarkedText((string as NSString).substring(with: typed), selectedRange: NSRange(location: typed.length, length: 0),
+                          replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        unmarkText()
+        inputContext?.discardMarkedText()
     }
 
     override func keyDown(with event: NSEvent) {
         keyEvent = event
         defer { keyEvent = nil }
         // Command-Return has no key binding, so it would never reach `doCommand`. Not while an input method composes.
-        if event.keyCode == 36 || event.keyCode == 76, event.modifierFlags.contains(.command), !hasMarkedText() {
+        if event.keyCode == 36 || event.keyCode == 76, event.modifierFlags.contains(.command), !isComposing {
             actions?.send()
             return
         }
@@ -210,7 +240,7 @@ final class MacComposerTextView: NSTextView {
     func handleCommand(_ selector: Selector, modifiers: NSEvent.ModifierFlags) -> Bool {
         switch selector {
         case #selector(insertNewline(_:)):
-            if hasMarkedText() { unmarkText(); return true }
+            if isComposing { unmarkText(); return true }
             if modifiers.contains(.shift) || modifiers.contains(.option) {
                 insertNewlineIgnoringFieldEditor(nil)
             } else {

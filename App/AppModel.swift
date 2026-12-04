@@ -12,38 +12,22 @@ import XMPPProtocol
 import MessagingCore
 import OMEMO
 
-struct ChatSummary: Identifiable {
-    let id: String
-    let title: String
-    let preview: String
-    let isPinned: Bool
-    var avatarHash: String? = nil
-    var lastMessageAt: Date? = nil
-    var lastMessageIsOutgoing = false
-    var lastMessageState: OutgoingTransportState? = nil
-    var lastMessageReceipt: MessageEventKind? = nil
-    var notification = ChatNotificationSetting()
-    var unreadCount = 0
-    var contactName: String? = nil
-    var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
-}
-
 @MainActor @Observable
 final class AppModel {
     private(set) var chats: [ChatSummary] = []
+    private(set) var peerNames = PeerNames()
     // A cold start must not flash the empty state before the stored rows arrive.
     private(set) var hasLoadedChats = false
-    // Retained ciphertext per chat at the last load, so a resolved review can clear its notification.
-    @ObservationIgnored private var reviewCounts: [String: Int] = [:]
+    @ObservationIgnored private var notificationCleanup = DeliveredNotificationCleaner.Trigger()
     private(set) var messages: [ChatMessage] = []
     private(set) var messagesLoadedFor: String?
     @ObservationIgnored private var timelineWindow = AppModel.timelinePage
     @ObservationIgnored private var loadingOlder = false
-    private static let timelinePage = 100, timelineCeiling = 1000
+    nonisolated static let timelinePage = 100, timelineCeiling = 1000
     private static let backfillPagesPerScroll = 5, opportunisticBackfillPages = 3
-    // Newest pages of recently seen chats, so pushing one shows its tail in the first frame.
-    @ObservationIgnored private var timelinePages = TimelinePageCache()
-    @ObservationIgnored private var prefetchingPages = false
+    @ObservationIgnored var timelinePages = TimelinePageCache()
+    @ObservationIgnored var prefetchingPages = false
+    @ObservationIgnored var chatRowsOnScreen: [String: Int] = [:]
     private(set) var messageReactions: [String: [AuthenticatedReaction]] = [:]
     private(set) var messageReceipts: [String: MessageEventKind] = [:]
     private(set) var accountPreferences = AccountPreferences()
@@ -54,7 +38,7 @@ final class AppModel {
     private(set) var openChatTyping: [String]?
     private(set) var openChatLastSeen: LastSeen?
     // Presence and the roster stay in memory; never stored.
-    @ObservationIgnored private var lastSeenTracker = LastSeenTracker()
+    @ObservationIgnored var lastSeenTracker = LastSeenTracker()
     @ObservationIgnored private var typingTracker = TypingTracker()
     @ObservationIgnored private var typingExpiry: Task<Void, Never>?
     @ObservationIgnored private var ownTyping: (chat: String, sender: TypingSender)?
@@ -62,8 +46,9 @@ final class AppModel {
     @ObservationIgnored private var ownTypingSend: Task<Void, Never>?
     private(set) var reactableGroupMessages: Set<String> = []
     private(set) var avatars: [String: PlatformImage] = [:]
-    @ObservationIgnored private var avatarChecked: Set<String> = []
-    @ObservationIgnored private var storageRoot: URL?
+    @ObservationIgnored var avatarChecked: Set<String> = []
+    var ownNames: [String: String] = [:]
+    @ObservationIgnored var storageRoot: URL?
     // Anything but `.none` replaces the app with a blocking screen and keeps storage closed.
     private(set) var upgradeState: UpgradeState = .none
     private(set) var previousVersionBackup: PreUpgradeSnapshot.Manifest?
@@ -71,7 +56,7 @@ final class AppModel {
     private(set) var keptCopyUnreadable = false
     // A restore owns the store's lease until it closes the store; a background transition must not release it.
     @ObservationIgnored private(set) var restoringData = false
-    @ObservationIgnored private var snapshots: PreUpgradeSnapshot?
+    @ObservationIgnored private(set) var snapshots: PreUpgradeSnapshot?
     // Its snapshot or migration can hold the lease before `store` is set, so a background transition joins it.
     @ObservationIgnored private var storageOpening: Task<Void, Never>?
     // Anything but `.none` replaces the app with the transfer screen and keeps storage closed.
@@ -105,8 +90,10 @@ final class AppModel {
     var isConnected: Bool { session.isConnected }
     var encryptionReady: Bool { session.isReady }
     var isSettlingConnection: Bool { wantsConnection && !session.isReady && !connectionNeedsAttention }
-    var connectionNeedsAttention: Bool { if case .needsAttention = session { true } else { false } }
+    var connectionNeedsAttention: Bool { session.needsAttention }
     var signInRequested = false
+    // Why the last attempt to connect failed, the app's own retries included. Shown on the sign-in page.
+    var signInProblem: SignInProblem?
     var conversationIntent: ConversationIntent?
     private(set) var isSending = false
     private(set) var receivedCount = 0
@@ -122,7 +109,7 @@ final class AppModel {
     @ObservationIgnored var onNotificationRoute: (@MainActor () -> Void)?
     var requestedRoute: ChatRoute?
     @ObservationIgnored private(set) var sessionAccount: NotificationAccount?
-    @ObservationIgnored private var lifecycleTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var lifecycleTask: Task<Void, Never>?
     // Only `applyLifecycle` changes these, from the updates of the process-owned platform lifecycle driver.
     @ObservationIgnored private(set) var lifecycle = LifecycleSignals.inFront
     // Set by the lifecycle owner before `prepare()`; on iOS a launch into the background starts with `.start(.away)`.
@@ -134,8 +121,13 @@ final class AppModel {
         .phone
         #endif
     }()
-    // Mac only: the conversation then marks its newest visible message; on iOS cells do that as they appear.
-    private(set) var readingStarts = 0
+    // The open chat is being read again: its timeline then reports the messages already on screen (`messageSeen`).
+    var readingStarts = 0
+    let openUnread = OpenChatUnread()
+    @ObservationIgnored private(set) lazy var readMarks = ReadMarks(record: { [weak self] in await self?.recordRead($0) ?? false },
+                                                                    announce: { [weak self] in self?.announceRead($0) })
+    // This connection's archive walk finished, or there was nothing to walk.
+    @ObservationIgnored var caughtUp = false
     // With `quiescing`, this guards all transport, crypto and setup work, so a background transition blocks new work at
     // once.
     var transportWanted: Bool { lifecycle.transportWanted }
@@ -150,15 +142,16 @@ final class AppModel {
     // release that frees the lock ends it.
     @ObservationIgnored private var unreleasedLease: BackgroundActivity?
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
-    @ObservationIgnored private var reconnection = ReconnectPolicy()
+    @ObservationIgnored var reconnection = ReconnectPolicy()
     private(set) var userWantsOffline = false
-    @ObservationIgnored private var authenticationRejected = false
+    @ObservationIgnored var authenticationRejected = false
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     // Set as a chat opens, before its store read returns, and kept across pop-back and reconnect; only another chat or
     // account replaces it.
     private(set) var encryptionOverviewChatID: String?
     private(set) var encryptionOverview: EncryptionOverview?
     private(set) var encryptionAttention = EncryptionAttention()
+    @ObservationIgnored let bookmarks = BookmarkWork()
     var encryptionDiagnostics: String { encryptionAttention.diagnostics }
     // Opening a chat or popping back reuses the refresh; a reconnect (new generation) fetches again.
     @ObservationIgnored private var refreshFence: [String: (generation: UUID, note: String)] = [:]
@@ -171,7 +164,7 @@ final class AppModel {
         guard let chat = encryptionOverviewChatID, !isGroup(chat) else { return false }
         return encryptionOverview(for: chat)?.needsIncomingReview ?? false
     }
-    private(set) var ownDevices: [EncryptionDevice] = []
+    var ownDevices: [EncryptionDevice] = []
     @ObservationIgnored private lazy var ownDevicePasses = RerunningPass { [weak self] in self?.ownDevicePass() }
     private var encryption: OMEMOService? { get { engine.encryption } set { engine.encryption = newValue } }
     var isDemo: Bool { accountID == "preview.local" }
@@ -205,8 +198,7 @@ final class AppModel {
     private(set) var backfillingArchive: String?
     @ObservationIgnored private var opportunisticBackfillDone = false
     private var archiveWalkFinished: Bool { engine.archiveWalkFinished }
-    // A join boundary query holds the archive query: no backfill starts meanwhile.
-    @ObservationIgnored private var joinBoundaryQueries = 0
+    private var joinBoundaryQueries: Int { get { engine.joinBoundaryQueries } set { engine.joinBoundaryQueries = newValue } }
     // Recorded as the room's read baseline once its presence admits us on that connection; a refusal drops it and
     // another connection ignores it.
     @ObservationIgnored private var joinBoundaries: [String: (token: UUID, historyThrough: Date)] = [:]
@@ -214,8 +206,11 @@ final class AppModel {
     @ObservationIgnored private var backfillSettled: Set<String> = []
     @ObservationIgnored private var backfillResumesAt: ContinuousClock.Instant?
     var client: XMPPClient? { engine.client }
-    @ObservationIgnored private var openChatID: String? {
-        didSet { syncOpenChatTyping(); syncOpenChatLastSeen(); syncShownChat() }
+    @ObservationIgnored private(set) var openChatID: String? {
+        didSet {
+            if openChatID != oldValue { readMarks.flush(); openUnread.closed() }
+            syncOpenChatTyping(); syncOpenChatLastSeen(); syncShownChat()
+        }
     }
     @ObservationIgnored var chatCover = ChatCover()
     // The open chat while it is on screen. Reading, banner suppression and clearing delivered notifications follow this.
@@ -236,14 +231,14 @@ final class AppModel {
     @ObservationIgnored private var permissionRequest: Task<Void, Never>?
     #endif
     @ObservationIgnored private var catchUpBanners = CatchUpBanners.holding
-    @ObservationIgnored private var actionSession: NotificationActionSession?
+    @ObservationIgnored private(set) var actionSession: NotificationActionSession?
+    @ObservationIgnored var actionConditions = NotificationActionConditions()
     var runsNotificationAction: Bool { actionSession != nil }
     private var drainPasses: Int { engine.drainPasses }
     @ObservationIgnored private var pushTokenTask: Task<Void, Never>?
     @ObservationIgnored private var notificationTapTask: Task<Void, Never>?
     // One XEP-0490 publication at a time; a read made meanwhile asks for one more.
-    @ObservationIgnored private var publishingReadState = false
-    @ObservationIgnored private var readStateChangedWhilePublishing = false
+    @ObservationIgnored var readPublication = (running: false, again: false, fetched: UUID?.none)
     private(set) var attachmentFiles: [String: URL] = [:]
     @ObservationIgnored let chatLibraries = ChatLibraryRegistry()
     var attachmentDownloads: [String: AttachmentDownloadState] { downloads.states }
@@ -253,21 +248,19 @@ final class AppModel {
         UploadServiceMemory(defaults: preferences, mirror: testSessionID == nil ? SharedSession.groupDefaults : nil)
     }
     @ObservationIgnored private var uploadReconciliation = UploadReconciliation()
-    private var serverProfiles: ServerProfileMemory { ServerProfileMemory(defaults: preferences, streamProfiles: sessionDefaults) }
-    var files: AttachmentFiles? { storageDirectory.map { AttachmentFiles(directory: $0, account: accountID) } }
     let linkPreviewCenter = LinkPreviewCenter()
     let contactLinks = ContactLinkCenter()
+    let drafts = ChatDrafts()
     // Hosts serving the account's own files never get a preview: our upload slots' GET hosts and received-file hosts.
     var linkPreviewUploadHosts: Set<String> = []
     @ObservationIgnored var linkPreviewHostsAccount: String?
-    var linkPreviewFolder: URL? { storageDirectory.map { AttachmentFiles.root(directory: $0, account: accountID) } }
-    var linkPreviewCache: (any LinkPreviewCaching)? { store }
     func linkPreviewRosterEntry(_ contact: String) -> LinkPreviewPolicy.RosterEntry {
         guard lastSeenTracker.rosterLoaded else { return .notLoaded }
         return lastSeenTracker.roster[contact].map { .item($0.subscription) } ?? .absent
     }
-    @ObservationIgnored private var uploader: AttachmentUploader?
-    @ObservationIgnored private var storageDirectory: URL?
+    @ObservationIgnored private(set) var uploader: AttachmentUploader?
+    @ObservationIgnored let fileCleanup = AttachmentFileCleanup()
+    @ObservationIgnored private(set) var storageDirectory: URL?
     @ObservationIgnored private lazy var uploadPasses = RerunningPass { [weak self] in self?.uploadPass() }
     @ObservationIgnored lazy var uploadHolds = UploadHolds(resume: { [weak self] in self?.startUploads() }, notify: { [weak self] in self?.error = $0 })
     @ObservationIgnored let downloads = AttachmentDownloadCenter(configuration: .ephemeral)
@@ -289,6 +282,7 @@ final class AppModel {
         guard let testSessionID else { return .standard }
         return UserDefaults(suiteName: "haus.xmpp.uitest." + testSessionID) ?? .standard
     }()
+    @ObservationIgnored private(set) lazy var archiveConsent = ArchiveConsent(defaults: preferences)
     @ObservationIgnored lazy var sessionDefaults: UserDefaults? = testSessionID == nil ? SharedSession.groupDefaults : preferences
 
     init() {
@@ -304,7 +298,7 @@ final class AppModel {
             guard let self, self.accountID == account else { return }
             for id in messageIDs { self.attachmentFiles[id] = file }
         }
-        contactLinks.onChange = { [weak self] in self?.applyContactNames() }
+        contactLinks.onChange = { [weak self] in self?.showNames() }
         downloads.openSecret = { [weak self] job in
             guard let encryption = self?.encryption else { throw OMEMOError.unavailable }
             return try encryption.openAttachmentSecret(account: job.account, secret: job.attachment.secret, sealedAs: job.attachment.sealedAccount)
@@ -336,10 +330,7 @@ final class AppModel {
         }
         pathMonitor.pathUpdateHandler = { [weak self] path in
             let usable = path.status == .satisfied
-            Task { @MainActor in
-                self?.linkPreviewCenter.hasNetwork = usable
-                if usable { self?.networkBecameReachable() }
-            }
+            Task { @MainActor in self?.networkPathChanged(usable: usable) }
         }
         pathMonitor.start(queue: .global(qos: .utility))
         await openStorage()
@@ -379,8 +370,7 @@ final class AppModel {
             let opened: MessageStore
             if testSessionID == nil {
                 // Never opened any other way: a plain open would migrate without the snapshot.
-                guard let locations = PreUpgradeSnapshot.Locations.production(messaging: directory) else { throw CocoaError(.fileReadNoPermission) }
-                let snapshots = PreUpgradeSnapshot(locations: locations)
+                let snapshots = try snapshotsAfterInterruptedSignOuts(messaging: directory)
                 self.snapshots = snapshots
                 if upgradeState != .restoring { upgradeState = .preparing }
                 // Rewrites the previous build's spellings (preferences, folders, push registrations) only once `ready`.
@@ -457,8 +447,7 @@ final class AppModel {
             upgradeState = .newerData
         } catch {
             if upgradeState != .none { upgradeState = .none }
-            // The error names a step and a file at most, never message contents.
-            Self.syncLog.error("could not open storage: \(String(reflecting: error), privacy: .public)")
+            Self.syncLog.error("could not open storage: \(loggedCause(error), privacy: .public)")
             self.error = "Could not open local message storage."
             hasLoadedChats = true // show the empty state behind the alert, not a blank screen
         }
@@ -524,42 +513,23 @@ final class AppModel {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("-demo-typing") { typing = [DemoSamples.alex: [DemoSamples.alex]] }
             #endif
-            // Sample history is read; only `-demo-unread` leaves something new.
+            // Sample history is read; only `-demo-unread` and `-demo-unread-many` leave something new.
             for chat in try await store.chats(accountID: account) { try await store.markChatRead(accountID: account, chatID: chat.id) }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-demo-unread") {
-                let unread = [(DemoSamples.maya, "Also, bring the map 🗺️"), (DemoSamples.maya, "The trail opens at nine."), (DemoSamples.alex, "Bringing pastries 🥐")]
-                for (index, (chatID, body)) in unread.enumerated() {
-                    try await store.insertMessage(StoredMessage(id: "sample-unread-\(index)", accountID: account, chatID: chatID, senderID: chatID, body: body,
-                                                                sentAt: morning.addingTimeInterval(60 + Double(index)), isOutgoing: false))
-                }
-            }
-            #endif
-            #if DEBUG
+            try await DemoSamples.writeUnread(to: store, morning: morning)
+            try await DemoSamples.writeRequest(to: store, morning: morning)
             // Failing them takes the store's lease as the foreground does; nothing is sent, since the outbox never runs
             // for the samples.
             if ProcessInfo.processInfo.arguments.contains("-demo-failed") {
                 do {
                     try await acquireForegroundOwnership(store, token: token)
-                    let file = StoredAttachment(name: "boathouse-plan.pdf", mediaType: "application/pdf", size: 48_213, hash: String(repeating: "0", count: 64),
-                                                secret: Data([0]), url: "https://upload.example.org/boathouse-plan.pdf", uploadState: .uploaded)
-                    let failed = [(StoredMessage(id: "sample-failed-0", accountID: account, chatID: DemoSamples.alex, senderID: account, body: "Did the photo come through?",
-                                                 sentAt: morning.addingTimeInterval(10), isOutgoing: true, wireID: "sample-failed-0"), "service-unavailable"),
-                                  (StoredMessage(id: "sample-failed-1", accountID: account, chatID: DemoSamples.alex, senderID: account, body: "",
-                                                 sentAt: morning.addingTimeInterval(11), isOutgoing: true, wireID: "sample-failed-1", attachment: file),
-                                   MessageStore.encryptionResetRejection)]
-                    for (message, rejection) in failed {
-                        try await store.enqueueOutgoing(message)
-                        guard let submission = try await store.claimNextOutgoing(accountID: account, messageIDs: [message.id]) else { continue }
-                        try await store.finishOutgoingSubmission(submission)
-                        try await store.rejectOutgoing(accountID: account, chatID: message.chatID, wireID: message.id, rejection: rejection)
-                    }
+                    try await DemoSamples.writeFailures(to: store, account: account, morning: morning)
                 } catch { Self.syncLog.error("demo failed sends not added: \(String(describing: error), privacy: .public)") }
             }
             #endif
             guard generation == token else { return }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-demo-own-device") { ownDevices = OwnDeviceReview.sampleDevices(account: account) }
+            await showSampleReviews(account: account)
             if ProcessInfo.processInfo.arguments.contains("-demo-group") {
                 let room = OwnDeviceReview.sampleRoom
                 try await store.upsertChat(accountID: account, chatID: room, title: "Trail crew")
@@ -595,16 +565,12 @@ final class AppModel {
         // RFC 7622 normal form from here on: the bound JID, every key and every comparison.
         let username = parts.first.flatMap(JID.normalizedLocalpart) ?? ""
         let requestedDomain = savedEndpoint?.domain ?? (parts.count == 2 ? JID.normalizedDomainpart(parts[1]) ?? "" : Self.bareUsernameDomain ?? "")
-        let localPattern = parts.count == 2 ? #"^[^@/\s]{1,64}$"# : #"^[a-z0-9][a-z0-9._-]{0,63}$"#
+        let localPattern = parts.count == 2 || savedEndpoint != nil ? #"^[^@/\s]{1,64}$"# : #"^[a-z0-9][a-z0-9._-]{0,63}$"#
         let domainPattern = #"^(localhost|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+)$"#
-        guard transportWanted, !quiescing, !session.isConnecting else { return false }
-        guard savedEndpoint != nil || parts.count == 2 || Self.bareUsernameDomain != nil else {
-            error = "Enter your full address, including the server, such as name@example.org."
-            return false
-        }
+        guard await readyToConnect(), !session.isConnecting else { return false }
         guard username.range(of: localPattern, options: .regularExpression) != nil,
               requestedDomain.range(of: domainPattern, options: .regularExpression) != nil else {
-            error = "Enter an address such as name@example.org."
+            signInFailed("Enter an address such as name@example.org.", manual: true)
             return false
         }
         let manual = savedEndpoint == nil
@@ -616,8 +582,7 @@ final class AppModel {
         let fixedEndpoint = server
         #endif
         if let sessionAccount, sessionAccount.accountID != username + "@" + requestedDomain {
-            await forgetAccount()
-            guard transportWanted, !quiescing else { return false }
+            guard await forgetAccount().isCurrent, transportWanted, !quiescing else { return false }
         }
         let handover = engine.beginConnection()
         let token = generation
@@ -639,13 +604,14 @@ final class AppModel {
         engine.startEvents(connection, token: token)
         do {
             let login = SessionEngine.Login(account: account, route: endpoint.route, domain: endpoint.domain, username: username, password: password,
-                                            pin: endpoint.pin, sasl2: signInConfiguration(account, carbons: true),
+                                            pin: endpoint.pin, sasl2: signInConfiguration(account, carbons: true), rejectedPasswords: rejectedPasswords,
                                             resource: { [weak self] in SharedSession.resource(accountID: account, defaults: self?.sessionDefaults) },
                                             presence: { [weak self] in self?.bindingPresence ?? (.active, true) })
             let connectedSession = try await engine.open(connection, token: token, login: login)
             guard generation == token, accountID == endpoint.accountID, let current = sessionAccount,
                   current.accountID == endpoint.accountID else { await connection.disconnect(); return false }
             // Only after authentication succeeds may a manually entered password replace saved credentials.
+            signInProblem = nil
             let connected = current.connected(connectedSession)
             sessionAccount = connected
             do { try connected.save() }
@@ -665,34 +631,28 @@ final class AppModel {
             return false
         } catch {
             guard generation == token else { await connection.disconnect(); return false }
-            let message = Self.failureMessage(for: error)
-            session = .offline(reason: message)
-            // A server that signs in another account is not retried either: the entered address needs a look.
-            if Self.isAuthenticationFailure(error) || error is XMPPIdentityError {
-                authenticationRejected = true
-                signInRequested = true
-            }
-            if manual { self.error = message }
-            reconcile()
+            session = .offline(reason: connectFailed(error))
+            if await signInFailed(error, account: account, manual: manual, token: token) { reconcile() }
             return false
         }
     }
 
     var wantsConnection: Bool {
         transportWanted && !quiescing && !userWantsOffline && !authenticationRejected && sessionAccount != nil && !isDemo && upgradeState == .none
-            && transferState == .none
+            && transferState == .none && !reconnection.awaitsUser
     }
 
     // The single place that turns "should be connected" into `connect()`; every input change only updates state and
     // calls this.
     private func reconcile() {
         guard wantsConnection, session.isConnectable, reconnectTask == nil, let saved = sessionAccount else { return }
-        let delay = reconnection.nextDelay
+        let delay = reconnection.nextDelay()
         Self.syncLog.notice("reconnect in \(Int(delay / .milliseconds(1)), privacy: .public) ms attempt=\(self.reconnection.attempt, privacy: .public)")
         reconnectTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard let self, !Task.isCancelled else { return }
             await self.lifecycleTask?.value
+            guard !Task.isCancelled else { return }
             self.reconnectTask = nil
             guard self.wantsConnection, self.session.isConnectable, self.sessionAccount == saved else { return }
             self.reconnection.attemptStarted()
@@ -701,44 +661,57 @@ final class AppModel {
     }
 
     func networkBecameReachable() {
-        guard wantsConnection, session.isConnectable else { return }
+        guard wantsConnection else { return }
         reconnection.retryNow()
+        guard session.isConnectable else { return }
         reconnectTask?.cancel(); reconnectTask = nil
         reconcile()
     }
 
     func signOut() async {
+        guard await notificationActionStopped(for: accountID) else { return }
         let account = accountID
-        await forgetAccount()
-        // Replies saved before the upgrade for this account are not sent after it signed out.
-        if !account.isEmpty { try? snapshots?.removeSavedReplies(of: account) }
-        reconnection = ReconnectPolicy()
-        selectAccount("")
-        AccountResource.forgetPreferencesAtSignOut(of: account, app: preferences, group: sessionDefaults)
+        // What was selected meanwhile stays.
+        if await forgetAccount().isCurrent {
+            readBackupStatus()
+            reconnection = ReconnectPolicy()
+            selectAccount("")
+        }
+        forgetPreferences(of: account)
     }
 
     func disconnect() async {
         userWantsOffline = true
         reconnectTask?.cancel(); reconnectTask = nil
+        let token = generation
+        await stopNotificationAction()
+        // Signed out, or connected again, while the action ended.
+        guard userWantsOffline, generation == token else { return }
         await quiesceTransport()
     }
 
     // Undoes Disconnect: the retry backoff starts over, as after a manual sign-in.
     func reconnect() {
-        guard !accountID.isEmpty, !isDemo, !quiescing else { return }
+        // Behind an action the return to the foreground is still to come, and it connects.
+        guard !accountID.isEmpty, !isDemo, !quiescing || actionSession?.isForeground == false else { return }
         userWantsOffline = false; reconnection = ReconnectPolicy(); reconcile()
     }
 
-    private func forgetAccount() async {
+    @discardableResult private func forgetAccount() async -> AccountScope {
         quiescing = true
         // No preview fetch of this account runs on, or lands in its cache, while its data is being removed.
         linkPreviewCenter.use(account: "", folder: nil, cache: nil)
-        generation = UUID() // Invalidate pending permission/registration before removing credentials.
-        let token = generation
-        let account = accountID
+        let scope = engine.endAccountSession() // Invalidate pending permission/registration before removing credentials.
+        let token = generation, account = accountID
         SignOutCleanup(defaults: preferences).owe(account)
         let enabled = testSessionID == nil ? sessionAccount?.push : nil
         let connection = client
+        sessionAccount = nil
+        pushStatus = .off
+        if testSessionID == nil || badgeUsesDockTile {
+            appBadge = nil
+            setAppBadge(0)
+        }
         var localFailure: String?
         if testSessionID == nil {
             do { try NotificationAccount.remove(fastTokenOf: account) }
@@ -747,19 +720,14 @@ final class AppModel {
             } catch {
                 localFailure = "Background credentials could not be safely removed. Please retry signing out."
             }
+            _ = try? snapshots?.signOut(account) // Owed until it succeeds.
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-            appBadge = nil
-            setAppBadge(0)
             // Donated communication interactions name this account's contacts, rooms and avatars: they go with it.
             donationEpoch += 1
             await CommunicationHistory.deleteAll()
-        } else if badgeUsesDockTile {
-            appBadge = nil
-            setAppBadge(0)
         }
-        sessionAccount = nil
-        pushStatus = .off
+        await finishEnqueues()
         // Wait for a setup in flight so its register or enable cannot land after this revocation and disable. Sign-out
         // cannot happen while the permission prompt is on screen.
         pushTask?.cancel()
@@ -780,9 +748,10 @@ final class AppModel {
                 if generation == token { self.error = "Signed out locally. Remote notification cleanup could not be confirmed." }
             }
         }
-        guard generation == token else { return }
+        guard generation == token else { return scope }
         await quiesceTransport(signingOut: true)
         if let localFailure = localFailure ?? forgetFastToken(of: account) { self.error = localFailure }
+        return scope
     }
 
     // Nothing else changes the lifecycle signals.
@@ -791,12 +760,13 @@ final class AppModel {
             switch update {
             case .start(let signals):
                 lifecycle = signals
-                syncForegroundNotificationChat()
+                syncShownChatAttention()
             case .interactionEnded(let at): recordLastInteraction(at: at ?? Date())
             case .change(let signals, let activated): changeLifecycle(to: signals, activated: activated)
             }
         }
         linkPreviewCenter.setForeground(lifecycle.windowVisible)
+        prefetchTimelinePages()
     }
 
     // The Mac waits for this before acknowledging sleep or replying to a quit.
@@ -821,10 +791,12 @@ final class AppModel {
             typingEnd = ownTypingSend
         }
         lifecycle = signals
-        syncForegroundNotificationChat()
+        if transition.quiescesTransport { timelinePages.removeAll() }
+        syncShownChatAttention()
         if Self.attention.startsReading(from: old, to: signals), let chatID = shownChatID { startedReading(chatID) }
         appBadge = nil
         let protection = beginTransition(transition)
+        let draftsSaved = drafts.save()
         let previous = lifecycleTask
         let requested = ContinuousClock.now
         if transition.quiescesTransport {
@@ -845,6 +817,7 @@ final class AppModel {
                     try? await client.setAvailability(self.awayAvailability, clientActive: transition.clientActive ?? false)
                 }
                 await self.quiesceTransport(background: true)
+                await draftsSaved.value
             } else {
                 guard self.transportWanted else { return }
                 // A stream kept through a cancelled grace announced away and inactive: it comes back available and
@@ -861,9 +834,8 @@ final class AppModel {
                     // A suspended app does not get the contacts change notification.
                     self.contactLinks.refreshSoon()
                     self.refreshNotificationPermission()
-                    self.reconnection.retryNow()
-                    self.reconcile()
                 }
+                self.resumeConnecting(transition, userReturned: signals.userReturned(from: old, activated: activated))
                 if !kept, transition.presence == nil, let active = transition.clientActive, let client = self.client {
                     try? await client.setClientActive(active)
                 }
@@ -874,7 +846,6 @@ final class AppModel {
     }
 
     private func startedReading(_ chatID: String) {
-        readingStarts += 1
         guard !isDemo else { return }
         let account = accountID
         Task { await DeliveredNotificationCleaner.removeThread(accountID: account, chatID: chatID) }
@@ -929,13 +900,13 @@ final class AppModel {
                 return
             }
         } catch where !FileManager.default.fileExists(atPath: snapshots.locations.returnJournal.path) {
-            Self.syncLog.error("return refused: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("return refused: \(loggedCause(error), privacy: .public)")
             upgradeState = .restored(snapshots.restoredState())
             self.error = "This version’s data could not be put back: " + PreUpgradeSnapshot.describe(error)
             return
         } catch {
             // Part way: its journal finishes it on this open or the next launch.
-            Self.syncLog.error("return interrupted: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("return interrupted: \(loggedCause(error), privacy: .public)")
         }
         upgradeState = .preparing
         await openStorage()
@@ -952,7 +923,7 @@ final class AppModel {
                 return
             }
         } catch {
-            Self.syncLog.error("upgrade of the restored data refused: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("upgrade of the restored data refused: \(loggedCause(error), privacy: .public)")
             upgradeState = .restored(snapshots.restoredState())
             self.error = "The previous version’s data could not be backed up: " + PreUpgradeSnapshot.describe(error)
             return
@@ -985,13 +956,7 @@ final class AppModel {
         reconnectTask?.cancel(); reconnectTask = nil
         await stopTransportWork()
         quiescing = true
-        var leased = await store.holdsTransportOwnership
-        for _ in 0..<40 where !leased {
-            do { try await store.acquireTransportOwnership(); leased = true }
-            catch MessageStoreError.transportOwnedElsewhere { guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { break } }
-            catch { break }
-        }
-        guard leased else {
+        guard await takeLease(store) else {
             hasTransportOwnership = false
             quiescing = false
             upgradeState = .none
@@ -1006,7 +971,7 @@ final class AppModel {
             upgradeState = .restored(snapshots.restoredState())
         } catch where !FileManager.default.fileExists(atPath: snapshots.locations.journal.path) {
             // Nothing changed: the backup did not verify, or the store could not be handed over.
-            Self.syncLog.error("restore refused before any change: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore refused before any change: \(loggedCause(error), privacy: .public)")
             // Whatever the lease is at this point: a background transition during the restore left it alone, and the restore
             // gives it up here if the app is no longer in front.
             hasTransportOwnership = await store.holdsTransportOwnership
@@ -1017,7 +982,7 @@ final class AppModel {
             reconcile()
         } catch {
             // Part way: the journal finishes it, here or on the next launch.
-            Self.syncLog.error("restore interrupted: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore interrupted: \(loggedCause(error), privacy: .public)")
             try? await store.close()
             closeStorageAfterRestore()
             await openStorage()
@@ -1146,7 +1111,7 @@ final class AppModel {
             quiescing = false
             transferState = .moved(moved)
         } catch {
-            Self.syncLog.error("transfer failed: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("transfer failed: \(loggedCause(error), privacy: .public)")
             // Before the store moved it is still open under the lease; after, it was closed and put back.
             try? await store.close()
             closeStorageAfterRestore()
@@ -1173,7 +1138,7 @@ final class AppModel {
         transferState = .settling
         do { try transfers.rollBackExport() }
         catch {
-            Self.syncLog.error("could not take the moved data back: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("could not take the moved data back: \(loggedCause(error), privacy: .public)")
             transferState = .moved(moved)
             self.error = "The data could not be put back on this \(ThisDevice.noun)."
             return
@@ -1189,7 +1154,7 @@ final class AppModel {
         transferState = .settling
         do { try transfers.deleteMovedData() }
         catch {
-            Self.syncLog.error("could not delete the moved data: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("could not delete the moved data: \(loggedCause(error), privacy: .public)")
             transferState = .moved(moved)
             self.error = "The data could not be deleted from this \(ThisDevice.noun). Try again."
             return
@@ -1228,7 +1193,7 @@ final class AppModel {
                 }
             }.value
         } catch {
-            Self.syncLog.error("restore refused: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore refused: \(loggedCause(error), privacy: .public)")
             return AccountTransfer.describe(error)
         }
         guard canRestoreTransfer, self.store === store else { return "A restore can’t start right now." }
@@ -1246,7 +1211,7 @@ final class AppModel {
         do {
             try await transfers.commit(staged, store: store, now: Date())
         } catch {
-            Self.syncLog.error("restore failed: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore failed: \(loggedCause(error), privacy: .public)")
             if await store.holdsTransportOwnership {
                 // Refused before the store closed: it is as it was.
                 try? await store.releaseTransportOwnership()
@@ -1322,7 +1287,7 @@ final class AppModel {
         } else {
             SignOutCleanup.log.error("sign-out rows stay owed: no lease")
         }
-        await releaseLeaseInBackground(store)
+        if !actionHoldsLease { await releaseLeaseInBackground(store) }
     }
 
     // While the lock holds, background time is kept that only a later release ends (`leaseReleased`); when it runs out
@@ -1347,16 +1312,13 @@ final class AppModel {
         guard await settleSignOut(store, connecting: accountID) else { throw SignOutCleanup.Owed() }
     }
 
-    func ownershipReady(store: MessageStore, account: String) async {
-        await dismissOpenChatNotifications(store: store, account: account)
-    }
-
     private func stopTransportWork() async {
+        await stopNotificationAction()
         await engine.stopTransportWork()
     }
 
     // An extension run that held the lease may have posted for the chat already on screen; every such run is over.
-    private func dismissOpenChatNotifications(store: MessageStore, account: String) async {
+    func dismissOpenChatNotifications(store: MessageStore, account: String) async {
         guard let chatID = shownChatID, Self.attention.clearsNotifications(of: chatID, lifecycle, openChatID: shownChatID),
               !isDemo, accountID == account, hasTransportOwnership else { return }
         try? await store.dismissReactionNotifications(accountID: account, chatID: chatID)
@@ -1694,13 +1656,16 @@ final class AppModel {
 
     private func selectAccount(_ account: String) {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
-        guard account != accountID else { preferences.set(account, forKey: "lastAccount"); return }
+        guard account != accountID else { engine.accountSelected(); preferences.set(account, forKey: "lastAccount"); return }
+        stopUploads(of: accountID)
+        // A load of the previous account may have set its badge again while that account was signing out.
+        if !accountID.isEmpty { appBadge = nil; setAppBadge(0) }
         accountID = account
-        groupChats = [:]
+        (groupChats, conversationIntent) = ([:], nil)
         reactableGroupMessages = []
-        avatars = [:]
-        avatarChecked = []
+        avatars = [:]; avatarChecked = []; signInProblem = nil
         contactLinks.reset()
+        peerNames = PeerNames()
         chats = []
         hasLoadedChats = account.isEmpty // sign-out shows its empty state at once
         messages = []
@@ -1727,18 +1692,19 @@ final class AppModel {
     // regenerated. Never with a caption: Conversations shows a file only when the body is exactly its link.
     func sendAttachment(_ prepared: PreparedAttachment, to chatID: String, replyingTo source: ChatMessage? = nil) async -> Bool {
         guard !isSending, let store, let files, !accountID.isEmpty else { return false }
-        guard !isGroup(chatID) else { error = "Files can't be sent to groups yet."; return false }
+        if isGroup(chatID), !canSend(to: chatID) { error = "Wait until this account has joined the group before sending."; return false }
         if let source, !canReplyWithFilesAlone(to: source, in: chatID) {
             // The chat's encryption changed after Send was pressed; nothing was queued.
             error = "This reply can't be sent with files alone in this chat. Add a caption to send it."; return false
         }
-        let reply = source.map { replySnapshot(of: $0, in: chatID) }
         guard prepared.data.count <= attachmentLimit else {
             error = AttachmentPreparer.Failure.tooLarge(limit: attachmentLimit).localizedDescription; return false
         }
         isSending = true
         defer { isSending = false }
         let account = accountID
+        let reply = await ComposerPlan.replySnapshot(of: source, isGroup: isGroup(chatID), store: store)
+        guard accountID == account else { return false }
         let id = UUID().uuidString
         if isDemo {
             let attachment = StoredAttachment(name: prepared.name, mediaType: prepared.mediaType, size: prepared.data.count, width: prepared.width,
@@ -1746,6 +1712,7 @@ final class AppModel {
             do {
                 try files.write(prepared.data, to: files.cacheURL(attachment, messageID: id))
                 try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true, reply: reply, attachment: attachment))
+                if accountID == account, openChatID == chatID { openUnread.messageSent() }
                 await refresh()
                 return true
             } catch { self.error = "Could not save the file."; return false }
@@ -1753,13 +1720,16 @@ final class AppModel {
         guard let encryption else { return false }
         do {
             try await OutgoingEnqueue.file(prepared, id: id, account: account, chatID: chatID, reply: reply, limit: attachmentLimit,
-                                           store: store, files: files, encryption: encryption)
+                                           store: store, files: files, encryption: encryption, authorize: engine.accountScope.check)
+            if accountID == account, openChatID == chatID { openUnread.messageSent() }
             await refresh()
             startUploads()
             donateSend(to: chatID)
             return true
         } catch {
-            if accountID == account { self.error = (error as? any LocalizedError)?.errorDescription ?? "Could not save the file." }
+            if accountID == account, !(error is AccountScope.Failure) {
+                self.error = (error as? any LocalizedError)?.errorDescription ?? "Could not save the file."
+            }
             return false
         }
     }
@@ -1783,9 +1753,9 @@ final class AppModel {
                     continue
                 }
                 do {
-                    let slot = try await client.requestUploadSlot(service: service, filename: attachment.name, size: size, contentType: "application/octet-stream")
+                    let slot = try await client.requestUploadSlot(service: service, fileExtension: attachment.uploadExtension, size: size)
                     let tag = UploadTag(account: account, messageID: message.id, url: slot.get.absoluteString)
-                    let task = uploader.prepare(file: staged, slot: slot, size: size, contentType: "application/octet-stream", tag: tag)
+                    let task = uploader.prepare(file: staged, slot: slot, size: size, tag: tag)
                     do { try await store.setAttachmentUploadTask(accountID: account, messageID: message.id, taskID: task.taskIdentifier, url: tag.url) } catch {
                         task.cancel()
                         throw error
@@ -1844,12 +1814,13 @@ final class AppModel {
     // Verified before they exist locally; `downloads` decides which wait for a tap.
     private func loadAttachments(_ storedMessages: [StoredMessage], chat: String) {
         guard let files else { return }
-        downloads.load(storedMessages, known: isGroup(chat) || chats.first { $0.id == chat }?.isPinned == true, files: files, account: accountID,
-                       onDisk: { attachmentFiles[$0] != nil })
+        downloads.load(storedMessages, known: isGroup(chat) || chats.first { $0.id == chat }?.isPinned == true, blocked: blocklist,
+                       files: files, account: accountID, onDisk: { attachmentFiles[$0] != nil })
     }
 
     // The engine has rotated the generation and cancelled its tasks; what was shown for the connection goes.
     func sessionEngineDidReset() {
+        caughtUp = false
         // Its transport work counts as an encryption operation, which a quiesce waits for; a permission prompt still on
         // screen does not.
         pushTask?.cancel()
@@ -1876,11 +1847,12 @@ final class AppModel {
             reconnection.online()
         case .disconnected(let reason):
             catchUp = nil
+            caughtUp = false
             catchUpBanners = .holding
             for room in groupChats.keys { groupChats[room]?.joined = false }
             resetTyping()
             resetPresence()
-            if case .needsAttention = session {} else { session = .offline(reason: reason) }
+            if !connectionNeedsAttention || reconnection.awaitsUser { session = .offline(reason: reason) }
             reconnection.ended()
             reconcile()
         }
@@ -1889,9 +1861,9 @@ final class AppModel {
     func streamOnline(client: XMPPClient?, resumed: Bool) async {
         // XEP-0012: the client answers queries to our full address only while the account shares last seen.
         await client?.setSharesLastActivity(accountPreferences.lastSeen)
-        // A resumed session gets no probe answers: keep who was available on the previous stream.
         lastSeenTracker.beginConnection(resumed: resumed)
         syncOpenChatLastSeen()
+        checkBookmarks(resumed: resumed)
     }
 
     func inboundArrived(_ event: XMPPEvent, token: UUID) {
@@ -1904,11 +1876,6 @@ final class AppModel {
             typingTracker.messageArrived(chat: message.room, participant: message.sender, now: .now); publishTyping()
         }
         if case .messageError(let bounce) = event { rejoinAfterBounce(bounce, token: token) }
-    }
-
-    func inboundProcessed(_ event: XMPPEvent, token: UUID) {
-        // An XEP-0490 item older than our pointer leaves our newer state pending: answer it.
-        if case .displayedSync = event { publishReadState() }
     }
 
     func inboundSettled(_ event: XMPPEvent, outcome: InboundProcessor.Outcome, token: UUID) async {
@@ -1928,12 +1895,9 @@ final class AppModel {
                 : "An encrypted message could not be read; it is shown as a placeholder.")
             refreshSoon()
         case .rejected(let rejected):
-            guard rejected.messageID != nil else { refreshSoon(); break }
+            guard rejected.showsFailure else { refreshSoon(); break }
             await refresh()
-            // Only where it can be seen: iOS in front; a Mac with a window on screen.
-            guard generation == token, Self.attention.showsDeliveryAlert(lifecycle) else { return }
-            let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
-            self.error = "A message to \(name) wasn't delivered. \(RejectionCopy.reason(rejected.rejection, isGroup: isGroup(rejected.chatID))) You can retry it from the message."
+            if generation == token { showFailure(rejected) }
         case .acknowledged, .ignored: break
         }
     }
@@ -1950,7 +1914,8 @@ final class AppModel {
     func received(_ event: XMPPEvent, token: UUID) async {
         let account = accountID
         switch event {
-        case .state, .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier, .displayedSync, .messageError:
+        case .state, .streamError, .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier,
+             .displayedSync, .messageError, .roomDetails:
             break
         case .chatState(let update):
             // A chat state never creates a chat, and never shows for a blocked one.
@@ -1959,6 +1924,11 @@ final class AppModel {
             publishTyping()
         case .groupPresence(let room):
             await updateGroupPresence(room, token: token)
+            await learnNicknames(in: room, token: token)
+        case .publishedName(let owner, let name):
+            await learnNames([owner: name], from: .published, token: token)
+        case .bookmarks(let changed):
+            bookmarksChanged(changed)
         case .omemoDevices(let owner, let profile, _):
             await omemoDevicesChanged(owner: owner, profile: profile, token: token)
         case .avatarMetadata(let owner, _):
@@ -1977,6 +1947,9 @@ final class AppModel {
         case .rosterItems(let items, let replacesAll):
             guard !isDemo else { return }
             lastSeenTracker.applyRoster(items, replacesAll: replacesAll)
+            await learnRosterNames(items, replacesAll: replacesAll, token: token)
+            guard generation == token else { return }
+            if items.contains(where: { isMessageRequest($0.jid) }) { refreshSoon(.chats) }
             // While the account does not share last seen, every presence subscription in the roster is revoked on each
             // connection, so a switch turned off offline or elsewhere takes effect.
             if !accountPreferences.lastSeen { await revokePresenceSharing(items.filter { $0.subscription == .from || $0.subscription == .both }.map(\.jid), token: token) }
@@ -2010,23 +1983,9 @@ final class AppModel {
             guard generation == token else { return }
             refreshSoon()
         }
+        engine.retryHeldMessages()
         if let openChatID, owner == openChatID || owner == accountID || groupChats[openChatID]?.members.contains(owner) == true {
             await loadEncryptionDetails(for: openChatID, force: true)
-        }
-    }
-
-    private func answerSubscription(_ event: XMPPSubscriptionEvent) async {
-        let account = accountID
-        guard event.kind == .subscribe, !isDemo, event.from != account, let client else { return }
-        // Unsubscribe/unsubscribed need no answer; the roster push that follows records the change.
-        switch lastSeenTracker.answerSubscribe(from: event.from, sharesLastSeen: accountPreferences.lastSeen, isDirectChat: isDirectChat(event.from)) {
-        case .approve(let alsoSubscribe):
-            try? await client.sendSubscription(.subscribed, to: event.from)
-            if alsoSubscribe { try? await client.sendSubscription(.subscribe, to: event.from) }
-        case .deny:
-            try? await client.sendSubscription(.unsubscribed, to: event.from)
-        case .leavePending:
-            break // A stranger's request waits on the server; it is redelivered on every login.
         }
     }
 
@@ -2035,7 +1994,7 @@ final class AppModel {
     // Once per session: XEP-0084 metadata, bytes only when the hash changed, vCard when PEP has nothing. Bytes are
     // hash-verified and decoded within a pixel budget before anything shows.
     func loadAvatar(for chatID: String) async {
-        guard !isDemo, !isGroup(chatID), session.isReady, transportWanted, let client, let store, let storageRoot,
+        guard !isDemo, !isGroup(chatID), !isMessageRequest(chatID), session.isReady, transportWanted, let client, let store, let storageRoot,
               !avatarChecked.contains(chatID) else { return }
         let account = accountID
         let token = generation
@@ -2090,17 +2049,10 @@ final class AppModel {
         return AvatarStore.notificationImageData(root: storageRoot, account: accountID, hash: hash)
     }
 
-    func chatName(for chatID: String) -> String {
-        chats.first { $0.id == chatID }?.displayTitle ?? AppModel.displayName(for: chatID, title: contactLinks.links[chatID]?.name)
-    }
-
-    private func applyContactNames() {
-        let renamed = chats.map { chat in
-            var chat = chat
-            chat.contactName = contactLinks.links[chat.id]?.name
-            return chat
-        }
-        if renamed.map(\.contactName) != chats.map(\.contactName) { chats = renamed }
+    private func showNames() {
+        peerNames.contacts = contactLinks.links.compactMapValues(\.name)
+        let renamed = chats.map { $0.named(by: peerNames) }
+        if renamed.map(\.title) != chats.map(\.title) { chats = renamed }
     }
 
     private func loadStoredAvatars(_ stored: [StoredChat]) {
@@ -2113,14 +2065,9 @@ final class AppModel {
             if avatars[id] != nil { AvatarStore.saveNotificationImage(root: storageRoot, account: account, hash: hash) }
         }
     }
-    func canSend(to chatID: String) -> Bool {
-        guard isGroup(chatID) else { return true }
-        return isConnected && encryptionReady && groupChats[chatID]?.joined == true
-    }
-
-    func joinGroup(room: String, nickname: String) async -> String? {
+    func joinGroup(room: String, nickname: String, quietly: Bool = false) async -> String? {
         guard hasTransportOwnership, transportWanted, !quiescing, isConnected, encryptionReady,
-              let client, let encryption, let store else { error = "Connect before joining a group."; return nil }
+              let client, let encryption, let store else { if !quietly { error = "Connect before joining a group." }; return nil }
         let room = JID(room.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.localpart != nil && $0.resourcepart == nil ? $0.bare : nil } ?? ""
         let nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         let domain = accountDomain
@@ -2132,6 +2079,7 @@ final class AppModel {
         let account = accountID, token = generation
         do {
             let overview = try await encryption.refreshGroupDevices(account: account, room: room, transport: client)
+            try await willJoinGroup(room, account: account, fromList: quietly)
             guard generation == token, transportWanted, !quiescing else { return nil }
             groupChats[room] = GroupChatState(members: overview.room.members, devices: overview.devices)
             // Before the join, so the self-presence that admits us finds it.
@@ -2142,21 +2090,17 @@ final class AppModel {
             _ = try await client.joinGroupRoom(room, nickname: nickname)
             let confirmed = try await client.groupRoomSnapshot(room)
             guard generation == token, transportWanted, !quiescing else { return nil }
-            preferences.set(nickname, forKey: "groupNickname.\(account).\(room)")
+            saveNickname(nickname, in: room, account: account)
             groupChats[room]?.joined = confirmed?.joined == true
-            try await store.upsertChat(accountID: account, chatID: room, title: String(room.prefix { $0 != "@" }))
-            try await store.setGroupNickname(accountID: account, room: room, nickname: nickname)
+            try await saveJoinedRoom(room, account: account, client: client, store: store)
             guard generation == token else { return nil }
             await refresh()
+            groupAdmitted(room)
             return room
         } catch {
-            if generation == token { self.error = groupFailure(error) }
+            if generation == token, !quietly { self.error = groupFailure(error) }
             return nil
         }
-    }
-
-    func nickname(in room: String, account: String) -> String {
-        preferences.string(forKey: "groupNickname.\(account).\(room)") ?? String(account.prefix { $0 != "@" })
     }
 
     func uploadsFresh(account: String) -> Bool { uploads.isFresh(account: account) }
@@ -2180,11 +2124,20 @@ final class AppModel {
 
     private func setupIsCurrent(_ token: UUID) -> Bool { engine.setupIsCurrent(token) }
 
-    func setupStep(_ step: String) {
-        if !session.isReady { session = .connected(settingUp: step) }
+    func setupStep(_ step: String) { if !session.isReady { session = .connected(settingUp: step) } }
+
+    func setupReady() {
+        session = .ready
+        encryptionAttention.keysPublished()
+        joinGroupsWaitingForKeys()
+        // The roster may have come first, when nothing could be asked.
+        if let openChatID { requestLastSeen(for: openChatID) }
     }
 
-    func setupReady() { session = .ready }
+    func keysUnpublished(detail: String) {
+        session = .receiving
+        if encryptionAttention.keysFailed(detail) { error = SetupAlert.keysUnpublished(detail) }
+    }
 
     func readyRefresh() async { await refresh() }
 
@@ -2195,20 +2148,22 @@ final class AppModel {
         if let openChatID { await loadEncryptionDetails(for: openChatID) }
         // Another client may have signed in while this one was away.
         ownDevicePasses.request()
-        avatarChecked = []
-        await loadAvatar(for: account)
+        await refreshOwnAccount(account, client: client)
     }
 
     func catchUpChanged(_ progress: CatchUpProgress?) { catchUp = progress }
 
     func walkFinished(account: String, client: XMPPClient, token: UUID) {
         requestOpportunisticBackfill()
+        catchUpEnded()
         // XEP-0490 after the walk, so the ids other devices published name messages we hold.
         syncReadState(account: account, client: client, token: token)
     }
 
     func setupSettled() {
         reconnection.observe(.settled)
+        catchUpEnded()
+        joinBookmarkedGroups()
         // A server without an archive: nothing more to catch up on. After a walk the read-state sync releases them.
         if !archiveWalkFinished { releaseCatchUpBanners() }
     }
@@ -2218,10 +2173,7 @@ final class AppModel {
         Logger(subsystem: "haus.xmpp.ios", category: "encryption").error("Encryption setup failed at \(step, privacy: .public): \(detail, privacy: .public)")
         session = .needsAttention(step: step, detail: detail)
         encryptionAttention.note("Setup failed at \(step): \(detail)")
-        if reconnection.shouldAlert(detail) {
-            self.error = wasReady ? "Could not finish synchronizing (\(step): \(detail))."
-                : "Could not prepare encryption (\(step): \(detail)). Your queued messages have not been sent."
-        }
+        if reconnection.shouldAlert(detail) { self.error = SetupAlert.failed(step: step, detail: detail, wasReady: wasReady) }
         await refresh()
     }
 
@@ -2232,7 +2184,8 @@ final class AppModel {
 
     func roomRejoined(_ room: String, joined: Bool) { groupChats[room]?.joined = joined }
 
-    func roomRejoinFailed(_ room: String, error: any Error) { groupChats[room]?.noteFailure(error, issue: groupFailure(error)) }
+    func updateGroup(_ room: String, _ edit: (inout GroupChatState) -> Void) { if var group = groupChats[room] { edit(&group); groupChats[room] = group } }
+    func roomRejoinFailed(_ room: String, error: any Error) { groupChats[room]?.noteJoinFailure(error) }
 
     func rejoinPassEnded(token: UUID, joined: Set<String>) {
         groupRejoinsFinished = token
@@ -2265,15 +2218,12 @@ final class AppModel {
         guard generation == token, groupChats[room] != nil, let client, transportWanted, !quiescing else { return }
         Self.syncLog.notice("rejoining a room that bounced a stanza")
         bounceRejoins[room] = token
-        let nickname = preferences.string(forKey: "groupNickname.\(account).\(room)") ?? String(account.prefix { $0 != "@" })
+        let nickname = self.nickname(in: room, account: account)
         Task { [weak self] in
             // A disconnect, sign-out or background transition since the bounce: that connection is done with.
             guard let self, self.generation == token, self.transportWanted, !self.quiescing else { return }
             do { _ = try await client.joinGroupRoom(room, nickname: nickname) }
-            catch {
-                guard self.generation == token else { return }
-                self.groupChats[room]?.noteFailure(error, issue: self.groupFailure(error))
-            }
+            catch { if self.generation == token { self.roomRejoinFailed(room, error: error) } }
         }
     }
 
@@ -2282,17 +2232,16 @@ final class AppModel {
         do {
             let value = try await client.groupRoomSnapshot(room)
             guard generation == token else { return }
+            let failure = await client.groupRoomJoinFailure(room)
             if value?.joined == true { await recordJoinBoundary(room, token: token) }
-            else if await client.groupRoomRefusedJoin(room) { joinBoundaries[room] = nil }
+            else if case .refused? = failure { joinBoundaries[room] = nil }
             let removal = value?.joined == true ? nil : await client.groupRoomRemoval(room)
             guard generation == token else { return }
-            if let removal { groupChats[room]?.noteRemoval(removal) }
-            guard let snapshot = value else { groupChats[room]?.joined = false; return }
-            groupChats[room]?.members = snapshot.members
-            groupChats[room]?.joined = snapshot.joined
-            groupChats[room]?.issue = nil
-            if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: false) }
-            if snapshot.joined { startOutbox() }
+            if let removal { groupChats[room]?.noteRemoval(removal) } else if let failure { roomRejoinFailed(room, error: failure) }
+            guard groupChats[room]?.noteMembership(value, connection: token) == true else { return }
+            if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: groupChats[room]?.withoutKeys.isEmpty == false) }
+            await adoptNickname(in: room, client: client, token: token)
+            if value?.joined == true { startOutbox() }
         } catch {
             guard generation == token else { return }
             groupChats[room]?.joined = false
@@ -2361,6 +2310,10 @@ final class AppModel {
             groupChats[room]?.members = current?.members ?? overview.room.members
             groupChats[room]?.joined = current?.joined == true
             groupChats[room]?.noteMembershipConfirmed()
+            if !overview.membersWithoutKeys.isEmpty {
+                let missing = OMEMOError.membersWithoutKeys(overview.membersWithoutKeys)
+                groupChats[room]?.noteFailure(missing, issue: groupFailure(missing))
+            }
             let devices = try await encryption.cachedGroupDevices(account: account, room: room)
             guard generation == token, accountID == account else { return }
             groupChats[room]?.devices = devices
@@ -2375,8 +2328,6 @@ final class AppModel {
             encryptionAttention.groupDevices(room, problem: "Last group refresh failed: \(groupFailure(error))")
         }
     }
-
-    private func groupFailure(_ error: any Error) -> String { GroupChatState.failure(error) }
 
     func createChat(_ recipient: String) async -> String? {
         // `Bob@Example.org` is the chat the server's `bob@example.org` replies land in.
@@ -2410,7 +2361,8 @@ final class AppModel {
         guard sample || isGroup(chatID) || !isLabAccount || chatID.hasSuffix("@" + accountDomain) else { return false }
         if isGroup(chatID), !canSend(to: chatID) { error = "Wait until this account has joined the group before sending."; return false }
         if let source, source.accountID != account || source.chatID != chatID { return false }
-        let id = UUID().uuidString, reply = source.map { replySnapshot(of: $0, in: chatID) }
+        let id = UUID().uuidString, reply = await ComposerPlan.replySnapshot(of: source, isGroup: isGroup(chatID), store: store)
+        guard accountID == account else { return false }
         if let problem = XMPPClient.messageProblem(to: chatID, body: body, id: id, reply: Self.wireReply(reply)) {
             self.error = Self.sendFailure(problem)
             return false
@@ -2422,19 +2374,23 @@ final class AppModel {
             if sample {
                 message.encryptionProfile = nil
                 try await store.insertMessage(message)
-            } else { try await store.enqueueOutgoing(message) }
+            } else { try await store.enqueueOutgoing(message, clearsDraft: true, authorize: engine.accountScope.check) }
+            drafts.draft(account: account, chat: chatID).sent()
+            if accountID == account, openChatID == chatID { openUnread.messageSent() }
             await refresh()
             startOutbox()
             if !sample { donateSend(to: chatID) }
             return true // Accepted durably, not delivered.
         } catch {
-            if accountID == account { self.error = "Could not save the message. Your text is still in the composer." }
+            if accountID == account, !(error is AccountScope.Failure) { self.error = "Could not save the message. Your text is still in the composer." }
             return false
         }
     }
 
     func retryMessage(_ id: String) async {
-        guard let store else { return }
+        let returned = messages.first { $0.id == id }?.returnedRevision
+        if let returned, await revise(messageID: id, body: returned.body) { return }
+        guard returned == nil, let store else { self.error = error ?? "This message could not be queued again."; return }
         do {
             try await store.retryOutgoing(accountID: accountID, messageID: id)
             uploadHolds.reset(id)
@@ -2447,26 +2403,6 @@ final class AppModel {
 
     private nonisolated static func wireReply(_ reply: MessageReply?) -> XMPPReply? {
         reply.map { XMPPReply(id: $0.wireID, to: $0.senderID, body: $0.body) }
-    }
-
-    // Stored so a restart or a queued retry sends the same words.
-    private func replySnapshot(of source: ChatMessage, in chatID: String) -> MessageReply {
-        MessageReply(messageID: source.id, senderID: source.senderID, body: source.quoteText,
-                     wireID: ComposerPlan.replyWireID(of: source, isGroup: isGroup(chatID)), mediaType: source.attachment?.mediaType)
-    }
-
-    // A file's body must stay exactly its link, so the reply can only be the XEP-0461 reference without a quote: that
-    // needs an own sent direct message to name and a modern OMEMO envelope (legacy would put it in clear).
-    func canReplyWithFilesAlone(to source: ChatMessage, in chatID: String) -> Bool {
-        Self.filesAloneCanReply(to: source, accountID: accountID, chatID: chatID, isGroup: isGroup(chatID), isDemo: isDemo,
-                                chatProfile: encryptionOverviewChatID == chatID ? encryptionOverview?.profile : nil)
-    }
-
-    nonisolated static func filesAloneCanReply(to source: ChatMessage, accountID: String, chatID: String, isGroup: Bool,
-                                               isDemo: Bool, chatProfile: XMPPOMEMOProfile?) -> Bool {
-        guard source.accountID == accountID, source.chatID == chatID, !isGroup, source.isOutgoing else { return false }
-        if isDemo { return true }
-        return ComposerPlan.replyWireID(of: source, isGroup: isGroup) != nil && chatProfile == .modern
     }
 
     nonisolated static func sendFailure(_ problem: XMPPClient.MessageProblem) -> String {
@@ -2487,7 +2423,7 @@ final class AppModel {
             return message.accountID == accountID && message.chatID == openChatID && message.wireID != nil && message.unreadableReason == nil
         }
         #endif
-        guard message.accountID == accountID, message.chatID == openChatID,
+        guard message.accountID == accountID, message.chatID == openChatID, !isMessageRequest(message.chatID),
               message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return false }
         if isGroup(message.chatID) { return message.encryptionProfile == "modern" && canSend(to: message.chatID) && reactableGroupMessages.contains(message.id) }
         if encryptionOverview?.profile == .modern { return message.wireIDAuthenticated && message.wireID != nil }
@@ -2539,11 +2475,9 @@ final class AppModel {
     }
 
     func canRevise(_ message: StoredMessage) -> Bool {
-        guard message.accountID == accountID, message.chatID == openChatID, message.isOutgoing, !message.isRetracted, message.unreadableReason == nil,
-              !isGroup(message.chatID) else { return false }
-        if isDemo { return true }
-        // Mirrors the direct-chat half of canReact.
-        return canReact(to: message)
+        guard message.accountID == accountID, message.chatID == openChatID, message.isOutgoing, !message.isRetracted,
+              message.unreadableReason == nil else { return false }
+        return isDemo || canReact(to: message)
     }
 
     func unsend(messageID: String) async { await revise(messageID: messageID, body: nil) }
@@ -2598,7 +2532,7 @@ final class AppModel {
                 return self.encryptionAttention.hold(blocked, shownChat: self.encryptionShownChatID)
             },
             groupPrepared: { [weak self] room in
-                if let self, self.generation == token { self.groupChats[room]?.issue = nil }
+                if let self, self.generation == token { self.groupChats[room]?.notePrepared() }
             },
             groupFailed: { [weak self] room, error in
                 guard let self, self.generation == token else { return [] }
@@ -2610,6 +2544,7 @@ final class AppModel {
                 guard let self, self.generation == token else { return }
                 self.error = "This chat switched to an older encryption version, so a file you sent as a reply goes without it. Reply again with a caption to quote the message."
             },
+            failed: { [weak self] messages in if let self, generation == token, let first = messages.first { showFailure(first) } },
             didChange: { [weak self] in await self?.refresh() })
     }
 
@@ -2633,7 +2568,7 @@ final class AppModel {
     // After the archive walk and while no drain runs, so a new install shows more than the newest page without a
     // scroll.
     private func requestOpportunisticBackfill() {
-        guard archiveWalkFinished, !opportunisticBackfillDone, transportWanted, !quiescing, drainTask == nil else { return }
+        guard archiveWalkFinished, !opportunisticBackfillDone, transportWanted, !quiescing, drainTask == nil, backfillTask == nil else { return }
         opportunisticBackfillDone = true
         requestBackfill(archive: nil, pages: AppModel.opportunisticBackfillPages)
     }
@@ -2667,12 +2602,18 @@ final class AppModel {
         onNotificationRoute?()
     }
 
-    // Runs before the pushed screen's first frame, while the chat list still shows the same newest message.
+    // Runs before the chat's first frame.
     func prepareChat(_ chatID: String) {
         guard openChatID != chatID || messagesLoadedFor != chatID else { return }
         openChatID = chatID; timelineWindow = AppModel.timelinePage; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]
         downloads.reset()
-        if let page = timelinePages.page(for: chats.first { $0.id == chatID }, account: accountID) { publishTimeline(page, chat: chatID) }
+        if let page = cachedPage(for: chatID) {
+            openUnread.opened(firstUnread: page.unread?.firstMessageID, count: page.unread?.count ?? 0)
+            publishTimeline(page, chat: chatID)
+        } else {
+            let chat = chats.first { $0.id == chatID }
+            openUnread.opened(firstUnread: chat?.firstUnreadID, count: chat?.unreadCount ?? 0)
+        }
     }
 
     func openChat(_ chatID: String) async {
@@ -2682,9 +2623,7 @@ final class AppModel {
         if encryptionOverviewChatID != chatID { encryptionOverviewChatID = chatID; encryptionOverview = nil }
         encryptionDetailsChatID = chatID
         // First paint without a cached page loads the whole window at once, so the refresh below publishes the same rows.
-        let account = accountID
-        if messagesLoadedFor != chatID, let store, let page = try? await loadTimeline(store: store, account: account, chat: chatID, isGroup: isGroup(chatID), limit: timelineWindow),
-           accountID == account, openChatID == chatID, messagesLoadedFor != chatID { publishTimeline(page, chat: chatID) }
+        if messagesLoadedFor != chatID, let store { try? await loadOpenChat(store: store, account: accountID, chat: chatID, unlessLoaded: true) }
         await refresh()
         syncOpenChatLastSeen()
         if openChatID == chatID { requestLastSeen(for: chatID) }
@@ -2715,7 +2654,8 @@ final class AppModel {
                 encryptionAttention.note(Self.storedDevicesUnreadable)
             }
         }
-        guard refreshFromServer else { return }
+        // Fetching a stranger's devices would tell their server that the request was opened.
+        guard refreshFromServer, !isMessageRequest(chatID) else { return }
         if !force, profile == nil, let fence = refreshFence[chatID], fence.generation == token {
             encryptionAttention.note(fence.note)
             return
@@ -2731,18 +2671,18 @@ final class AppModel {
             guard isCurrent else { return }
             encryptionOverviewChatID = chatID
             encryptionOverview = overview
-            let summary = [chatID, account].map { owner -> String in
-                let name = owner == account ? "you" : AppModel.displayName(for: owner, title: nil)
+            let summary = { (contact: String) in [chatID, account].map { owner -> String in
+                let name = owner == account ? "you" : contact
                 let advertised = overview.advertisedDevices[owner] ?? 0
                 let missing = overview.unavailableDevices[owner] ?? 0
                 let active = overview.devices.filter { $0.jid == owner && $0.active && $0.profile == overview.profile
                     && !(owner == account && $0.deviceID == overview.localDeviceID) }.count
                 return "\(name): \(advertised) advertised, \(active) usable" + (missing > 0 ? ", \(missing) without keys" : "")
-            }.joined(separator: " · ")
-            let note = "Last refresh (\(overview.profile.label)): \(summary)"
+            }.joined(separator: " · ") }
+            let note = "Last refresh (\(overview.profile.label)): \(summary(AppModel.displayName(for: chatID, title: nil)))"
             refreshFence[chatID] = (token, note)
             encryptionAttention.note(note)
-            Logger(subsystem: "haus.xmpp.ios", category: "encryption").info("Device refresh: \(summary, privacy: .public)")
+            Logger(subsystem: "haus.xmpp.ios", category: "encryption").info("Device refresh: \(summary("contact"), privacy: .public)")
         } catch {
             guard isCurrent else { return }
             let detail: String
@@ -2964,7 +2904,7 @@ final class AppModel {
         // The window is not raised here: each committed page reloads the same window, which fills further.
         let archive = isGroup(chat) ? chat : nil
         requestBackfill(archive: archive, pages: AppModel.backfillPagesPerScroll)
-        return !isDemo && session.isReady && !backfillSettled.contains(archive ?? accountID)
+        return !isDemo && session.receives && !backfillSettled.contains(archive ?? accountID)
     }
 
     // A reply sent from here names its original by local ID, a received one by the ID its sender saw, resolved as a
@@ -2983,7 +2923,7 @@ final class AppModel {
     // fetch.
     private func requestBackfill(archive: String?, pages: Int) {
         let archiveID = archive ?? accountID
-        guard transportWanted, !quiescing, hasTransportOwnership, session.isReady, archiveWalkFinished, catchUp == nil, backfillTask == nil,
+        guard transportWanted, !quiescing, hasTransportOwnership, session.receives, archiveWalkFinished, catchUp == nil, backfillTask == nil,
               joinBoundaryQueries == 0, !isDemo,
               !backfillSettled.contains(archiveID), backfillResumesAt.map({ ContinuousClock.now >= $0 }) ?? true,
               let client, let encryption, let store else { return }
@@ -3034,12 +2974,9 @@ final class AppModel {
     func closeChat(_ chatID: String) {
         if ownTyping?.chat == chatID { sendOwnTyping(ownTyping?.sender.left(), to: chatID); ownTyping = nil; ownTypingPause?.cancel() }
         guard openChatID == chatID else { return }
-        if messagesLoadedFor == chatID {
-            timelinePages.store(TimelinePage(messages: Array(messages.suffix(AppModel.timelinePage)), reactions: messageReactions, receipts: messageReceipts,
-                                             reactableGroupMessages: reactableGroupMessages), for: chats.first { $0.id == chatID }, account: accountID)
-        }
         openChatID = nil; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]
         downloads.reset()
+        prefetchTimelinePages()
     }
 
     func draftChanged(_ draft: String, in chatID: String) {
@@ -3104,25 +3041,27 @@ final class AppModel {
         if open != openChatLastSeen { openChatLastSeen = open }
     }
 
-    private func isDirectChat(_ chatID: String) -> Bool {
-        chatID != accountID && !isGroup(chatID) && chats.contains(where: { $0.id == chatID })
-    }
-
     // The last departure and last-activity answer stay so the header does not blank across a reconnect.
     private func resetPresence() {
         lastSeenTracker.resetConnection()
         syncOpenChatLastSeen()
     }
 
-    // A presence subscription once per connection, or an XEP-0012 query at most once a minute while the contact shows
-    // no available resource. A refused or failed query leaves the header unknown.
+    // A presence subscription or probe once per connection, or an XEP-0012 query at most once a minute while the contact
+    // shows no available resource. A refused or failed query leaves the header unknown.
     private func requestLastSeen(for chatID: String) {
         guard !isDemo, session.isReady, transportWanted, !quiescing, let client, isDirectChat(chatID) else { return }
         let token = generation
         switch lastSeenTracker.askStep(for: chatID, now: .now) {
         case .nothing: return
         case .subscribe:
-            Task { try? await client.sendSubscription(.subscribe, to: chatID) }
+            Task { await askForPresence(of: chatID, client: client) }
+        case .probe:
+            Task { [weak self] in
+                // A server may leave a probe for an absent contact unanswered.
+                guard (try? await client.probePresence(of: chatID)) != nil, let self, self.generation == token else { return }
+                self.requestLastSeen(for: chatID)
+            }
         case .queryLastActivity:
             Task { [weak self] in
                 guard let seconds = try? await client.lastActivity(of: chatID), let self, self.generation == token else { return }
@@ -3192,9 +3131,8 @@ final class AppModel {
         let account = accountID, epoch = donationEpoch
         guard !isDemo, testSessionID == nil, let storageRoot, let store, mayDonate(to: chatID, account: account, epoch: epoch) else { return }
         let chat = chats.first { $0.id == chatID }
-        let titles = Dictionary(chats.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
-        let conversation = SuggestedConversation.outgoing(accountID: account, chatID: chatID, title: chat?.title, avatarHash: chat?.avatarHash,
-                                                          roomMembers: groupChats[chatID]?.members, titles: titles, links: contactLinks.links)
+        let conversation = SuggestedConversation(accountID: account, names: peerNames, links: contactLinks.links)
+            .outgoing(chatID: chatID, avatarHash: chat?.avatarHash, roomMembers: groupChats[chatID]?.members)
         Task.detached {
             await OutgoingDonation.donate([conversation], store: store,
                                           avatar: { AvatarStore.suggestionImageData(root: storageRoot, account: account, hash: $0) },
@@ -3258,62 +3196,14 @@ final class AppModel {
         } catch { self.error = "Could not save preferences." }
     }
 
-    // Read on this device (published with XEP-0490); the peer gets a read marker only when the read-receipts switch
-    // allows.
-    func markDisplayed(_ messageID: String) async {
-        guard !quiescing, let store, let message = messages.first(where: { $0.id == messageID }), !message.isOutgoing,
-              lifecycle.reading(message.chatID, openChatID: shownChatID) else { return }
-        let account = accountID, token = generation
-        // Local-first and independent of the read-receipts switch, which governs only what the peer is told.
-        if (try? await store.markRead(accountID: account, chatID: message.chatID, throughMessageID: messageID)) == true, generation == token {
-            refreshSoon(.chats)
-            publishReadState()
-        }
-        guard hasTransportOwnership, !isDemo, let encryption, generation == token,
-              message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return }
-        activeEncryptionOperations += 1
-        defer { activeEncryptionOperations -= 1 }
-        let queued = (try? await encryption.queueReceipt(account: account, chatID: message.chatID, messageID: messageID, kind: .marker)) ?? nil
-        guard queued != nil, generation == token else { return }
-        startOutbox()
-    }
-
-    // The peer gets no read marker: nothing was shown.
-    func markChatsRead(_ chatIDs: [String]) async {
-        guard let store else { return }
-        let account = accountID
-        guard let moved = try? await store.markChatsRead(accountID: account, chatIDs: chatIDs), !moved.isEmpty, accountID == account else { return }
-        await refresh(.chats)
-        publishReadState()
-    }
-
-    // Counted as an operation so a background transition joins it; what fails stays pending for the next connection.
-    private func publishReadState() {
-        guard !isDemo, session.isReady, !quiescing, let client, let store else { return }
-        guard !publishingReadState else { readStateChangedWhilePublishing = true; return }
-        publishingReadState = true
-        let account = accountID, token = generation
-        activeEncryptionOperations += 1
-        Task {
-            defer { publishingReadState = false; activeEncryptionOperations -= 1 }
-            repeat {
-                readStateChangedWhilePublishing = false
-                guard generation == token, !quiescing else { return }
-                do { try await ReadSync(store: store).push(account: account, client: client) }
-                catch { Self.syncLog.notice("read state not published: \(ConnectionSetup.detail(error), privacy: .public)"); return }
-            } while readStateChangedWhilePublishing
-        }
-    }
-
     // After catch-up, so other devices' XEP-0490 items name messages we hold.
     private func syncReadState(account: String, client: XMPPClient, token: UUID) {
-        guard !isDemo, let store, let encryption else { return }
+        guard !isDemo else { return }
         activeEncryptionOperations += 1
+        readPublication.fetched = nil
         Task {
             defer { activeEncryptionOperations -= 1 }
-            do {
-                if try await ReadSync(store: store).pull(account: account, client: client, encryption: encryption), generation == token { refreshSoon(.chats) }
-            } catch { Self.syncLog.notice("read state not fetched: \(ConnectionSetup.detail(error), privacy: .public)") }
+            _ = await fetchReadState(account: account, client: client, token: token)
             guard generation == token else { return }
             publishReadState()
             await DeliveredNotificationCleaner.removeCatchUpPlaceholders(accountID: account)
@@ -3330,7 +3220,7 @@ final class AppModel {
     }
 
     private func removeReadNotifications(account: String, store: MessageStore) {
-        guard !isDemo else { return }
+        guard postsNotificationsInThisSession, !isDemo else { return }
         activeEncryptionOperations += 1
         Task {
             defer { activeEncryptionOperations -= 1 }
@@ -3390,10 +3280,11 @@ final class AppModel {
     func isBlocked(_ chatID: String) -> Bool { !isGroup(chatID) && blocklist.blocks(chatID) }
 
     var blockingAvailability: BlockingAvailability {
-        .evaluate(signedIn: !accountID.isEmpty, isDemo: isDemo, ready: session.isReady, support: blockingSupport, domain: accountDomain)
+        .evaluate(signedIn: !accountID.isEmpty, isDemo: isDemo, ready: session.receives, support: blockingSupport, domain: accountDomain)
     }
 
     private func loadBlocklist() {
+        archiveConsent.select(account: accountID)
         blocklist = isDemo ? XMPPBlocklist() : BlockedAddresses.load(accountID: accountID, defaults: sessionDefaults)
         blockingSupport = BlockingSupport(features: isDemo ? nil : serverProfiles.memory(account: accountID, stream: nil, uploadsFresh: false).features)
     }
@@ -3496,87 +3387,25 @@ final class AppModel {
 
     // Not awaited: the event loop handles one event at a time, so awaiting would serialise a burst into one load each.
     // Counted as an operation so a background transition still joins it before releasing the lease.
-    private func refreshSoon(_ scope: CoalescedReload.Scope = .all) {
+    func refreshSoon(_ scope: CoalescedReload.Scope = .all) {
         activeEncryptionOperations += 1
         Task { await refresh(scope); activeEncryptionOperations -= 1 }
     }
 
-    struct TimelinePage {
-        var messages: [ChatMessage]
-        var reactions: [String: [AuthenticatedReaction]] = [:]
-        var receipts: [String: MessageEventKind] = [:]
-        var reactableGroupMessages: Set<String> = []
-    }
-
-    // A page is shown only while the chat list still describes the same newest message; the real load then replaces it.
-    struct TimelinePageCache {
-        struct Tail: Equatable {
-            let lastMessageAt: Date?, preview: String, isOutgoing: Bool, state: OutgoingTransportState?, receipt: MessageEventKind?
-            init(_ chat: ChatSummary) {
-                lastMessageAt = chat.lastMessageAt; preview = chat.preview; isOutgoing = chat.lastMessageIsOutgoing
-                state = chat.lastMessageState; receipt = chat.lastMessageReceipt
-            }
+    // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
+    private func loadOpenChat(store: MessageStore, account: String, chat: String, unlessLoaded: Bool = false) async throws {
+        let catchUp = unreadCatchUp, starts = readingStarts, asked = openUnread.boundary
+        let stored = try await store.openChatPage(accountID: account, chatID: chat, boundary: asked) { [timelineWindow] in
+            OpenChatUnread.window(timelineWindow, reaching: $0, ceiling: AppModel.timelineCeiling)
         }
-        static let prefetchCount = 8, capacity = 12
-        private var account = ""
-        private var entries: [String: (tail: Tail, page: TimelinePage)] = [:]
-        private var order: [String] = []
-
-        mutating func page(for chat: ChatSummary?, account: String) -> TimelinePage? {
-            guard let chat, account == self.account, let entry = entries[chat.id] else { return nil }
-            guard entry.tail == Tail(chat) else { remove(chat.id); return nil }
-            touch(chat.id)
-            return entry.page
-        }
-
-        mutating func store(_ page: TimelinePage, for chat: ChatSummary?, account: String) {
-            switchAccount(account)
-            guard let chat else { return }
-            guard page.messages.last?.sentAt == chat.lastMessageAt, (page.messages.last?.isOutgoing ?? false) == chat.lastMessageIsOutgoing else { remove(chat.id); return }
-            entries[chat.id] = (Tail(chat), page)
-            touch(chat.id)
-            while order.count > Self.capacity { entries[order.removeFirst()] = nil }
-        }
-
-        mutating func missing(from chats: [ChatSummary], account: String, excluding open: String?) -> [ChatSummary] {
-            switchAccount(account)
-            for chat in chats where entries[chat.id].map({ $0.tail != Tail(chat) }) ?? false { remove(chat.id) }
-            return chats.prefix(Self.prefetchCount).filter { $0.id != open && entries[$0.id] == nil }
-        }
-
-        mutating func removeAll() { account = ""; entries = [:]; order = [] }
-
-        private mutating func switchAccount(_ account: String) {
-            guard account != self.account else { return }
-            removeAll()
-            self.account = account
-        }
-        private mutating func remove(_ id: String) { entries[id] = nil; order.removeAll { $0 == id } }
-        private mutating func touch(_ id: String) { order.removeAll { $0 == id }; order.append(id) }
-    }
-
-    private func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, limit: Int) async throws -> TimelinePage {
-        let storedMessages = try await store.messages(accountID: account, chatID: chat, limit: limit)
-        var reactions: [String: [AuthenticatedReaction]] = [:], receipts: [String: MessageEventKind] = [:]
-        // One bounded query: reactions, receipts, retractions and corrections together.
-        let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
-        for (id, events) in events {
-            let projected = events.compactMap(AuthenticatedReaction.init)
-            if !projected.isEmpty { reactions[id] = projected }
-            if events.contains(where: { $0.kind == .displayed }) { receipts[id] = .displayed }
-            else if events.contains(where: { $0.kind == .delivered }) { receipts[id] = .delivered }
-        }
-        var groupReactionTargets = Set<String>()
-        if isGroup {
-            for message in storedMessages where message.encryptionProfile == "modern" {
-                if let reference = try await store.reactionReference(accountID: account, messageID: message.id),
-                   try await store.reactionTarget(accountID: account, chatID: chat, wireID: reference)?.id == message.id {
-                    groupReactionTargets.insert(message.id)
-                }
-            }
-        }
-        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []) }, reactions: reactions, receipts: receipts,
-                            reactableGroupMessages: groupReactionTargets)
+        guard accountID == account, openChatID == chat else { return }
+        timelineWindow = OpenChatUnread.window(timelineWindow, reaching: stored.oldest, ceiling: AppModel.timelineCeiling)
+        let page = try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), stored: stored)
+        guard accountID == account, openChatID == chat, !unlessLoaded || messagesLoadedFor != chat else { return }
+        // A load from before reading started again cannot end the catch-up that reading waits for.
+        openUnread.loaded(.init(asked: asked, oldest: stored.oldest?.messageID, firstUnread: stored.unread?.firstMessageID, messages: page.messages,
+                                catchUp: starts == readingStarts ? catchUp : .running, uptime: .seconds(ProcessInfo.processInfo.systemUptime)))
+        publishTimeline(page, chat: chat)
     }
 
     private func publishTimeline(_ page: TimelinePage, chat: String) {
@@ -3590,31 +3419,6 @@ final class AppModel {
         chatLibraries.chatChanged(chat, account: accountID)
     }
 
-    // One chat at a time so an open waits on at most one read. Counted as an operation so a background transition joins
-    // it; it stops at the next chat once quiescing.
-    private func prefetchTimelinePages(store: MessageStore, account: String) {
-        guard !prefetchingPages, transportWanted, !quiescing, accountID == account else { return }
-        let wanted = timelinePages.missing(from: chats, account: account, excluding: openChatID)
-        guard !wanted.isEmpty else { return }
-        prefetchingPages = true
-        activeEncryptionOperations += 1
-        Task {
-            defer { prefetchingPages = false; activeEncryptionOperations -= 1 }
-            for chat in wanted {
-                guard transportWanted, !quiescing, accountID == account, openChatID != chat.id else { continue }
-                guard let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), limit: AppModel.timelinePage),
-                      accountID == account else { continue }
-                timelinePages.store(page, for: chat, account: account)
-                // The newest photos and videos too, so their bubbles are not placeholders in the first frame.
-                for message in page.messages.suffix(12) {
-                    guard let attachment = message.attachment, attachment.mediaType.hasPrefix("image/") || attachment.mediaType.hasPrefix("video/"),
-                          let url = files?.cached(attachment, messageID: message.id) else { continue }
-                    _ = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
-                }
-            }
-        }
-    }
-
     private func load(_ scope: CoalescedReload.Scope) async {
         guard let store else { return }
         let started = ContinuousClock.now
@@ -3626,20 +3430,20 @@ final class AppModel {
             await loadLinkPreviewHosts(store: store, account: account)
             if scope.contains(.chats) {
                 try await loadChats(store: store, account: account)
-                prefetchTimelinePages(store: store, account: account)
+                prefetchTimelinePages()
             }
             guard scope.contains(.openChat), accountID == account, let selected = openChatID else { return }
             // Every chat-list load, join and rejoin mirrors the known rooms into groupChats.
-            let page = try await loadTimeline(store: store, account: account, chat: selected, isGroup: isGroup(selected), limit: timelineWindow)
-            guard accountID == account, openChatID == selected else { return }
-            publishTimeline(page, chat: selected)
+            try await loadOpenChat(store: store, account: account, chat: selected)
             // A store parked with no background time throws `suspended` having read nothing; the front reloads.
         } catch MessageStoreError.suspended { return } catch { self.error = "Could not read local conversations." }
     }
 
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
-        let storedChats = try await store.chats(accountID: account)
+        let fromOwnDevices = try await store.newestFromOwnDevices(accountID: account), retraction = try await store.newestRetraction(accountID: account)
+        guard accountID == account else { return }
+        try await drafts.load(from: store, account: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
         let rooms: [String: [String]]
         var own: [EncryptionDevice] = []
@@ -3648,13 +3452,10 @@ final class AppModel {
             // Unreadable own devices only hide the account-level review; sealing still refuses undecided devices.
             own = (try? await encryption.ownDevices(account: account)) ?? []
         } else { rooms = [:] }
-        let existingChatIDs = Set(storedChats.map(\.id))
-        for peer in pending.keys where !existingChatIDs.contains(peer) {
-            // A retained first-contact message needs a discoverable review entry and a durable conversation for pinning
-            // or queuing a reply before approval.
-            try await store.upsertChat(accountID: account, chatID: peer, title: peer)
-        }
+        let storedChats = try await chatsAcceptingContacts(store: store, account: account, retained: Set(pending.keys), rooms: Set(rooms.keys))
+        let subjects = try await store.roomSubjects(accountID: account)
         guard accountID == account else { return }
+        removeUnsentFiles()
         accountPreferences = try await store.accountPreferences(accountID: account)
         notificationPreviewsEnabled = accountPreferences.notificationPreviews
         // In the grace the stream is still up, so what arrives is presented here as the extension would have.
@@ -3665,37 +3466,32 @@ final class AppModel {
         if !isDemo, own != ownDevices { ownDevices = own }
         for (room, members) in rooms {
             var value = groupChats[room] ?? GroupChatState()
-            value.members = members
+            (value.members, value.subject) = (members, subjects[room])
             groupChats[room] = value
         }
-        let known = Set(storedChats.map(\.id))
         loadStoredAvatars(storedChats)
+        try await noteLeftGroups(store: store, account: account)
         await contactLinks.load(store: store, account: account, root: storageRoot)
         guard accountID == account else { return }
-        let reviewPreview = "Encrypted message needs attention"
-        var summaries = storedChats.map { ChatSummary(id: $0.id, title: $0.title,
-            preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
-                last.isRetracted ? "Message unsent"
-                    : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
-                        : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
-            isPinned: $0.isPinned, avatarHash: $0.avatarHash,
-            lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
-            lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            contactName: contactLinks.links[$0.id]?.name) }
-        summaries += pending.keys.filter { !known.contains($0) }.sorted().map {
-            ChatSummary(id: $0, title: $0, preview: reviewPreview, isPinned: false)
+        let names = try await store.peerNames(accountID: account)
+        let held = pending.isEmpty ? [:] : try await store.heldMessages(accountID: account)
+        guard accountID == account else { return }
+        if names != peerNames { peerNames = names }
+        let summaries = storedChats.filter { $0.request != .declined }.map {
+            ChatSummary($0, accountID: account, isGroup: isGroup($0.id), names: names)
+                .holding(pending[$0.id] == nil ? nil : held[$0.id] ?? HeldMessages())
         }
-        // A pointer moved (here, elsewhere, or before this launch) or retained ciphertext was resolved: its chat's
-        // notifications, or its review notification, may go.
+        // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat, a message was unsent or
+        // retained ciphertext was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)
-        if !hasLoadedChats || summaries.contains(where: { $0.unreadCount < (previousUnread[$0.id] ?? 0) })
-            || reviewCounts.contains(where: { pending[$0.key, default: 0] < $0.value }) {
+        let changed = notificationCleanup.fires(reviews: pending, fromOwnDevices: fromOwnDevices, retraction: retraction)
+        if !hasLoadedChats || changed || summaries.contains(where: { $0.unreadCount < (previousUnread[$0.id] ?? 0) }) {
             removeReadNotifications(account: account, store: store)
         }
-        reviewCounts = pending
         // List animates a reorder only inside an explicit transaction.
         withAnimation(summaries.map(\.id) == chats.map(\.id) ? nil : .default) { chats = summaries }
         hasLoadedChats = true
+        if openChatID != nil { openUnread.counted(summaries.first { $0.id == openChatID }) }
         updateAppBadge(summaries)
     }
 
@@ -3703,9 +3499,9 @@ final class AppModel {
     // reloads the chat list.
     private func updateAppBadge(_ summaries: [ChatSummary]) {
         guard !accountID.isEmpty else { return }
-        setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max),
+        setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.badgeCount) }, uniquingKeysWith: max),
                                             settings: Dictionary(summaries.map { ($0.id, $0.notification) }, uniquingKeysWith: { first, _ in first }),
-                                            blocklist: blocklist))
+                                            blocklist: blocklist, requests: Set(summaries.filter(\.isRequest).map(\.id))))
     }
 
     private func setAppBadge(_ count: Int) {
@@ -3728,7 +3524,7 @@ final class AppModel {
 
 // In front it is the app's live session; in the background the store's lease plus a short-lived connection, which the
 // watchdog ends at the budget's deadline.
-@MainActor private final class NotificationActionSession {
+@MainActor final class NotificationActionSession {
     let account: String
     let isForeground: Bool
     let budget: NotificationActionBudget
@@ -3753,8 +3549,8 @@ final class AppModel {
 
     func abort() {
         aborted = true
-        guard let client else { return }
-        Task { await client.disconnect() }
+        restoration?.cancel()
+        Task { [client] in await client?.disconnect() }
     }
 }
 
@@ -3767,6 +3563,7 @@ extension AppModel: NotificationActionEnvironment {
     // `NotificationActionCenter` measured `budget` from the delegate callback, so `prepare()` counts against it.
     func performNotificationAction(_ request: NotificationActionRequest, budget: NotificationActionBudget) async -> NotificationActionOutcome {
         await prepare()
+        appBadge = nil // The extension may have set another since.
         let outcome: NotificationActionOutcome
         if case let .reply(text) = request.kind, await saveReplyForUpgrade(text, to: request.destination) { outcome = .replySavedForUpgrade }
         else { outcome = await NotificationActionHandler.perform(request, budget: budget, in: self) }
@@ -3805,7 +3602,7 @@ extension AppModel: NotificationActionEnvironment {
     func abortNotificationAction() -> Bool {
         guard let session = actionSession else { return false }
         session.abort()
-        return session.holdsLease || session.acquiringLease
+        return actionHoldsLease
     }
 
     func authorizedNotificationAccount() -> String? {
@@ -3821,9 +3618,10 @@ extension AppModel: NotificationActionEnvironment {
     }
 
     func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {
-        guard let store, let encryption, let credentials = sessionAccount, credentials.accountID == account else { return false }
+        // The saved record, not the session's: that one may hold a mistyped password.
+        guard let store, let encryption, let credentials = try? actionConditions.credentials(), credentials.accountID == account else { return false }
         // In front (or still holding the live session while the scene goes): the app's own connection does the work.
-        if !PlatformApplication.isInBackground || (transportWanted && !quiescing && hasTransportOwnership) {
+        if !actionConditions.isInBackground() || (transportWanted && !quiescing && hasTransportOwnership) {
             actionSession = NotificationActionSession(account: account, isForeground: true, budget: budget)
             return true
         }
@@ -3859,11 +3657,10 @@ extension AppModel: NotificationActionEnvironment {
             session.consumer = Task {
                 for await event in client.events {
                     if case .state(.disconnected) = event { break }
-                    _ = try? await processor.process(event)
+                    returnedToAction(try? await processor.process(event))
                 }
             }
-            try await client.connect(route: credentials.route, domain: credentials.domain, username: credentials.username,
-                                     password: credentials.password, pin: credentials.pin)
+            try await NotificationActionConnection.signIn(client, with: credentials, rejectedPasswords: rejectedPasswords)
             let resumed = await client.sessionResumed
             Self.syncLog.notice("notification action online resumed=\(resumed, privacy: .public)")
             guard !session.isOver else { throw CancellationError() }
@@ -3902,7 +3699,8 @@ extension AppModel: NotificationActionEnvironment {
     // in flight, so the expiration handler never ends the task over a held lock.
     private func acquireActionLease(_ store: MessageStore, session: NotificationActionSession, until end: ContinuousClock.Instant) async throws {
         while true {
-            guard !session.isOver else { throw CancellationError() }
+            // A transfer or restore holds this same store's lease, so acquiring would succeed beside it.
+            guard !session.isOver, !restoringData else { throw CancellationError() }
             session.acquiringLease = true
             do {
                 try await store.acquireTransportOwnership()
@@ -3977,18 +3775,18 @@ extension AppModel: NotificationActionEnvironment {
         } else {
             await flushBackgroundAction(session)
         }
-        return await replyDelivery(messageID, account: account, budget: session.budget)
+        return await replyDelivery(messageID, account: account, session: session)
     }
 
     // A written but unacknowledged reply still counts as sent (the archive reconciles it); queued (held) and failed are
     // not sent.
-    private func replyDelivery(_ messageID: String, account: String, budget: NotificationActionBudget) async -> ReplyDelivery {
+    private func replyDelivery(_ messageID: String, account: String, session: NotificationActionSession) async -> ReplyDelivery {
         guard let store else { return .held }
-        let clock = ContinuousClock(), deadline = clock.now + budget.remaining(at: clock.now, atMost: Self.acknowledgementWait)
+        let clock = ContinuousClock(), deadline = clock.now + session.budget.remaining(at: clock.now, atMost: Self.acknowledgementWait)
         while true {
             switch try? await store.message(accountID: account, messageID: messageID)?.transportState {
             case .serverAccepted?: return .sent
-            case .submitting?, .unconfirmed?: if clock.now >= deadline { return .sent }
+            case .submitting?, .unconfirmed?: if session.isOver || clock.now >= deadline { return .sent }
             default: return .held
             }
             // Cancelled while written but unacknowledged, which counts as sent.
@@ -4003,10 +3801,12 @@ extension AppModel: NotificationActionEnvironment {
 
     private func flushBackgroundAction(_ session: NotificationActionSession) async {
         guard session.ready, !session.isOver, let client = session.client, let store, let encryption, let outboxSender else { return }
-        _ = try? await ReadSync(store: store).push(account: session.account, client: client)
+        // What is not published stays pending for the next connection.
+        _ = try? await ReadSync(store: store).exchange(account: session.account, client: client, encryption: encryption,
+                                                       timeout: session.budget.remaining(at: .now, atMost: .seconds(3)))
         let drain = OutboxDrain(account: session.account, client: client, encryption: encryption, store: store,
                                 sender: outboxSender, joinedGroups: session.joinedRooms)
-        do { _ = try await drain.run() }
+        do { _ = try await drain.run(OutboxDrain.Hooks(failed: { [weak self] in $0.first.map { self?.showFailure($0) } })) }
         catch { Self.syncLog.notice("notification action outbox: \(ConnectionSetup.detail(error), privacy: .public)") }
     }
 
@@ -4077,7 +3877,7 @@ extension AppModel: NotificationActionEnvironment {
         }
         // Mid-walk in the grace nothing is dismissed: a candidate left over is the extension's to present later.
         if engine.backgroundPhase == .grace, catchUp != nil { return }
-        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.isReady && catchUp == nil
+        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.receives && catchUp == nil
             && sessionAccount?.accountID == account
         let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
             .presentForeground(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents,
@@ -4090,7 +3890,7 @@ extension AppModel: NotificationActionEnvironment {
     private func presentCaughtUpNotifications(store: MessageStore, account: String) async throws {
         guard catchUpBanners == .due else { return }
         let token = generation
-        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.isReady && sessionAccount?.accountID == account
+        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.receives && sessionAccount?.accountID == account
         let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
             .presentCaughtUp(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents)
         if generation == token, catchUpBanners == .due { catchUpBanners = .live }

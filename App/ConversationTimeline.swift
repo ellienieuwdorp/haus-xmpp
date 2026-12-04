@@ -1,95 +1,18 @@
 import CoreText
 import MessageStore
 import QuickLook
-import SafariServices
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
 import XMPPProtocol
 import os
 
-struct ConversationTimeline: UIViewControllerRepresentable {
-    let messages: [TimelineMessage]
-    var typing: TimelineTyping? = nil
-    // Where a tap on a quote looks for the quoted message, and in which chat.
-    var history: (any TimelineHistory)? = nil
-    var chatID = ""
-    var loadingEarlier = false
-    // UIKit only sees the navigation bar as safe area, so this adds the SwiftUI banners' height.
-    var topBannerHeight: CGFloat = 0
-    var composer: AnyView? = nil
-    var onToggleStar: (String) -> Void
-    var onRetryMessage: (String) -> Void = { _ in }
-    var onReply: (String) -> Void = { _ in }
-    var onReaction: (String, String) -> Void = { _, _ in }
-    var onEdit: (String) -> Void = { _ in }
-    var onUnsend: (String) -> Void = { _ in }
-    var onReport: (String) -> Void = { _ in }
-    var onOpenEncryption: () -> Void = {}
-    var onDisplayed: (String) -> Void = { _ in }
-    var onRestoreComposerFocus: () -> Void = {}
-    var onReachTop: () -> Void = {}
-    var onAttachmentDisplayed: (String) -> Void = { _ in }
-    var onDownloadAttachment: (String) -> Void = { _ in }
-    // Fires as a bubble comes on screen or is about to, never at insert time.
-    var onLinkPreviewDisplayed: (String) -> Void = { _ in }
-    // Clears what would filter the quoted message out.
-    var onShowQuote: () -> Void = {}
-    var onOpenChat: (String) -> Void = { _ in }
-    var onOpenGroup: (String) -> Bool = { _ in false }
-    var attachmentKeyboard: AttachmentKeyboard? = nil
-    // Opens photos and videos in the chat's media gallery; without it they open in Quick Look.
-    var media: AppModel? = nil
-    // A sheet over the chat: its messages are not being read meanwhile.
-    var covered = false
-    var dialogs: MessageDialogs? = nil
-    // Observed so a stored accent change re-renders visible bubbles.
-    private var accent: String { AccentTheme.current.rawValue }
-
-    func makeUIViewController(context: Context) -> ConversationTimelineController {
-        ConversationTimelineController()
-    }
-
-    func updateUIViewController(_ controller: ConversationTimelineController, context: Context) {
-        if controller.additionalSafeAreaInsets.top != topBannerHeight { controller.additionalSafeAreaInsets.top = topBannerHeight }
-        controller.setComposer(composer)
-        // Before the update: its snapshot displays cells, which report their files.
-        controller.onAttachmentDisplayed = onAttachmentDisplayed
-        controller.onDownloadAttachment = onDownloadAttachment
-        controller.onLinkPreviewDisplayed = onLinkPreviewDisplayed
-        controller.onOpenChat = onOpenChat
-        controller.onOpenGroup = onOpenGroup
-        controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
-        controller.media = media
-        controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend, onReport: onReport,
-                          onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
-        controller.setCovered(covered)
-        controller.placeDialogs(dialogs)
-        controller.onRestoreComposerFocus = onRestoreComposerFocus
-        controller.onReachTop = onReachTop
-        controller.attachmentKeyboard = attachmentKeyboard
-    }
-
-    // Uninstalling the panel lets go of the composer's actions: they hold the composer state that owns the keyboard, so
-    // the chat would otherwise never be freed.
-    static func dismantleUIViewController(_ controller: ConversationTimelineController, coordinator: ()) {
-        controller.attachmentKeyboard = nil
-    }
-}
-
-enum LinkCommand { case open, call, message, share }
-
 @MainActor
 final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
-    private struct Anchor {
-        let id: String
-        let distanceFromTop: CGFloat
-    }
-
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
-    private var rows: [TimelineRow] = []
-    private var rowsByID: [String: TimelineRow] = [:]
+    var rows: [TimelineRow] = []
+    var rowsByID: [String: TimelineRow] = [:]
     private var typing: TimelineTyping?
     private var loadingEarlier = false
     private var typingArrived = false
@@ -104,13 +27,19 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var onOpenEncryption: () -> Void = {}
     private var onDisplayed: (String) -> Void = { _ in }
     private var previousSize: CGSize = .zero
-    private var revision = 0
     private var followsBottom = true { didSet { updateJumpToNewest() } }
     private let newestJump = JumpToNewestControl()
-    private var covered = false { didSet { if covered != oldValue { displayUncovered() } } }
+    var unread: OpenChatUnread? { didSet { newestJump.countsUnread(of: unread) } }
+    // The row the list keeps in place through layout changes: the unread divider until the chat it opened in is on
+    // screen, and the reader's first row while the phone turns.
+    private var heldRow: TimelineAnchor?
+    private var filterPlace = TimelineFilterPlace()
+    private var appeared = false
+    private var placing = false
+    private var covered = false { didSet { if covered != oldValue { reportSeen() } } }
     // The media gallery covers the chat as a sheet does, though it is presented over it.
-    var galleryCovers = false { didSet { displayUncovered() } }
-    private let composerHost = UIHostingController(rootView: AnyView(EmptyView()))
+    var galleryCovers = false { didSet { reportSeen() } }
+    private let composerHost = ComposerHostingController(rootView: AnyView(EmptyView()))
     private let composerDock = ComposerDock()
     var onRestoreComposerFocus: () -> Void = {}
     var onReachTop: () -> Void = {}
@@ -142,15 +71,11 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var dateChipWaitsForLift = false
     private var dateChipMovingY: CGFloat = 0
     private var coveredHeaderID: String?
-    private var jump = TimelineQuoteJump()
+    var jump = TimelineQuoteJump()
 
     override func loadView() {
-        let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(64)))
-        let group = NSCollectionLayoutGroup.vertical(
-            layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(64)),
-            subitems: [item]
-        )
-        let section = NSCollectionLayoutSection(group: group)
+        let size = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1), heightDimension: .estimated(64))
+        let section = NSCollectionLayoutSection(group: .vertical(layoutSize: size, subitems: [NSCollectionLayoutItem(layoutSize: size)]))
         // 2pt inside a run; a run's first cell adds its own 8pt on top.
         section.interGroupSpacing = 2
         section.contentInsets = .init(top: 8, leading: 0, bottom: 12, trailing: 0)
@@ -202,7 +127,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         composerDock.install(composerHost.view, height: composerHeight, in: container, under: collectionView)
         composerHost.didMove(toParent: self)
         view = container
-        dataSource = UICollectionViewDiffableDataSource<Int, String>(collectionView: collectionView) { [weak self] collection, indexPath, id in
+        let source = TimelineDataSource(collectionView: collectionView) { [weak self] collection, indexPath, id in
             if id == TimelineItems.typingID {
                 // A snapshot can outlive the typing it was built for; the cell then stays empty until the next apply.
                 let cell = collection.dequeueReusableCell(withReuseIdentifier: "typing", for: indexPath)
@@ -218,17 +143,22 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             }
             guard let self, let row = rowsByID[id],
                   let cell = collection.dequeueReusableCell(withReuseIdentifier: "message", for: indexPath) as? MessageBubbleCell else { return nil }
-            cell.configure(row: row, toggleStar: { [weak self] in self?.onToggleStar(id) }, retry: { [weak self] in self?.onRetryMessage(id) }, reply: { [weak self] in self?.onReply(id) }, reaction: { [weak self] emoji in self?.onReaction(id, emoji) },
-                           edit: { [weak self] in self?.onEdit(id) }, unsend: { [weak self] in self?.onUnsend(id) }, report: { [weak self] in self?.onReport(id) },
-                           openEncryption: { [weak self] in self?.onOpenEncryption() },
-                           presentActions: { [weak self] context in self?.presentActions(context) ?? false
-                           }, openAttachment: { [weak self] url in self?.open(url, of: row.message) },
-                           download: { [weak self] in self?.onDownloadAttachment(id) },
-                           handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) },
-                           showQuote: row.message.reply?.messageID.map { reference in { [weak self] in self?.showQuotedMessage(reference) } })
-            cell.showHighlight(jump.highlightedID == id, animated: false)
+            for (cell, row, id) in cell.tiles.cells(for: row, in: cell) {
+                cell.configure(row: row, toggleStar: { [weak self] in self?.onToggleStar(id) }, retry: { [weak self] in self?.onRetryMessage(id) }, reply: { [weak self] in self?.onReply(id) }, reaction: { [weak self] emoji in self?.onReaction(id, emoji) },
+                               edit: { [weak self] in self?.onEdit(id) }, unsend: { [weak self] in self?.onUnsend(id) }, report: { [weak self] in self?.onReport(id) },
+                               openEncryption: { [weak self] in self?.onOpenEncryption() },
+                               presentActions: { [weak self] context in self?.presentActions(context) ?? false },
+                               openAttachment: { [weak self] in self?.open($0, of: row.message) }, download: { [weak self] in self?.onDownloadAttachment(id) },
+                               handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) },
+                               show: { [weak self] in self?.show($0) })
+                cell.showHighlight(jump.highlightedID == id, animated: false)
+                // A file that joins an album on screen is on display at once.
+                if cell.window != nil, row.message.awaitsFile { onAttachmentDisplayed(id) }
+            }
             return cell
         }
+        source.rowID = { [weak self] in self?.rowsByID[$0]?.rowID ?? $0 }
+        dataSource = source
     }
 
     private let previewSource = PreviewSource()
@@ -238,61 +168,8 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         // The gallery zooms from and back into the media of the bubble showing its item, while that is on screen.
         MediaGallery.present(model: media, chatID: jump.chatID, messageID: message.id, from: self,
                              covering: { [weak self] in self?.galleryCovers = $0 }) { [weak self] id in
-            guard let self, let path = dataSource.indexPath(for: id) else { return nil }
-            return collectionView.shown((collectionView.cellForItem(at: path) as? MessageBubbleCell)?.galleryZoomSource)
+            self?.collectionView.shown(self?.messageCell(for: id)?.galleryZoomSource)
         }
-    }
-
-    // A tap on a phone number asks first (Call, Send Message, Copy); the menu's Call calls directly.
-    func handleLink(_ url: URL, _ command: LinkCommand, from source: UIView, at rect: CGRect) {
-        guard presentedViewController == nil else { return }
-        let destination = LinkOpening.destination(for: url, inAppBrowser: !LinkSettings.shared.openInSafari)
-        switch (command, destination) {
-        case (.share, _):
-            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            sheet.popoverPresentationController?.sourceView = source
-            sheet.popoverPresentationController?.sourceRect = rect
-            present(sheet, animated: true)
-        case (.call, .phone(_, let call, _)):
-            UIApplication.shared.open(call)
-        case (.message, .phone(_, _, let message)):
-            UIApplication.shared.open(message)
-        case (.open, .phone(let number, let call, let message)):
-            let sheet = UIAlertController(title: number, message: nil, preferredStyle: .actionSheet)
-            sheet.addAction(UIAlertAction(title: "Call", style: .default) { _ in UIApplication.shared.open(call) })
-            sheet.addAction(UIAlertAction(title: "Send message", style: .default) { _ in UIApplication.shared.open(message) })
-            sheet.addAction(UIAlertAction(title: "Copy", style: .default) { _ in UIPasteboard.general.string = number })
-            sheet.addAction(UIAlertAction(title: "Cancel", style: .cancel))
-            sheet.popoverPresentationController?.sourceView = source
-            sheet.popoverPresentationController?.sourceRect = rect
-            present(sheet, animated: true)
-        case (.open, .web(let page, inApp: true)):
-            let browser = SFSafariViewController(url: page)
-            browser.dismissButtonStyle = .close
-            present(browser, animated: true)
-        case (.open, .web(let page, inApp: false)), (.open, .map(let page)):
-            UIApplication.shared.open(page)
-        case (.open, .mail(let mail, let address)):
-            UIApplication.shared.open(mail) { [weak self] opened in
-                if !opened { self?.copied(address, because: "No mail app is set up on this iPhone, so the address was copied.") }
-            }
-        case (.open, .chat(let address)):
-            onOpenChat(address)
-        case (.open, .group(let room)):
-            if !onOpenGroup(room) { copied(room, because: "This group can’t be joined here, so its address was copied.") }
-        case (.open, .unsupported):
-            copied(LinkOpening.copyText(for: url), because: "This link can’t be opened here, so it was copied.")
-        default:
-            break
-        }
-    }
-
-    private func copied(_ text: String, because reason: String) {
-        UIPasteboard.general.string = text
-        guard presentedViewController == nil else { return }
-        let alert = UIAlertController(title: "Copied", message: reason, preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
-        present(alert, animated: true)
     }
 
     func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = "", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },
@@ -314,85 +191,40 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         self.onReport = onReport
         self.onOpenEncryption = onOpenEncryption
         self.onDisplayed = onDisplayed
-        let uniqueRows = TimelineItems.rows(for: incoming)
+        let uniqueRows = TimelineItems.rows(for: incoming, firstUnreadID: unread?.firstID, albums: unread != nil)
+        let unfiltered = filterPlace.shows(wholeChat: unread != nil) { rows.isEmpty ? nil : followsBottom ? .newest : readerRow.map { .row($0, bottomInset) } }
         let accentChanged = accent != self.accent
         let typingChanged = typing != self.typing
         let loadingChanged = loadingEarlier != self.loadingEarlier
-        guard uniqueRows != rows || accentChanged || typingChanged || loadingChanged else { return }
+        guard uniqueRows != rows || accentChanged || typingChanged || loadingChanged else { return rowsUnchanged() }
         self.accent = accent
         self.loadingEarlier = loadingEarlier
         let typingLeft = self.typing != nil && typing == nil
         typingArrived = self.typing == nil && typing != nil
         self.typing = typing
-        let plan = TimelineScrollPolicy.Update(previousTailID: rows.last?.message.id, rows: uniqueRows, wasNearBottom: isNearBottom,
+        let tail = unfiltered || reopens(with: uniqueRows) ? nil : rows.last?.newest.id
+        // A list that stopped just short of the newest message moves on for an arrival only.
+        let plan = TimelineScrollPolicy.Update(previousTailID: tail, rows: uniqueRows,
+                                               wasNearBottom: isNearBottom && (followsBottom || tail != uniqueRows.last?.newest.id),
                                                typingChanged: typingChanged, typingLeft: typingLeft,
-                                               canAnimate: view.window != nil && !UIAccessibility.isReduceMotionEnabled)
-        let anchor = visibleAnchor()
+                                               canAnimate: view.window != nil && !UIAccessibility.isReduceMotionEnabled,
+                                               holdsNewest: unread?.holdsNewest == true)
+        // A row that gains or loses the divider changes height above its bubble, so it cannot hold the reader's place.
+        let divided = Set(rows.filter(\.showsUnreadDivider).map(\.message.id)).symmetricDifference(uniqueRows.filter(\.showsUnreadDivider).map(\.message.id))
+        let anchor = visibleAnchor { id, _ in !divided.contains(id) }
         let previous = rowsByID
         rows = uniqueRows
-        rowsByID = Dictionary(uniqueKeysWithValues: uniqueRows.map { ($0.message.id, $0) })
-        revision += 1
-        let currentRevision = revision
+        rowsByID = Dictionary(uniqueKeysWithValues: uniqueRows.flatMap(\.tiles).map { ($0.message.id, $0) })
         var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
         snapshot.appendSections([0])
         // The anchor below skips the loading cell, so it comes and goes without moving the reader.
         snapshot.appendItems(TimelineItems.identifiers(rows: uniqueRows, loadingEarlier: loadingEarlier, typing: typing != nil))
         snapshot.reconfigureItems(TimelineItems.reconfigured(rows: uniqueRows, previous: previous, accentChanged: accentChanged,
                                                              typingChangedInPlace: typing != nil && !typingArrived && typingChanged))
-        // A shrinking content size clamps the offset during the apply, so a slide back down starts from here.
-        let offsetBefore = collectionView.contentOffset.y
-        if typingLeft { fadeOutTypingCell() }
-        // Every offset decision happens in this call, before the next frame: waiting for an apply's completion let a
-        // frame show a first load at the top of its window, or a prepend at the old offset.
-        if plan.placement == .newestAtOnce {
-            dataSource.applySnapshotUsingReloadData(snapshot)
-            collectionView.layoutIfNeeded()
-            scrollToBottom()
-            followsBottom = true
-            return
+        place {
+            if typingLeft { collectionView.fadeOutCell(at: dataSource.indexPath(for: TimelineItems.typingID)) }
+            apply(snapshot, plan, keeping: anchor)
         }
-        dataSource.apply(snapshot, animatingDifferences: false)
-        if dataSource.snapshot().itemIdentifiers != snapshot.itemIdentifiers {
-            // A non-animated apply on the main queue is synchronous; the offset logic depends on it.
-            assertionFailure("A non-animated diffable apply did not land synchronously")
-            dataSource.applySnapshotUsingReloadData(snapshot)
-        }
-        collectionView.layoutIfNeeded()
-        switch plan.placement {
-        case .slideToNewest:
-            // Settle the final offset first so the new cells exist, then play the distance back.
-            let start = plan.slidesFromPreviousOffset ? offsetBefore : collectionView.contentOffset.y
-            scrollToBottom()
-            let end = collectionView.contentOffset.y
-            collectionView.contentOffset.y = start
-            sliding = true
-            slideRevision = currentRevision
-            UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) { self.collectionView.contentOffset.y = end } completion: { [weak self] _ in
-                guard let self, slideRevision == currentRevision else { return }
-                sliding = false
-                if followsBottom { scrollToBottom() }
-            }
-        case .newestAtOnce:
-            break // Landed before the diffing apply above.
-        case .followNewest:
-            followBottom()
-        case .keepAnchor:
-            if let anchor, let indexPath = dataSource.indexPath(for: anchor.id),
-               let attributes = collectionView.layoutAttributesForItem(at: indexPath) {
-                collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingAnchor(itemTop: attributes.frame.minY, distanceFromTop: anchor.distanceFromTop, in: viewport)
-            }
-        }
-        followsBottom = plan.followsAfterwards(isNearBottom: isNearBottom)
-        recordBottomEdge()
-    }
-
-    private func fadeOutTypingCell() {
-        guard let path = dataSource.indexPath(for: TimelineItems.typingID), let cell = collectionView.cellForItem(at: path),
-              let ghost = cell.snapshotView(afterScreenUpdates: false) else { return }
-        ghost.frame = cell.frame
-        ghost.isUserInteractionEnabled = false
-        collectionView.addSubview(ghost)
-        UIView.animate(withDuration: 0.2, delay: 0, options: [.curveEaseOut]) { ghost.alpha = 0 } completion: { _ in ghost.removeFromSuperview() }
     }
 
     // The system pop recognizer takes no failure requirement from ours (each ends up waiting for the other), so it is
@@ -401,7 +233,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     private func reserveSwipe(at point: CGPoint) {
         guard let path = collectionView.indexPathForItem(at: point), let cell = collectionView.cellForItem(at: path) as? MessageBubbleCell,
-              cell.ownsReplySwipe(at: collectionView.convert(point, to: cell)),
+              ([cell] + cell.tiles.further).contains(where: { $0.ownsReplySwipe(at: collectionView.convert(point, to: $0)) }),
               let gesture = navigationController?.interactiveContentPopGestureRecognizer, gesture.isEnabled else { return }
         gesture.isEnabled = false
         reservedPopGesture = gesture
@@ -421,10 +253,14 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         attachmentKeyboard?.warmUp()
+        (appeared, heldRow) = (true, nil)
+        showRequestedMessage()
+        reportSeen()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
         super.viewWillDisappear(animated)
+        appeared = false
         releaseSwipe()
         attachmentKeyboard?.close()
     }
@@ -463,11 +299,20 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         let size = collectionView.bounds.size
         if previousSize != size {
             previousSize = size
-            if followsBottom { followBottom() }
+            holdPlace()
         }
         updateBottomInset()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        composerDock.safeAreaChanged(in: view)
+        holdPlace()
+        view.setNeedsLayout()
+    }
+}
+
+extension ConversationTimelineController {
     // Runs inside the keyboard's animation, so the inset and offset move with it.
     private func updateBottomInset() {
         composerDock.followKeyboard(in: view)
@@ -490,30 +335,22 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         guard safeAreaMoved || abs(inset - bottomInset) > 0.5 else { return }
         bottomInset = inset
         // A finger on the list owns the offset, as during an interactive keyboard dismissal.
-        if !collectionView.isTracking {
-            if followsBottom { followBottom() }
-            else { collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingBottomEdge(bottomEdgeY, bottomInset: inset, in: viewport) }
+        if !collectionView.isTracking, !holdPlace() {
+            collectionView.contentOffset.y = TimelineScrollPolicy.offsetKeepingBottomEdge(bottomEdgeY, bottomInset: inset, in: viewport)
         }
         recordBottomEdge()
     }
 
     private func recordBottomEdge() { bottomEdgeY = collectionView.contentOffset.y + collectionView.bounds.height - bottomInset }
 
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        composerDock.safeAreaChanged(in: view)
-        if followsBottom { followBottom() }
-        view.setNeedsLayout()
-    }
-
     // The collection view takes a new top inset only in the next layout pass and then keeps the top message in place,
-    // pushing the newest behind the composer; while following the bottom, re-clamp here where the inset is in place.
+    // pushing the newest behind the composer; while the list holds its own place, take it back here where the inset is in.
     func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
         let top = scrollView.adjustedContentInset.top
         guard abs(top - knownAdjustedTop) > 0.5 else { return }
         knownAdjustedTop = top
-        guard followsBottom, !sliding, !scrollView.isTracking else { return }
-        scrollView.contentOffset.y = viewport.clamped(.greatestFiniteMagnitude)
+        guard followsBottom || heldRow != nil, !sliding, !scrollView.isTracking else { return }
+        scrollView.contentOffset.y = viewport.clamped(heldRow.flatMap(offset(of:)) ?? .greatestFiniteMagnitude)
         recordBottomEdge()
     }
 
@@ -523,11 +360,14 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             if typingArrived { typingArrived = false; cell.animateIn() }
             return
         }
+        (cell as? MessageBubbleCell).map { $0.tiles.setOnScreen(true, in: $0) }
         guard let id = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[id] else { return }
         if row.message.wantsLinkPreview { onLinkPreviewDisplayed(id) }
-        if let attachment = row.message.attachment, attachment.localURL == nil, !row.message.showsPlaceholder { onAttachmentDisplayed(id) }
-        guard !row.message.isOutgoing, !covered, !galleryCovers else { return }
-        onDisplayed(id)
+        for message in row.tiles.map(\.message) where message.awaitsFile { onAttachmentDisplayed(message.id) }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? MessageBubbleCell).map { $0.tiles.setOnScreen(false, in: $0) }
     }
 
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
@@ -544,6 +384,8 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         // Before the guard: page loads and inset changes move a chip that is already up, without ever raising it.
         updateDateChip()
         updateJumpToNewest()
+        if scrollView.isDragging || scrollView.isDecelerating, viewport.distanceFromBottom < 0.1 { unread?.wentToNewest() }
+        reportSeen()
         // Deceleration crawls for a second or more below a point a frame; the chip's second starts when the eye sees rest.
         if scrollView.isDecelerating, abs(scrollView.contentOffset.y - dateChipMovingY) >= 0.5 {
             dateChipMovingY = scrollView.contentOffset.y
@@ -551,14 +393,14 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         }
         guard scrollView.isDragging || scrollView.isDecelerating else { return }
         followsBottom = isNearBottom
-        if TimelineScrollPolicy.requestsOlderHistory(in: viewport(of: scrollView)) { onReachTop() }
+        if TimelineScrollPolicy.requestsOlderHistory(in: TimelineViewport(scrollView)) { onReachTop() }
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        jump.scrollTarget = nil
+        (jump.scrollTarget, heldRow) = (nil, nil)
+        unread?.landed()
         dateChipIdle?.cancel()
-        dateChipWaitsForLift = false
-        dateChipActive = true
+        (dateChipWaitsForLift, dateChipActive) = (false, true)
         updateDateChip()
     }
 
@@ -662,8 +504,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         func textTop(_ item: Int) -> CGFloat? {
             collectionView.layoutAttributesForItem(at: IndexPath(item: item, section: 0)).map { $0.frame.minY + MessageBubbleCell.dateHeaderTop }
         }
-        var stuckItem: Int?
-        var nextSearch = current.item
+        var stuckItem: Int?, nextSearch = current.item
         if header(current.item) != nil, let top = textTop(current.item), top < line {
             stuckItem = current.item
             nextSearch = current.item + 1
@@ -693,31 +534,150 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     }
 
     private func messageCell(for id: String) -> MessageBubbleCell? {
-        dataSource.indexPath(for: id).flatMap { collectionView.cellForItem(at: $0) as? MessageBubbleCell }
+        let cell = dataSource.indexPath(for: id).flatMap { collectionView.cellForItem(at: $0) as? MessageBubbleCell }
+        return cell?.tiles.further.first { $0.messageID == id } ?? cell
     }
 
-    private var viewport: TimelineViewport { viewport(of: collectionView) }
+    private func messageFrame(_ id: String) -> CGRect? { messageCell(for: id).map { $0.convert($0.bounds, to: collectionView) } }
 
-    private func viewport(of scrollView: UIScrollView) -> TimelineViewport {
-        TimelineViewport(offset: scrollView.contentOffset.y, height: scrollView.bounds.height, contentHeight: scrollView.contentSize.height,
-                         insetTop: scrollView.adjustedContentInset.top, insetBottom: scrollView.adjustedContentInset.bottom)
-    }
+    private var viewport: TimelineViewport { TimelineViewport(collectionView) }
 
     private var isNearBottom: Bool { viewport.isNearBottom }
 
-    private func visibleAnchor() -> Anchor? {
+    private func visibleAnchor(where holds: (String, CGRect) -> Bool) -> TimelineAnchor? {
         finishJumpScroll()
-        let visible = collectionView.indexPathsForVisibleItems.sorted()
-        guard let path = visible.first(where: { TimelineScrollPolicy.canAnchor(on: dataSource.itemIdentifier(for: $0)) }),
-              let id = dataSource.itemIdentifier(for: path),
-              let attributes = collectionView.layoutAttributesForItem(at: path) else { return nil }
-        return Anchor(id: id, distanceFromTop: attributes.frame.minY - collectionView.contentOffset.y)
+        let visible = collectionView.indexPathsForVisibleItems.sorted().compactMap { path -> (id: String, frame: CGRect)? in
+            guard let id = dataSource.itemIdentifier(for: path), TimelineScrollPolicy.canAnchor(on: id) else { return nil }
+            return collectionView.layoutAttributesForItem(at: path).map { (id, $0.frame) }
+        }
+        return (visible.first { holds($0.id, $0.frame) } ?? visible.first).map {
+            TimelineAnchor(id: $0.id, distanceFromTop: $0.frame.minY - collectionView.contentOffset.y)
+        }
     }
 }
 
 extension ConversationTimelineController {
-    // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
-    private func followBottom() { if !sliding { scrollToBottom() } }
+    private func apply(_ snapshot: NSDiffableDataSourceSnapshot<Int, String>, _ plan: TimelineScrollPolicy.Update, keeping anchor: TimelineAnchor?) {
+        // A shrinking content size clamps the offset during the apply, so a slide back down starts from here.
+        let offsetBefore = collectionView.contentOffset.y, stopsShort = isNearBottom && !followsBottom
+        // Every offset decision happens in this call, before the next frame: waiting for an apply's completion let a
+        // frame show a first load at the top of its window, or a prepend at the old offset.
+        if plan.placement == .newestAtOnce {
+            dataSource.applySnapshotUsingReloadData(snapshot)
+        } else {
+            dataSource.apply(snapshot, animatingDifferences: false)
+            if dataSource.snapshot().itemIdentifiers != snapshot.itemIdentifiers {
+                // A non-animated apply on the main queue is synchronous; the offset logic depends on it.
+                assertionFailure("A non-animated diffable apply did not land synchronously")
+                dataSource.applySnapshotUsingReloadData(snapshot)
+            }
+        }
+        collectionView.layoutIfNeeded()
+        if plan.placement != .newestAtOnce, let anchor, let path = dataSource.indexPath(for: anchor.id),
+           let frame = collectionView.layoutAttributesForItem(at: path)?.frame {
+            let offset = TimelineScrollPolicy.offsetKeepingAnchor(itemTop: frame.minY, distanceFromTop: anchor.distanceFromTop, in: viewport)
+            collectionView.contentOffset.y = offset
+        }
+        if plan.placement != .keepAnchor { move(plan, from: plan.slidesFromPreviousOffset ? offsetBefore : collectionView.contentOffset.y) }
+        followsBottom = plan.followsAfterwards(distanceFromBottom: viewport.distanceFromBottom) && !(stopsShort && plan.placement == .keepAnchor)
+        switch filterPlace.take() {
+        case .newest: scrollToBottom()
+        case .row(let row, let inset): scroll(to: TimelineAnchor(id: row.id, distanceFromTop: row.distanceFromTop + inset - bottomInset))
+        case nil: return recordBottomEdge()
+        }
+        followsBottom = viewport.distanceFromBottom < 1
+    }
+
+    private func rowsUnchanged() {
+        _ = filterPlace.take()
+        reportSeen()
+    }
+
+    // Until a chat that opened at the divider is on screen, a divider that moves opens it afresh.
+    private func reopens(with rows: [TimelineRow]) -> Bool {
+        guard !appeared, let heldRow else { return false }
+        return !rows.contains { $0.showsUnreadDivider && $0.message.id == heldRow.id }
+    }
+
+    private func move(_ plan: TimelineScrollPolicy.Update, from start: CGFloat) {
+        // Rows below have no real height until they are on screen, so whether the list reaches the divider shows on landing.
+        // A chat's first rows come before the view has a size, and the divider has no place until then.
+        let divider = plan.travel(unreadTop: unreadTop ?? 0, distanceFromBottom: .infinity).isFinite ? unreadRow : nil
+        heldRow = appeared ? nil : divider
+        if let divider {
+            scroll(to: divider)
+        } else if plan.placement != .followNewest || !sliding {
+            // A status tick landing mid-slide must not cut it short; the slide settles at the bottom itself.
+            scrollToBottom()
+        }
+        // The final offset settled first so the new cells exist; now play the distance back.
+        let end = collectionView.contentOffset.y
+        guard plan.placement == .slideToNewest, abs(end - start) > 0.5 else { return }
+        collectionView.contentOffset.y = start
+        sliding = true
+        slideRevision += 1
+        let revision = slideRevision
+        UIView.animate(withDuration: 0.25, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+            self.collectionView.contentOffset.y = end
+        } completion: { [weak self] _ in
+            guard let self, slideRevision == revision else { return }
+            sliding = false
+            place { if followsBottom { scrollToBottom() } }
+        }
+    }
+
+    // False where the reader left the list.
+    @discardableResult private func holdPlace() -> Bool {
+        guard heldRow != nil || followsBottom else { return false }
+        guard !sliding else { return true }
+        place {
+            guard let heldRow else { return scrollToBottom() }
+            scroll(to: heldRow)
+            followsBottom = viewport.distanceFromBottom < 1
+        }
+        return true
+    }
+
+    // Rows that only pass by while the list is being placed were not seen.
+    private func place(_ move: () -> Void) {
+        let outermost = !placing
+        placing = true
+        move()
+        guard outermost else { return }
+        placing = false
+        reportSeen()
+    }
+
+    // The first row that starts on screen, from below the bars.
+    private var readerRow: TimelineAnchor? {
+        let top = collectionView.adjustedContentInset.top, visibleTop = collectionView.contentOffset.y + top
+        return visibleAnchor { _, frame in frame.minY >= visibleTop - 0.5 }.map { TimelineAnchor(id: $0.id, distanceFromTop: $0.distanceFromTop - top) }
+    }
+
+    private var unreadRow: TimelineAnchor? { rows.last(where: \.showsUnreadDivider).map { TimelineAnchor(id: $0.message.id, distanceFromTop: 0) } }
+
+    private var unreadTop: CGFloat? { unreadRow.flatMap(offset(of:)).map { $0 - collectionView.contentOffset.y } }
+
+    // Puts the row that far below the bars.
+    private func offset(of row: TimelineAnchor) -> CGFloat? {
+        dataSource.indexPath(for: row.id).flatMap { collectionView.layoutAttributesForItem(at: $0) }
+            .map { $0.frame.minY - row.distanceFromTop - collectionView.adjustedContentInset.top }
+    }
+
+    private func scroll(to row: TimelineAnchor) {
+        settle { offset(of: row) }
+        recordBottomEdge()
+    }
+
+    override func viewWillTransition(to size: CGSize, with coordinator: any UIViewControllerTransitionCoordinator) {
+        if isViewLoaded, !followsBottom, heldRow == nil {
+            heldRow = readerRow
+        }
+        super.viewWillTransition(to: size, with: coordinator)
+        coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+            if let self, appeared { heldRow = nil }
+        }
+    }
 
     private func scrollToBottom() {
         // scrollToItem sizes the final cells first; the clamp then lands on the real content height. A cell that
@@ -739,29 +699,45 @@ extension ConversationTimelineController {
 
     // Every assignment to `followsBottom` comes after the view loaded.
     private func updateJumpToNewest() {
-        newestJump.show(TimelineScrollPolicy.showsJumpToNewest(in: viewport, followsBottom: followsBottom))
+        let port = viewport
+        newestJump.show(TimelineScrollPolicy.showsJumpToNewest(in: port, followsBottom: followsBottom),
+                        ifUnread: TimelineScrollPolicy.showsJumpToNewest(in: port, followsBottom: followsBottom, hasUnread: true))
     }
 
-    // A jump, as on the Mac: a slide from up in history would cross cells that were never drawn.
+    // To the unread divider while that is still below, then to the newest message. A jump, as on the Mac: a slide from up
+    // in history would cross cells that were never drawn.
     func jumpToNewest() {
         // A quote jump still sliding would otherwise re-centre the quoted message on the next update.
         jump.search?.cancel()
-        jump.scrollTarget = nil
-        followsBottom = true
-        scrollToBottom()
-        // VoiceOver's focus was on the button, which goes; it lands on the newest message instead.
-        guard UIAccessibility.isVoiceOverRunning, let id = rows.last?.message.id, let path = dataSource.indexPath(for: id) else { return }
+        (jump.scrollTarget, heldRow) = (nil, nil)
+        unread?.landed()
+        let target = TimelineScrollPolicy.jumpTarget(unreadTop: unreadTop, visibleHeight: viewport.visibleHeight)
+        let divider = target == .unread ? unreadRow : nil
+        if divider == nil { unread?.wentToNewest() }
+        place {
+            if let divider { scroll(to: divider) } else { scrollToBottom() }
+            followsBottom = divider == nil || viewport.distanceFromBottom < 1
+        }
+        // VoiceOver's focus was on the button, which may go; it lands on the message instead.
+        guard UIAccessibility.isVoiceOverRunning, let id = divider?.id ?? rows.last?.message.id,
+              let path = dataSource.indexPath(for: id) else { return }
         UIAccessibility.post(notification: .layoutChanged, argument: collectionView.cellForItem(at: path))
     }
 
     // Nothing counts as read while another screen covers the chat; what is on screen when it uncovers does.
     func setCovered(_ covered: Bool) { self.covered = covered }
 
-    private func displayUncovered() {
-        guard !covered, !galleryCovers, isViewLoaded else { return }
-        for path in collectionView.indexPathsForVisibleItems.sorted() {
-            guard let id = dataSource.itemIdentifier(for: path), rowsByID[id]?.message.isOutgoing == false else { continue }
-            onDisplayed(id)
+    // Reading reaches the last of the rows on screen that count as read. A slide is where it ends before it gets there.
+    func reportSeen() {
+        guard appeared, !placing, !sliding, !covered, !galleryCovers, collectionView.bounds.size == previousSize else { return }
+        let port = viewport
+        let seen = collectionView.indexPathsForVisibleItems.filter { collectionView.layoutAttributesForItem(at: $0).map { port.reads($0.frame) } == true }
+        func frame(_ id: String) -> CGRect? { dataSource.indexPath(for: id).flatMap(collectionView.layoutAttributesForItem)?.frame }
+        guard let last = seen.max(), unread?.reads(unlessAbove: { port.isAbove(frame($0)) }) ?? true else { return }
+        for item in stride(from: last.item, through: 0, by: -1) {
+            guard let id = dataSource.itemIdentifier(for: IndexPath(item: item, section: 0)), let row = rowsByID[id], !row.message.isOutgoing else { continue }
+            let read = row.tiles.last { messageFrame($0.message.id).map(port.reads) == true }
+            return onDisplayed(read?.message.id ?? id)
         }
     }
 }
@@ -783,9 +759,10 @@ extension ConversationTimelineController {
     // out synchronously: the overlay's snapshot never depended on where the timeline settles.
     private func putKeyboardAwayForActions() {
         attachmentKeyboard?.menuWillPresent() // attachment panel: remember it was up; endEditing below puts it away too
-        restoresKeyboard = view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 100
-        guard restoresKeyboard else { return }
-        view.endEditing(true)
+        guard view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 100 else { return }
+        // The search field, which hides the composer, is outside this view.
+        restoresKeyboard = !composerHost.view.isHidden
+        view.window?.endEditing(true)
     }
 
     // The keyboard comes back only when nothing takes its place (reply and edit focus the composer; selection and the
@@ -810,64 +787,56 @@ extension ConversationTimelineController {
     func placeDialogs(_ dialogs: MessageDialogs? = nil) { dialogAnchor.place(dialogs, in: self, viewport: viewport) { messageCell(for: $0)?.bubble } }
 }
 
-// A tap on a quote shows the quoted message: paged in when it is older than the loaded window, centred, and lit for a
-// moment.
+// Where a jump lands: the message centred and lit for a moment.
 extension ConversationTimelineController {
-    func setChat(_ chatID: String, history: (any TimelineHistory)?, onShowQuote: @escaping () -> Void) {
-        jump.onStart = onShowQuote
-        guard chatID != jump.chatID || history?.accountID != jump.accountID || history !== jump.history else { return }
-        jump.search?.cancel()
-        jump = TimelineQuoteJump(history: history, chatID: chatID, accountID: history?.accountID, onStart: onShowQuote)
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool {
+        listsResults && !collectionView.visibleCells.contains { ($0 as? MessageBubbleCell)?.isSelectingText == true }
     }
 
-    private func showQuotedMessage(_ reference: String) {
-        guard let history = jump.history else { return }
-        let chatID = jump.chatID, account = jump.accountID
-        jump.onStart()
-        jump.search?.cancel()
-        jump.search = Task { [weak self] in
-            let search = TimelineMessageSearch(history: history, chatID: chatID, clock: ContinuousClock())
-            let found = await search.find(resolve: { await history.quotedMessageID(reference, in: chatID) },
-                                          isShown: { self?.rowsByID[$0] != nil }, settle: { await self?.settle(showing: $0) })
-            guard let self, let found, !Task.isCancelled, jump.chatID == chatID, history.accountID == account else { return }
-            reveal(found)
-        }
+    // The bubble's own taps (a file, a link, a quote) come first.
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        collectionView.deselectItem(at: indexPath, animated: false)
+        if let id = dataSource.itemIdentifier(for: indexPath) { show(.listed(id)) }
     }
 
-    // SwiftUI hands the timeline the model's rows in a later turn of the main queue.
-    private func settle(showing target: String?) async {
-        for _ in 0..<50 {
-            if let target, rowsByID[target] != nil { return }
-            if target == nil, rows.first?.message.id == jump.history?.oldestLoadedMessageID { return }
-            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
-        }
+    // A listed result stays where it is while the chat comes back around it.
+    func keepPlace(of id: String) {
+        guard let row = visibleAnchor(where: { shown, _ in shown == id }), row.id == id else { return }
+        let distance = row.distanceFromTop - collectionView.adjustedContentInset.top
+        filterPlace.returns(to: .row(TimelineAnchor(id: id, distanceFromTop: distance), bottomInset))
     }
 
     // From far off the slide covers only the last screen, so it never lays out every cell on the way.
-    private func reveal(_ id: String) {
-        guard let path = dataSource.indexPath(for: id) else { return }
+    func reveal(_ id: String) {
+        guard dataSource.indexPath(for: id) != nil else { return }
+        unread?.jump()
         let start = collectionView.contentOffset.y
-        center(path)
+        center(id)
         let end = collectionView.contentOffset.y
         highlight(id)
         let travel = min(abs(end - start), collectionView.bounds.height)
         guard view.window != nil, !UIAccessibility.isReduceMotionEnabled, travel > 0.5 else { return landed(on: id) }
+        // A slide still running would end inside the scroll below, and its end would count as the landing.
+        collectionView.setContentOffset(collectionView.contentOffset, animated: false)
         // Until it lands, a layout or inset change must not take the timeline back to the newest message.
-        followsBottom = false
-        jump.scrollTarget = id
+        (followsBottom, jump.scrollTarget) = (false, id)
         collectionView.contentOffset.y = viewport.clamped(end + (start > end ? travel : -travel))
         collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: end), animated: true)
     }
 
+    // An album can be taller than the screen, so its own tile is what comes to the middle once it exists.
+    private func center(_ id: String) {
+        settle {
+            let row = dataSource.indexPath(for: id).flatMap { collectionView.layoutAttributesForItem(at: $0)?.frame }
+            return (messageFrame(id) ?? row).map { viewport.offset(centering: $0) }
+        }
+    }
+
     // Cells coming on screen size themselves and move the row, so this settles until it holds (usually at once).
-    private func center(_ path: IndexPath) {
+    private func settle(at target: () -> CGFloat?) {
         for _ in 0..<3 {
             collectionView.layoutIfNeeded()
-            guard let frame = collectionView.layoutAttributesForItem(at: path)?.frame else { return }
-            let port = viewport
-            let visible = port.height - port.insetTop - port.insetBottom
-            let top = frame.height > visible ? frame.minY - 8 : frame.midY - visible / 2
-            let offset = port.clamped(top - port.insetTop)
+            guard let offset = target().map(viewport.clamped) else { return }
             guard abs(collectionView.contentOffset.y - offset) > 0.5 else { break }
             collectionView.contentOffset.y = offset
         }
@@ -879,18 +848,19 @@ extension ConversationTimelineController {
     private func finishJumpScroll() {
         guard let id = jump.scrollTarget else { return }
         collectionView.setContentOffset(collectionView.contentOffset, animated: false)
-        if let path = dataSource.indexPath(for: id) { center(path) }
+        center(id)
         landed(on: id)
     }
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
-        if let id = jump.scrollTarget { landed(on: id) }
+        if let id = jump.scrollTarget { landed(on: id) } else { followsBottom = isNearBottom }
     }
 
     private func landed(on id: String) {
-        jump.scrollTarget = nil
-        followsBottom = isNearBottom
+        (jump.scrollTarget, followsBottom) = (nil, isNearBottom)
         recordBottomEdge()
+        unread?.landed()
+        reportSeen()
         // Its time starts over here, so a slide that stalls cannot use it up before the message is in view.
         highlight(id)
         guard UIAccessibility.isVoiceOverRunning, let cell = messageCell(for: id) else { return }
@@ -913,9 +883,7 @@ extension ConversationTimelineController {
 @MainActor
 private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private static let footerInset: CGFloat = MediaOverlay.bottomInset
-    static let pillHeight = ReactionPill.height
-    // Reaches into the footer's bottom padding only, so the pill never covers the time row at any text size.
-    private static let pillHang: CGFloat = 4
+    let tiles = AlbumTiles<MessageBubbleCell>()
     private var row: TimelineRow?
     private var message: TimelineMessage? { row?.message }
     private var openAttachment: (URL) -> Void = { _ in }
@@ -929,7 +897,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let linkTap = UITapGestureRecognizer()
     private var attachmentTap: UITapGestureRecognizer!
     private let attachmentArea = UIView()
-    private let media = UIImageView()
+    fileprivate let media = BubbleMediaView()
     private let mediaSpinner = UIActivityIndicatorView(style: .medium)
     private let mediaStatusIcon = UIImageView()
     private let mediaStatusLabel = UILabel()
@@ -971,6 +939,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     static let dateHeaderTop: CGFloat = 12
     private var dateTop: NSLayoutConstraint!
     private var dateHeight: NSLayoutConstraint!
+    private var unreadDivider: UnreadDividerView?
     private let author = UILabel()
     private var authorHeight: NSLayoutConstraint!
     private var authorTop: NSLayoutConstraint!
@@ -982,7 +951,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let quoteBody = UILabel()
     private let quoteThumbnail = UIImageView()
     private let quoteTap = UITapGestureRecognizer()
-    private var showQuote: (() -> Void)?
+    private var show: (TimelineJumpTarget) -> Void = { _ in }
     private let highlightBand = TimelineHighlightView()
     private var quoteLabelsTrailing: NSLayoutConstraint!
     private var quoteLabelsBeforeThumbnail: NSLayoutConstraint!
@@ -992,7 +961,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let replyIndicator = UIImageView(image: UIImage(systemName: "arrowshape.turn.up.left.fill"))
     private var replyIndicatorLeading: NSLayoutConstraint!
     private let textView = MessageTextView()
-    private var messageID: String?
+    var messageID: String?
     private let footer = UIStackView()
     private let reactionRow = UIStackView()
     private var reactionLeading: NSLayoutConstraint!
@@ -1182,45 +1151,34 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         textHeight = textView.heightAnchor.constraint(equalToConstant: 0)
         footerAfterText = footer.topAnchor.constraint(equalTo: textView.bottomAnchor)
         footerAfterText.isActive = true
-        mediaOverlay.install(in: attachmentArea, media: media, bubble: bubble, footer: footer, radius: Self.cornerRadius)
+        mediaOverlay.install(in: attachmentArea, media: media, bubble: bubble, footer: footer)
         NSLayoutConstraint.activate([
             bubbleWidth, attachmentHeight,
             attachmentArea.leadingAnchor.constraint(equalTo: bubble.leadingAnchor),
             attachmentArea.trailingAnchor.constraint(equalTo: bubble.trailingAnchor),
-            bubble.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor, constant: 16),
-            bubble.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -16),
+            bubble.leadingAnchor.constraint(greaterThanOrEqualTo: contentView.leadingAnchor),
+            bubble.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor),
             textView.leadingAnchor.constraint(equalTo: bubble.leadingAnchor),
             textView.trailingAnchor.constraint(equalTo: bubble.trailingAnchor),
             footer.trailingAnchor.constraint(equalTo: bubble.trailingAnchor, constant: -12),
             footer.leadingAnchor.constraint(greaterThanOrEqualTo: bubble.leadingAnchor, constant: 12),
             footer.bottomAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -Self.footerInset),
-            reactionRow.topAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -Self.pillHang),
-            reactionRow.heightAnchor.constraint(equalToConstant: Self.pillHeight)
+            reactionRow.topAnchor.constraint(equalTo: bubble.bottomAnchor, constant: -ReactionPill.hang),
+            reactionRow.heightAnchor.constraint(equalToConstant: ReactionPill.height)
         ])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    private var corners: (bottomLeft: CGFloat, bottomRight: CGFloat) {
-        guard let row, row.endsRun else { return (Self.cornerRadius, Self.cornerRadius) }
-        return row.message.isOutgoing ? (Self.cornerRadius, 6) : (6, Self.cornerRadius)
+    var tileParts: AlbumTileParts { .init(bubble, width: bubbleWidth, height: attachmentHeight, leading: leading, trailing: trailing, bottom: bubbleBottom) }
+    var isSelectingText: Bool { textView.isSelectable }
+
+    private var corners: BubbleMediaCorners {
+        row?.corners(radius: Self.cornerRadius, tail: 6, oneColumn: traitCollection.preferredContentSizeCategory.isAccessibilityCategory) ?? .init()
     }
 
     private func bubblePath(in rect: CGRect) -> UIBezierPath {
-        let radius = min(Self.cornerRadius, rect.height / 2)
-        let (bottomLeft, bottomRight) = (min(corners.bottomLeft, radius), min(corners.bottomRight, radius))
-        let path = UIBezierPath()
-        path.move(to: CGPoint(x: rect.minX + radius, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY))
-        path.addArc(withCenter: CGPoint(x: rect.maxX - radius, y: rect.minY + radius), radius: radius, startAngle: -.pi / 2, endAngle: 0, clockwise: true)
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - bottomRight))
-        path.addArc(withCenter: CGPoint(x: rect.maxX - bottomRight, y: rect.maxY - bottomRight), radius: bottomRight, startAngle: 0, endAngle: .pi / 2, clockwise: true)
-        path.addLine(to: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY))
-        path.addArc(withCenter: CGPoint(x: rect.minX + bottomLeft, y: rect.maxY - bottomLeft), radius: bottomLeft, startAngle: .pi / 2, endAngle: .pi, clockwise: true)
-        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
-        path.addArc(withCenter: CGPoint(x: rect.minX + radius, y: rect.minY + radius), radius: radius, startAngle: .pi, endAngle: 3 * .pi / 2, clockwise: true)
-        path.close()
-        return path
+        .bubble(in: rect, corners: corners)
     }
 
     override func preferredLayoutAttributesFitting(_ layoutAttributes: UICollectionViewLayoutAttributes) -> UICollectionViewLayoutAttributes {
@@ -1258,14 +1216,14 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             width = min(maximumTextWidth + 24, 280)
             linkCard.fit(width: width - 2 * LinkPreviewCardView.bubbleInset)
         }
-        bubbleWidth.constant = width
+        bubbleWidth.constant = tiles.fit(row, width: width, widest: min(maximumTextWidth + 24, 280), rowWidth: layoutAttributes.size.width, in: self)
         fitFooterToLastLine()
-        fitReactions(cellWidth: layoutAttributes.size.width)
+        fitReactions(cellWidth: row?.album == nil ? layoutAttributes.size.width : bubbleWidth.constant + 32)
         return super.preferredLayoutAttributesFitting(layoutAttributes)
     }
 
     // Pills that do not fit fold into one "+N" pill, so the row stays one line and every pill on it can be reached.
-    private func fitReactions(cellWidth: CGFloat) {
+    func fitReactions(cellWidth: CGFloat) {
         for case let pill as ReactionPill in reactionRow.arrangedSubviews {
             if pill.isOverflow { pill.removeFromSuperview() } else { pill.isHidden = false }
         }
@@ -1287,8 +1245,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
 
     private func link(at point: CGPoint) -> URL? { linkTarget(at: point)?.url }
 
-    // Hit-tested through UITextInput, never the layout manager, which would switch the view to TextKit 1. A few points
-    // of slop around each line make small links easy to hit.
     private func linkTarget(at point: CGPoint) -> (url: URL, rect: CGRect)? {
         guard message != nil else { return nil }
         if !linkCard.isHidden, let url = linkCard.preview?.url {
@@ -1296,16 +1252,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             if card.contains(point) { return (url, card) }
         }
         let local = bubble.convert(point, to: textView)
-        guard !textView.isHidden, textView.bounds.contains(local) else { return nil }
-        for link in links {
-            guard let start = textView.position(from: textView.beginningOfDocument, offset: link.range.location),
-                  let end = textView.position(from: start, offset: link.range.length),
-                  let range = textView.textRange(from: start, to: end) else { continue }
-            let lines = textView.selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }
-            guard let hit = lines.first(where: { $0.insetBy(dx: -4, dy: -4).contains(local) }) else { continue }
-            return (link.url, textView.convert(hit, to: bubble))
-        }
-        return nil
+        return textView.isHidden ? nil : textView.link(at: local, among: links).map { ($0.url, textView.convert($0.line, to: bubble)) }
     }
 
     @objc private func handleLinkTap() {
@@ -1325,10 +1272,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         fileIcon.isHidden = !showsCard
         fileName.isHidden = !showsCard
         fileDetail.isHidden = !showsCard
-        media.image = nil
-        mediaSpinner.stopAnimating()
+        media.show(attachment, spinner: mediaSpinner)
         mediaStatus.isHidden = true
-        mediaOverlay.show(video: attachment?.isVideo == true ? attachment?.localURL : nil, of: messageID) { [weak self] seconds in
+        mediaOverlay.show(video: attachment?.isVideo == true ? attachment : nil, of: messageID) { [weak self] seconds in
             if let self, let message { speakingElement.accessibilityLabel = message.accessibilityDescription(sender: nil, videoDuration: seconds) }
         }
         guard let attachment else { return }
@@ -1344,34 +1290,18 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             }
             return
         }
-        guard let url = attachment.localURL else {
-            if attachment.download == .loading { mediaSpinner.startAnimating(); return }
-            let symbol = switch attachment.download {
-            case .failed: "arrow.clockwise.circle"
-            case .mismatch, .tooLarge: "exclamationmark.circle"
-            default: "arrow.down.circle"
-            }
-            mediaStatusIcon.image = UIImage(systemName: symbol)
-            mediaStatusIcon.tintColor = textColor
-            mediaStatusLabel.textColor = textColor.withAlphaComponent(0.85)
-            mediaStatusLabel.text = attachment.downloadDetail
-            mediaStatus.isHidden = false
-            return
+        guard attachment.localURL == nil else { return }
+        if attachment.download == .loading { mediaSpinner.startAnimating(); return }
+        let symbol = switch attachment.download {
+        case .failed: "arrow.clockwise.circle"
+        case .mismatch, .tooLarge: "exclamationmark.circle"
+        default: "arrow.down.circle"
         }
-        if let hit = AttachmentThumbnails.cached(for: url) {
-            media.image = hit
-            media.contentMode = .scaleAspectFill
-            return
-        }
-        mediaSpinner.startAnimating()
-        let id = messageID
-        Task { [weak self] in
-            let image = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
-            guard let self, messageID == id else { return }
-            mediaSpinner.stopAnimating()
-            media.image = image ?? UIImage(systemName: attachment.isVideo ? "video" : "photo")
-            media.contentMode = image == nil ? .center : .scaleAspectFill
-        }
+        mediaStatusIcon.image = UIImage(systemName: symbol)
+        mediaStatusIcon.tintColor = textColor
+        mediaStatusLabel.textColor = textColor.withAlphaComponent(0.85)
+        mediaStatusLabel.text = attachment.downloadDetail
+        mediaStatus.isHidden = false
     }
 
     // The slot stays for any photo or video quote, so the width never changes as its file downloads or the still decodes.
@@ -1442,10 +1372,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
                   let start = textView.position(from: textView.beginningOfDocument, offset: link.range.location),
                   let end = textView.position(from: start, offset: link.range.length),
                   let range = textView.textRange(from: start, to: end) else { return nil }
-            textView.rotorLink = { [weak self] in
-                guard let self else { return }
-                handleLink(link.url, .open, bubble, bubble.bounds)
-            }
+            textView.rotorLink = { [weak self] in guard let self else { return }; handleLink(link.url, .open, bubble, bubble.bounds) }
             return UIAccessibilityCustomRotorItemResult(targetElement: textView, targetRange: range)
         }
     }
@@ -1459,6 +1386,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             case .copyLink: { if let link { UIPasteboard.general.string = LinkOpening.copyText(for: link) } }
             case .shareLink: { [weak self] in guard let self, let link else { return }; handleLink(link, .share, bubble, bubble.bounds) }
             case .encryptionDetails: openEncryptionAction
+            case .showInChat: { [weak self] in self?.show(.listed(message.id)) }
             case .star: toggleStar
             case .reply: replyAction
             case .copy: { UIPasteboard.general.string = message.body }
@@ -1493,7 +1421,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             var context = actionsContext(link: link)
             context?.sourceScale = Self.squeezedScale
             MenuMotion.curve(Self.squeezeDuration, .curveEaseInOut) {
-                self.squeeze(Self.squeezedScale)
+                self.lift.squeeze(Self.squeezedScale)
             } completion: { [weak self] _ in
                 guard let self, generation == pressGeneration, press.state == .began || press.state == .changed else { return }
                 presentMenu(context)
@@ -1513,20 +1441,9 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         }
     }
 
-    private func squeeze(_ scale: CGFloat) {
-        bubble.transform = CGAffineTransform(scaleX: scale, y: scale)
-        let offset = CGPoint(x: (1 - scale) * (bubble.center.x - reactionRow.center.x), y: (1 - scale) * (bubble.center.y - reactionRow.center.y))
-        reactionRow.transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: offset.x, ty: offset.y)
-    }
-
     private func releaseSqueeze() {
         guard bubble.transform.a != 1 else { return }
-        MenuMotion.spring(0.25, bounce: 0.2) { self.squeeze(1) }
-    }
-
-    private func unsqueezedFrame(_ view: UIView) -> CGRect {
-        let centre = contentView.convert(view.center, to: nil)
-        return CGRect(x: centre.x - view.bounds.width / 2, y: centre.y - view.bounds.height / 2, width: view.bounds.width, height: view.bounds.height)
+        MenuMotion.spring(0.25, bounce: 0.2) { self.lift.squeeze(1) }
     }
 
     // The timeline moves the keyboard only after the overlay covers it.
@@ -1541,30 +1458,32 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         if !presentActions(context) { releaseSqueeze() }
     }
 
+    private var lift: BubbleLift { BubbleLift(bubble: bubble, reactions: reactionRow) }
+
     private func actionsContext(link: URL? = nil) -> MessageActionsContext? {
-        guard let message, window != nil, let bubbleSnapshot = bubble.snapshotView(afterScreenUpdates: false) else { return nil }
-        let reactions = message.reactions.isEmpty ? nil : reactionRow.snapshotView(afterScreenUpdates: false)
-        let id = message.id
-        return MessageActionsContext(message: message, bubble: bubbleSnapshot, bubbleFrame: unsqueezedFrame(bubble),
-                                             bubbleShape: bubblePath(in: bubble.bounds).cgPath, sourceScale: bubble.transform.a,
-                                             reactions: reactions, reactionsFrame: unsqueezedFrame(reactionRow),
+        let part = lift.part, id = message?.id
+        let shape = bubblePath(in: CGRect(origin: .zero, size: part.size)).cgPath
+        guard let message, window != nil, let picture = lift.picture(of: part, shape: shape) else { return nil }
+        return MessageActionsContext(message: message, bubble: picture, bubbleFrame: lift.frame(of: part),
+                                             bubbleShape: shape, sourceScale: bubble.transform.a,
+                                             reactions: message.reactions.isEmpty ? nil : lift.reactionsPicture(with: part),
+                                             reactionsFrame: BubbleLift.restingFrame(of: reactionRow),
                                              actions: actions(link: link), react: reactionAction,
                                              setSourceHidden: { [weak self] hidden in
                                                  guard let self else { return }
                                                  // Hidden, it drops the squeeze so the menu closes onto its resting size.
-                                                 if hidden { squeeze(1) }
+                                                 if hidden { lift.squeeze(1) }
                                                  bubble.alpha = hidden ? 0 : 1
                                                  reactionRow.alpha = hidden ? 0 : 1
                                              },
                                              currentBubbleFrame: { [weak self] in
-                                                 self.flatMap { $0.messageID == id && $0.window != nil ? $0.unsqueezedFrame($0.bubble) : nil } })
+                                                 self.flatMap { $0.messageID == id && $0.window != nil ? $0.lift.frame(of: part) : nil } })
     }
 
-    func bubbleContains(_ point: CGPoint) -> Bool { messageID != nil && bubblePath(in: bubble.bounds).contains(convert(point, to: bubble)) }
-
     func ownsReplySwipe(at point: CGPoint) -> Bool {
-        guard messageID != nil, bounds.contains(point), convert(point, to: nil).x > Self.backEdgeWidth else { return false }
-        return dateLabel.isHidden || point.y >= contentView.convert(dateLabel.frame, to: self).maxY
+        guard messageID != nil, tiles.hostOwns(point, in: self), convert(point, to: nil).x > Self.backEdgeWidth else { return false }
+        guard !dateLabel.isHidden || row?.showsUnreadDivider == true else { return true }
+        return point.y >= contentView.convert(author.frame, to: self).minY
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
@@ -1630,8 +1549,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         }
     }
 
-    var isSelectingText: Bool { textView.isSelectable }
-
     func beginTextSelection() {
         guard let window else { return }
         window.endEditing(true)
@@ -1647,7 +1564,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         resetReplySwipe(animated: false)
         // A cell recycled while its bubble hid under the menu, or mid-squeeze, must come back whole.
         pressGeneration += 1
-        squeeze(1)
+        lift.squeeze(1)
         bubble.alpha = 1
         reactionRow.alpha = 1
         _ = textView.resignFirstResponder()
@@ -1656,8 +1573,8 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         textView.selectedRange = NSRange(location: 0, length: 0)
         status.stopSpinning()
         coverDateHeader(false, fade: 0)
-        messageID = nil
-        row = nil
+        (messageID, row) = (nil, nil)
+        tiles.further.forEach { $0.prepareForReuse() }
     }
 
     // Made clear, never hidden, so VoiceOver keeps the inline header.
@@ -1671,10 +1588,11 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     func configure(row: TimelineRow, toggleStar: @escaping () -> Void, retry: @escaping () -> Void, reply: @escaping () -> Void, reaction: @escaping (String) -> Void,
                    edit: @escaping () -> Void = {}, unsend: @escaping () -> Void = {}, report: @escaping () -> Void = {}, openEncryption: @escaping () -> Void = {},
                    presentActions: @escaping (MessageActionsContext) -> Bool, openAttachment: @escaping (URL) -> Void = { _ in }, download: @escaping () -> Void = {},
-                   handleLink: @escaping (URL, LinkCommand, UIView, CGRect) -> Void = { _, _, _, _ in }, showQuote: (() -> Void)? = nil) {
+                   handleLink: @escaping (URL, LinkCommand, UIView, CGRect) -> Void = { _, _, _, _ in },
+                   show: @escaping (TimelineJumpTarget) -> Void = { _ in }) {
         let message = row.message
         self.row = row
-        self.showQuote = showQuote
+        self.show = show
         self.toggleStar = toggleStar
         self.retry = retry
         self.replyAction = reply
@@ -1687,8 +1605,8 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         self.openAttachment = openAttachment
         self.download = download
         self.handleLink = handleLink
-        bubble.cornerConfiguration = .corners(topLeftRadius: .fixed(Self.cornerRadius), topRightRadius: .fixed(Self.cornerRadius),
-                                              bottomLeftRadius: .fixed(corners.bottomLeft), bottomRightRadius: .fixed(corners.bottomRight))
+        let corners = corners
+        bubble.cornerConfiguration = .bubbleMedia(corners)
         if messageID != message.id {
             textView.rotorLink = nil
             resetReplySwipe(animated: false)
@@ -1704,14 +1622,13 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         dateLabel.isHidden = !hasHeader
         dateHeight.isActive = !hasHeader
         dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 8 : 0)
-        authorTop.constant = hasHeader ? 8 : 0
-        author.text = showsAuthor ? message.author : nil
+        configureSpacing(belowHeader: hasHeader, showsUnreadDivider: row.showsUnreadDivider)
+        author.text = showsAuthor ? message.authorLine : nil
         author.isHidden = !showsAuthor
         authorHeight.isActive = !showsAuthor
-        author.textColor = message.author.map(AvatarPalette.color(for:)) ?? theme.tint
+        author.textColor = message.author.map(AvatarPalette.textColor(for:)) ?? theme.tint
         bubbleTop.constant = showsAuthor ? 3 : 0
-        // The cell reserves the part of the pill below the bubble, plus 6pt, so it never meets the next message.
-        bubbleBottom.constant = message.reactions.isEmpty ? 0 : -(Self.pillHeight - Self.pillHang + 6)
+        bubbleBottom.constant = message.reactions.isEmpty ? 0 : -ReactionPill.roomBelowBubble
         quote.isHidden = message.reply == nil
         quoteAuthor.showText(message.reply?.author)
         quoteBody.text = message.reply?.body
@@ -1725,7 +1642,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         textView.isHidden = textHeight.isActive
         let showsPreview = !message.showsPlaceholder && message.attachment?.showsPreview == true
         let mediaReachesBottom = showsPreview && textHeight.isActive
-        mediaOverlay.place(reachingBottom: mediaReachesBottom, footerAfterText: footerAfterText, bubbleBottom: corners, belowQuote: message.reply != nil)
+        mediaOverlay.place(reachingBottom: mediaReachesBottom, footerAfterText: footerAfterText, in: corners, of: row)
         leading.isActive = !message.isOutgoing
         trailing.isActive = message.isOutgoing
         reactionLeading.isActive = !message.isOutgoing
@@ -1759,13 +1676,23 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         }
         configureAccessibility(for: message, showsPreview: showsPreview)
         mediaOverlay.show(star: star, starred: message.isStarred)
-        time.text = message.footerText
-        time.isHidden = !message.showsFooterText
-        status.isHidden = message.statusGlyph == nil
+        time.text = row.footerText
+        time.isHidden = row.footerText == nil
+        status.isHidden = row.statusGlyph == nil
         // Neutral like the time: read is told by the filled rings and failure by the filled exclamation, never by colour.
         status.tintColor = footerInk
-        status.show(message.statusGlyph)
+        status.show(row.statusGlyph)
         setNeedsLayout()
+    }
+}
+
+extension MessageBubbleCell {
+    func bubbleContains(_ point: CGPoint) -> Bool { messageID != nil && bubblePath(in: bubble.bounds).contains(convert(point, to: bubble)) }
+
+    private func configureSpacing(belowHeader: Bool, showsUnreadDivider: Bool) {
+        authorTop.constant = belowHeader ? 8 : 0
+        if showsUnreadDivider, unreadDivider == nil { unreadDivider = UnreadDividerView(in: contentView, below: dateLabel, above: author) }
+        unreadDivider?.show(showsUnreadDivider, insteadOf: authorTop)
     }
 }
 
@@ -1827,14 +1754,14 @@ extension MessageBubbleCell {
 
     // At least 44 pt tall, reaching into the bubble's padding but never over the attachment below.
     private var quoteTapArea: CGRect {
-        guard showQuote != nil, !quote.isHidden else { return .null }
+        guard row?.message.reply?.messageID != nil, !quote.isHidden else { return .null }
         let frame = quote.frame
         var area = frame.insetBy(dx: 0, dy: -max(0, (44 - frame.height) / 2)).intersection(bubble.bounds)
         if !attachmentArea.isHidden { area.size.height = max(0, min(area.maxY, attachmentArea.frame.minY) - area.minY) }
         return area
     }
 
-    @objc private func handleQuoteTap() { showQuote?() }
+    @objc private func handleQuoteTap() { if let quoted = row?.message.reply?.messageID { show(.quoted(quoted)) } }
 
     // Behind the author line, the bubble and any pills (whose foot is 6 pt above the cell's), never the day header; it
     // reaches into the gaps between cells, so its padding is the same above and below. The bubble's swipe leaves it.
@@ -1855,7 +1782,7 @@ extension MessageBubbleCell {
         ])
     }
 
-    func showHighlight(_ shown: Bool, animated: Bool) { highlightBand.show(shown, animated: animated) }
+    func showHighlight(_ shown: Bool, animated: Bool) { tiles.highlight(shown, animated: animated, tile: row?.album != nil, band: highlightBand, in: self) }
 
     // The text view speaks for the message; a file with no caption hides it, so the file itself speaks instead
     // (otherwise VoiceOver could not reach the message at all).
@@ -1879,8 +1806,8 @@ extension MessageBubbleCell {
                 return true
             })
         }
-        if let showQuote {
-            customActions.append(UIAccessibilityCustomAction(name: MessageActionMenu.showQuoteTitle) { _ in showQuote(); return true })
+        if let quoted = message.reply?.messageID {
+            customActions.append(UIAccessibilityCustomAction(name: MessageActionMenu.showQuoteTitle) { [show] _ in show(.quoted(quoted)); return true })
         }
         for (emoji, title) in MessageActionMenu.reactionToggles(for: message) {
             customActions.append(UIAccessibilityCustomAction(name: title) { [weak self] _ in self?.reactionAction(emoji); return true })
@@ -1910,3 +1837,5 @@ extension MessageBubbleCell {
 
 // The photo or video in the bubble, which the media gallery zooms from and back into.
 extension MessageBubbleCell { var galleryZoomSource: UIView? { media.isHidden || attachmentArea.isHidden ? nil : media } }
+
+extension MessageBubbleCell: AlbumTileCell {}

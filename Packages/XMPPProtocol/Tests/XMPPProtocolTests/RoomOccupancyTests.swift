@@ -8,12 +8,21 @@ import Testing
 struct RoomOccupancyTests {
     private actor Persistence: XMPPStreamManagementPersistence {
         var value: XMPPStreamManagementSnapshot?
+        private var heldMessage: String?, saving: CheckedContinuation<Void, Never>?, reached: CheckedContinuation<Void, Never>?
         init(_ value: XMPPStreamManagementSnapshot?) { self.value = value }
         func load() -> XMPPStreamManagementSnapshot? { value }
-        func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) throws {
+        func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) async throws {
+            if let held = heldMessage, snapshot.journal.contains(where: { $0.messageID == held }) {
+                heldMessage = nil
+                await withCheckedContinuation { saving = $0; reached?.resume(); reached = nil }
+            }
             guard value?.revision == expectedRevision else { throw XMPPStreamManagementError.invalidState }
             value = snapshot
         }
+        // The save that journals this message waits for `release`.
+        func hold(_ messageID: String) { heldMessage = messageID }
+        func untilHeld() async { if saving == nil { await withCheckedContinuation { reached = $0 } } }
+        func release() { saving?.resume(); saving = nil }
     }
 
     private static let bindNamespace = "urn:ietf:params:xml:ns:xmpp-bind"
@@ -108,6 +117,93 @@ struct RoomOccupancyTests {
 
     private static func failure(_ condition: String, from: String, id: String) -> String {
         "<iq type='error' from='\(from)' id='\(id)'><error type='cancel'><\(condition) xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+    }
+
+    @Test func aTakenNicknameFallsBackToOurAddressOnceAndAnUnansweredJoinEnds() async throws {
+        func refusal(_ nickname: String, from room: String) -> String {
+            "<presence type='error' from='\(room)/\(nickname)' to='\(Self.alice)/r'><error type='cancel'>"
+                + "<conflict xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></presence>"
+        }
+        let server = try await LoopbackServer.start(), client = server.client()
+        try await client.configureStreamManagement(persistence: Persistence(nil))
+        var events = client.events.makeAsyncIterator()
+        func presence(in room: String) async {
+            while let event = await events.next() { if case .groupPresence(room: room) = event { return } }
+        }
+        try await bindFresh(client, on: server)
+        for (room, admits) in [(Self.room, true), ("full@rooms.localhost", false)] {
+            async let joining = client.joinGroupRoom(room, nickname: "bob")
+            for _ in 0..<2 { try await answerMembershipRead(server, room: room) }
+            #expect(try await server.next().attributes["to"] == room + "/bob")
+            _ = try await joining
+            try await server.send(refusal("bob", from: room))
+            #expect(try await server.next().attributes["to"] == room + "/" + Self.alice)
+            await presence(in: room)
+            #expect(await client.groupRoomJoinFailure(room) == nil)
+            try await server.send(admits ? Self.occupantPresence(room, nickname: Self.alice, jid: Self.alice, own: true) : refusal(Self.alice, from: room))
+            await presence(in: room)
+            #expect(await client.groupRoomNickname(room) == (admits ? Self.alice : nil))
+            #expect(await client.groupRoomJoinFailure(room) == (admits ? nil : .refused(condition: "conflict")))
+        }
+        #expect(await client.takeAdmittedRooms() == [Self.room])
+        #expect(await client.takeAdmittedRooms().isEmpty)
+
+        let silent = "silent@rooms.localhost"
+        async let joining = client.joinGroupRoom(silent, nickname: "alice", within: .zero)
+        for _ in 0..<2 { try await answerMembershipRead(server, room: silent) }
+        _ = try await joining
+        await presence(in: silent)
+        #expect(await client.groupRoomJoinFailure(silent) == .unanswered)
+        await client.disconnect()
+        await server.stop()
+    }
+
+    // A refusal leaves no journal entry, which the server would never acknowledge and a resume could send. A journaled
+    // message counts as sent, so it is written whatever changed meanwhile, the sender's cancellation included.
+    @Test func aGroupSendIsRefusedBeforeItIsJournaledAndNeverAfter() async throws {
+        let persistence = Persistence(nil)
+        let server = try await LoopbackServer.start(), client = server.client()
+        try await client.configureStreamManagement(persistence: persistence)
+        var events = client.events.makeAsyncIterator()
+        func presence() async { while let event = await events.next() { if case .groupPresence = event { return } } }
+        try await bindFresh(client, on: server)
+        async let joining = client.joinGroupRoom(Self.room, nickname: "alice")
+        for _ in 0..<2 { try await answerMembershipRead(server) }
+        #expect(try await server.next().name == "presence")
+        _ = try await joining
+        try await server.send(Self.occupantPresence(Self.room, nickname: "bob", jid: Self.bob)
+            + Self.occupantPresence(Self.room, nickname: "alice", jid: Self.alice, own: true))
+        await presence(); await presence()
+
+        // Entering changed the room, so the first send reads it again.
+        let refused = Task {
+            try await client.sendEncryptedGroupMessage(room: Self.room, envelope: Self.envelope, id: "refused", expectedMembers: [Self.alice])
+        }
+        try await answerMembershipRead(server)
+        await #expect(throws: XMPPGroupError.membershipChanged) { _ = try await refused.value }
+        #expect(await persistence.value?.journal.contains { $0.messageID == "refused" } == false)
+
+        let checked = try #require(try await client.groupRoomSnapshot(Self.room))
+        await persistence.hold("journaled")
+        let written = Task {
+            try await client.sendEncryptedGroupMessage(room: Self.room, envelope: Self.envelope, id: "journaled",
+                                                       expectedMembers: [Self.alice, Self.bob])
+        }
+        await persistence.untilHeld()
+        try await server.send(Self.occupantPresence(Self.room, nickname: "carol", jid: "carol@localhost"))
+        await presence()
+        written.cancel()
+        await persistence.release()
+        // No membership read in between: nothing changed the room since the last one.
+        #expect(try await server.next().attributes["id"] == "journaled")
+        _ = await written.result
+        let sent = await persistence.value?.outboundSent
+        await #expect(throws: XMPPGroupError.membershipChanged) {
+            try await client.groupWrite(GroupChatWire.outgoing(room: Self.room, envelope: Self.envelope, id: "late"), snapshot: checked)
+        }
+        #expect(await persistence.value?.outboundSent == sent)
+        await client.disconnect()
+        await server.stop()
     }
 
     @Test func aCleanDetachKeepsTheOccupancyAndItsResumeRoutesWhatTheServerHeld() async throws {
@@ -246,6 +342,21 @@ struct RoomOccupancyTests {
         try await management.retain(rooms, through: nil)
         try await management.enable(accountID: Self.alice, fullJID: Self.alice + "/r", streamID: "s3")
         #expect(await persistence.value?.retainedRooms == nil)
+    }
+
+    @Test func onlyAMessageWithoutABodyChangesTheSubjectAndAnUnchangedOneIsNoNews() async throws {
+        let (server, client) = try await resume(Persistence(Self.retained([Self.room], handled: 4)))
+        var events = client.events.makeAsyncIterator()
+        for content in ["<subject>Title</subject><body>Hi</body>", "<subject>Ridge walk</subject>", "<subject>Ridge walk</subject>", "<subject/>"] {
+            try await server.send("<message from='\(Self.room)/bob' to='\(Self.alice)/r' type='groupchat'>\(content)</message>")
+        }
+        var subjects: [String?] = []
+        while subjects.count < 2, let event = await events.next() {
+            if case .roomDetails(Self.room, let details) = event { subjects.append(details.subject) }
+        }
+        #expect(subjects == ["Ridge walk", ""])
+        await client.disconnect()
+        await server.stop()
     }
 
     // Saved state is held to the wire's rules; one bad room drops the whole set.

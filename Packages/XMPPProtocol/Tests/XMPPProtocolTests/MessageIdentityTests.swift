@@ -56,6 +56,42 @@ private func stanza(_ xml: String) throws -> XMPPProtocol.XMLNode {
     }
 }
 
+@Test(arguments: [("\u{2764}", "\u{2764}\u{FE0F}"), ("\u{2764}\u{FE0E}", "\u{2764}\u{FE0F}"), ("👍\u{FE0F}", "👍"),
+                  ("\u{2764}\u{200D}🔥", "\u{2764}\u{FE0F}\u{200D}🔥"), ("\u{261D}\u{FE0F}\u{1F3FD}", "\u{261D}\u{1F3FD}"),
+                  ("1\u{20E3}", "1\u{FE0F}\u{20E3}"), ("🇳🇱", "🇳🇱"), ("1\u{FE0F}", "1")])
+func oneEmojiHasOneSpelling(sent: String, canonical: String) {
+    #expect(MessageContent.canonicalEmoji(sent) == canonical)
+    #expect(MessageContent.isEmoji(canonical) == (canonical != "1"))
+}
+
+@Test(arguments: [true, false]) func aReactionSetWithoutEmojiChangesNothingAndALongOneIsCut(strict: Bool) throws {
+    func decode(_ reactions: [String], _ extra: String = "") throws -> MessageContent {
+        let values = reactions.map { "<reaction>\($0)</reaction>" }.joined()
+        return try MessageContent.decode(stanza("<message><reactions xmlns='urn:xmpp:reactions:0' id='t'>\(values)</reactions>\(extra)</message>"), strict: strict)
+    }
+    let sticker = try decode([":wave:"])
+    #expect(sticker.reaction == nil && sticker.ignoresReaction)
+    let withdrawal = try decode([])
+    #expect(withdrawal.reaction?.reactions == [] && !withdrawal.ignoresReaction)
+    let many = (0x1F600..<0x1F63C).compactMap(UnicodeScalar.init).map { String($0) }
+    #expect(try decode(many).reaction?.reactions == Array(many.prefix(12)))
+
+    // XEP-0428: what only repeats the reaction is no message; anything beyond it is.
+    func body(_ text: String, _ fallback: String) throws -> String {
+        try decode(["👍"], "<body>\(text)</body>" + fallback).body
+    }
+    func fallback(_ namespace: String, _ range: String) -> String { "<fallback xmlns='urn:xmpp:fallback:0' for='\(namespace)'>\(range)</fallback>" }
+    let reactions = "urn:xmpp:reactions:0"
+    #expect(try body("👍", fallback(reactions, "")) == "")
+    #expect(try body("👍", fallback(reactions, "<body/>")) == "")
+    #expect(try body("&gt; Hi\n👍", fallback("urn:xmpp:reply:0", "<body start='0' end='5'/>") + fallback(reactions, "<body start='5' end='6'/>")) == "")
+    #expect(try body("👍 and see you", fallback(reactions, "<body start='0' end='1'/>")) == "👍 and see you")
+    #expect(try body("👍", fallback(reactions, "<body start='0' end='9'/>")) == "👍")
+    #expect(try body("👍", fallback("urn:xmpp:reply:0", "<body/>")) == "👍")
+    let replacing = try decode(["👍"], "<replace xmlns='urn:xmpp:message-correct:0' id='m'/><body>👍</body>" + fallback(reactions, ""))
+    #expect(replacing.reaction != nil && replacing.correction == nil)
+}
+
 @Test func reactionRenderingRoundTripsThroughTheParserAndRejectsInvalidInput() throws {
     // Outgoing stanzas carry no `from`; the journal decoder stamps the account on before parsing.
     func received(_ xml: String) throws -> (XMPPProtocol.XMLNode, XMPPReaction?) {

@@ -15,7 +15,7 @@ public actor InboundProcessor {
         /// Never shown as content. A would-be bubble gets a durable placeholder row carrying the exact reason; an
         /// update from a device that excluded this one stores nothing.
         case excluded(reason: UnreadableReason)
-        /// A server returned one of our stanzas; the message or update it named is failed.
+        /// A server returned one of our stanzas; the message or update it named is failed, or queued to be sent again.
         case rejected(RejectedOutgoing)
         case acknowledged
     }
@@ -62,34 +62,32 @@ public actor InboundProcessor {
                 return .retained(problem: (error as? OMEMOError)?.errorDescription ?? "A group message needs attention")
             }
         case .reaction(let reaction):
-            do { _ = try await encryption.receivePlaintextReaction(account: account, reaction: reaction); return .stored }
+            do { _ = try await encryption.receivePlaintextReaction(account: account, reaction: reaction, sentAt: reaction.serverStamp); return .stored }
             catch { mayAcknowledge = false; throw error }
         case .retraction(let retraction):
-            do { _ = try await encryption.receivePlaintextRetraction(account: account, retraction: retraction); return .stored }
+            do { _ = try await encryption.receivePlaintextRetraction(account: account, retraction: retraction, sentAt: retraction.serverStamp); return .stored }
             catch { mayAcknowledge = false; throw error }
         case .receipt(let receipt):
-            do { _ = try await encryption.receivePlaintextReceipt(account: account, receipt: receipt); return .stored }
+            do { _ = try await encryption.receivePlaintextReceipt(account: account, receipt: receipt, sentAt: receipt.serverStamp); return .stored }
             catch { mayAcknowledge = false; throw error }
         case .messageError(let error):
-            // Only a bounce from the address we sent to counts: its server (or the room) returning the stanza. An error
-            // one of a peer's resources wrote names a full JID; the message may still have reached the others.
-            guard let chat = error.bouncedAddress else { return .ignored }
-            do {
-                let rejected = try await encryption.rejectOutgoing(account: account, chatID: chat, wireID: error.id, rejection: error.rejection)
-                return rejected.map(Outcome.rejected) ?? .ignored
-            } catch { mayAcknowledge = false; throw error }
+            do { return try await encryption.rejectOutgoing(account: account, error: error).map(Outcome.rejected) ?? .ignored }
+            catch { mayAcknowledge = false; throw error }
         case .displayedSync(let items):
             // The client verified it came from our bare JID.
             do { _ = try await encryption.receiveDisplayedSync(account: account, items: items); return .stored }
             catch { mayAcknowledge = false; throw error }
+        case .roomDetails(let room, let details):
+            // The room says it all again at the next join, so a failed write loses nothing.
+            return await encryption.receiveRoomDetails(account: account, room: room, details: details) ? .stored : .ignored
         case .streamManagementBarrier(let token):
             defer { mayAcknowledge = true }
             guard mayAcknowledge else { await client.disconnect(); throw Failure.unsavedInbound }
             do { try await client.acknowledgeInbound(token) }
             catch { await client.disconnect(); throw error }
             return .acknowledged
-        case .state, .message, .chatState, .groupPresence, .omemoDevices, .avatarMetadata, .encryptionFailure, .streamAcknowledged,
-             .contactPresence, .subscription, .rosterItems, .blocklist:
+        case .state, .streamError, .message, .chatState, .groupPresence, .omemoDevices, .avatarMetadata, .encryptionFailure, .streamAcknowledged,
+             .publishedName, .contactPresence, .subscription, .rosterItems, .blocklist, .bookmarks:
             return .ignored
         }
     }

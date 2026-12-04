@@ -1,3 +1,4 @@
+import MessageStore
 import XCTest
 @testable import HausXMPP
 
@@ -11,6 +12,22 @@ final class ChatListOrderTests: XCTestCase {
         let chats = [chat("old", at: 1), chat("quiet", at: nil), chat("pinnedOld", pinned: true, at: 2), chat("new", at: 9),
                      chat("tieA", at: 5), chat("pinnedNew", pinned: true, at: 8), chat("tieB", at: 5)]
         XCTAssertEqual(ChatListOrder.sorted(chats).map(\.id), ["pinnedNew", "pinnedOld", "new", "tieA", "tieB", "old", "quiet"])
+    }
+
+    // A row saying that an encrypted message needs attention shows that message's time, and never an older one's status.
+    func testAChatWithHeldMessagesIsSortedAndMarkedByThem() {
+        let arrived = Date(timeIntervalSince1970: 7 * 60)
+        var request = chat("stranger", at: nil), answered = chat("answered", at: 2)
+        request.isRequest = true
+        (answered.lastMessageIsOutgoing, answered.unreadCount) = (true, 0)
+        request = request.holding(HeldMessages(count: 2, newestAt: arrived))
+        answered = answered.holding(HeldMessages(count: 1, newestAt: arrived))
+        XCTAssertEqual(ChatListOrder.sorted([chat("old", at: 1), chat("new", at: 9), request]).map(\.id), ["new", "stranger", "old"])
+        XCTAssertEqual(request.newCount, 2, "nothing can read a stranger's message before the user decides")
+        XCTAssertEqual(answered.newCount, 0)
+        XCTAssertEqual(answered.lastMessageAt, arrived)
+        XCTAssertFalse(answered.lastMessageIsOutgoing)
+        XCTAssertEqual(chat("later", at: 9).holding(HeldMessages(count: 1, newestAt: arrived)).lastMessageAt, Date(timeIntervalSince1970: 9 * 60))
     }
 
     func testNeighbourWrapsAroundAndStartsAtAnEnd() {

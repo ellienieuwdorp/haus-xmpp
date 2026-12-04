@@ -23,7 +23,7 @@ struct UploadDiscoveryTests {
         var info: [String: Answer]
     }
 
-    private static func connected(to server: LoopbackServer) async throws -> XMPPClient {
+    static func connected(to server: LoopbackServer) async throws -> XMPPClient {
         let client = server.client()
         async let online: Void = server.connect(client)
         try await server.authenticate(features: "")
@@ -98,8 +98,9 @@ struct UploadDiscoveryTests {
         let (open, _) = try await discover(silent, timeout: .milliseconds(300))
         #expect(throws: XMPPClientError.timedOut) { try open.get() }
     }
-    // The client hands the slot request's error reply to the decoder instead of reducing it to its condition.
-    @Test func aSlotRefusalArrivesWithItsReason() async throws {
+    // The service sees a fresh random name, the extension it was given and no real type. The client hands an error reply
+    // to the decoder instead of reducing it to its condition.
+    @Test func aSlotRequestNamesNoFileAndARefusalArrivesWithItsReason() async throws {
         let server = try await LoopbackServer.start()
         defer { Task { await server.stop() } }
         let client = try await Self.connected(to: server)
@@ -109,13 +110,19 @@ struct UploadDiscoveryTests {
         let answers = ["<error type='modify'><not-acceptable \(stanzas)/>\(tooLarge)</error>",
                        "<error type='cancel'><internal-server-error \(stanzas)/></error>"]
         var outcomes: [any Error] = []
+        var names: Set<String> = []
         for answer in answers {
-            async let slot = client.requestUploadSlot(service: service, filename: "a.jpg", size: 1_016, contentType: "application/octet-stream")
+            async let slot = client.requestUploadSlot(service: service, fileExtension: "pdf", size: 1_016)
             let request = try await server.next()
-            #expect(request.child("request", namespace: XMPPUploadService.namespace)?.attributes["size"] == "1016")
+            let asked = try #require(request.child("request", namespace: XMPPUploadService.namespace)).attributes
+            #expect(asked["size"] == "1016" && asked["content-type"] == "application/octet-stream")
+            let name = try #require(asked["filename"])
+            #expect(name.hasSuffix(".pdf") && UUID(uuidString: String(name.dropLast(4))) != nil)
+            names.insert(name)
             try await server.send("<iq type='error' id='\(request.attributes["id"] ?? "")' from='uploads.localhost'>\(answer)</iq>")
             do { _ = try await slot; Issue.record("a refusal returned a slot") } catch { outcomes.append(error) }
         }
+        #expect(names.count == 2)
         #expect(outcomes.first as? XMPPUploadError == .fileTooLarge(maximumFileSize: 1_000))
         #expect(outcomes.last as? XMPPIQError == .stanza(condition: "internal-server-error"))
         await client.disconnect()

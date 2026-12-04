@@ -91,64 +91,53 @@ import XCTest
     private final class Host: ComposerIntakeHost {
         var accountID = "alice@example.org"
         var attachmentLimit = 10 << 20
-        var error: String?
     }
 
-    private static func file(_ name: String) -> PickedMedia {
-        PickedMedia(PreparedAttachment(data: Data(), name: name, mediaType: "application/octet-stream", width: nil, height: nil))
+    private static func file(_ name: String) -> MediaApprovalItem {
+        MediaApprovalItem(.prepared(PreparedAttachment(data: Data(), name: name, mediaType: "application/octet-stream", width: nil, height: nil)))
     }
 
-    private static func video(_ name: String, fitting seconds: Int) -> ComposerIntake.Job {
-        { first in
-            guard let first else { throw AttachmentPreparer.Failure.tooLong(seconds: seconds) }
-            return file("\(name)-\(first)")
+    private static func item(_ load: @escaping @Sendable () async throws -> MediaSource) -> MediaApprovalItem {
+        MediaApprovalItem(.picked(PickedOriginal(load)))
+    }
+
+    func testWhatWasApprovedFillsTheTrayInOrderOrNotAtAll() async {
+        let host = Host(), state = ComposerState()
+        let long = Self.item { throw AttachmentPreparer.Failure.tooLong(seconds: 30) }
+        let unreadable = Self.item { throw AttachmentPreparer.Failure.unreadable }
+
+        var outcome = await ComposerIntake().fill(state, with: [Self.file("a"), long], host: host)
+        XCTAssertEqual(outcome, .tooLong(item: long.id, seconds: 30), "the screen offers its start")
+        outcome = await ComposerIntake().fill(state, with: [Self.file("a"), unreadable], host: host)
+        guard case .refused = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertTrue(state.tray.isEmpty, "nothing goes out until everything can")
+
+        outcome = await ComposerIntake().fill(state, with: [Self.file("a"), Self.file("b")], host: host)
+        XCTAssertEqual(outcome, .done)
+        XCTAssertEqual(state.tray.map(\.prepared.name), ["a", "b"])
+    }
+
+    func testAFileReadyAfterTheAccountChangedStaysOut() async {
+        let host = Host(), state = ComposerState()
+        let switching = Self.item {
+            await MainActor.run { host.accountID = "bob@example.org" }
+            throw AttachmentPreparer.Failure.unreadable
         }
-    }
-
-    func testTwoTooLongVideosInOneBatchAreOfferedOneAfterTheOther() async throws {
-        let host = Host(), state = ComposerState(), intake = state.intake
-        intake.add([Self.video("beach", fitting: 30), { _ in Self.file("photo") }, Self.video("party", fitting: 45)], to: state, model: host)
-        await intake.settled()
-        XCTAssertEqual(state.tray.map(\.prepared.name), ["photo"])
-        let first = try XCTUnwrap(intake.offer)
-        XCTAssertEqual(first.seconds, 30)
-        XCTAssertNil(host.error)
-
-        intake.answer(first, accepted: true, state: state, model: host)
-        await intake.settled()
-        XCTAssertEqual(state.tray.map(\.prepared.name), ["photo", "beach-30"])
-        let second = try XCTUnwrap(intake.offer)
-        XCTAssertEqual(second.seconds, 45)
-
-        intake.answer(first, accepted: true, state: state, model: host)
-        intake.answer(second, accepted: false, state: state, model: host)
-        await intake.settled()
-        XCTAssertNil(intake.offer)
-        XCTAssertEqual(state.tray.map(\.prepared.name), ["photo", "beach-30"], "each offer is answered once")
-    }
-
-    func testAFileReadyAfterTheAccountChangedOrSendTookTheTrayStaysOut() async {
-        let host = Host(), state = ComposerState(), intake = state.intake
-        intake.add([{ _ in host.accountID = "bob@example.org"; return Self.file("switched") }], to: state, model: host)
-        await intake.settled()
-        host.accountID = "alice@example.org"
-        intake.add([{ _ in state.sends += 1; return Self.file("sent") }], to: state, model: host)
-        await intake.settled()
+        let outcome = await ComposerIntake().fill(state, with: [switching], host: host)
+        XCTAssertEqual(outcome, .cancelled, "the new account hears nothing of it")
         XCTAssertTrue(state.tray.isEmpty)
-        XCTAssertNil(host.error)
     }
 
-    func testResetStopsWhatIsStillPreparing() async {
-        let host = Host(), state = ComposerState(), intake = state.intake, gates = WorkGates()
-        intake.add([{ _ in PickedMedia(try await gates.run("video")) }, { _ in Self.file("photo") }], to: state, model: host)
+    func testCancellingStopsWhatIsStillPreparing() async {
+        let host = Host(), state = ComposerState(), gates = WorkGates()
+        let video = Self.item { _ = try await gates.run("video"); throw AttachmentPreparer.Failure.unreadable }
+        let sending = Task { await ComposerIntake().fill(state, with: [video, Self.file("later")], host: host) }
         await gates.waitForStarted(1)
-        intake.reset()
-        await intake.settled()
-        let stopped = await gates.stopped
+        sending.cancel()
+        let outcome = await sending.value, stopped = await gates.stopped
+        XCTAssertEqual(outcome, .cancelled, "a stop is not a failure")
         XCTAssertEqual(stopped, ["video"])
-        XCTAssertTrue(state.tray.isEmpty, "the rest of the batch is dropped too")
-        XCTAssertNil(host.error, "a stop is not a failure")
-        XCTAssertFalse(intake.attaching)
+        XCTAssertTrue(state.tray.isEmpty)
     }
 }
 

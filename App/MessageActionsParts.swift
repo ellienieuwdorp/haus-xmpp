@@ -60,22 +60,36 @@ final class ReactionStrip: UIVisualEffectView {
     }
 }
 
-// Rows are as tall as the overlay's layout assumes; the hairlines sit on the row edges and add no height.
+// Widens, then wraps, for titles that don't fit, and scrolls when the overlay gives it less than `contentHeight`. The
+// hairlines sit on the row edges and add no height.
 final class MessageActionMenuView: UIVisualEffectView {
-    init(_ actions: [MessageAction], rowHeight: CGFloat, width: CGFloat, choose: @escaping (MessageAction) -> Void) {
+    let scroller = MenuScroller()
+    let contentHeight: CGFloat
+
+    init(_ actions: [MessageAction], widest: CGFloat, traits: UITraitCollection, choose: @escaping (MessageAction) -> Void) {
+        let rows = actions.map { MessageActionRow($0, traits: traits) }
+        let width = min(widest, rows.map(\.widthOnOneLine).reduce(250, max))
+        var y: CGFloat = 0
+        for row in rows {
+            row.frame = CGRect(x: 0, y: y, width: width, height: row.height(width: width))
+            y = row.frame.maxY
+        }
+        contentHeight = y
         super.init(effect: UIGlassEffect(style: .regular))
         cornerConfiguration = .corners(radius: .fixed(14))
-        bounds.size = CGSize(width: width, height: CGFloat(actions.count) * rowHeight)
-        let hairline = 1 / max(1, UITraitCollection.current.displayScale)
-        for (index, action) in actions.enumerated() {
-            let row = MessageActionRow(action)
-            row.frame = CGRect(x: 0, y: CGFloat(index) * rowHeight, width: width, height: rowHeight)
+        bounds.size = CGSize(width: width, height: y)
+        scroller.frame = bounds
+        scroller.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        scroller.contentSize = bounds.size
+        contentView.addSubview(scroller)
+        let hairline = 1 / max(1, traits.displayScale)
+        for (action, row) in zip(actions, rows) {
             row.addAction(UIAction { _ in choose(action) }, for: .touchUpInside)
-            contentView.addSubview(row)
-            guard index > 0 else { continue }
+            scroller.addSubview(row)
+            guard row.frame.minY > 0 else { continue }
             let separator = UIView(frame: CGRect(x: 16, y: row.frame.minY, width: width - 16, height: hairline))
             separator.backgroundColor = .separator
-            contentView.addSubview(separator)
+            scroller.addSubview(separator)
         }
     }
 
@@ -83,17 +97,45 @@ final class MessageActionMenuView: UIVisualEffectView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 }
 
+// Holds still, and clips nothing, while all of its content fits.
+final class MenuScroller: UIScrollView {
+    init() {
+        super.init(frame: .zero)
+        contentInsetAdjustmentBehavior = .never
+        cornerConfiguration = .corners(radius: .fixed(14))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let scrolls = contentSize.height > bounds.height
+        guard scrolls != isScrollEnabled || scrolls != clipsToBounds else { return }
+        isScrollEnabled = scrolls
+        clipsToBounds = scrolls
+        delaysContentTouches = scrolls
+    }
+
+    // By default a drag that starts on a control never scrolls.
+    override func touchesShouldCancel(in view: UIView) -> Bool { true }
+}
+
 private final class MessageActionRow: UIControl {
+    private static let inset: CGFloat = 16
+    private static let spacing: CGFloat = 12
     private let title = UILabel()
     private let icon = UIImageView()
 
-    init(_ action: MessageAction) {
+    init(_ action: MessageAction, traits: UITraitCollection) {
         super.init(frame: .zero)
         let colour: UIColor = action.kind == .unsend ? .systemRed : .label
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
         title.text = action.title
-        title.font = .preferredFont(forTextStyle: .body)
+        title.font = font
+        title.numberOfLines = 0
         title.textColor = colour
-        icon.image = UIImage(systemName: action.symbol, withConfiguration: UIImage.SymbolConfiguration(textStyle: .body))
+        icon.image = UIImage(systemName: action.symbol, withConfiguration: UIImage.SymbolConfiguration(font: font))
         icon.tintColor = colour
         icon.contentMode = .center
         for view in [title, icon] as [UIView] {
@@ -103,6 +145,13 @@ private final class MessageActionRow: UIControl {
         isAccessibilityElement = true
         accessibilityLabel = action.title
         accessibilityTraits = .button
+    }
+
+    private var besideTitle: CGFloat { icon.intrinsicContentSize.width + Self.spacing + 2 * Self.inset }
+    var widthOnOneLine: CGFloat { ceil(title.intrinsicContentSize.width + besideTitle) }
+
+    func height(width: CGFloat) -> CGFloat {
+        max(44, ceil(title.sizeThatFits(CGSize(width: width - besideTitle, height: .greatestFiniteMagnitude)).height) + 22)
     }
 
     @available(*, unavailable)
@@ -115,8 +164,8 @@ private final class MessageActionRow: UIControl {
     override func layoutSubviews() {
         super.layoutSubviews()
         let size = icon.intrinsicContentSize
-        icon.frame = CGRect(x: bounds.width - 16 - size.width, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
-        title.frame = CGRect(x: 16, y: 0, width: max(0, icon.frame.minX - 12 - 16), height: bounds.height)
+        icon.frame = CGRect(x: bounds.width - Self.inset - size.width, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
+        title.frame = CGRect(x: Self.inset, y: 0, width: max(0, bounds.width - besideTitle), height: bounds.height)
     }
 }
 
@@ -154,6 +203,57 @@ final class BlurScrimView: UIView {
     }
 }
 
+// A bubble and the reactions hanging off it, as the press squeezes them and the menu lifts them. Frames are window
+// coordinates and ignore the squeeze.
+@MainActor
+struct BubbleLift {
+    let bubble: UIView
+    let reactions: UIView
+
+    // The part of the bubble the menu lifts, in the bubble's coordinates. Of a bubble taller than the window that is what
+    // is on screen: UIKit's snapshot of all of it can come out blank, and no menu would fit beside it.
+    var part: CGRect {
+        let frame = Self.restingFrame(of: bubble)
+        guard let window = bubble.window, frame.height > window.bounds.height else { return bubble.bounds }
+        let top = max(frame.minY, 0), bottom = min(frame.maxY, window.bounds.height)
+        return CGRect(x: 0, y: top - frame.minY, width: frame.width, height: max(0, bottom - top))
+    }
+
+    func frame(of part: CGRect) -> CGRect {
+        let frame = Self.restingFrame(of: bubble)
+        return part.offsetBy(dx: frame.minX, dy: frame.minY)
+    }
+
+    static func restingFrame(of view: UIView) -> CGRect {
+        guard let centre = view.superview?.convert(view.center, to: nil) else { return .zero }
+        return CGRect(x: centre.x - view.bounds.width / 2, y: centre.y - view.bounds.height / 2, width: view.bounds.width, height: view.bounds.height)
+    }
+
+    // Around the middle of the lifted part, so a long text does not slide under the finger.
+    func squeeze(_ scale: CGFloat) {
+        let part = part
+        let pivot = CGPoint(x: part.midX - bubble.bounds.midX, y: part.midY - bubble.bounds.midY)
+        bubble.transform = .scale(scale, about: pivot)
+        let fromReactions = CGPoint(x: bubble.center.x + pivot.x - reactions.center.x, y: bubble.center.y + pivot.y - reactions.center.y)
+        reactions.transform = .scale(scale, about: fromReactions)
+    }
+
+    func picture(of part: CGRect, shape: CGPath) -> UIView? {
+        let picture = bubble.resizableSnapshotView(from: part, afterScreenUpdates: false, withCapInsets: .zero)
+        if part != bubble.bounds {
+            let rounded = CAShapeLayer()
+            rounded.path = shape
+            picture?.layer.mask = rounded
+        }
+        return picture
+    }
+
+    // They hang off the bubble's end, which a part may leave out.
+    func reactionsPicture(with part: CGRect) -> UIView? {
+        part.maxY < bubble.bounds.maxY - 0.5 ? nil : reactions.snapshotView(afterScreenUpdates: false)
+    }
+}
+
 // Touches between the subviews fall through to whatever lies behind.
 final class PassThroughView: UIView {
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -180,29 +280,19 @@ struct MessageDialogs: View {
     @Binding var blockRequest: BlockRequest?
     let onUnsend: (String) -> Void
 
-    private var rejection: String? { retryMessageID.flatMap { id in model.messages.first { $0.id == id }?.rejection } }
-    // A file failed when encryption was set up again has lost its key, so the store refuses a retry.
-    private var retryIsImpossible: Bool { rejection == MessageStore.encryptionResetRejection }
+    private func retryCopy(_ id: String?) -> RetryCopy { RetryCopy(model.messages.first { $0.id == id }, isGroup: isGroup) }
 
     var body: some View {
         Color.clear
-            .confirmationDialog(retryIsImpossible ? "This file can’t be sent" : "Send this message again?", item: $retryMessageID,
-                                titleVisibility: .visible) { id in
-                if retryIsImpossible {
-                    Button("OK", role: .cancel) {}
-                } else {
-                    Button("Send again") { Task { await model.retryMessage(id) } }
+            .confirmationDialog(retryCopy(retryMessageID).title, item: $retryMessageID, titleVisibility: .visible) { id in
+                let copy = retryCopy(id)
+                if copy.isPossible {
+                    Button(copy.button) { Task { await model.retryMessage(id) } }
                     Button("Cancel", role: .cancel) {}
-                }
-            } message: { _ in
-                if retryIsImpossible {
-                    Text(RejectionCopy.reason(MessageStore.encryptionResetRejection, isGroup: isGroup))
-                } else if let rejection {
-                    Text("It wasn't delivered. \(RejectionCopy.reason(rejection, isGroup: isGroup)) Sending again only helps once that has changed.")
                 } else {
-                    Text("The recipient may already have it. Sending again could create a duplicate.")
+                    Button("OK", role: .cancel) {}
                 }
-            }
+            } message: { id in Text(retryCopy(id).explanation) }
             .confirmationDialog("Unsend this message?", item: $unsendMessageID, titleVisibility: .visible) { id in
                 Button("Unsend", role: .destructive) {
                     Task { await model.unsend(messageID: id) }
@@ -210,7 +300,7 @@ struct MessageDialogs: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
-                Text("It disappears here. \(title) may still see it if their app doesn't support unsending.")
+                Text("It disappears here. \(isGroup ? "Members" : title) may still see it if their app doesn't support unsending.")
             }
             .blockConfirmation(model: model, request: $blockRequest)
     }

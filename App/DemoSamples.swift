@@ -31,12 +31,16 @@ enum DemoSamples {
         return calendar.date(bySettingHour: hour, minute: minute, second: 0, of: day) ?? day
     }
 
-    // `-demo-group-removed` shows the sample group after a kick, `-demo-group-banned` after a ban.
+    // `-demo-group-removed` shows the sample group after a kick, `-demo-group-banned` after a ban,
+    // `-demo-group-refused` after a join the room refused, `-demo-group-left` after leaving on another device.
     static func removalApplied(to group: GroupChatState) -> GroupChatState {
         var group = group
+        group.subject = "Ridge walk on Saturday. Meet at the north car park at nine and bring water."
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-demo-group-removed") { group.noteRemoval(.kicked) }
         if arguments.contains("-demo-group-banned") { group.noteRemoval(.banned) }
+        if arguments.contains("-demo-group-left") { group.noteRemoval(.left) }
+        if arguments.contains("-demo-group-refused") { group.noteJoinFailure(XMPPGroupJoinFailure.refused(condition: "service-unavailable")) }
         return group
     }
 
@@ -45,6 +49,35 @@ enum DemoSamples {
         case alex: .online
         case maya: .lastSeen(day(-1, 21, 5, from: morning()))
         default: nil
+        }
+    }
+
+    #if DEBUG
+    static func writeRequest(to store: MessageStore, morning: Date) async throws {
+        try await writeAlbumReactions(to: store, morning: morning)
+        guard ProcessInfo.processInfo.arguments.contains("-demo-request") else { return }
+        let robin = "robin@preview.local", sentAt = morning.addingTimeInterval(90)
+        try await store.openChat(accountID: account, chatID: robin, senderID: robin, isOutgoing: false, sentAt: sentAt)
+        try await store.insertMessage(StoredMessage(id: "sample-request", accountID: account, chatID: robin, senderID: robin,
+                                                    body: "Hi! We met at the trail day. Is this you?", sentAt: sentAt, isOutgoing: false))
+    }
+    #endif
+
+    // `-demo-unread` leaves a few unread messages in two chats, `-demo-unread-many` forty in Alex's, several screens of them.
+    static func writeUnread(to store: MessageStore, morning: Date) async throws {
+        let arguments = ProcessInfo.processInfo.arguments
+        var unread: [(chat: String, body: String)] = []
+        if arguments.contains("-demo-unread") {
+            unread += [(maya, "Also, bring the map 🗺️"), (maya, "The trail opens at nine."), (alex, "Bringing pastries 🥐")]
+        }
+        if arguments.contains("-demo-unread-many") {
+            unread += (1...40).map {
+                (alex, "Unread message \($0)" + ($0.isMultiple(of: 5) ? ", with a second sentence so some bubbles wrap onto another line." : ""))
+            }
+        }
+        for (index, message) in unread.enumerated() {
+            try await store.insertMessage(StoredMessage(id: "sample-unread-\(index)", accountID: account, chatID: message.chat, senderID: message.chat,
+                                                        body: message.body, sentAt: morning.addingTimeInterval(60 + Double(index)), isOutgoing: false))
         }
     }
 
@@ -119,3 +152,33 @@ enum DemoSamples {
         return try avatar(.own)
     }
 }
+
+#if DEBUG
+extension DemoSamples {
+    static func writeFailures(to store: MessageStore, account: String, morning: Date) async throws {
+        let file = StoredAttachment(name: "boathouse-plan.pdf", mediaType: "application/pdf", size: 48_213,
+                                    hash: String(repeating: "0", count: 64), secret: Data([0]),
+                                    url: "https://upload.example.org/boathouse-plan.pdf", uploadState: .uploaded)
+        func own(_ index: Int, _ body: String, _ attachment: StoredAttachment? = nil) -> StoredMessage {
+            let id = "sample-failed-\(index)"
+            return StoredMessage(id: id, accountID: account, chatID: alex, senderID: account, body: body,
+                                 sentAt: morning.addingTimeInterval(TimeInterval(10 + index)), isOutgoing: true, wireID: id, attachment: attachment)
+        }
+        let failed = [(own(0, "Did the photo come through?"), "service-unavailable"), (own(1, "", file), MessageStore.encryptionResetRejection)]
+        for (message, rejection) in failed {
+            try await store.enqueueOutgoing(message)
+            guard let submission = try await store.claimNextOutgoing(accountID: account, messageIDs: [message.id]) else { continue }
+            try await store.finishOutgoingSubmission(submission)
+            try await store.rejectOutgoing(accountID: account, chatID: message.chatID, wireID: message.id, rejection: rejection)
+        }
+        let delivered = try await store.messages(accountID: account, chatID: alex)
+            .last { $0.isOutgoing && $0.transportState == nil && $0.wireID != nil }
+        guard let delivered else { return }
+        let unsend = "sample-unsend"
+        try await store.enqueueMessageUpdate(accountID: account, id: unsend, kind: .retraction, chatID: alex, targetMessageID: delivered.id)
+        try await store.sealQueuedUpdate(accountID: account, updateID: unsend, wire: Data([0]))
+        _ = try await store.claimNextUpdate(accountID: account, updateIDs: [unsend])
+        try await store.rejectOutgoing(accountID: account, chatID: alex, wireID: unsend, rejection: "remote-server-timeout")
+    }
+}
+#endif

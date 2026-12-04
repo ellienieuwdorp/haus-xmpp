@@ -8,6 +8,13 @@ enum SharedSession {
     // Each account's stream profile, which every process connects with and learns into.
     static var streamProfiles: StreamProfileMemory? { groupDefaults.map(StreamProfileMemory.init) }
 
+    static var rejectedPasswords: RejectedPasswordMemory {
+        RejectedPasswordMemory(defaults: groupDefaults) { account in
+            guard let saved = try? NotificationAccount.load(), saved.accountID == account else { return nil }
+            return saved.password
+        }
+    }
+
     // Random once, then kept, so a new bind (app, extension or notification action) replaces the previous session.
     static func resource(accountID: String, defaults: UserDefaults? = groupDefaults) -> String {
         let key = "xmppResource." + accountID

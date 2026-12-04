@@ -1,3 +1,4 @@
+import MessagingCore
 import SwiftUI
 import UIKit
 import XCTest
@@ -176,5 +177,36 @@ final class ComposerClearTests: XCTestCase {
         await settle()
         XCTAssertEqual(state.draft, "and")
         XCTAssertEqual(field.text, "and")
+    }
+
+    // UIKit shows an inline prediction as marked text in these colours, after the caret.
+    func testASuggestionNobodyAcceptedStaysOutOfTheDraft() async {
+        let draft = ChatDrafts().draft(account: "a", chat: "bob")
+        state.open(draft)
+        field.insertText("See you tomor")
+        field.setAttributedMarkedText(NSAttributedString(string: "row", attributes: [.foregroundColor: UIColor.systemGray, .backgroundColor: UIColor.clear]),
+                                      selectedRange: NSRange(location: 0, length: 0))
+        await settle()
+        XCTAssertEqual(field.text, "See you tomorrow", "the suggestion shows")
+        XCTAssertEqual(state.draftForSend(), "See you tomor")
+        XCTAssertEqual(draft.text, "See you tomor")
+        field.unmarkText()
+        await settle()
+        XCTAssertEqual(state.draftForSend(), "See you tomorrow", "an accepted suggestion is sent")
+        XCTAssertEqual(draft.text, "See you tomorrow")
+    }
+
+    func testAnEditIsNotTheDraftAndGivesItBack() async {
+        let draft = ChatDrafts().draft(account: "a", chat: "bob")
+        state.open(draft)
+        field.insertText("half a thought")
+        await settle()
+        state.loadedEdit = "message"
+        state.draft = "an old message"
+        await settle()
+        XCTAssertEqual(draft.text, "half a thought")
+        state.endEdit()
+        await settle()
+        XCTAssertEqual(field.text, "half a thought")
     }
 }

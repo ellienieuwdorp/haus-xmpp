@@ -1,8 +1,9 @@
-// swift-tools-version: 6.2
+// swift-tools-version: 6.4
 import PackageDescription
 
 let swiftSettings: [SwiftSetting] = [
   .treatAllWarnings(as: .error),
+  .strictMemorySafety(),
   .enableUpcomingFeature("ExistentialAny"),
   .enableUpcomingFeature("MemberImportVisibility"),
   .enableUpcomingFeature("ImmutableWeakCaptures"),

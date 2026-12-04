@@ -28,6 +28,17 @@ enum DeliveredNotificationCleaner {
         }
     }
 
+    // What the last chat load saw: retained ciphertext per chat, `MessageStore.newestFromOwnDevices` and `newestRetraction`.
+    struct Trigger {
+        private var reviews: [String: Int] = [:]
+        private var fromOwnDevices = 0, retraction = 0
+
+        mutating func fires(reviews current: [String: Int], fromOwnDevices newest: Int, retraction latest: Int) -> Bool {
+            defer { reviews = current; fromOwnDevices = newest; retraction = latest }
+            return newest != fromOwnDevices || latest != retraction || reviews.contains { current[$0.key, default: 0] < $0.value }
+        }
+    }
+
     static func identifiers(accountID: String, readMessageIDs: Set<String>, delivered: [Delivered]) -> [String] {
         let own = readMessageIDs.map { NotificationIdentity.message(accountID: accountID, messageID: $0) }
         let named = delivered.filter { $0.messageID.map(readMessageIDs.contains) ?? false }.map(\.identifier)
@@ -50,8 +61,9 @@ enum DeliveredNotificationCleaner {
         remove(threadIdentifiers(accountID: accountID, chatID: chatID, delivered: delivered), center: center)
     }
 
-    // Reaction notifications go once the read pointer moved after they posted (`ReactionNotificationCleanup`), review
-    // notifications once their ciphertext is no longer retained (`RetainedNotificationCleanup`).
+    // Read or unsent messages, and those another client answered. Reaction notifications go once the read pointer moved
+    // or another client wrote after they posted (`ReactionNotificationCleanup`), review notifications once their
+    // ciphertext is no longer retained (`RetainedNotificationCleanup`).
     static func removeRead(accountID: String, store: MessageStore, center: UNUserNotificationCenter = .current()) async throws {
         let notifications = await center.deliveredNotifications()
         let delivered = notifications.map { Delivered($0.request, accountID: accountID) }
@@ -60,7 +72,10 @@ enum DeliveredNotificationCleaner {
         var stale: [String] = []
         if !named.isEmpty {
             // The store bounds one question to 1,000 ids; Notification Center holds far fewer.
-            let read = try await store.readNotificationMessageIDs(accountID: accountID, messageIDs: Set(named.sorted().prefix(1_000)))
+            let bounded = Set(named.sorted().prefix(1_000))
+            let read = try await store.readNotificationMessageIDs(accountID: accountID, messageIDs: bounded)
+                .union(store.answeredNotificationMessageIDs(accountID: accountID, messageIDs: bounded))
+                .union(store.staleNotificationMessageIDs(accountID: accountID, messageIDs: Array(bounded)))
             stale = identifiers(accountID: accountID, readMessageIDs: read, delivered: delivered)
         }
         stale += try await ReactionNotificationCleanup.staleIdentifiers(store: store, accountID: accountID, delivered: current)
