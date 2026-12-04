@@ -87,7 +87,7 @@ public actor InboundProcessor {
             catch { await client.disconnect(); throw error }
             return .acknowledged
         case .state, .streamError, .message, .chatState, .groupPresence, .omemoDevices, .avatarMetadata, .encryptionFailure, .streamAcknowledged,
-             .contactPresence, .subscription, .rosterItems, .blocklist:
+             .contactPresence, .subscription, .rosterItems, .blocklist, .bookmarks:
             return .ignored
         }
     }

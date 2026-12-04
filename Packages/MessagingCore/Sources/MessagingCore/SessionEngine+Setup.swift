@@ -209,7 +209,7 @@ extension SessionEngine {
         // However the pass ends, the owner rejoins a room that bounced meanwhile and was not just joined.
         var joined = Set<String>()
         defer { if setupIsCurrent(token) { delegate?.rejoinPassEnded(token: token, joined: joined) } }
-        let rooms = try await connection.encryption.knownGroupRooms(account: account)
+        let rooms = try await connection.encryption.joinedGroupRooms(account: account)
         let restored = await client.restoredGroupRooms()
         let operations = RoomRejoins(restored: restored, confirm: { await client.confirmRestoredGroupRoom($0) },
                                      join: { try await client.joinGroupRoom($0, nickname: $1).joined })

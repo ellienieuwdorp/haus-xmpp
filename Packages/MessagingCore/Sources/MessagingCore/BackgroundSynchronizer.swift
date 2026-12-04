@@ -322,7 +322,11 @@ public enum BackgroundSession {
     @discardableResult
     public static func joinRooms(account: String, client: XMPPClient, encryption: OMEMOService, store: MessageStore,
                                  skipping: Set<String> = [], within limit: Duration?) async -> Set<String> {
-        guard let limit, let known = try? await encryption.knownGroupRooms(account: account).keys.sorted() else { return [] }
+        guard let limit else { return [] }
+        let deadline = ContinuousClock.now + limit
+        // Without an answer the rooms are joined as they were known; the app checks them again.
+        _ = try? await BookmarkSync(account: account, store: store, encryption: encryption, client: client, timeout: min(limit, .seconds(2))).leftElsewhere()
+        guard let known = try? await encryption.joinedGroupRooms(account: account).keys.sorted() else { return [] }
         let rooms = known.filter { !skipping.contains($0) }
         guard !rooms.isEmpty else { return [] }
         let fallback = String(account.prefix { $0 != "@" })
@@ -330,7 +334,7 @@ public enum BackgroundSession {
         for room in rooms { nicknames[room] = (try? await store.groupNickname(accountID: account, room: room)) ?? fallback }
         // Each child returns its room when joined, "" when it failed, and nil for the deadline.
         return await withTaskGroup(of: String?.self) { group in
-            group.addTask { try? await Task.sleep(for: limit); return nil }
+            group.addTask { do { try await Task.sleep(until: deadline); return nil } catch { return nil } }
             var pending = rooms[...], joined: Set<String> = [], running = 0
             func start(_ group: inout TaskGroup<String?>) {
                 while running < concurrentJoins, let room = pending.popFirst(), let nickname = nicknames[room] {

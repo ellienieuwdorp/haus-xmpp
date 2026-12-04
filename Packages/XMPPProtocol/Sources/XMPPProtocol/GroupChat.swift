@@ -29,6 +29,8 @@ public enum XMPPGroupRemoval: Sendable, Equatable {
     case banned
     /// 321, 322, or `registration-required` to a join.
     case notMember
+    /// Another of the account's devices left. No presence says so.
+    case left
 }
 
 /// A complete member/admin/owner union from the authenticated room service. Occupant presence alone is never a
@@ -456,8 +458,9 @@ extension XMPPClient {
         guard !all.isEmpty, all.count <= 100, Set(all).count == all.count else { throw XMPPGroupError.incompleteMembership }
         return all.sorted()
     }
-    public func leaveGroupRoom(_ room: String) async throws {
-        guard let nickname = groupRooms[room]?.nickname else { return }
+    /// `saved` names us in a room a resumed stream may still be in without this client knowing.
+    public func leaveGroupRoom(_ room: String, nickname saved: String? = nil) async throws {
+        guard let nickname = groupRooms[room]?.nickname ?? saved else { return }
         groupRooms[room] = nil
         try await groupWrite("<presence to='\(xmlEscaped(room + "/" + nickname))' type='unavailable'/>")
     }

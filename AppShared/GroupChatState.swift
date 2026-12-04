@@ -17,7 +17,7 @@ struct GroupChatState {
     var issue: String?
     // The room's own word that it no longer counts us, held across disconnects until a join succeeds.
     private(set) var removal: XMPPGroupRemoval?
-    // A kick keeps the affiliation; otherwise only a membership read that lists us again makes a join worth trying.
+    // A kick and leaving keep the affiliation; otherwise only a membership read that lists us again makes a join worth trying.
     private(set) var mayRejoin = false
 
     private(set) var joinFailure: String?
@@ -49,7 +49,9 @@ struct GroupChatState {
         joinFailure = nil
         guard self.removal != removal else { return }
         self.removal = removal
-        mayRejoin = removal == .kicked
+        // After leaving, the room counts from the start again, so the next join can end on the number seen last.
+        seenMembership = nil
+        mayRejoin = removal == .kicked || removal == .left
     }
 
     mutating func noteRejoining() { rejoining = true }
@@ -106,7 +108,7 @@ struct GroupChatState {
         devices.contains { $0.active && !$0.trust.permitsEncryption && !$0.isLeftOutOfGroups(account: account) }
     }
     func status(account: String) -> String {
-        if removal != nil, joinFailure == nil { return "You’re not a member of this group" }
+        if removal != nil, joinFailure == nil { return removal == .left ? "You left this group on another device" : "You’re not a member of this group" }
         if let issue = joinFailure ?? issue { return issue }
         if !joined { return "Waiting to join group" }
         if needsReview(account: account) { return "Review group encryption devices" }

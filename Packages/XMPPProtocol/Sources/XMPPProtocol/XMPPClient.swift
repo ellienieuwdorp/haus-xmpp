@@ -105,8 +105,8 @@ public enum XMPPEvent: Sendable, Equatable {
     case subscription(XMPPSubscriptionEvent)
     /// A roster fetch result (`replacesAll`) or one server push, in stream order.
     case rosterItems([XMPPRosterItem], replacesAll: Bool)
-    /// XEP-0490 items from our own bare JID's PEP node.
-    case displayedSync([XMPPDisplayedItem])
+    /// XEP-0490 items or XEP-0402 entries from our own bare JID's PEP nodes.
+    case displayedSync([XMPPDisplayedItem]), bookmarks([XMPPBookmark])
     /// A XEP-0191 block list fetch result (`.replaceAll`) or one server push, in stream order.
     case blocklist(XMPPBlocklistChange)
     /// Consume earlier events durably before acknowledging this token.
@@ -931,8 +931,8 @@ public actor XMPPClient {
                 try emit(.encryptedMessage(message))
             }
             catch { try emit(.encryptionFailure(from: node.attributes["from"] ?? "", id: node.attributes["id"])) }
-        } else if provenance == .direct, let account = OMEMOWire.bareJID(boundJID), let items = DisplayedSync.event(node, accountBareJID: account) {
-            if !items.isEmpty { try emit(.displayedSync(items)) }
+        } else if provenance == .direct, let account = OMEMOWire.bareJID(boundJID), let events = Self.ownNodeEvents(node, account: account) {
+            for event in events { try emit(event) }
         } else if provenance == .direct, let update = DeviceListObservation.deviceUpdate(node) {
             try emit(.omemoDevices(owner: update.owner, profile: update.profile, devices: update.devices))
         } else if let retraction = Self.parsedRetraction(node, provenance: provenance) {

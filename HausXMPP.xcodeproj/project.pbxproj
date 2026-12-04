@@ -140,6 +140,7 @@
 		2A3C4AB690E44E6C07C11D44 /* OMEMO in Frameworks */ = {isa = PBXBuildFile; productRef = 27FEAC6DD0531618099A0C83 /* OMEMO */; };
 		2A7789E19B35CA1A0D15020D /* MediaGalleryZoomTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30F428D78E04B87B0EFC14B /* MediaGalleryZoomTests.swift */; };
 		2A81872A6D9C63A0EC9A7AF1 /* SharedStorage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 63BD52830F320F4C99E25EBF /* SharedStorage.swift */; };
+		2AF0029D608415146394F467 /* AppModel+Bookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E263BCE6A83FBFD02E2177 /* AppModel+Bookmarks.swift */; };
 		2AF782F696BBA433CBF26AF4 /* GroupMailbox.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EF221C2ABB51FAA3FC260E0 /* GroupMailbox.swift */; };
 		2B10F6DBD7A3501384360B82 /* ChatRoute.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4053E5EBC94DF0A0EB297556 /* ChatRoute.swift */; };
 		2B41F7ABEAC66A8641B047BC /* StorageLockProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F3015688B4FA41ABEC80320 /* StorageLockProbe.swift */; };
@@ -413,6 +414,7 @@
 		8F9A9B4F7A065DA16DCD1143 /* TypingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E41E998128645D4AA55981D3 /* TypingTests.swift */; };
 		8FAF42CA86D06881F2B4D937 /* NotificationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E052D2096CBCA2B0207FBB93 /* NotificationSettingsView.swift */; };
 		8FFF80A6EC84311197E09470 /* MessageActionsParts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9EDC3A128204C0F84AFFFE4 /* MessageActionsParts.swift */; };
+		90758054EE616BB75BDDB743 /* AppModel+Bookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E263BCE6A83FBFD02E2177 /* AppModel+Bookmarks.swift */; };
 		90C99BFE50EF319CB1910C6F /* AttachmentThumbnails.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C83D6DFC068590E56650891 /* AttachmentThumbnails.swift */; };
 		90E9FE9C5E40D61CBBF87DBE /* MacTimelineController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B2537792855D20D77740FC6 /* MacTimelineController.swift */; };
 		916F0C5F79286B7F598B2F69 /* ChatDetailsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4749F05E18328FC50A0611E5 /* ChatDetailsView.swift */; };
@@ -1107,6 +1109,7 @@
 		C330E74F87D4C44D0C45570E /* MacLifecycleDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLifecycleDebug.swift; sourceTree = "<group>"; };
 		C41C26F1452BF40ADB2AB3B2 /* THIRD_PARTY_LICENSES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_LICENSES.md; sourceTree = "<group>"; };
 		C54E2339C1602A48D70E197E /* ReactionUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReactionUITests.swift; sourceTree = "<group>"; };
+		C5E263BCE6A83FBFD02E2177 /* AppModel+Bookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Bookmarks.swift"; sourceTree = "<group>"; };
 		C5E6FCDFF3BE85093C476250 /* AppModel+GroupMembership.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+GroupMembership.swift"; sourceTree = "<group>"; };
 		C6E2E0AF2FF9955674E0E317 /* AccountTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountTransfer.swift; sourceTree = "<group>"; };
 		C752D04A31D80E9AF2CFBDCB /* MediaEditRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaEditRenderer.swift; sourceTree = "<group>"; };
@@ -1678,6 +1681,7 @@
 				926773F781198BFF2F0E2AEC /* AppearanceView.swift */,
 				0F0E44F860DD39928F7313B2 /* AppModel.swift */,
 				3742C7A3BAF503A8B30DD2A2 /* AppModel+Background.swift */,
+				C5E263BCE6A83FBFD02E2177 /* AppModel+Bookmarks.swift */,
 				D0424647CF9D46E4BB020A3B /* AppModel+ChatMedia.swift */,
 				C5E6FCDFF3BE85093C476250 /* AppModel+GroupMembership.swift */,
 				6A1BC7BC0C97AA3012CE6BC9 /* AppModel+LinkPreviews.swift */,
@@ -2301,6 +2305,7 @@
 				60BEEF640E6642B48E71BC27 /* AnimatedImagePlayback.swift in Sources */,
 				978A1720D0A722FE4826517C /* AppLiveness.swift in Sources */,
 				1CA1000EF46FA041BC470F18 /* AppModel+Background.swift in Sources */,
+				2AF0029D608415146394F467 /* AppModel+Bookmarks.swift in Sources */,
 				CE9AC01D60535E2DED14C579 /* AppModel+ChatMedia.swift in Sources */,
 				5381F5C4EBA6FA6DD782CE32 /* AppModel+ConversationSource.swift in Sources */,
 				AE8C7B159451D56B397D347D /* AppModel+GroupMembership.swift in Sources */,
@@ -2791,6 +2796,7 @@
 				59E264580ED8B7EFEDA0A87E /* AnimatedImagePlayback.swift in Sources */,
 				A857EDFA9218840DBC55C043 /* AppLiveness.swift in Sources */,
 				87BE1452ADE169ED3DB53712 /* AppModel+Background.swift in Sources */,
+				90758054EE616BB75BDDB743 /* AppModel+Bookmarks.swift in Sources */,
 				00F8FF0E4FF14871C093F9B9 /* AppModel+ChatMedia.swift in Sources */,
 				1B87AF3E5B9BDBDE3E1D59EA /* AppModel+ConversationSource.swift in Sources */,
 				2E59FB72AA8273B63850E7F2 /* AppModel+GroupMembership.swift in Sources */,
