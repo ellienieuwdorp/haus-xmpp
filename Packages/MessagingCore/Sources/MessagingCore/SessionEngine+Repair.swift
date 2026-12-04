@@ -17,7 +17,7 @@ extension SessionEngine {
                     await Self.answers(client, after: $0)
                 }
             } catch {
-                Self.syncLog.notice("session repair stopped: \(String(describing: error), privacy: .public)")
+                Self.syncLog.notice("session repair stopped: \(loggedCause(error), privacy: .public)")
             }
             guard let self else { return }
             self.repairTask = nil
