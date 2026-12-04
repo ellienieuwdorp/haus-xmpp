@@ -106,7 +106,8 @@ enum ShareRules {
 
     // An unsaved item has no row anywhere, so the app can neither send nor retry it: the note says so whatever happened
     // to the rest.
-    static func outcome(_ states: [String: [ShareItemState]], unsaved: Set<String>) -> (deliveries: [String: Delivery], note: String?) {
+    static func outcome(_ states: [String: [ShareItemState]], unsaved: Set<String>,
+                        signedOut: Bool = false) -> (deliveries: [String: Delivery], note: String?) {
         var deliveries: [String: Delivery] = [:]
         for (chat, values) in states {
             deliveries[chat] = values.isEmpty ? .failed : unsaved.contains(chat) ? .incomplete : delivery(values, finished: true)
@@ -116,7 +117,8 @@ enum ShareRules {
         if !unsaved.isEmpty { notes.append(saved.isEmpty ? "Nothing could be saved. Share it again." : "Some of this couldn't be saved. Share what's missing again.") }
         if saved.contains(.failed) { notes.append("Some of this wasn't sent. Open Haus XMPP to retry it.") }
         if saved.contains(where: { $0 == .queued || $0 == .sending }) {
-            notes.append("Haus XMPP will finish sending. Open it if a device needs your review.")
+            notes.append(signedOut ? "This account was signed out before everything was sent. What was saved goes out when you sign in again."
+                : "Haus XMPP will finish sending. Open it if a device needs your review.")
         }
         return (deliveries, notes.isEmpty ? nil : notes.joined(separator: " "))
     }

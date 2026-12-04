@@ -457,7 +457,7 @@ public actor MessageStore {
         try connection.transaction { try insertMessageInTransaction(message) }
     }
 
-    private func insertMessageInTransaction(_ message: StoredMessage) throws -> Bool {
+    func insertMessageInTransaction(_ message: StoredMessage) throws -> Bool {
         guard !message.id.isEmpty, !message.accountID.isEmpty, !message.chatID.isEmpty,
               message.sentAt.timeIntervalSince1970.isFinite,
               message.wireID.map({ !$0.isEmpty && $0.utf8.count <= 1024 }) ?? true,
@@ -521,30 +521,6 @@ public actor MessageStore {
               attachment.size >= 0, attachment.hash.utf8.count <= 64, attachment.cipherHash.map({ $0.utf8.count <= 64 }) ?? true,
               !attachment.secret.isEmpty, attachment.secret.count <= 4_096, attachment.url.map({ $0.utf8.count <= 2_048 }) ?? true,
               attachment.width.map({ $0 > 0 }) ?? true, attachment.height.map({ $0 > 0 }) ?? true else { throw MessageStoreError.invalidValue }
-    }
-
-    /// Atomically saves the message and queued work before any socket operation.
-    /// The supplied message ID must also be the stable outgoing stanza/origin ID.
-    /// Repeating an enqueue never resets an existing transport attempt.
-    /// `clearsDraft` removes the chat's draft in the same transaction, so the text is never both sent and unsent.
-    @discardableResult public func enqueueOutgoing(_ message: StoredMessage, clearsDraft: Bool = false) throws -> Bool {
-        guard message.isOutgoing, !message.body.isEmpty || message.attachment != nil, message.body.utf8.count <= 65_536,
-              message.attachment.map({ $0.uploadState != nil }) ?? true else { throw MessageStoreError.invalidValue }
-        return try connection.transaction {
-            let inserted = try insertMessageInTransaction(message)
-            let existing = try connection.query("SELECT state FROM outbox WHERE account_id=? AND message_id=?",
-                                                [.text(message.accountID), .text(message.id)])
-            if !inserted && existing.isEmpty {
-                // An older message may already have been sent. Enqueue must not silently replay it.
-                throw MessageStoreError.invalidTransition
-            }
-            if inserted {
-                try connection.execute("INSERT INTO outbox(account_id,message_id,state) VALUES(?,?,'queued')",
-                                       [.text(message.accountID), .text(message.id)])
-                if clearsDraft { try saveDraft(accountID: message.accountID, chatID: message.chatID, text: nil) }
-            }
-            return inserted
-        }
     }
 
     /// Copies one committed state to a new file at `destination` with SQLite's online backup API, through this

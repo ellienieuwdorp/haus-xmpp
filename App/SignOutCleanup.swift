@@ -74,6 +74,19 @@ import XMPPProtocol
 }
 
 extension AppModel {
+    // After the credentials went: an enqueue authorized before that, the share sheet's too, commits before this returns.
+    func finishEnqueues() async {
+        do { try await store?.finishWrites() } catch {
+            SignOutCleanup.log.error("a message may still be queued after sign-out: \(SignOutCleanup.reason(error), privacy: .public)")
+        }
+    }
+
+    func forgetPreferences(of account: String) {
+        guard accountID != account else { return }
+        AccountResource.forgetPreferencesAtSignOut(of: account, app: preferences, group: sessionDefaults)
+        if !accountID.isEmpty { preferences.set(accountID, forKey: "lastAccount") }
+    }
+
     // Under the lease, both at sign-out and before a session; see `SignOutCleanup.settle`.
     @discardableResult
     func settleSignOut(_ store: MessageStore, connecting: String? = nil) async -> Bool {

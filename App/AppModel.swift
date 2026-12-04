@@ -613,8 +613,7 @@ final class AppModel {
         let fixedEndpoint = server
         #endif
         if let sessionAccount, sessionAccount.accountID != username + "@" + requestedDomain {
-            await forgetAccount()
-            guard transportWanted, !quiescing else { return false }
+            guard await forgetAccount().isCurrent, transportWanted, !quiescing else { return false }
         }
         let handover = engine.beginConnection()
         let token = generation
@@ -708,11 +707,13 @@ final class AppModel {
 
     func signOut() async {
         let account = accountID
-        await forgetAccount()
-        readBackupStatus()
-        reconnection = ReconnectPolicy()
-        selectAccount("")
-        AccountResource.forgetPreferencesAtSignOut(of: account, app: preferences, group: sessionDefaults)
+        // What was selected meanwhile stays.
+        if await forgetAccount().isCurrent {
+            readBackupStatus()
+            reconnection = ReconnectPolicy()
+            selectAccount("")
+        }
+        forgetPreferences(of: account)
     }
 
     func disconnect() async {
@@ -727,16 +728,21 @@ final class AppModel {
         userWantsOffline = false; reconnection = ReconnectPolicy(); reconcile()
     }
 
-    private func forgetAccount() async {
+    @discardableResult private func forgetAccount() async -> AccountScope {
         quiescing = true
         // No preview fetch of this account runs on, or lands in its cache, while its data is being removed.
         linkPreviewCenter.use(account: "", folder: nil, cache: nil)
-        generation = UUID() // Invalidate pending permission/registration before removing credentials.
-        let token = generation
-        let account = accountID
+        let scope = engine.endAccountSession() // Invalidate pending permission/registration before removing credentials.
+        let token = generation, account = accountID
         SignOutCleanup(defaults: preferences).owe(account)
         let enabled = testSessionID == nil ? sessionAccount?.push : nil
         let connection = client
+        sessionAccount = nil
+        pushStatus = .off
+        if testSessionID == nil || badgeUsesDockTile {
+            appBadge = nil
+            setAppBadge(0)
+        }
         var localFailure: String?
         if testSessionID == nil {
             do { try NotificationAccount.remove(fastTokenOf: account) }
@@ -748,17 +754,11 @@ final class AppModel {
             _ = try? snapshots?.signOut(account) // Owed until it succeeds.
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
             UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-            appBadge = nil
-            setAppBadge(0)
             // Donated communication interactions name this account's contacts, rooms and avatars: they go with it.
             donationEpoch += 1
             await CommunicationHistory.deleteAll()
-        } else if badgeUsesDockTile {
-            appBadge = nil
-            setAppBadge(0)
         }
-        sessionAccount = nil
-        pushStatus = .off
+        await finishEnqueues()
         // Wait for a setup in flight so its register or enable cannot land after this revocation and disable. Sign-out
         // cannot happen while the permission prompt is on screen.
         pushTask?.cancel()
@@ -779,9 +779,10 @@ final class AppModel {
                 if generation == token { self.error = "Signed out locally. Remote notification cleanup could not be confirmed." }
             }
         }
-        guard generation == token else { return }
+        guard generation == token else { return scope }
         await quiesceTransport(signingOut: true)
         if let localFailure = localFailure ?? forgetFastToken(of: account) { self.error = localFailure }
+        return scope
     }
 
     // Nothing else changes the lifecycle signals.
@@ -1689,7 +1690,7 @@ final class AppModel {
 
     private func selectAccount(_ account: String) {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
-        guard account != accountID else { preferences.set(account, forKey: "lastAccount"); return }
+        guard account != accountID else { engine.accountSelected(); preferences.set(account, forKey: "lastAccount"); return }
         accountID = account
         groupChats = [:]
         reactableGroupMessages = []
@@ -1749,13 +1750,13 @@ final class AppModel {
         guard let encryption else { return false }
         do {
             try await OutgoingEnqueue.file(prepared, id: id, account: account, chatID: chatID, reply: reply, limit: attachmentLimit,
-                                           store: store, files: files, encryption: encryption)
+                                           store: store, files: files, encryption: encryption, authorize: engine.accountScope.check)
             if accountID == account, openChatID == chatID { openUnread.messageSent() }
             await refresh()
             startUploads()
             donateSend(to: chatID)
             return true
-        } catch {
+        } catch is AccountScope.Failure { return false } catch {
             if accountID == account { self.error = (error as? any LocalizedError)?.errorDescription ?? "Could not save the file." }
             return false
         }
@@ -2410,14 +2411,14 @@ final class AppModel {
             if sample {
                 message.encryptionProfile = nil
                 try await store.insertMessage(message)
-            } else { try await store.enqueueOutgoing(message, clearsDraft: true) }
+            } else { try await store.enqueueOutgoing(message, clearsDraft: true, authorize: engine.accountScope.check) }
             drafts.draft(account: account, chat: chatID).sent()
             if accountID == account, openChatID == chatID { openUnread.messageSent() }
             await refresh()
             startOutbox()
             if !sample { donateSend(to: chatID) }
             return true // Accepted durably, not delivered.
-        } catch {
+        } catch is AccountScope.Failure { return false } catch {
             if accountID == account { self.error = "Could not save the message. Your text is still in the composer." }
             return false
         }

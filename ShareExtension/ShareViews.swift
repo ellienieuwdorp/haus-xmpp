@@ -26,6 +26,8 @@ struct ShareRootView: View {
         .onChange(of: model.phase) { _, phase in
             // A suggestion opens the review card directly; Back still leads to the picker to add chats.
             if phase == .ready, model.suggested != nil, path.isEmpty { path = [.review] }
+            // The reason shows in place of the picker, also when Send was refused.
+            if case .unavailable = phase { path = [] }
         }
     }
 

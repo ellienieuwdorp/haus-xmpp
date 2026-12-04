@@ -153,6 +153,25 @@ import XMPPProtocol
         try await close(connection)
     }
 
+    @Test func anAccountScopeOutlivesAReconnectButNeitherASignOutNorASwitch() throws {
+        let recorder = Recorder()
+        let engine = try engine(recorder)
+        engine.account = "alice@localhost"
+        let first = engine.accountScope
+        engine.resetConnection()
+        try first.check()
+        let signingOut = engine.endAccountSession()
+        #expect(throws: AccountScope.Failure.superseded) { try first.check() }
+        try signingOut.check()
+        #expect(!engine.accountScope.isCurrent, "nothing new starts for an account that is signing out")
+        engine.accountSelected()
+        #expect(engine.accountScope.isCurrent)
+        #expect(!signingOut.isCurrent && !first.isCurrent, "the same account again is another session")
+        let second = engine.accountScope
+        engine.account = "bob@localhost"
+        #expect(!second.isCurrent)
+    }
+
     @Test func aNewAccountWhoseKeysCannotBePublishedGoesOnWithSetup() async throws {
         let recorder = Recorder()
         let engine = try engine(recorder), connection = try connection(engine)

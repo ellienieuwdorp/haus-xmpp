@@ -31,13 +31,14 @@ import XMPPProtocol
 
     public weak var delegate: (any SessionEngineDelegate)?
     let profiles: ServerProfileMemory
-    public var account = ""
+    public var account = "" { didSet { if account != oldValue { startAccountSession() } } }
     public var store: MessageStore?
     public var encryption: OMEMOService?
     public var outboxSender: OutboxSender?
 
     /// Rotated by every reset; work captured under an older token stops at its next check.
     public var generation = UUID()
+    let accountSession = OSAllocatedUnfairLock(initialState: AccountScope.Session())
     public private(set) var client: XMPPClient?
     public internal(set) var eventTask: Task<Void, Never>?
     public internal(set) var setupTask: Task<Void, Never>?

@@ -172,14 +172,11 @@ import AppKit
     // Refreshes the account's record so a connection uses the password just saved; a refusal writes nothing.
     private func authorize() -> Bool {
         guard let root else { return false }
-        switch ShareAuthorization.check(groupRoot: root.deletingLastPathComponent(), accountID: accountID, load: sources.account) {
-        case .success(let current):
-            account = current
-            return true
-        case .failure(let refusal):
-            unavailable(refusal.message)
+        do { account = try sources.authorization(root: root, accountID: accountID).get() } catch {
+            unavailable(error.message)
             return false
         }
+        return true
     }
 
     private func loadEncryption() async {
@@ -245,7 +242,9 @@ import AppKit
         let recipients = selectedChats
         let files = readyFiles.compactMap { item in preparedFiles[item.id] }
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let account = accountID, limit = attachmentLimit
+        let account = accountID, limit = attachmentLimit, sources = sources
+        // The app may sign the account out between two messages.
+        let authorize: @Sendable () throws -> Void = { _ = try sources.authorization(root: root, accountID: account).get() }
         let attachmentFiles = AttachmentFiles(directory: root, account: account)
         for chat in recipients { deliveries[chat.id] = .sending }
         sendTask = Task {
@@ -255,7 +254,7 @@ import AppKit
                 for chat in recipients {
                     do {
                         let message = try await OutgoingEnqueue.file(prepared, account: account, chatID: chat.id, limit: limit,
-                                                                     store: store, files: attachmentFiles, encryption: encryption)
+                                                                     store: store, files: attachmentFiles, encryption: encryption, authorize: authorize)
                         queued[chat.id, default: []].append(message.id)
                     } catch { failed.insert(chat.id) }
                 }
@@ -263,11 +262,14 @@ import AppKit
             preparedFiles = [:]
             if !body.isEmpty {
                 for chat in recipients {
-                    do { queued[chat.id, default: []].append(try await OutgoingEnqueue.text(body, account: account, chatID: chat.id, store: store).id) }
-                    catch { failed.insert(chat.id) }
+                    do {
+                        let message = try await OutgoingEnqueue.text(body, account: account, chatID: chat.id, store: store, authorize: authorize)
+                        queued[chat.id, default: []].append(message.id)
+                    } catch { failed.insert(chat.id) }
                 }
             }
             for chat in recipients where queued[chat.id] == nil { deliveries[chat.id] = .failed }
+            if queued.isEmpty, !self.authorize() { return }
             guard !queued.isEmpty else { return settle(queued, of: recipients, states: [:], unsaved: failed) }
             donate(to: recipients.filter { queued[$0.id] != nil })
             OutboxRing.ring()
@@ -300,7 +302,7 @@ import AppKit
         // Signed out, moved or signed in again with other credentials while the lease was awaited: nothing connects, and
         // the rows wait for that account as the app's own queued messages do.
         guard await session.acquireLease(waitingUpTo: Self.leaseWait), !closing,
-              (try? ShareAuthorization.check(groupRoot: root.deletingLastPathComponent(), accountID: accountID, load: sources.account).get()) == account else {
+              (try? sources.authorization(root: root, accountID: accountID).get()) == account else {
             await session.end()
             return await session.states(ids)
         }
@@ -338,7 +340,8 @@ import AppKit
     private func settle(_ queued: [String: [String]], of recipients: [ShareRules.Chat], states: [String: ShareItemState], unsaved: Set<String>) {
         let saved = Dictionary(recipients.map { chat in (chat.id, (queued[chat.id] ?? []).map { states[$0] ?? .queued }) },
                                uniquingKeysWith: { first, _ in first })
-        (deliveries, outcomeNote) = ShareRules.outcome(saved, unsaved: unsaved)
+        let signedOut = root.map { sources.authorization(root: $0, accountID: accountID) } == .failure(.signedOutSinceOpening)
+        (deliveries, outcomeNote) = ShareRules.outcome(saved, unsaved: unsaved, signedOut: signedOut)
         phase = .finished
     }
 
