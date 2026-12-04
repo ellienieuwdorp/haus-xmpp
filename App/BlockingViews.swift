@@ -111,7 +111,7 @@ struct BlockedChatBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text("You blocked \(name).").font(.subheadline).foregroundStyle(.secondary)
+            Text("You blocked \(name).").font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             // The label carries the height, so the button's hit target and accessibility frame are 44 pt tall.
             Button {

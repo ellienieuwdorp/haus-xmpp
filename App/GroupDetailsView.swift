@@ -144,7 +144,7 @@ struct GroupRemovedBar: View {
         let state = model.groupChats[room] ?? GroupChatState(), reason = Self.reason(state)
         HStack(spacing: 12) {
             Text(reason)
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if state.canRejoin {
                 Button { Task { await model.rejoinGroup(room) } } label: {
