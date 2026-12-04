@@ -23,15 +23,12 @@ import XCTest
         XCTAssertFalse(result.caption)
     }
 
-    // In a sample chat files alone may reply only to an own message: a received photo's reply waits for a caption,
-    // an own message's rides on the first file.
+    // Where the gate refuses, the reply waits for a caption; elsewhere it rides on the first file.
     func testTheCaptionCarriesTheReplyAndFilesAloneOnlyWhereTheChatAllows() {
         let account = "me@preview.local", chat = "alex@preview.local"
         let received = StoredMessage(id: "photo", accountID: account, chatID: chat, senderID: chat, body: "", isOutgoing: false)
         let own = StoredMessage(id: "own", accountID: account, chatID: chat, senderID: account, body: "Love this view", isOutgoing: true)
-        let gate = { (source: StoredMessage) in
-            AppModel.filesAloneCanReply(to: source, accountID: account, chatID: chat, isGroup: false, isDemo: true, chatProfile: nil)
-        }
+        let gate = { (source: StoredMessage) in source.id == own.id }
         let cases: [(caption: String, reply: StoredMessage?, firstFile: String?, captionReply: String?, line: UInt)] = [
             ("", received, nil, nil, #line),
             (" \n", received, nil, nil, #line),

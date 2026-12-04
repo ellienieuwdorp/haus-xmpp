@@ -62,6 +62,7 @@ final class AttachmentTests: XCTestCase {
         let decoded = try EncryptedContent.decode(data, sender: sender, recipient: recipient, modern: true)
         XCTAssertEqual(decoded.body, "")
         XCTAssertEqual(decoded.fileSharing?.url, sharing.url)
+        XCTAssertEqual(decoded.reply, MessageReply(messageID: "wire-photo", senderID: sender, body: "", wireID: "wire-photo"))
     }
 
     func testFileReplyThatCannotCarryAReferenceSendsTheBareFile() throws {

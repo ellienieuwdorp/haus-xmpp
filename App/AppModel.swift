@@ -2403,13 +2403,6 @@ final class AppModel {
         reply.map { XMPPReply(id: $0.wireID, to: $0.senderID, body: $0.body) }
     }
 
-    nonisolated static func filesAloneCanReply(to source: ChatMessage, accountID: String, chatID: String, isGroup: Bool,
-                                               isDemo: Bool, chatProfile: XMPPOMEMOProfile?) -> Bool {
-        guard source.accountID == accountID, source.chatID == chatID, !isGroup, source.isOutgoing else { return false }
-        if isDemo { return true }
-        return ComposerPlan.replyWireID(of: source, isGroup: isGroup) != nil && chatProfile == .modern
-    }
-
     nonisolated static func sendFailure(_ problem: XMPPClient.MessageProblem) -> String {
         switch problem {
         case .emptyQuote: "The message you're replying to has nothing to quote. Remove the reply to send your text, which is still in the composer."

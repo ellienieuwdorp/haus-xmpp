@@ -155,9 +155,26 @@ enum OMEMOWire {
         let name = profile == .legacy ? "list" : "devices"
         return "<\(name) xmlns='\(profile.namespace)'>" + devices.sorted().map { "<device id='\($0)'/>" }.joined() + "</\(name)>"
     }
-    static func parseDevices(_ node: XMLNode, profile: XMPPOMEMOProfile) throws -> [UInt32] {
+    // The one item of a device list's `<items/>`, fetched or pushed. Legacy clients publish it under other IDs too.
+    // The account's own list is written back with changes, so it is read strictly: skipped entries would be deleted.
+    static func parseDeviceItem(_ items: XMLNode, profile: XMPPOMEMOProfile, isOwn: Bool = false) throws -> [UInt32] {
+        let lenient = profile == .legacy && !isOwn
+        guard items.children.count == 1 else { throw XMPPIQError.malformedResponse }
+        let item = try singleton(items, "item", items.namespace)
+        guard lenient || item.attributes["id"] == "current", item.children.count == 1 else { throw XMPPIQError.malformedResponse }
+        return try parseDevices(item.children[0], profile: profile, lenient: lenient)
+    }
+    static func parseDevices(_ node: XMLNode, profile: XMPPOMEMOProfile, lenient: Bool = false) throws -> [UInt32] {
         guard node.name == (profile == .legacy ? "list" : "devices"), node.namespace == profile.namespace,
               node.children.count <= maximumDevices, node.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw XMPPIQError.malformedResponse }
+        if lenient {
+            let devices = node.children.filter { $0.name == "device" && $0.namespace == profile.namespace }
+            // Legacy clients publish broken and repeated entries; an entry without a usable ID names no device.
+            let values = Set(devices.compactMap { try? id($0.attributes["id"]) })
+            // Read as empty, a list of only such entries would take every device away.
+            guard !values.isEmpty || node.children.isEmpty else { throw XMPPIQError.malformedResponse }
+            return values.sorted()
+        }
         let values = try node.children.map { child in
             guard child.name == "device", child.namespace == profile.namespace, child.children.isEmpty,
                   child.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw XMPPIQError.malformedResponse }

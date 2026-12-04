@@ -117,7 +117,9 @@ final class ConversationPresenterTests: XCTestCase {
             message("unsent", body: "", retracted: true, wire: "wire"),
             message("text", from: Self.account, reply: MessageReply(messageID: "unsent", senderID: Self.peer, body: "See you at ten")),
             message("photo", reply: MessageReply(messageID: "elsewhere", senderID: Self.account, body: "Photo", mediaType: "image/jpeg")),
+            message("alone", reply: MessageReply(messageID: "missing", senderID: Self.peer, body: "", wireID: "missing")),
         ]
+        XCTAssertNil(try shown("alone").reply, "a reference whose original is not stored has no words to show")
         let text = try XCTUnwrap(try shown("text").reply)
         XCTAssertEqual(text.author, "Alex")
         XCTAssertEqual(text.body, "Message unsent")

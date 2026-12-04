@@ -128,6 +128,12 @@ private func sharing(encrypted: Bool = true) -> MessageContent.FileSharing {
     let decoded = try MessageContent.decode(node, strict: true)
     #expect(decoded.body.isEmpty)
     #expect(decoded.fileSharing == sharing())
+    #expect(decoded.reply == content.reply)
+    // Other clients put a quotation before the link, which is no caption.
+    let quoted = MessageContent(body: "", reply: .init(id: "wire-photo", to: "bob@localhost", quote: "> Photo\n"), fileSharing: sharing())
+    let received = try MessageContent.decode(try parse(try quoted.xml()), strict: true)
+    #expect(received.body.isEmpty)
+    #expect(received.reply == quoted.reply)
     // A reply with nothing to show must name its target.
     #expect(throws: (any Error).self) { try MessageContent(body: "", reply: .init(id: nil, to: "bob@localhost", quote: ""), fileSharing: sharing()).xml() }
 }

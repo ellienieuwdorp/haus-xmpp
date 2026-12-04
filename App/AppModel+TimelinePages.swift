@@ -129,7 +129,11 @@ extension AppModel {
             }
         }
         let returned = try await store.returnedRevisions(accountID: account, chatID: chat)
-        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? [], returned: returned[$0.id]).quoting(from: groupTargets) },
+        let wordless = try await store.originals(ofWordlessReplies: storedMessages)
+        let messages = storedMessages.map {
+            $0.applying(events[$0.id] ?? [], returned: returned[$0.id]).quoting(from: groupTargets, wordless: wordless)
+        }
+        return TimelinePage(messages: messages,
                             reactions: reactions, receipts: TimelinePage.receipts(for: storedMessages, events: events),
                             reactableGroupMessages: Set(groupTargets.values.map(\.id)), unread: stored.unread, revision: stored.revision)
     }
