@@ -1032,9 +1032,9 @@ public actor XMPPClient {
         _ = try await requestIQ(type: "set", to: nil, payload: BlockingWire.unblockXML(addresses))
     }
 
-    public func sendSubscription(_ kind: XMPPSubscriptionRequest, to bare: String) async throws {
+    public func sendSubscription(_ kind: XMPPSubscriptionRequest, to bare: String, name: String? = nil) async throws {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(PresenceWire.subscriptionXML(kind, to: bare))
+        try await write(PresenceWire.subscriptionXML(kind, to: bare, name: name))
     }
 
     /// XEP-0012 seconds since the contact's last session ended. Only the queried bare address may answer; `forbidden`

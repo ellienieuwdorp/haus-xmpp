@@ -62,9 +62,11 @@ enum PresenceWire {
         return .contactPresence(XMPPContactPresence(contact: bare, resource: resource, available: available, idleSince: idleSince))
     }
 
-    static func subscriptionXML(_ kind: XMPPSubscriptionRequest, to bare: String) throws -> String {
+    // XEP-0172 §4.1: only a request carries the name.
+    static func subscriptionXML(_ kind: XMPPSubscriptionRequest, to bare: String, name: String? = nil) throws -> String {
         guard OMEMOWire.bareJID(bare) == bare, MessageContent.validXMLText(bare) else { throw XMPPClientError.invalidConfiguration }
-        return "<presence to='\(xmlEscaped(bare))' type='\(kind.rawValue)'/>"
+        let nick = kind == .subscribe ? name.flatMap(ProfileWire.name).map(ProfileWire.nick) : nil
+        return "<presence to='\(xmlEscaped(bare))' type='\(kind.rawValue)'" + (nick.map { ">\($0)</presence>" } ?? "/>")
     }
 
     // Items that are not bare user addresses or carry an unknown subscription are skipped, not fatal.

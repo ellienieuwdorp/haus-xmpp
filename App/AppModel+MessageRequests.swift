@@ -75,6 +75,6 @@ extension AppModel {
 
     private func answer(_ event: XMPPSubscriptionEvent, with kinds: [XMPPSubscriptionRequest], client: XMPPClient) async {
         // The server asks again at every login until it gets an answer.
-        for kind in kinds { try? await client.sendSubscription(kind, to: event.from) }
+        for kind in kinds { try? await client.sendSubscription(kind, to: event.from, name: nameForContacts) }
     }
 }

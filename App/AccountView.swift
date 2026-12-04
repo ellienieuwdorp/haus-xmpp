@@ -1,3 +1,4 @@
+import MessageStore
 import OMEMO
 import SwiftUI
 
@@ -6,6 +7,7 @@ struct AccountSummary: View {
     let model: AppModel
     // A row that opens sign-in names the action; the Account page's header names the state.
     var invitesSignIn = false
+    var editsPicture = false
 
     private var localPart: String { model.accountID.split(separator: "@").first.map(String.init) ?? "" }
     private var domain: String { model.accountID.split(separator: "@").dropFirst().first.map(String.init) ?? "" }
@@ -23,13 +25,17 @@ struct AccountSummary: View {
     private var lines: (title: String, subtitle: String?, showsStatus: Bool) {
         if model.isDemo { return ("Sample conversations", "Stored on this \(ThisDevice.noun); nothing is sent", false) }
         if model.accountID.isEmpty { return invitesSignIn ? ("Sign in", "Use your XMPP address", false) : ("Not signed in", nil, false) }
-        return (localPart, model.accountID, true)
+        return (model.ownName ?? localPart, model.accountID, true)
+    }
+
+    private var avatar: ChatAvatar {
+        ChatAvatar(key: model.accountID, name: model.ownName ?? localPart, image: model.avatars[model.accountID], size: AccountSummaryMetrics.avatar)
     }
 
     var body: some View {
         let lines = lines
         HStack(spacing: 14) {
-            ChatAvatar(key: model.accountID, name: localPart, image: model.avatars[model.accountID], size: AccountSummaryMetrics.avatar)
+            if editsPicture { OwnPictureMenu(model: model, avatar: avatar) } else { avatar }
             VStack(alignment: .leading, spacing: 2) {
                 Text(lines.title).font(.title3.weight(.bold))
                 if let subtitle = lines.subtitle {
@@ -87,7 +93,15 @@ struct AccountView: View {
 
     private var page: some View {
         GroupedList {
-            Section { AccountSummary(model: model) }
+            Section {
+                AccountSummary(model: model, editsPicture: signedIn)
+                    .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+                if signedIn { OwnNameRow(model: model) }
+            } footer: {
+                if signedIn, !model.accountPreferences.lastSeen, model.ownName != nil || model.avatars[model.accountID] != nil {
+                    Text("Contacts can’t see your picture and name while Share last seen is off.")
+                }
+            }
             if showsDevices {
                 Section {
                     NavigationLink(value: SettingsPage.devices) {

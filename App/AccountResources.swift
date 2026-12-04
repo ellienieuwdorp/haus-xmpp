@@ -5,8 +5,8 @@ import MessagingCore
 // pre-upgrade copy takes both preference domains whole, `PreUpgradeSnapshot.folders`, the account record and the push
 // registrations; sign-out applies to that copy too. AccountResourceTests checks the preferences and folders against the code that handles them.
 enum AccountResource: CaseIterable {
-    case lastAccount, signOutRowsOwed, pushOff, ownAvatar, groupNickname, serverFeatures, carbonsStream, streamProfile, uploadService
-    case uploadServiceCheckedAt
+    case lastAccount, signOutRowsOwed, pushOff, ownAvatar, ownName, groupNickname, serverFeatures, carbonsStream, streamProfile
+    case uploadService, uploadServiceCheckedAt
     case blocklist, blockDates, shareSuggestions, rejectedPassword, xmppResource, xmppClientID
     case accountRecord, fastToken, pushRegistration, wrappingKey
     case attachmentFolder, avatarFolder
@@ -49,6 +49,8 @@ enum AccountResource: CaseIterable {
             Policy(location: .preference([.app], key: { "pushOff." + $0 }), signOut: .keep(reason: "the user's choice for the account"), transfer: .copy)
         case .ownAvatar:
             Policy(location: .preference([.app], key: { "avatar." + $0 }), signOut: .keep(reason: "names the own avatar file, which stays"), transfer: .copy)
+        case .ownName:
+            Policy(location: .preference([.app], key: { "ownName." + $0 }), signOut: .keep(reason: "as its picture"), transfer: .copy)
         case .groupNickname:
             Policy(location: .preference([.app], key: { "groupNickname.\($0).room@conference.example.org" }),
                    signOut: .keep(reason: "the nickname each of the account's rooms knows it by"), transfer: .copy)

@@ -47,7 +47,6 @@
   },
   "App/AppModel.swift" : {
     "unsafe.discarded-try" : [
-      "Task { try? await client.sendSubscription(.subscribe, to: chatID) }",
       "Task { try? await store.dismissReactionNotifications(accountID: account, chatID: chatID) }",
       "_ = try? await ReadSync(store: store).push(account: session.account, client: client)",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
