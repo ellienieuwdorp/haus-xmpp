@@ -304,6 +304,15 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         updateBottomInset()
     }
 
+    override func viewSafeAreaInsetsDidChange() {
+        super.viewSafeAreaInsetsDidChange()
+        composerDock.safeAreaChanged(in: view)
+        holdPlace()
+        view.setNeedsLayout()
+    }
+}
+
+extension ConversationTimelineController {
     // Runs inside the keyboard's animation, so the inset and offset move with it.
     private func updateBottomInset() {
         composerDock.followKeyboard(in: view)
@@ -334,13 +343,6 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
 
     private func recordBottomEdge() { bottomEdgeY = collectionView.contentOffset.y + collectionView.bounds.height - bottomInset }
 
-    override func viewSafeAreaInsetsDidChange() {
-        super.viewSafeAreaInsetsDidChange()
-        composerDock.safeAreaChanged(in: view)
-        holdPlace()
-        view.setNeedsLayout()
-    }
-
     // The collection view takes a new top inset only in the next layout pass and then keeps the top message in place,
     // pushing the newest behind the composer; while the list holds its own place, take it back here where the inset is in.
     func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
@@ -358,9 +360,14 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             if typingArrived { typingArrived = false; cell.animateIn() }
             return
         }
+        (cell as? MessageBubbleCell)?.media.isOnScreen = true
         guard let id = dataSource.itemIdentifier(for: indexPath), let row = rowsByID[id] else { return }
         if row.message.wantsLinkPreview { onLinkPreviewDisplayed(id) }
         if let attachment = row.message.attachment, attachment.localURL == nil, !row.message.showsPlaceholder { onAttachmentDisplayed(id) }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt indexPath: IndexPath) {
+        (cell as? MessageBubbleCell)?.media.isOnScreen = false
     }
 
     func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {
@@ -905,7 +912,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let linkTap = UITapGestureRecognizer()
     private var attachmentTap: UITapGestureRecognizer!
     private let attachmentArea = UIView()
-    private let media = UIImageView()
+    fileprivate let media = BubbleMediaView()
     private let mediaSpinner = UIActivityIndicatorView(style: .medium)
     private let mediaStatusIcon = UIImageView()
     private let mediaStatusLabel = UILabel()
@@ -1278,8 +1285,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         fileIcon.isHidden = !showsCard
         fileName.isHidden = !showsCard
         fileDetail.isHidden = !showsCard
-        media.image = nil
-        mediaSpinner.stopAnimating()
+        media.show(attachment, spinner: mediaSpinner)
         mediaStatus.isHidden = true
         mediaOverlay.show(video: attachment?.isVideo == true ? attachment : nil, of: messageID) { [weak self] seconds in
             if let self, let message { speakingElement.accessibilityLabel = message.accessibilityDescription(sender: nil, videoDuration: seconds) }
@@ -1297,34 +1303,18 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             }
             return
         }
-        guard let url = attachment.localURL else {
-            if attachment.download == .loading { mediaSpinner.startAnimating(); return }
-            let symbol = switch attachment.download {
-            case .failed: "arrow.clockwise.circle"
-            case .mismatch, .tooLarge: "exclamationmark.circle"
-            default: "arrow.down.circle"
-            }
-            mediaStatusIcon.image = UIImage(systemName: symbol)
-            mediaStatusIcon.tintColor = textColor
-            mediaStatusLabel.textColor = textColor.withAlphaComponent(0.85)
-            mediaStatusLabel.text = attachment.downloadDetail
-            mediaStatus.isHidden = false
-            return
+        guard attachment.localURL == nil else { return }
+        if attachment.download == .loading { mediaSpinner.startAnimating(); return }
+        let symbol = switch attachment.download {
+        case .failed: "arrow.clockwise.circle"
+        case .mismatch, .tooLarge: "exclamationmark.circle"
+        default: "arrow.down.circle"
         }
-        if let hit = AttachmentThumbnails.cached(for: url) {
-            media.image = hit
-            media.contentMode = .scaleAspectFill
-            return
-        }
-        mediaSpinner.startAnimating()
-        let id = messageID
-        Task { [weak self] in
-            let image = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
-            guard let self, messageID == id else { return }
-            mediaSpinner.stopAnimating()
-            media.image = image ?? UIImage(systemName: attachment.isVideo ? "video" : "photo")
-            media.contentMode = image == nil ? .center : .scaleAspectFill
-        }
+        mediaStatusIcon.image = UIImage(systemName: symbol)
+        mediaStatusIcon.tintColor = textColor
+        mediaStatusLabel.textColor = textColor.withAlphaComponent(0.85)
+        mediaStatusLabel.text = attachment.downloadDetail
+        mediaStatus.isHidden = false
     }
 
     // The slot stays for any photo or video quote, so the width never changes as its file downloads or the still decodes.

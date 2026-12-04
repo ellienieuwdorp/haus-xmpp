@@ -81,8 +81,6 @@ enum ShareRules {
         case failed(String)
         case tooLong(AttachmentPreparer.Shortening)
 
-        static let declined = "Too long to send"
-
         init(_ result: Result<PreparedAttachment, any Error>) {
             self = switch result {
             case .success(let ready): .ready(size: ready.data.count)

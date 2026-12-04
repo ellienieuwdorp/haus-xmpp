@@ -23,6 +23,7 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertNil(SharedItemIntake.kind(of: ["public.data"]), "nothing concrete to send")
         XCTAssertNil(SharedItemIntake.kind(of: ["com.apple.property-list"]))
         XCTAssertEqual(SharedItemIntake.preferredType(for: .image, registeredTypes: ["com.apple.live-photo", "public.heic"]), .heic)
+        XCTAssertEqual(SharedItemIntake.preferredType(for: .image, registeredTypes: ["public.png", "com.compuserve.gif"]), .gif)
         XCTAssertEqual(SharedItemIntake.preferredType(for: .file, registeredTypes: ["public.file-url", "com.adobe.pdf"]), .pdf)
     }
 

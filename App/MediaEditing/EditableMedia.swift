@@ -50,10 +50,12 @@ actor PickedOriginal {
         return made
     }
 
-    // Prepares the whole original, or its first `seconds` when a too-long first try offered them.
+    // The first `seconds` when a too-long first try offered them. An animation drops its source: an edit would freeze it.
     func prepare(keepingFirst seconds: Int?, limit: Int) async throws -> PickedMedia {
         let source = try await get()
-        let edit = seconds.map { MediaEdit.video(.first($0)) }
-        return PickedMedia(try await AttachmentPreparer.prepare(source, edit: edit, limit: limit), source: source, edit: edit)
+        let still = seconds == AttachmentPreparer.firstFrame
+        let edit = still ? nil : seconds.map { MediaEdit.video(.first($0)) }
+        let prepared = try await AttachmentPreparer.prepare(source, edit: edit, limit: limit, still: still)
+        return PickedMedia(prepared, source: prepared.isAnimation ? nil : source, edit: edit)
     }
 }

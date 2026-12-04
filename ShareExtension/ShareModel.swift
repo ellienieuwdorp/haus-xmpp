@@ -218,7 +218,7 @@ import AppKit
 
     func answer(_ offer: AttachmentPreparer.Shortening, accepted: Bool) {
         guard let item = files.first(where: { prepared[$0.id] == .tooLong(offer) }) else { return }
-        prepared[item.id] = accepted ? .preparing : .failed(Preparation.declined)
+        prepared[item.id] = accepted ? .preparing : .failed(offer.declined)
         if accepted { prepare([item], keepingFirst: offer.seconds) }
     }
 

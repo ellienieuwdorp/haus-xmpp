@@ -1,5 +1,6 @@
 import ImageIO
 import MessagingCore
+import UniformTypeIdentifiers
 import XCTest
 @testable import HausXMPP
 
@@ -15,6 +16,29 @@ import XCTest
         XCTAssertThrowsError(try AttachmentPreparer.prepareImage(noise, name: "IMG_1.HEIC", limit: 1_000)) { error in
             XCTAssertEqual(error as? AttachmentPreparer.Failure, .tooLarge(limit: 1_000))
         }
+    }
+
+    func testAnAnimationGoesOutMovingOrAsksBeforeItBecomesAStill() async throws {
+        let gif = try XCTUnwrap(DemoMedia.animationGIF())
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".gif")
+        try gif.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let moving = try await AttachmentPreparer.prepare(fileURL: file, name: "party.gif", type: .gif, limit: gif.count)
+        XCTAssertEqual([moving.name, moving.mediaType], ["party.gif", "image/gif"])
+        let frames = AnimatedImageFrames(file: file)
+        let count = await frames.count, delay = await frames.frame(1)?.delay
+        XCTAssertEqual(count, DemoMedia.animationFrames)
+        XCTAssertEqual(delay, .milliseconds(100))
+
+        let source = try MediaSourceStore.shared.keep(copyOf: file, kind: .image, name: "party")
+        let original = PickedOriginal(source)
+        var offered: Int?
+        do { _ = try await original.prepare(keepingFirst: nil, limit: moving.data.count - 1) }
+        catch AttachmentPreparer.Failure.tooLong(let seconds) { offered = seconds }
+        XCTAssertEqual(AttachmentPreparer.Shortening(seconds: try XCTUnwrap(offered)).confirmation, "Send Photo")
+        let still = try await original.prepare(keepingFirst: offered, limit: moving.data.count - 1)
+        XCTAssertEqual([still.prepared.name, still.prepared.mediaType], ["party.jpg", "image/jpeg"])
+        XCTAssertNotNil(still.source, "a still can be edited")
     }
 
     func testShareCardStatesFollowTheFailure() {

@@ -156,12 +156,12 @@ struct MacTrayItem: Identifiable {
                 let original = PickedFile(provider: provider, limit: limit, store: store)
                 return Job(label: provider.suggestedName ?? "File") { first in try await original.prepare(keepingFirst: first) }
             }
-            guard let type = [UTType.image, .pdf].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) else { return nil }
+            guard let type = [UTType.gif, .webP, .image, .pdf].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) else { return nil }
             let name = provider.suggestedName ?? (type == .pdf ? "Document" : "photo")
             return Job(label: provider.suggestedName ?? (type == .pdf ? "Document" : "Photo")) { first in
                 let copy = try await fileCopy(from: provider, type: type)
                 defer { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
-                if type == .image {
+                if type != .pdf {
                     let original = PickedOriginal(try store.keep(copyOf: copy, kind: .image, name: name))
                     return try await original.prepare(keepingFirst: first, limit: limit)
                 }
