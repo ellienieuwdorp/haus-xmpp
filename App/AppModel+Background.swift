@@ -11,7 +11,7 @@ import XMPPProtocol
     var livenessPromiseBroken = false
     var uploads = false
     var giveWay: ExtensionGiveWay.Ask?
-    var unsentWanted = false
+    var notices: Set<String> = []
     var livenessResponder: AppLiveness.Responder?
 }
 
@@ -202,35 +202,61 @@ extension AppModel {
     }
 
 
-    // Content-free, one at a time; an add that lands after a withdrawal is removed again.
     func unsentNotice(_ visible: Bool) {
+        let unsent = NotificationIdentity.unsent(accountID: accountID)
+        if visible { postNotice(unsent, NotificationPlanner.unsentBody) }
+        else { withdrawNotices([unsent, NotificationIdentity.returned(accountID: accountID)]) }
+    }
+
+    // Content-free, one of each; an add that lands after a withdrawal is removed again.
+    private func postNotice(_ identifier: String, _ body: String) {
         guard testSessionID == nil, !isDemo, !accountID.isEmpty else { return }
-        grace.unsentWanted = visible
-        let identifier = NotificationIdentity.unsent(accountID: accountID)
-        let center = UNUserNotificationCenter.current()
-        guard visible else {
-            center.removePendingNotificationRequests(withIdentifiers: [identifier])
-            center.removeDeliveredNotifications(withIdentifiers: [identifier])
-            return
-        }
+        grace.notices.insert(identifier)
         let content = UNMutableNotificationContent()
-        content.body = NotificationPlanner.unsentBody
+        content.body = body
         content.categoryIdentifier = NotificationIdentity.fallbackCategory
         let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         Task { [weak self] in
             guard await Self.mayAlert() else { return }
             // A failed add leaves nothing to withdraw.
             try? await UNUserNotificationCenter.current().add(request)
-            if self?.grace.unsentWanted != true { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier]) }
+            if self?.grace.notices.contains(identifier) != true {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
+            }
         }
+    }
+
+    private func withdrawNotices(_ identifiers: [String]) {
+        guard testSessionID == nil, !isDemo, !accountID.isEmpty else { return }
+        grace.notices.subtract(identifiers)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+    }
+
+    // An alert where it can be seen (iOS in front; a Mac with a window on screen), else a notice.
+    func showFailure(_ rejected: RejectedOutgoing) {
+        guard Self.attention.showsDeliveryAlert(lifecycle) else {
+            return postNotice(NotificationIdentity.returned(accountID: accountID), NotificationPlanner.returnedBody)
+        }
+        let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
+        self.error = rejected.alert(name: name, isGroup: isGroup(rejected.chatID))
+    }
+
+    // Nothing after a notification action sends a returned message again before the app opens.
+    func returnedToAction(_ outcome: InboundProcessor.Outcome?) {
+        guard case .rejected(let rejected)? = outcome else { return }
+        if rejected.isRetried { postNotice(NotificationIdentity.returned(accountID: accountID), NotificationPlanner.returnedBody) }
+        else if rejected.showsFailure { showFailure(rejected) }
     }
 
     // A notification action's drain may have sent what the notice was about.
     func withdrawUnsentNoticeIfSent() async {
-        guard grace.unsentWanted, let store, !accountID.isEmpty,
-              let ready = try? await store.queuedOutgoing(accountID: accountID),
+        let unsent = NotificationIdentity.unsent(accountID: accountID)
+        guard grace.notices.contains(unsent), let store, !accountID.isEmpty,
+              let ready = try? await store.queuedOutgoing(accountID: accountID, dueBy: .distantFuture),
               let uploading = try? await store.attachmentsAwaitingUpload(accountID: accountID) else { return }
-        if ready.isEmpty, uploading.isEmpty { unsentNotice(false) }
+        if ready.isEmpty, uploading.isEmpty { withdrawNotices([unsent]) }
     }
 
     private func postNotificationFallback() {

@@ -16,14 +16,6 @@ import AppKit
 // before anything sends. The iPhone then sends under the lease while the sheet is up; the Mac rings the running app,
 // which owns the lease. Nothing here migrates the store, accepts trust or sends plaintext.
 @MainActor @Observable final class ShareModel {
-    enum Phase: Equatable {
-        case loading
-        case unavailable(String)
-        case ready
-        case sending
-        case finished
-    }
-
     typealias Delivery = ShareRules.Delivery
     typealias Preparation = ShareRules.Preparation
 
@@ -39,6 +31,7 @@ import AppKit
     private(set) var suggested: String?
     private(set) var deliveries: [String: Delivery] = [:]
     private(set) var outcomeNote: String?
+    private(set) var failureReasons: [String: String] = [:]
     private(set) var avatars: [String: PlatformImage] = [:]
 
     private var root: URL?
@@ -321,7 +314,7 @@ import AppKit
         guard let session = store.map({ ShareStateReader(store: $0, accountID: accountID) }) else { return [:] }
         let end = ContinuousClock.now + Self.macWatch
         var states = await session.states(ids)
-        while states.values.contains(where: { $0 != .sent && $0 != .failed }), ContinuousClock.now < end, !closing {
+        while states.values.contains(where: { $0 != .sent && !$0.isFailed }), ContinuousClock.now < end, !closing {
             show(states, of: queued)
             guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { break }
             states = await session.states(ids)
@@ -343,6 +336,7 @@ import AppKit
         let signedOut = root.map { sources.authorization(root: $0, accountID: accountID) } == .failure(.signedOutSinceOpening)
         (deliveries, outcomeNote) = ShareRules.outcome(saved, unsaved: unsaved, signedOut: signedOut)
         phase = .finished
+        for chat in recipients { failureReasons[chat.id] = ShareRules.reason(saved[chat.id] ?? [], isGroup: chat.isGroup) }
     }
 
     // Ends the connection and gives the lease back; the rows stay queued for the app.
@@ -413,7 +407,7 @@ extension ShareModel {
         return { store in
             let presenter = NotificationPresenter(posting: UserNotificationPoster(donates: donates, avatarData: { hash in
                 AvatarStore.notificationImageData(root: root, account: accountID, hash: hash)
-            }), addTimeout: .seconds(2), cleanupTimeout: .seconds(1))
+            }), addTimeout: .seconds(2), cleanupTimeout: .seconds(1), noticesReturns: true)
             let run = Task {
                 try await presenter.present(store: store, accountID: accountID, progress: NotificationRunProgress(), blocklist: blocklist,
                                             authorize: { guard try NotificationAccount.load() == account else { throw CancellationError() } })

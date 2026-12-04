@@ -9,9 +9,14 @@ public struct RejectedOutgoing: Sendable, Equatable {
     public let rejection: String
     /// The edit or unsend its message now shows as failed.
     public let revision: ReturnedRevision?
-    public init(chatID: String, messageID: String?, rejection: String, revision: ReturnedRevision? = nil) {
-        self.chatID = chatID; self.messageID = messageID; self.rejection = rejection; self.revision = revision
+    /// The message is queued to be sent again later instead.
+    public let isRetried: Bool
+    public init(chatID: String, messageID: String?, rejection: String, revision: ReturnedRevision? = nil, isRetried: Bool = false) {
+        self.chatID = chatID; self.messageID = messageID; self.rejection = rejection; self.revision = revision; self.isRetried = isRetried
     }
+
+    /// A returned reaction or receipt only disappears.
+    public var showsFailure: Bool { !isRetried && (messageID != nil || revision != nil) }
 }
 
 /// An edit or unsend of ours that a server returned, so the message shows as it was.
@@ -28,24 +33,27 @@ extension MessageStore {
     /// since server acceptance was never delivery. A queued retry and a message the peer confirmed are left alone. A retry
     /// clears the reason but the row stays marked as returned, so the archived copy of the returned attempt never passes
     /// for the retry's acceptance. `firstOnly` (an archived bounce) skips a row ever returned. A returned reaction, edit or
-    /// unsend stops showing until a retry. Returns nil when nothing matched or the row already failed for this reason (a
-    /// bounce redelivered on a resumed stream).
-    @discardableResult public func rejectOutgoing(accountID: String, chatID: String, wireID: String, rejection: String,
-                                                  firstOnly: Bool = false) throws -> RejectedOutgoing? {
+    /// unsend stops showing until a retry. A `temporary` refusal queues a message again instead (`SendRetry`). Returns nil
+    /// when nothing matched or the row already failed for this reason (a bounce redelivered on a resumed stream).
+    @discardableResult public func rejectOutgoing(accountID: String, chatID: String, wireID: String, rejection: String, firstOnly: Bool = false,
+                                                  temporary: Bool = false, now: Date = Date()) throws -> RejectedOutgoing? {
         try requireTransportOwnership()
         guard !accountID.isEmpty, !chatID.isEmpty, !wireID.isEmpty, wireID.utf8.count <= 1_024, (1...64).contains(rejection.utf8.count),
               rejection.utf8.allSatisfy({ (97...122).contains($0) || $0 == 45 }) else { throw MessageStoreError.invalidValue }
-        return try connection.transaction {
+        let returned = try connection.transaction { () -> RejectedOutgoing? in
             let parameters: [Value] = [.text(rejection), .text(accountID), .text(wireID), .text(chatID), .integer(firstOnly ? 1 : 0)]
-            try connection.execute("""
-                UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?1,returned=1
-                WHERE account_id=?2 AND message_id=?3 AND (?5=0 OR returned=0)
+            let row = """
+                account_id=?2 AND message_id=?3 AND (?5=0 OR returned=0)
                 AND state IN ('submitting','unconfirmed','serverAccepted','failed')
-                AND NOT (state='failed' AND rejection IS ?1)
                 AND EXISTS (SELECT 1 FROM messages m WHERE m.account_id=?2 AND m.id=?3 AND m.chat_id=?4 AND m.outgoing=1 AND m.sender_id=?2
                     AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.account_id=?2 AND e.chat_id=?4 AND e.actor_id<>?2
                         AND e.kind IN ('delivered','displayed') AND e.target_wire_id IN (m.id, m.wire_id)))
-                """, parameters)
+                """
+            if temporary, try queueReturnedAgain(row, parameters, now: now) {
+                return RejectedOutgoing(chatID: chatID, messageID: wireID, rejection: rejection, isRetried: true)
+            }
+            try connection.execute("UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?1,returned=1 WHERE " + row
+                                   + " AND NOT (state='failed' AND rejection IS ?1)", parameters)
             if try connection.query("SELECT changes()").first?[0].integer == 1 {
                 return RejectedOutgoing(chatID: chatID, messageID: wireID, rejection: rejection)
             }
@@ -63,6 +71,8 @@ extension MessageStore {
             let revision = try target.flatMap { try returnedRevisions(accountID: accountID, chatID: chatID)[$0] }
             return RejectedOutgoing(chatID: chatID, messageID: nil, rejection: rejection, revision: revision)
         }
+        if let returned, returned.isRetried || returned.showsFailure { sawReturn = true }
+        return returned
     }
 
     /// By message, the newest edit or unsend when it was returned and nothing newer replaced it.

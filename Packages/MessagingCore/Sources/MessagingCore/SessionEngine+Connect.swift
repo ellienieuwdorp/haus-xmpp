@@ -188,6 +188,7 @@ extension SessionEngine {
                 await flushEncryptionControls(account: account, client: client)
                 guard generation == token else { return }
             }
+            if case .rejected(let returned) = outcome, returned.isRetried { await scheduleRetry() }
             await delegate?.inboundSettled(event, outcome: outcome, token: token)
         } catch {
             guard generation == token else { return }

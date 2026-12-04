@@ -69,6 +69,10 @@ import XMPPProtocol
     public var backgroundTimeRemaining: @MainActor () -> Duration? = { nil }
     var probeStream: @Sendable (XMPPClient) async -> Bool = { await $0.probeAfterPathChange() }
     var pathProbe: Task<Void, Never>?
+    // Starts the pass that sends a returned message again.
+    var retryTimer: Task<Void, Never>?
+    // The stored times of returned messages are on it.
+    var wallClock: @Sendable () -> Date = { Date() }
     var pathUsable = true
     var graceWakeup = Wakeup()
     var activeDeadline: QuiesceDeadline?
@@ -116,6 +120,7 @@ import XMPPProtocol
     @discardableResult public func resetConnection() -> XMPPClient? {
         generation = UUID()
         pathProbe?.cancel()
+        retryTimer?.cancel()
         drainTask?.cancel()
         // Cancelled, not cleared: the next connection and a quiesce join the handle.
         setupTask?.cancel()

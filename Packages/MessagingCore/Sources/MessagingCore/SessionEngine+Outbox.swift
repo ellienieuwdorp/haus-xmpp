@@ -39,6 +39,7 @@ extension SessionEngine {
 
     private func outboxPassEnded(_ result: Result<Set<String>, any Error>, token: UUID) async {
         await delegate?.outboxPassEnded(result, token: token)
+        if generation == token { await scheduleRetry() }
         if generation == token, case .success(let held) = result { heldChats = held }
         drainTask = nil
         drainPasses += 1
@@ -46,6 +47,18 @@ extension SessionEngine {
         // A different account or session may have become ready while this attempt settled.
         if outboxRequested || generation != token { startOutbox() }
         if generation == token { delegate?.outboxIdle(token: token) }
+    }
+
+    // Without a ready session the request waits for the next one, as any other does.
+    func scheduleRetry() async {
+        let token = generation, now = wallClock()
+        guard let store, let next = try? await store.nextRetry(accountID: account, after: now), generation == token else { return }
+        let clock = clock, due = clock.now() + .seconds(next.timeIntervalSince(now))
+        retryTimer?.cancel()
+        retryTimer = Task { [weak self] in
+            guard (try? await clock.sleep(due)) != nil else { return }
+            self?.startOutbox()
+        }
     }
 
     /// Publishes pending bundle changes, then starts the outbox: key transports are ordinary durable updates the

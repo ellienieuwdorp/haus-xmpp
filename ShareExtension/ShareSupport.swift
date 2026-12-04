@@ -4,6 +4,14 @@ import MessagingCore
 import os
 
 extension ShareModel {
+    enum Phase: Equatable {
+        case loading
+        case unavailable(String)
+        case ready
+        case sending
+        case finished
+    }
+
     // What `load` and the checks before queueing and connecting read; tests give their own store and account.
     struct Sources {
         var directory: @Sendable () async throws -> URL = { try await SharedStorage.directory(migrate: false) }

@@ -42,7 +42,7 @@ public actor OMEMOService {
 
     public func refreshDevices(account: String, peer: String, profile: XMPPOMEMOProfile? = nil,
                                transport: any OMEMOTransport) async throws -> EncryptionOverview {
-        try await gate.run { try await self.refreshLocked(account: account, peer: peer, profile: profile, transport: transport) }
+        try await gate.run { try await asStanzaError { try await self.refreshLocked(account: account, peer: peer, profile: profile, transport: transport) } }
     }
 
     func refreshLocked(account: String, peer: String, profile requested: XMPPOMEMOProfile?,
@@ -57,6 +57,7 @@ public actor OMEMOService {
         var known: [DeviceLookups.Bundle] = []
         if let selected { known = try await advertisedLookups(owners, account: account, profile: selected, state: state) }
         await lookups.ask(lists: listLookups(owners), bundles: known)
+        try lookups.requireReachable(peer, account: account)
         let profile: XMPPOMEMOProfile
         var probedEmpty = false
         if let selected { profile = selected }
@@ -340,15 +341,14 @@ public actor OMEMOService {
     public func prepareAvailableMessages(account: String, transport: any OMEMOTransport) async throws -> EncryptionPreparation {
         try await gate.run {
             let queued = try await self.store.queuedOutgoing(accountID: account)
-            var ready = Set<String>()
-            var blocked: [String: String] = [:]
-            var firstFailure: OMEMOError?
+            var ready = Set<String>(), firstFailure: OMEMOError?
+            var blocked: [String: String] = [:], failed: [String: [RejectedOutgoing]] = [:]
             var droppedReplies = Set<String>(), droppedLinkPreviews = Set<String>()
             let (_, currentState) = try await self.load(account)
             // A chat's devices are fetched once per pass, not per message, so several files sent together do not each
             // wait behind a refresh.
             var refreshed = Set<String>()
-            for message in queued where currentState.groupRooms[message.chatID] == nil {
+            for message in queued where currentState.groupRooms[message.chatID] == nil && failed[message.chatID] == nil {
                 do {
                     try Task.checkCancellation()
                     let wire = try await self.store.encryptedOutgoing(accountID: account, messageID: message.id)
@@ -370,6 +370,8 @@ public actor OMEMOService {
                         if dropped.linkPreview { droppedLinkPreviews.insert(message.id) }
                     }
                     ready.insert(message.id)
+                } catch let refusal as UnreachableRecipient {
+                    failed[message.chatID] = try await self.fail(queued, to: message.chatID, refusal)
                 } catch {
                     if error is CancellationError { throw error }
                     if firstFailure == nil { firstFailure = (error as? OMEMOError) ?? .unavailable }
@@ -377,7 +379,7 @@ public actor OMEMOService {
                 }
             }
             return EncryptionPreparation(messageIDs: ready, blockedChats: blocked, failure: firstFailure, droppedReplies: droppedReplies,
-                                         droppedLinkPreviews: droppedLinkPreviews)
+                                         droppedLinkPreviews: droppedLinkPreviews, failed: failed.values.flatMap(\.self))
         }
     }
 
@@ -663,12 +665,6 @@ public actor OMEMOService {
 
     public func retryUpdate(account: String, updateID: String) async throws {
         try await store.retryUpdate(accountID: account, updateID: updateID)
-    }
-
-    /// Delivery bookkeeping only: a returned stanza is never decrypted and no crypto state changes, so this does not
-    /// take the operation gate.
-    public func rejectOutgoing(account: String, chatID: String, wireID: String, rejection: String, firstOnly: Bool = false) async throws -> RejectedOutgoing? {
-        try await store.rejectOutgoing(accountID: account, chatID: chatID, wireID: wireID, rejection: rejection, firstOnly: firstOnly)
     }
 
     /// Plain XEP-0444, as Conversations and most clients send even in OMEMO chats. The actor is server-authenticated

@@ -153,7 +153,7 @@ private enum ExtensionRun {
             let donates: @Sendable () -> Bool = { ShareSuggestionSetting.isEnabled(accountID: accountID) }
             let presenter = NotificationPresenter(posting: UserNotificationPoster(donates: donates, avatarData: { hash in
                 AvatarStore.notificationImageData(root: root, account: accountID, hash: hash)
-            }))
+            }), noticesReturns: true)
             // An app that needs the lease asks this run to give way; it then presents what the run left.
             let giveWay = GiveWaySwitch(channel: ExtensionGiveWay.Channel(files: ExtensionGiveWay.Files(groupRoot: root.deletingLastPathComponent())))
             let listener = ExtensionGiveWay.Listener(giveWay)

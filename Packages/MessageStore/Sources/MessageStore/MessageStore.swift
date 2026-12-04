@@ -11,9 +11,11 @@ public actor MessageStore {
     nonisolated let revisions = ChatRevisions()
     // `user_version` while open: a reopen finds the same schema or refuses.
     var schemaVersion: Int
+    /// A server returned a message, edit or unsend since this store opened.
+    public internal(set) var sawReturn = false
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 30
+    public static let currentSchemaVersion = 31
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -428,8 +430,8 @@ public actor MessageStore {
                 try connection.execute("CREATE INDEX IF NOT EXISTS link_preview_cache_age ON link_preview_cache(account_id,fetched_at)")
             }
             // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
-            // v30: which messages mention the account, and an index of the retractions.
-            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate].forEach { try $0(connection) }
+            // v30: which messages mention the account, and an index of the retractions. v31: when a returned message is sent again.
+            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate, SendRetry.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -612,7 +614,7 @@ public actor MessageStore {
         try requireTransportOwnership()
         return try connection.transaction {
             try connection.execute("""
-                UPDATE outbox SET state='unconfirmed',attempt_id=NULL
+                UPDATE outbox SET state='unconfirmed',attempt_id=NULL,rejection=NULL
                 WHERE account_id=? AND message_id=? AND state='submitting' AND attempt_id=?
                 """, [.text(submission.message.accountID), .text(submission.message.id), .text(submission.attemptID)])
             return try connection.query("SELECT changes()").first?[0].integer == 1
@@ -623,23 +625,9 @@ public actor MessageStore {
     public func recoverInterruptedSubmissions(accountID: String) throws {
         try requireTransportOwnership()
         try connection.transaction {
-            try connection.execute("UPDATE outbox SET state='unconfirmed',attempt_id=NULL WHERE account_id=? AND state='submitting'", [.text(accountID)])
+            try connection.execute("UPDATE outbox SET state='unconfirmed',attempt_id=NULL,rejection=NULL WHERE account_id=? AND state='submitting'",
+                                   [.text(accountID)])
             try connection.execute("UPDATE outgoing_updates SET state='unconfirmed',attempt_id=NULL WHERE account_id=? AND state='submitting'", [.text(accountID)])
-        }
-    }
-
-    /// Caller must explicitly warn that retry can duplicate a message already accepted remotely. A file failed by
-    /// `resetEncryption` is refused: it would stay queued for good, since its key material can never be opened.
-    public func retryOutgoing(accountID: String, messageID: String) throws {
-        try requireTransportOwnership()
-        return try connection.transaction {
-            try connection.execute("""
-                UPDATE outbox SET state='queued',attempt_id=NULL,rejection=NULL WHERE account_id=? AND message_id=?
-                AND state IN ('unconfirmed','failed') AND rejection IS NOT ?
-                """, [.text(accountID), .text(messageID), .text(Self.encryptionResetRejection)])
-            guard try connection.query("SELECT changes()").first?[0].integer == 1 else {
-                throw MessageStoreError.invalidTransition
-            }
         }
     }
 
@@ -1221,12 +1209,13 @@ public actor MessageStore {
          AND m.chat_id=(SELECT chat_id FROM messages WHERE account_id=outbox.account_id AND id=outbox.message_id))
         """
 
-    public func queuedOutgoing(accountID: String) throws -> [StoredMessage] {
+    /// Leaves out returned messages whose next try comes after `dueBy`.
+    public func queuedOutgoing(accountID: String, dueBy: Date = Date()) throws -> [StoredMessage] {
         try connection.query("""
-            \(Self.selectMessages) WHERE messages.account_id=? AND id IN
-            (SELECT message_id FROM outbox WHERE account_id=? AND state='queued'\(Self.uploadedOnly))
+            \(Self.selectMessages) WHERE messages.account_id=?1 AND id IN
+            (SELECT message_id FROM outbox WHERE account_id=?1 AND state='queued' AND (retry_at IS NULL OR retry_at<=?2 OR returned_at>?2)\(Self.uploadedOnly))
             ORDER BY (SELECT sequence FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id) LIMIT 1000
-            """, [.text(accountID), .text(accountID)]).map(Self.decodeRow)
+            """, [.text(accountID), .real(dueBy.timeIntervalSince1970)]).map(Self.decodeRow)
     }
 
     /// Queued messages whose file still needs a PUT, oldest first.
@@ -2245,9 +2234,8 @@ public actor MessageStore {
         switch kind { case .retraction: eventKind = .retraction; case .correction: eventKind = .correction; default: throw MessageStoreError.invalidValue }
         guard let target = try message(accountID: accountID, messageID: targetMessageID), target.chatID == chatID,
               target.isOutgoing, target.senderID == accountID,
-              let wireID = try updateReference(to: target, kind: eventKind),
+              let wireID = try updateReference(to: target, kind: eventKind), linkPreview == nil || eventKind == .correction,
               try reactionTarget(accountID: accountID, chatID: chatID, wireID: wireID)?.id == targetMessageID else { throw MessageStoreError.invalidValue }
-        guard linkPreview == nil || eventKind == .correction else { throw MessageStoreError.invalidValue }
         let payload = eventKind == .correction ? try MessageEvent.correctionPayload(body, linkPreview: linkPreview) : "{}"
         let event = MessageEvent(id: id, chatID: chatID, actorID: accountID, targetWireID: wireID, kind: eventKind, payload: payload, updatedAt: createdAt)
         try Self.validateEvent(accountID: accountID, event: event)
@@ -2258,6 +2246,7 @@ public actor MessageStore {
             }
             try insertUpdate(accountID: accountID, id: id, kind: kind, chatID: chatID, createdAt: event.updatedAt,
                              targetMessageID: targetMessageID, targetWireID: wireID, reactionsJSON: payload, wire: nil)
+            try endRetries(accountID: accountID, messageID: targetMessageID)
             try insertEvent(accountID: accountID, event: event)
             return true
         }

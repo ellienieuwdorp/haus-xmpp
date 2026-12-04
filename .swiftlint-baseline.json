@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3472
+    3471
    ]
   ],
   "function_body_length": [
@@ -313,7 +313,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3001
+    3000
    ]
   ]
  },
@@ -3151,7 +3151,7 @@
   "file_length": [
    [
     "",
-    2287
+    2277
    ]
   ],
   "force_unwrapping": [
@@ -3545,7 +3545,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2010
+    2000
    ]
   ]
  },
@@ -3851,10 +3851,6 @@
  },
  "Packages/MessageStore/Tests/MessageStoreTests/MigrationTests.swift": {
   "line_length": [
-   [
-    "#expect(sqliteExecute(url: url, sql: \"ALTER TABLE outbox DROP COLUMN rejection; ALTER TABLE outbox DROP COLUMN returned; ALTER TABLE outgoing_updates DROP COLUMN rejection; ALTER TABLE outgoing_updates DROP COLUMN returned; PRAGMA user_version=23\"))",
-    0
-   ],
    [
     "for (chat, sender, offset) in [(\"Bob@Example.org\", typed, 0.0), (\"bob@example.org\", \"bob@example.org\", 60), (\"Bob@Example.org\", \"Bob@Example.org\", 120)] {",
     0
@@ -4205,7 +4201,7 @@
    ],
    [
     "func process(account: String, archived: XMPPArchiveMessage, encryption: OMEMOService, transport: XMPPClient) async throws {",
-    15
+    14
    ]
   ],
   "line_length": [
@@ -4231,7 +4227,7 @@
   "cyclomatic_complexity": [
    [
     "public func process(_ event: XMPPEvent) async throws -> Outcome {",
-    16
+    15
    ]
   ]
  },
@@ -4879,7 +4875,7 @@
   "file_length": [
    [
     "",
-    1039
+    1038
    ]
   ],
   "function_body_length": [
@@ -4961,7 +4957,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    991
+    990
    ]
   ]
  },

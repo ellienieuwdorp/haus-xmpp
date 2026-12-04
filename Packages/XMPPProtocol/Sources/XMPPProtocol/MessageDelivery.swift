@@ -53,6 +53,9 @@ public struct XMPPMessageError: Sendable, Equatable {
     /// The condition, or `blocked` when our own block list refused it.
     public var rejection: String { blockedByUs ? "blocked" : condition }
 
+    /// The sender may try the same stanza again later (RFC 6120 §8.3.2).
+    public var isTemporary: Bool { type == "wait" && !blockedByUs }
+
     /// XEP-0045 §7.2.1 and XEP-0410: a room that answers with `not-acceptable` or `not-allowed` no longer counts us as
     /// an occupant.
     public var meansNotInRoom: Bool { condition == "not-acceptable" || condition == "not-allowed" }

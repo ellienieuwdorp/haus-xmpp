@@ -62,6 +62,32 @@ import XMPPProtocol
         try await close(connection)
     }
 
+    @Test func aReturnedMessageAsksForAPassWhenItsNextTryIsDue() async throws {
+        let recorder = Recorder(), clock = TestClock()
+        let engine = try engine(recorder), connection = try connection(engine), store = connection.store
+        engine.clock = EngineClock(clock)
+        engine.wallClock = { clock.date }
+        engine.account = connection.account
+        engine.store = store
+        try await store.acquireTransportOwnership()
+        let account = connection.account, peer = "bob@localhost"
+        try await store.upsertChat(accountID: account, chatID: peer, title: "Bob")
+        try await store.saveEncryptionState(accountID: account, expectedRevision: nil, data: Data([0]))
+        try await store.enqueueOutgoing(StoredMessage(id: "m", accountID: account, chatID: peer, senderID: account, body: "Hi", isOutgoing: true))
+        try await store.sealQueuedOutgoing(accountID: account, messageID: "m", profile: "modern", expectedRevision: 1, state: Data([1]),
+                                           wire: Data([1]), authenticateWireID: true)
+        try await store.finishOutgoingSubmission(#require(await store.claimNextOutgoing(accountID: account, messageIDs: ["m"])))
+        let refusal = XMPPMessageError(id: "m", from: peer, condition: "resource-constraint", type: "wait")
+        #expect(try await connection.encryption.rejectOutgoing(account: account, error: refusal, now: clock.date)?.isRetried == true)
+        await engine.scheduleRetry()
+        try await clock.sleeper(until: .seconds(15))
+        #expect(!engine.outboxRequested)
+        clock.advance(by: .seconds(15))
+        await engine.retryTimer?.value
+        #expect(engine.outboxRequested)
+        try await close(connection)
+    }
+
     @Test func anAdmittedRoomIsCaughtUpOnceTheArchiveQueryIsFree() async throws {
         let recorder = Recorder()
         let engine = try engine(recorder)

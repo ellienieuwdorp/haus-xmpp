@@ -97,7 +97,7 @@ enum ShareRules {
 
     // Sent only once the server acknowledged every message; otherwise it stays queued for the app's next connection.
     static func delivery(_ states: [ShareItemState], finished: Bool) -> Delivery {
-        if states.contains(.failed) { return .failed }
+        if states.contains(where: \.isFailed) { return .failed }
         if !states.isEmpty, states.allSatisfy({ $0 == .sent }) { return .sent }
         return finished ? .queued : .sending
     }
@@ -113,12 +113,16 @@ enum ShareRules {
         let saved = states.values.flatMap { $0 }
         var notes: [String] = []
         if !unsaved.isEmpty { notes.append(saved.isEmpty ? "Nothing could be saved. Share it again." : "Some of this couldn't be saved. Share what's missing again.") }
-        if saved.contains(.failed) { notes.append("Some of this wasn't sent. Open Haus XMPP to retry it.") }
+        if saved.contains(where: \.isFailed) { notes.append("Some of this wasn't sent. Open Haus XMPP to retry it.") }
         if saved.contains(where: { $0 == .queued || $0 == .sending }) {
             notes.append(signedOut ? "This account was signed out before everything was sent. What was saved goes out when you sign in again."
                 : "Haus XMPP will finish sending. Open it if a device needs your review.")
         }
         return (deliveries, notes.isEmpty ? nil : notes.joined(separator: " "))
+    }
+
+    static func reason(_ states: [ShareItemState], isGroup: Bool) -> String? {
+        states.lazy.compactMap { if case .failed(let rejection?) = $0 { RejectionCopy.reason(rejection, isGroup: isGroup) } else { nil } }.first
     }
 
     // Mirrors the extensions' `NSExtensionActivationRule`; Safari sends the page and its preview as two items.

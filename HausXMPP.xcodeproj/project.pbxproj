@@ -23,6 +23,7 @@
 		042AF83CA55297CDC307E921 /* ShareSuggestionSetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B70CF6E3ACD3112DEA69966 /* ShareSuggestionSetting.swift */; };
 		046F051DAC54C9C4DC679F35 /* MessageStore in Frameworks */ = {isa = PBXBuildFile; productRef = 62043647D11382F6DF789C9E /* MessageStore */; };
 		04AF783225090EB9942D1756 /* Intents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AC355ED50ED01A97A49C9030 /* Intents.framework */; };
+		04BE8CC44C7CF951AA4945EE /* RejectionCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 374AA27D98EE039F71F12076 /* RejectionCopy.swift */; };
 		051BE50BBDA14FA050ECD6F9 /* TimelineScrollPolicyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1CBE10482F2CC6B1546794B /* TimelineScrollPolicyTests.swift */; };
 		0557E401D86C1C093F445B63 /* TimelineModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4166F1DF0B9E50FC5796856C /* TimelineModels.swift */; };
 		05899B37427714A6C83B82F5 /* Attachments.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAD47A5646692079DA699298 /* Attachments.swift */; };
@@ -33,6 +34,7 @@
 		06F59ADD0F7A3F6D7AEC3ACD /* ShareSuggestionSetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B70CF6E3ACD3112DEA69966 /* ShareSuggestionSetting.swift */; };
 		07A5D7958495E0E028983E7E /* MessageMenuTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47568850BDDACA4E2BC6A0DA /* MessageMenuTests.swift */; };
 		07CDA6119099965367E2178C /* MediaEditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7889DDB728567532D200E74 /* MediaEditTests.swift */; };
+		0801FE3E8572AE7893277F30 /* RejectionCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 374AA27D98EE039F71F12076 /* RejectionCopy.swift */; };
 		0848AF83E3A8272A843E6F7E /* MediaBubbleCellTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C7B54931DECBBD3CF25B7CF /* MediaBubbleCellTests.swift */; };
 		0884A61AD9ABCD8CA670771D /* BlockingViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132E8AF2B3DAEEFB92B03C03 /* BlockingViews.swift */; };
 		08BE9F110EA7558C05048773 /* ReactionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C54E2339C1602A48D70E197E /* ReactionUITests.swift */; };
@@ -603,6 +605,7 @@
 		D6D0271149AEE9113476FAAA /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F0E44F860DD39928F7313B2 /* AppModel.swift */; };
 		D7337FC454269823397E18FF /* MacNotificationSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = E394A61C835FC6DD904BC77A /* MacNotificationSettings.swift */; };
 		D735C53A91A8856E1C3F71B8 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = FA7A448E9D7C66724DCB4084 /* README.md */; };
+		D73B9977F25D66BFD3AFB16C /* RejectionCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 374AA27D98EE039F71F12076 /* RejectionCopy.swift */; };
 		D74C290BF1ED6052EBC51BF9 /* NotificationAccessGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67FBE70E902253A52534F4CA /* NotificationAccessGate.swift */; };
 		D842CE4FD1D756993BEB471D /* ChatMediaLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1613124CC1BFBE9921AEAC9 /* ChatMediaLibrary.swift */; };
 		D8CEC38A762ADEBF805171D0 /* PushService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 676414A9C32CD62D47B379B7 /* PushService.swift */; };
@@ -640,6 +643,7 @@
 		E3D67F07A3A8F82D7CA37433 /* AccountIdentityMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A4AA9E900B55208704104DF /* AccountIdentityMigrationTests.swift */; };
 		E40B06FA5622DF39341E4C90 /* NotificationAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C173CF664784D46CDDD2530B /* NotificationAccountTests.swift */; };
 		E41810BC5B2BD1C30AA7426A /* PushRegistrationState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A804ED5CE56EF792DB11C29 /* PushRegistrationState.swift */; };
+		E49475CC96367528159F7741 /* RejectionCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 374AA27D98EE039F71F12076 /* RejectionCopy.swift */; };
 		E49DA00F747EDE578FF181BF /* ShorteningDialog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 132B9351B59DDEBBAE7E1A1A /* ShorteningDialog.swift */; };
 		E533D4E0520BD21614F07930 /* PushRegistration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 15074E4EC097CD346A8BE93B /* PushRegistration.swift */; };
 		E5C62A063F26801D89ECB6E1 /* MacComposerIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86880CD8A2ACF57696491A6C /* MacComposerIntent.swift */; };
@@ -882,6 +886,7 @@
 		344DD29BDD09CBA5CC731137 /* schema-23.sql */ = {isa = PBXFileReference; path = "schema-23.sql"; sourceTree = "<group>"; };
 		36AF6AA9413439022B1456D1 /* AccountIdentityMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountIdentityMigration.swift; sourceTree = "<group>"; };
 		3742C7A3BAF503A8B30DD2A2 /* AppModel+Background.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Background.swift"; sourceTree = "<group>"; };
+		374AA27D98EE039F71F12076 /* RejectionCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RejectionCopy.swift; sourceTree = "<group>"; };
 		377EE020496066307F80188A /* MacExtensionProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacExtensionProbe.swift; sourceTree = "<group>"; };
 		37CE27726FAE4BBACEB822F4 /* OpenChatUnread.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenChatUnread.swift; sourceTree = "<group>"; };
 		3846FCCF03F3D05C667A1CA7 /* ShareParkingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareParkingTests.swift; sourceTree = "<group>"; };
@@ -1564,6 +1569,7 @@
 				0B2806958D2C698E69232C9A /* ContactName.swift */,
 				67D7013E95CC964D45D58A1B /* GroupChatState.swift */,
 				7759CE579417644D58F83DEA /* PlatformColors.swift */,
+				374AA27D98EE039F71F12076 /* RejectionCopy.swift */,
 				23B578D99D1A8B52E7722B12 /* ShareAuthorization.swift */,
 				0FFCB3D8FD152957C8B28EB7 /* SharedItemIntake.swift */,
 				DDD5C61578047DA45BA42704 /* ShareRules.swift */,
@@ -2444,6 +2450,7 @@
 				1622F75A21BD7317262FD4CE /* ReadMarks.swift in Sources */,
 				53B23841538F9EB8901F96F9 /* RecentPhotoTile.swift in Sources */,
 				E6378EED33E5250F8E780AF3 /* RecentPhotosRail.swift in Sources */,
+				0801FE3E8572AE7893277F30 /* RejectionCopy.swift in Sources */,
 				106C2F5D77A7AD14FAABBDDC /* RootView.swift in Sources */,
 				CDD30092CA9FE2D8C03A894C /* SessionState.swift in Sources */,
 				0B170D74CA2F1BF83D4E1CD5 /* SettingsPages.swift in Sources */,
@@ -2535,6 +2542,7 @@
 				E1F70F46796AD3AF3D8B31FD /* PlatformColors.swift in Sources */,
 				98FB71CCAF76B2D84307427B /* PreUpgradeHold.swift in Sources */,
 				6D662DB7C373F597FA8ECA15 /* PushRegistrationState.swift in Sources */,
+				04BE8CC44C7CF951AA4945EE /* RejectionCopy.swift in Sources */,
 				79FEE85DDC7CE64EB60B91B3 /* ShareAuthorization.swift in Sources */,
 				8D4E4A2C98FDB946155DD865 /* ShareModel.swift in Sources */,
 				BADA94CAD54E9D5962AC11E6 /* ShareRules.swift in Sources */,
@@ -2642,6 +2650,7 @@
 				15DAC37ABB71184FE5D5A5A6 /* PlatformColors.swift in Sources */,
 				324B5E82252B49992B8890E6 /* PreUpgradeHold.swift in Sources */,
 				FCCA0FA293EE23C03F63E581 /* PushRegistrationState.swift in Sources */,
+				E49475CC96367528159F7741 /* RejectionCopy.swift in Sources */,
 				2582DFDFEDCC07E2E5E7FEA6 /* ShareAuthorization.swift in Sources */,
 				F7E6F9F5A40977BF38792ABC /* ShareModel.swift in Sources */,
 				7DBDD03578B3399DCD41022E /* ShareRules.swift in Sources */,
@@ -2948,6 +2957,7 @@
 				D8CEC38A762ADEBF805171D0 /* PushService.swift in Sources */,
 				77F359439EE23648FE6F2032 /* ReactionEmojiMemory.swift in Sources */,
 				B6A68D0868E54EEFA201917E /* ReadMarks.swift in Sources */,
+				D73B9977F25D66BFD3AFB16C /* RejectionCopy.swift in Sources */,
 				8C6B78163B8DBC0A35918F02 /* SessionState.swift in Sources */,
 				E23A99DB1304556F4AEFAB17 /* SettingsPages.swift in Sources */,
 				200247F0195CF6864D57FAAD /* ShareAuthorization.swift in Sources */,

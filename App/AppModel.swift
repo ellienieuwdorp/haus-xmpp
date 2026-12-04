@@ -1918,10 +1918,7 @@ final class AppModel {
         case .rejected(let rejected):
             guard rejected.showsFailure else { refreshSoon(); break }
             await refresh()
-            // Only where it can be seen: iOS in front; a Mac with a window on screen.
-            guard generation == token, Self.attention.showsDeliveryAlert(lifecycle) else { return }
-            let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
-            self.error = rejected.alert(name: name, isGroup: isGroup(rejected.chatID))
+            if generation == token { showFailure(rejected) }
         case .acknowledged, .ignored: break
         }
     }
@@ -2574,6 +2571,7 @@ final class AppModel {
                 guard let self, self.generation == token else { return }
                 self.error = "This chat switched to an older encryption version, so a file you sent as a reply goes without it. Reply again with a caption to quote the message."
             },
+            failed: { [weak self] messages in if let self, generation == token, let first = messages.first { showFailure(first) } },
             didChange: { [weak self] in await self?.refresh() })
     }
 
@@ -3706,7 +3704,7 @@ extension AppModel: NotificationActionEnvironment {
             session.consumer = Task {
                 for await event in client.events {
                     if case .state(.disconnected) = event { break }
-                    _ = try? await processor.process(event)
+                    returnedToAction(try? await processor.process(event))
                 }
             }
             try await NotificationActionConnection.signIn(client, with: credentials, rejectedPasswords: rejectedPasswords)
@@ -3854,7 +3852,7 @@ extension AppModel: NotificationActionEnvironment {
                                                        timeout: session.budget.remaining(at: .now, atMost: .seconds(3)))
         let drain = OutboxDrain(account: session.account, client: client, encryption: encryption, store: store,
                                 sender: outboxSender, joinedGroups: session.joinedRooms)
-        do { _ = try await drain.run() }
+        do { _ = try await drain.run(OutboxDrain.Hooks(failed: { [weak self] in $0.first.map { self?.showFailure($0) } })) }
         catch { Self.syncLog.notice("notification action outbox: \(ConnectionSetup.detail(error), privacy: .public)") }
     }
 

@@ -31,22 +31,27 @@ public struct OutboxDrain: Sendable {
         public var groupFailed: @MainActor @Sendable (_ room: String, _ error: any Error) -> Set<String> = { room, _ in [room] }
         /// Files queued as replies that went without the reply because their chat fell back to legacy OMEMO.
         public var repliesDropped: @MainActor @Sendable (_ messageIDs: Set<String>) -> Void = { _ in }
+        /// Messages that won't be sent, if any, for their reasons.
+        public var failed: @MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void = { _ in }
         public var didChange: @Sendable () async -> Void = {}
 
         public init(hold: @escaping @MainActor @Sendable (_ blocked: [String: String]) -> Set<String> = { Set($0.keys) },
                     groupPrepared: @escaping @MainActor @Sendable (_ room: String) -> Void = { _ in },
                     groupFailed: @escaping @MainActor @Sendable (_ room: String, _ error: any Error) -> Set<String> = { room, _ in [room] },
                     repliesDropped: @escaping @MainActor @Sendable (_ messageIDs: Set<String>) -> Void = { _ in },
+                    failed: @escaping @MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void = { _ in },
                     didChange: @escaping @Sendable () async -> Void = {}) {
             self.hold = hold; self.groupPrepared = groupPrepared; self.groupFailed = groupFailed
-            self.repliesDropped = repliesDropped; self.didChange = didChange
+            self.repliesDropped = repliesDropped; self.failed = failed; self.didChange = didChange
         }
     }
 
     /// Returns the chats held for a fingerprint decision or a group problem.
     public func run(_ hooks: Hooks = Hooks()) async throws -> Set<String> {
         let account = account, client = client, encryption = encryption, joinedGroups = joinedGroups
+        let start = Date()
         let preparation = try await encryption.prepareAvailableMessages(account: account, transport: client)
+        await hooks.failed(preparation.failed)
         var heldForTrust = await hooks.hold(preparation.blockedChats)
         if !preparation.droppedReplies.isEmpty { await hooks.repliesDropped(preparation.droppedReplies) }
         let requestAcknowledgement: @Sendable () async -> Void = {
@@ -54,8 +59,10 @@ public struct OutboxDrain: Sendable {
             try? await client.requestAcknowledgement()
         }
         try await Self.preparingAgainAfterRefusal(while: { await client.isOnline }) {
-            var preparedIDs = preparation.messageIDs
-            for message in try await store.queuedOutgoing(accountID: account) where joinedGroups.contains(message.chatID) {
+            let queued = try await store.queuedOutgoing(accountID: account)
+            // One sent and returned in the first try waits for its time.
+            var preparedIDs = preparation.messageIDs.intersection(queued.map(\.id))
+            for message in queued where joinedGroups.contains(message.chatID) {
                 do {
                     try await encryption.prepareGroupMessage(account: account, messageID: message.id, room: message.chatID, transport: client)
                     preparedIDs.insert(message.id)
@@ -89,25 +96,31 @@ public struct OutboxDrain: Sendable {
                 }, didChange: hooks.didChange)
             }
         }
+        await hooks.failed(try await store.postponeRetries(accountID: account, chatIDs: joinedGroups.union(preparation.blockedChats.keys), dueBy: start))
         // Preparation seals; the flush re-validates and sends.
         let updates = try await encryption.prepareAvailableUpdates(account: account, transport: client, deferringReceipts: defersReceipts)
         heldForTrust.formUnion(await hooks.hold(updates.blockedChats))
-        var updateIDs = updates.messageIDs
-        var groupUpdates: [StoredUpdate] = []
-        for kind in [StoredUpdate.Kind.reaction, .retraction, .correction] { groupUpdates += try await store.queuedUpdates(accountID: account, kind: kind) }
-        for update in groupUpdates where joinedGroups.contains(update.chatID) {
-            do {
-                try await encryption.prepareGroupUpdate(account: account, updateID: update.id, room: update.chatID, transport: client)
-                updateIDs.insert(update.id)
-            } catch {
-                if error is CancellationError { throw error }
-                heldForTrust.formUnion(await hooks.groupFailed(update.chatID, error))
-            }
-        }
+        let group = try await prepareGroupUpdates(hooks)
+        heldForTrust.formUnion(group.held)
         try await Self.acknowledging(request: requestAcknowledgement) { updatesWritten in
-            try await flush(updateIDs, noting: updatesWritten)
+            try await flush(updates.messageIDs.union(group.prepared), noting: updatesWritten)
         }
         return heldForTrust
+    }
+
+    private func prepareGroupUpdates(_ hooks: Hooks) async throws -> (prepared: Set<String>, held: Set<String>) {
+        var queued: [StoredUpdate] = [], prepared: Set<String> = [], held: Set<String> = []
+        for kind in [StoredUpdate.Kind.reaction, .retraction, .correction] { queued += try await store.queuedUpdates(accountID: account, kind: kind) }
+        for update in queued where joinedGroups.contains(update.chatID) {
+            do {
+                try await encryption.prepareGroupUpdate(account: account, updateID: update.id, room: update.chatID, transport: client)
+                prepared.insert(update.id)
+            } catch {
+                if error is CancellationError { throw error }
+                held.formUnion(await hooks.groupFailed(update.chatID, error))
+            }
+        }
+        return (prepared, held)
     }
 
     private func flush(_ updateIDs: Set<String>, noting written: WrittenStanzas) async throws {

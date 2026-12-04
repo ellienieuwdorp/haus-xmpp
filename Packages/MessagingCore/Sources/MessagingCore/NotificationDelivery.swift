@@ -316,12 +316,14 @@ public struct NotificationPresenter: Sendable {
     public var withdrawDonations: @Sendable (_ conversation: String) async -> Void = { await CommunicationHistory.deleteConversations([$0]) }
     /// Times the add and cleanup limits.
     public var clock: any Clock<Duration>
+    /// Whether to notice what a server returned during the run: for a process whose user sees no chat.
+    public let noticesReturns: Bool
     /// What a run's late messages are stamped against; nil leaves bodies unstamped.
     public var sentTime: @Sendable () -> NotificationSentTime? = { NotificationSentTime(now: Date()) }
 
     public init(posting: any NotificationPosting, addTimeout: Duration = .seconds(4), cleanupTimeout: Duration = .seconds(3),
-                clock: any Clock<Duration> = ContinuousClock()) {
-        self.posting = posting; self.addTimeout = addTimeout; self.cleanupTimeout = cleanupTimeout; self.clock = clock
+                noticesReturns: Bool = false, clock: any Clock<Duration> = ContinuousClock()) {
+        self.posting = posting; self.addTimeout = addTimeout; self.cleanupTimeout = cleanupTimeout; self.noticesReturns = noticesReturns; self.clock = clock
     }
 
     // Re-reads contact links so a plan made before an unlink or relink never donates the old contact; a link that
@@ -353,6 +355,10 @@ public struct NotificationPresenter: Sendable {
         if stage.isFinal { progress.enter(.presenting) }
         try Task.checkCancellation()
         try authorize()
+        // Not counted as posted: it never stands for what the push was about.
+        if noticesReturns, await store.sawReturn {
+            try await withTimeout(addTimeout, clock: clock) { try await posting.add(.returned(accountID: accountID)) }
+        }
         let batch = try await store.pendingNotifications(accountID: accountID).excludingBlocked(blocklist)
         // An unknown badge leaves the icon as it is rather than failing the run.
         let badge = try? await NotificationBadge.count(store: store, accountID: accountID, blocklist: blocklist)
@@ -390,10 +396,12 @@ public struct NotificationPresenter: Sendable {
     }
 
     // Removes every fallback (whatever its collapse identifier), messages retracted, missing, read or answered, review
-    // notifications no longer retained, withdrawn reactions, and a summary this run did not repost.
+    // notifications no longer retained, withdrawn reactions, and a summary this run did not repost. Notices about sent
+    // messages stay until the app opens.
     func removeStaleDelivered(store: MessageStore, accountID: String, summaryPosted: Bool) async throws -> (fallbacks: Int, messages: Int) {
         let delivered = await posting.deliveredNotifications()
-        let fallbacks = delivered.filter { $0.categoryIdentifier == NotificationIdentity.fallbackCategory }.map(\.identifier)
+        let kept = [NotificationIdentity.unsent(accountID: accountID), NotificationIdentity.returned(accountID: accountID)]
+        let fallbacks = delivered.filter { $0.categoryIdentifier == NotificationIdentity.fallbackCategory && !kept.contains($0.identifier) }.map(\.identifier)
         let mine = delivered.filter { NotificationIdentity.isMessageRun(category: $0.categoryIdentifier) }
         let owned = mine.compactMap { notification -> String? in
             if let destination = notification.destination, destination.kind == .message { return destination.belongs(to: accountID) ? destination.messageID : nil }
@@ -488,21 +496,5 @@ private final class TimeoutRace<T: Sendable>: @unchecked Sendable {
         }
         pending.forEach { $0.cancel() }
         waiting?.resume(with: outcome)
-    }
-}
-
-extension PlannedNotification {
-    func linkingContactsAsStored(store: MessageStore, accountID: String) async -> PlannedNotification {
-        guard let communication else { return self }
-        var others: [NotificationCommunication.Person] = []
-        for person in communication.otherRecipients { others.append(await CommunicationHistory.linkedNow(person, accountID: accountID, store: store)) }
-        let sender = await CommunicationHistory.linkedNow(communication.sender, accountID: accountID, store: store)
-        let linked = NotificationCommunication(sender: sender, conversationIdentifier: communication.conversationIdentifier,
-                                               account: communication.account, groupName: communication.groupName,
-                                               groupAvatarHash: communication.groupAvatarHash, otherRecipients: others, body: communication.body)
-        guard linked != communication else { return self }
-        return PlannedNotification(identifier: identifier, threadIdentifier: threadIdentifier, categoryIdentifier: categoryIdentifier, title: title,
-                                   body: body, playsSound: playsSound, destination: destination, communication: linked, reference: reference,
-                                   badge: badge)
     }
 }

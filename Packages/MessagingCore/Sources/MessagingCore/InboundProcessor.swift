@@ -15,7 +15,7 @@ public actor InboundProcessor {
         /// Never shown as content. A would-be bubble gets a durable placeholder row carrying the exact reason; an
         /// update from a device that excluded this one stores nothing.
         case excluded(reason: UnreadableReason)
-        /// A server returned one of our stanzas; the message or update it named is failed.
+        /// A server returned one of our stanzas; the message or update it named is failed, or queued to be sent again.
         case rejected(RejectedOutgoing)
         case acknowledged
     }
@@ -71,13 +71,8 @@ public actor InboundProcessor {
             do { _ = try await encryption.receivePlaintextReceipt(account: account, receipt: receipt); return .stored }
             catch { mayAcknowledge = false; throw error }
         case .messageError(let error):
-            // Only a bounce from the address we sent to counts: its server (or the room) returning the stanza. An error
-            // one of a peer's resources wrote names a full JID; the message may still have reached the others.
-            guard let chat = error.bouncedAddress else { return .ignored }
-            do {
-                let rejected = try await encryption.rejectOutgoing(account: account, chatID: chat, wireID: error.id, rejection: error.rejection)
-                return rejected.map(Outcome.rejected) ?? .ignored
-            } catch { mayAcknowledge = false; throw error }
+            do { return try await encryption.rejectOutgoing(account: account, error: error).map(Outcome.rejected) ?? .ignored }
+            catch { mayAcknowledge = false; throw error }
         case .displayedSync(let items):
             // The client verified it came from our bare JID.
             do { _ = try await encryption.receiveDisplayedSync(account: account, items: items); return .stored }

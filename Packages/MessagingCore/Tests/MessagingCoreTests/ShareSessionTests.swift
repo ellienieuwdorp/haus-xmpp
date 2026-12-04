@@ -91,7 +91,7 @@ struct ShareSessionTests {
         #expect(ShareItemState(message(.submitting)) == .sending)
         #expect(ShareItemState(message(.unconfirmed)) == .sending)
         #expect(ShareItemState(message(.serverAccepted)) == .sent)
-        #expect(ShareItemState(message(.failed)) == .failed)
+        #expect(ShareItemState(message(.failed)) == .failed(rejection: nil))
         #expect(ShareItemState(nil) == .queued)
     }
 }

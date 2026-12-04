@@ -9,6 +9,7 @@ private actor Answers {
     private(set) var epoch = XMPPDeviceEpoch(session: UUID(), changes: 0, notified: [])
     private var withoutList: Set<String> = []
     private var failures: [UInt32: any Error] = [:]
+    private var refusals: [String: String] = [:]
 
     func reconnect() { epoch = XMPPDeviceEpoch(session: UUID(), changes: 0, notified: []) }
     func change() { epoch = XMPPDeviceEpoch(session: epoch.session, changes: epoch.changes + 1, notified: []) }
@@ -18,9 +19,12 @@ private actor Answers {
         if missing { withoutList.insert(key) } else { withoutList.remove(key) }
         change()
     }
+    // Both versions' lists.
+    func refuseLists(of owner: String, _ condition: String?) { refusals[owner] = condition; change() }
     func fail(_ device: UInt32, _ error: (any Error)?) { failures[device] = error; change() }
-    func hasList(_ owner: String, _ profile: XMPPOMEMOProfile) -> Bool {
-        !withoutList.contains(AccountEncryptionState.listKey(owner, profile))
+    func hasList(_ owner: String, _ profile: XMPPOMEMOProfile) throws -> Bool {
+        if let condition = refusals[owner] { throw XMPPIQError.stanza(condition: condition) }
+        return !withoutList.contains(AccountEncryptionState.listKey(owner, profile))
     }
     func check(_ device: UInt32) throws { if let error = failures[device] { throw error } }
 }
@@ -34,7 +38,7 @@ private struct AnsweringTransport: OMEMOGroupTransport {
     }
     func omemoDeviceEpoch() async -> XMPPDeviceEpoch? { await answers.epoch }
     func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]? {
-        await answers.hasList(jid, profile) ? try await base.fetchOMEMODevices(for: jid, profile: profile) : nil
+        try await answers.hasList(jid, profile) ? try await base.fetchOMEMODevices(for: jid, profile: profile) : nil
     }
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
         try await publishedOMEMODevices(for: jid, profile: profile) ?? []
@@ -93,6 +97,29 @@ private struct AnsweringTransport: OMEMOGroupTransport {
             let afterwards = try await recipients(f, transport)
             XCTAssertNil(afterwards)
         }
+    }
+
+    func testOnlyARecipientNoServerAcceptsFailsItsMessages() async throws {
+        let (f, transport) = try await fixture(.modern)
+        // An answer that may change, or about our own list, says nothing about the recipient.
+        for (owner, condition) in [(f.bob, "remote-server-timeout"), (f.alice, "service-unavailable")] {
+            await transport.answers.refuseLists(of: owner, condition)
+            let held = try await f.queue()
+            let pass = try await f.a.prepareAvailableMessages(account: f.alice, transport: transport)
+            XCTAssertTrue(pass.failed.isEmpty)
+            let state = try await f.aStore.message(accountID: f.alice, messageID: held.id)?.transportState
+            XCTAssertEqual(state, .queued)
+            await transport.answers.refuseLists(of: owner, nil)
+            _ = try await f.a.prepareAvailableMessages(account: f.alice, transport: transport)
+        }
+        let queued = try await f.aStore.queuedOutgoing(accountID: f.alice).map(\.id)
+        await transport.answers.refuseLists(of: f.bob, "remote-server-not-found")
+        let pass = try await f.a.prepareAvailableMessages(account: f.alice, transport: transport)
+        XCTAssertEqual(pass.failed.compactMap(\.messageID), queued)
+        XCTAssertTrue(pass.messageIDs.isEmpty)
+        let failed = try await f.aStore.message(accountID: f.alice, messageID: queued[0])
+        XCTAssertEqual(failed?.transportState, .failed)
+        XCTAssertEqual(failed?.rejection, "remote-server-not-found")
     }
 
     func testAPublishedEmptyListRetiresTheDevicesAtOnce() async throws {

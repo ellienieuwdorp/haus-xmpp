@@ -54,7 +54,6 @@
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await client.updatePushRegistration(revoke, configuration: old, environment: PushService.environment ?? .sandbox)",
-      "_ = try? await processor.process(event)",
       "if let store { try? await DeliveredNotificationCleaner.removeRead(accountID: message.accountID, store: store) }",
       "let watchdog = Task { try? await Task.sleep(for: timeout); presentation.cancel() }",
       "ownTypingSend = Task { await previous?.value; try? await client.sendChatState(state, to: chatID, groupchat: group) }",
