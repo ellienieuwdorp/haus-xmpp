@@ -101,7 +101,8 @@ extension OMEMOService {
         do {
             try engine.trustIdentity(device.identityKey, for: address)
             let material = try engine.decrypt(RatchetCiphertext(data: key.data, isPreKey: key.keyExchange), from: address)
-            let context = IncomingContext(sender: sender, peer: peer, digest: digest, sentAt: item.sentAt ?? Date(), replaces: message.replaces)
+            let context = IncomingContext(sender: sender, peer: peer, digest: digest, sentAt: item.sentAt ?? Date(),
+                                          timeSource: item.sentAt == nil ? .delivery : .archive, replaces: message.replaces)
             decrypted = try await interpret(material, message: message, account: account, context: context)
         } catch {
             try engine.revertChange()

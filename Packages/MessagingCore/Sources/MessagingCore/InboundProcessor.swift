@@ -62,13 +62,13 @@ public actor InboundProcessor {
                 return .retained(problem: (error as? OMEMOError)?.errorDescription ?? "A group message needs attention")
             }
         case .reaction(let reaction):
-            do { _ = try await encryption.receivePlaintextReaction(account: account, reaction: reaction); return .stored }
+            do { _ = try await encryption.receivePlaintextReaction(account: account, reaction: reaction, sentAt: reaction.serverStamp); return .stored }
             catch { mayAcknowledge = false; throw error }
         case .retraction(let retraction):
-            do { _ = try await encryption.receivePlaintextRetraction(account: account, retraction: retraction); return .stored }
+            do { _ = try await encryption.receivePlaintextRetraction(account: account, retraction: retraction, sentAt: retraction.serverStamp); return .stored }
             catch { mayAcknowledge = false; throw error }
         case .receipt(let receipt):
-            do { _ = try await encryption.receivePlaintextReceipt(account: account, receipt: receipt); return .stored }
+            do { _ = try await encryption.receivePlaintextReceipt(account: account, receipt: receipt, sentAt: receipt.serverStamp); return .stored }
             catch { mayAcknowledge = false; throw error }
         case .messageError(let error):
             do { return try await encryption.rejectOutgoing(account: account, error: error).map(Outcome.rejected) ?? .ignored }

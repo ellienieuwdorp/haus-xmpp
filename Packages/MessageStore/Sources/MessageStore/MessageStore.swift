@@ -15,7 +15,7 @@ public actor MessageStore {
     public internal(set) var sawReturn = false
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 33
+    public static let currentSchemaVersion = 34
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -431,9 +431,9 @@ public actor MessageStore {
             }
             // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
             // v30: which messages mention the account, and an index of the retractions. v31: when a returned message is sent again.
-            // v32: what a room says about itself. v33: rooms on the account's bookmark list.
+            // v32: what a room says about itself. v33: rooms on the account's bookmark list. v34: where a message's time comes from.
             try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate, SendRetry.migrate,
-                 RoomDetails.migrate, RoomBookmarks.migrate].forEach { try $0(connection) }
+                 RoomDetails.migrate, RoomBookmarks.migrate, MessageTimeSource.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -491,12 +491,12 @@ public actor MessageStore {
         }
         try message.linkPreview?.validate()
         try connection.execute("""
-            INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,reply_json,encryption_profile,wire_id,wire_id_authenticated)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,reply_json,encryption_profile,
+            wire_id,wire_id_authenticated,time_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, [.text(message.accountID), .text(message.id), .text(message.chatID), .text(message.senderID),
-                  .text(message.body), .real(message.sentAt.timeIntervalSince1970),
-                  .integer(message.isOutgoing ? 1 : 0), .integer(message.isStarred ? 1 : 0), replyJSON, message.encryptionProfile.map(Value.text) ?? .null,
-                  message.wireID.map(Value.text) ?? .null, .integer(message.wireIDAuthenticated ? 1 : 0)])
+                  .text(message.body), .real(message.sentAt.timeIntervalSince1970), .integer(message.isOutgoing ? 1 : 0), .integer(message.isStarred ? 1 : 0),
+                  replyJSON, message.encryptionProfile.map(Value.text) ?? .null, message.wireID.map(Value.text) ?? .null,
+                  .integer(message.wireIDAuthenticated ? 1 : 0), message.timeSource.map { .text($0.rawValue) } ?? .null])
         if message.isOutgoing { try acceptRequest(accountID: message.accountID, chatID: message.chatID) }
         if let attachment = message.attachment {
             try connection.execute("""
@@ -2197,8 +2197,8 @@ public actor MessageStore {
     }
 
     /// An unencrypted XEP-0444 event: the actor is server-authenticated only. Same projection rules.
-    public func recordReaction(accountID: String, reaction: AuthenticatedReaction) throws {
-        try insertEvent(accountID: accountID, event: try reaction.event())
+    public func recordReaction(accountID: String, reaction: AuthenticatedReaction, live: Bool = false) throws {
+        try insertEvent(accountID: accountID, event: live ? followingNewest(reaction.event(), accountID: accountID) : reaction.event())
     }
 
     /// Any inbound message-scoped event whose actor the caller has authenticated (or, for plain
@@ -2455,7 +2455,7 @@ public actor MessageStore {
         messages.account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,
         (SELECT state FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id),reply_json,encryption_profile,wire_id,wire_id_authenticated,
         unreadable_reason,
-        (SELECT rejection FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id)
+        (SELECT rejection FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id),time_source
         """
     private static func validateReply(_ reply: MessageReply) throws {
         guard !reply.messageID.isEmpty, reply.messageID.utf8.count <= 1_024,
@@ -2481,7 +2481,7 @@ public actor MessageStore {
                       encryptionProfile: row[10].string.isEmpty ? nil : row[10].string,
                       wireID: row[11].string.isEmpty ? nil : row[11].string, wireIDAuthenticated: row[12].integer != 0,
                       unreadableReason: row[13].optionalString.flatMap(UnreadableReason.init(rawValue:)))
-        message.rejection = row[14].optionalString
+        (message.rejection, message.timeSource) = (row[14].optionalString, row[15].optionalString.flatMap(MessageTimeSource.init))
         return message
     }
 }

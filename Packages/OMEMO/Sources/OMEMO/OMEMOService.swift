@@ -670,7 +670,7 @@ public actor OMEMOService {
         guard !actor.isEmpty, !peer.isEmpty, values.count <= 12 else { return false }
         let event = AuthenticatedReaction(id: reaction.id, chatID: peer, actorID: actor, targetWireID: reaction.targetID,
                                           reactions: values, updatedAt: min(sentAt ?? Date(), Date()))
-        do { try await store.recordReaction(accountID: account, reaction: event) }
+        do { try await store.recordReaction(accountID: account, reaction: event, live: sentAt == nil || reaction.serverStamp != nil) }
         catch MessageStoreError.invalidValue { return false }
         // Our own plain send coming back from the archive proves the server accepted it.
         if actor == account, let update = try await store.reactionUpdate(accountID: account, updateID: reaction.id), update.chatID == peer,
@@ -773,15 +773,15 @@ public actor OMEMOService {
         if try await store.hasEncryptedIncoming(accountID: account, sender: sender, digest: digest) {
             // The archive copy carries the stanza id XEP-0490 refers to.
             if let stanzaID = message.archiveStanzaID {
-                try await store.bindArchivedDirectStanzaID(accountID: account, sender: sender, digest: digest, stanzaID: stanzaID)
+                try await settleStoredCopy(message, account: account, digest: digest, stanzaID: stanzaID, sentAt: sentAt)
             }
             return false
         }
         let previous = try await store.pendingEncryptedIncoming(accountID: account, sender: sender, digest: digest)
         var retained = try previous.map { try JSONDecoder().decode(RetainedEnvelope.self, from: $0.wire) }
             ?? RetainedEnvelope(from: message.from, to: message.to, envelope: message.envelope, provenance: message.provenance, sentAt: sentAt ?? Date(),
-                                replaces: message.replaces, expectsBubble: Self.expectsBubble(message))
-        if let previous, let sentAt, retained.sentAt != sentAt {
+                                replaces: message.replaces, expectsBubble: Self.expectsBubble(message), timeSource: message.timeSource(sentAt))
+        if let previous, let sentAt, retained.sentAt != sentAt, retained.timeSource != .archive || message.timeSource(sentAt) == .archive {
             // The digest covers only the addressed key and payload: require the whole envelope and conversation
             // context to match before changing durable metadata.
             let retainedRecipient: String
@@ -799,8 +799,8 @@ public actor OMEMOService {
                   retainedRecipient == (message.to.map(bare) ?? account) else {
                 throw OMEMOError.invalidContent
             }
-            retained = RetainedEnvelope(from: retained.from, to: retained.to, envelope: retained.envelope,
-                                        provenance: retained.provenance, sentAt: sentAt, replaces: retained.replaces, expectsBubble: retained.expectsBubble)
+            retained = RetainedEnvelope(from: retained.from, to: retained.to, envelope: retained.envelope, provenance: retained.provenance, sentAt: sentAt,
+                                        replaces: retained.replaces, expectsBubble: retained.expectsBubble, timeSource: message.timeSource(sentAt))
             guard try await store.replacePendingEncryptedIncomingContext(accountID: account, sender: sender, digest: digest,
                     expectedWire: previous.wire, wire: JSONEncoder().encode(retained)) else { throw OMEMOError.concurrentChange }
         }
@@ -874,7 +874,7 @@ public actor OMEMOService {
             let decrypted: DecryptedIncoming
             do {
                 let material = try local.decrypt(RatchetCiphertext(data: key.data, isPreKey: key.keyExchange), from: address)
-                let context = IncomingContext(sender: sender, peer: peer, digest: digest, sentAt: retained.sentAt, replaces: retained.replaces)
+                let context = IncomingContext(sender: sender, peer: peer, digest: digest, retained: retained)
                 decrypted = try await interpret(material, message: message, account: account, context: context)
             } catch is SendingTimeOutsideWindow {
                 // Context, not ciphertext: the retained row waits for a validated archive stamp (written below if
@@ -1191,8 +1191,7 @@ private struct EngineHeader: Decodable {
 }
 
 struct RetainedEnvelope: Codable {
-    let from: String
-    let to: String?
+    let from: String, to: String?
     let envelope: XMPPOMEMOEnvelope
     let provenance: XMPPMessageProvenance
     let sentAt: Date?
@@ -1200,6 +1199,7 @@ struct RetainedEnvelope: Codable {
     var replaces: String? = nil
     // The arriving stanza's outer hints are not otherwise kept. Nil in older rows.
     var expectsBubble: Bool? = nil
+    var timeSource: MessageTimeSource? = nil
 }
 
 struct PreparedEnvelope: Codable {

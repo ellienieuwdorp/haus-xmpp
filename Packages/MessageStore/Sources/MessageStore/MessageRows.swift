@@ -15,7 +15,7 @@ extension MessageStore {
 
     static func decodeRow(_ row: [Value]) throws -> StoredMessage {
         var message = try decode(row)
-        let attachment = Array(row[15..<27])
+        let attachment = Array(row[16..<28])
         if case .text(let name) = attachment[0] {
             message.attachment = StoredAttachment(name: name, mediaType: attachment[1].string, size: attachment[2].integer,
                                                   width: optionalInteger(attachment[3]), height: optionalInteger(attachment[4]),
@@ -25,7 +25,7 @@ extension MessageStore {
                                                   uploadTaskID: optionalInteger(attachment[10]))
             message.attachment?.sealedAccount = attachment[11].optionalString
         }
-        message.linkPreview = decodeLinkPreview(Array(row[27...]))
+        message.linkPreview = decodeLinkPreview(Array(row[28...]))
         return message
     }
 
