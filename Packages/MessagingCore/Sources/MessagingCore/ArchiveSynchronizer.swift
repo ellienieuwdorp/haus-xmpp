@@ -284,7 +284,10 @@ public struct ArchiveSynchronizer: Sendable {
                 }
                 let newestFirst = if case .before = bound { true } else { false }
                 source.handed(page, continuing: newestFirst || !page.complete, forward: !newestFirst)
-                try await operations.processEntries(page.messages)
+                // A first page is from before this device read the archive.
+                try await OMEMOService.$requestsRepairs.withValue(!newestFirst || checkpoint != nil) {
+                    try await operations.processEntries(page.messages)
+                }
                 try Task.checkCancellation()
                 checkpoint = try await commitCursor(of: page, newestFirst: newestFirst, after: checkpoint, account: account, archive: archive)
                 if let cursor = page.lastID { bound = .after(cursor) }
@@ -387,7 +390,7 @@ public struct ArchiveSynchronizer: Sendable {
                 await operations.disconnect(); throw error
             }
             do {
-                try await operations.processEntries(page.messages)
+                try await OMEMOService.$requestsRepairs.withValue(false) { try await operations.processEntries(page.messages) }
                 try Task.checkCancellation()
                 let oldest = page.firstID ?? cursor.oldestID
                 guard page.firstID == nil || oldest != cursor.oldestID else { throw XMPPIQError.malformedResponse }

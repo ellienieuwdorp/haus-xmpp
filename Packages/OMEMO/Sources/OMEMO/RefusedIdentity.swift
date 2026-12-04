@@ -21,7 +21,9 @@ extension OMEMOService {
         func unreadable() async throws -> Bool {
             try await recordDecryptFailure(account: failed.account, message: message, sender: sender, digest: failed.digest, sentAt: sentAt)
         }
-        guard error == .untrustedIdentity else { return try await undecryptable(unreadable) }
+        guard error == .untrustedIdentity else {
+            return try await undecryptable(unreadable, error, owner: sender, envelope: message.envelope, account: failed.account)
+        }
         return try await settleRefusedIdentity(owner: sender, deviceID: message.envelope.senderDeviceID, profile: message.envelope.profile,
                                                in: failed, unreadable: unreadable)
     }
@@ -32,7 +34,9 @@ extension OMEMOService {
             try await recordGroupDecryptFailure(account: failed.account, message: message, digest: failed.digest, sentAt: sentAt)
             return true
         }
-        guard error == .untrustedIdentity else { return try await undecryptable(unreadable) }
+        guard error == .untrustedIdentity else {
+            return try await undecryptable(unreadable, error, owner: message.sender, envelope: message.envelope, account: failed.account)
+        }
         return try await settleRefusedIdentity(owner: message.sender, deviceID: message.envelope.senderDeviceID, profile: .modern,
                                                in: failed, unreadable: unreadable)
     }
@@ -55,14 +59,21 @@ extension OMEMOService {
         }
         let (_, state) = try await load(failed.account)
         guard state.devices.last(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == deviceID })?.trust == .undecided else {
-            return try await undecryptable(unreadable)
+            guard try await unreadable() else { return false }
+            throw OMEMOError.undecryptable
         }
         try await awaitReview()
         throw OMEMOError.trustRequired
     }
 
-    private func undecryptable(_ record: () async throws -> Bool) async throws -> Bool {
-        guard try await record() else { return false }
+    // Any `upstream` error is the session's. An empty message asks for nothing, so two repairs never answer each other.
+    private func undecryptable(_ record: () async throws -> Bool, _ error: OMEMOCryptoError, owner: String, envelope: XMPPOMEMOEnvelope,
+                               account: String) async throws -> Bool {
+        let recorded = try await record()
+        if case .upstream = error, envelope.payload != nil {
+            await requestRepair(account: account, owner: owner, deviceID: envelope.senderDeviceID, profile: envelope.profile)
+        }
+        guard recorded else { return false }
         throw OMEMOError.undecryptable
     }
 }

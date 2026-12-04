@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import MessageStore
+import OMEMO
 @testable import XMPPProtocol
 @testable import MessagingCore
 
@@ -50,6 +51,7 @@ struct BackfillTests {
                 return try await fetch(bound, archive)
             },
             process: { archived in
+                #expect(!OMEMOService.requestsRepairs)
                 await trace.record("durable:\(archived.archiveID)")
                 try await process?(archived)
             },

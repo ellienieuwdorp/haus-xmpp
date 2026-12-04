@@ -187,6 +187,9 @@ extension SessionEngine {
             if outcome == .stored {
                 await flushEncryptionControls(account: account, client: client)
                 guard generation == token else { return }
+            } else if case .excluded = outcome, archiveWalkFinished {
+                // It may have asked for a session repair.
+                startOutbox()
             }
             await delegate?.inboundSettled(event, outcome: outcome, token: token)
         } catch {

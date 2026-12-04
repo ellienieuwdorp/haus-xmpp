@@ -17,6 +17,8 @@ public struct OutboxDrain: Sendable {
     // Receipts and markers wait for a pass after the archive walk, so they neither contend with its decryption nor go
     // out one pass at a time while it queues them.
     let defersReceipts: Bool
+    // Set on the app's passes after the archive walk, which also repair sessions, except with these addresses.
+    var repairsExcept: XMPPBlocklist?
 
     public init(account: String, client: XMPPClient, encryption: OMEMOService, store: MessageStore, sender: OutboxSender,
                 joinedGroups: Set<String>, defersReceipts: Bool = false) {
@@ -101,6 +103,11 @@ public struct OutboxDrain: Sendable {
         }
         try await Self.acknowledging(request: requestAcknowledgement) { updatesWritten in
             try await flush(updateIDs, noting: updatesWritten)
+        }
+        // Last, since it waits for other servers.
+        if let blocked = repairsExcept {
+            let repairs = try await encryption.repairBrokenSessions(account: account, joinedRooms: joinedGroups, blocked: blocked, transport: client)
+            try await Self.acknowledging(request: requestAcknowledgement) { try await flush(repairs, noting: $0) }
         }
         return heldForTrust
     }

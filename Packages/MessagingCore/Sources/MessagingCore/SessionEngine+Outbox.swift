@@ -19,6 +19,7 @@ extension SessionEngine {
         outboxRequested = false
         let joinedGroups = delegate?.joinedRooms ?? []
         let account = account, walking = walking
+        let repairsExcept = archiveWalkFinished && backgroundPhase == .foreground ? delegate?.blocklist : nil
         let token = generation
         let endActivity = delegate?.backgroundActivity("Send the outbox")
         if milestones.outboxStarted == nil { milestones.outboxStarted = .now }
@@ -27,8 +28,9 @@ extension SessionEngine {
             defer { endActivity?() }
             let result: Result<Set<String>, any Error>
             do {
-                let drain = OutboxDrain(account: account, client: client, encryption: encryption, store: store,
+                var drain = OutboxDrain(account: account, client: client, encryption: encryption, store: store,
                                         sender: outboxSender, joinedGroups: joinedGroups, defersReceipts: walking)
+                drain.repairsExcept = repairsExcept
                 result = .success(try await drain.run(hooks))
             } catch {
                 result = .failure(error)

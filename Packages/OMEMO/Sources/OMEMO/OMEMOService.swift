@@ -40,6 +40,7 @@ public actor OMEMOService {
     // `maintainLocalAdvertisement`.
     var publishedBundles: [String: Set<XMPPOMEMOProfile>] = [:]
     var freshDevices = DeviceFreshness()
+    var now: @Sendable () -> Date = { Date() }
     public init(store: MessageStore, protection: StateProtection) {
         self.store = store; self.protection = protection
     }
@@ -190,19 +191,7 @@ public actor OMEMOService {
         guard let current = state.devices.first(where: { $0.id == deviceID }), current.active, current.trust.permitsEncryption,
               bundle.identityKey == current.identityKey else { throw OMEMOError.identityChanged }
         try state.requireDevices(of: [current.jid], current.profile)
-        let local = try engine(state, current.profile)
-        let address = DeviceAddress(jid: current.jid, deviceID: current.deviceID)
-        try local.trustIdentity(current.identityKey, for: address, resetSession: current.identityChanged)
-        try local.establishSession(with: address, bundle: cryptoBundle(bundle))
-        let key = try local.encrypt(Data(repeating: 0, count: 32), to: address)
-        let header = XMPPOMEMOKey(recipientJID: current.profile == .modern ? current.jid : nil,
-                                  deviceID: current.deviceID, keyExchange: key.isPreKey, data: key.data)
-        let envelope = XMPPOMEMOEnvelope(profile: current.profile, senderDeviceID: local.deviceID,
-                                         keys: [header], iv: current.profile == .legacy ? Data(repeating: 0, count: 12) : nil, payload: nil)
-        state.engines[current.profile.rawValue] = try local.snapshot()
-        if let index = state.devices.firstIndex(where: { $0.id == deviceID }) { state.devices[index].identityChanged = false }
-        let control = EncryptionControl(id: UUID().uuidString, recipient: current.jid,
-                                         wire: try encodeWire(envelope))
+        let control = try rebuildSession(with: current, bundle: bundle, state: &state)
         try await store.saveEncryptionState(accountID: account, expectedRevision: revision,
                                                    data: encode(state, account: account), control: control)
 
@@ -807,8 +796,8 @@ public actor OMEMOService {
             // placeholder before the error is thrown.
             let reason: UnreadableReason = addressedKeys.isEmpty ? .notForThisDevice : .malformedContent
             if Self.expectsBubble(message) {
-                _ = try await store.recordUnreadableMessage(placeholder(for: message, account: account, reason: reason, sentAt: sentAt,
-                                                                        key: .ciphertext(sender: sender, digest: try unaddressedDigest(message))))
+                try await recordUnaddressed(message.envelope, placeholder(for: message, account: account, reason: reason, sentAt: sentAt,
+                                                                          key: .ciphertext(sender: sender, digest: try unaddressedDigest(message))))
             }
             throw addressedKeys.isEmpty ? OMEMOError.notForThisDevice : OMEMOError.undecryptable
         }
@@ -912,7 +901,7 @@ public actor OMEMOService {
             let address = DeviceAddress(jid: sender, deviceID: device.deviceID)
             // Outside the failure handler: malformed stored key bytes are a state problem, not this message's.
             try local.trustIdentity(device.identityKey, for: address, resetSession: device.identityChanged)
-            if let index = state.devices.firstIndex(where: { $0.id == device.id }) { state.devices[index].identityChanged = false }
+            state.sessionWorks(device)
             let key = addressedKeys[0]
             let decrypted: DecryptedIncoming
             do {
@@ -1117,7 +1106,12 @@ public actor OMEMOService {
                         : try XMPPEncryptedGroupMessage(id: group.message.id, room: group.message.room, occupant: group.message.occupant,
                                                         sender: group.message.sender, envelope: group.message.envelope, provenance: group.message.provenance,
                                                         roomStanzaID: group.message.roomStanzaID, hasFallbackBody: true)
-                    do { _ = try await receiveGroup(account: account, message: message, transport: groupTransport, sentAt: group.sentAt) }
+                    // A retained message can be of any age, so it asks for no session repair.
+                    do {
+                        _ = try await Self.$requestsRepairs.withValue(false) {
+                            try await receiveGroup(account: account, message: message, transport: groupTransport, sentAt: group.sentAt)
+                        }
+                    }
                     catch {
                         if (try? await load(account))?.1.groupRooms[group.message.room] == nil { unresolvedRooms.insert(group.message.room) }
                         throw error
@@ -1133,9 +1127,11 @@ public actor OMEMOService {
                     continue
                 }
                 // A row without the bubble hint counts as a bubble, so a rejected device's message leaves a placeholder.
-                _ = try await receive(account: account, message: XMPPEncryptedMessage(id: item.digest, from: value.from, to: value.to, originID: nil, envelope: value.envelope, provenance: value.provenance,
-                                                                                      hasFallbackBody: value.expectsBubble ?? true, replaces: value.replaces),
-                                      transport: transport, sentAt: value.sentAt)
+                let message = XMPPEncryptedMessage(id: item.digest, from: value.from, to: value.to, originID: nil, envelope: value.envelope,
+                                                   provenance: value.provenance, hasFallbackBody: value.expectsBubble ?? true, replaces: value.replaces)
+                _ = try await Self.$requestsRepairs.withValue(false) {
+                    try await receive(account: account, message: message, transport: transport, sentAt: value.sentAt)
+                }
             } catch {
                 if error is CancellationError { throw error }
                 if firstFailure == nil { firstFailure = error }

@@ -340,7 +340,7 @@ struct ArchiveSynchronizerTests {
                     #expect(bound == .after("a3"))
                     return emptyPage
                 },
-                process: { await trace.record("durable:\($0.archiveID)") },
+                process: { await trace.record("\(OMEMOService.requestsRepairs ? "repairable" : "durable"):\($0.archiveID)") },
                 acknowledge: { tokens async throws in
                     // Durable before acknowledgement: both cursors exist when the page's tokens are released.
                     #expect(try await store.archiveCheckpoint(accountID: account, archiveID: account)?.cursor == "a3")

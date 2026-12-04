@@ -101,9 +101,13 @@ struct AccountEncryptionState: Codable {
     var unlisted: [String: String] = [:]
     // Owners with a listed device that a message needs keys for while its lookup went unanswered.
     var awaitingKeys: Set<String> = []
+    // By device record ID: when a device's message could not be read, and the last repair tried.
+    var brokenSessions: [String: Date] = [:]
+    var repairAttempts: [String: Date] = [:]
     init(engines: [String: Data]) { self.engines = engines }
     enum CodingKeys: String, CodingKey {
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
+        case brokenSessions, repairAttempts
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -117,6 +121,8 @@ struct AccountEncryptionState: Codable {
         groupRooms = try values.decodeIfPresent([String: [String]].self, forKey: .groupRooms) ?? [:]
         unlisted = try values.decodeIfPresent([String: String].self, forKey: .unlisted) ?? [:]
         awaitingKeys = try values.decodeIfPresent(Set<String>.self, forKey: .awaitingKeys) ?? []
+        brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]
+        repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
         normalizeOwners()
     }
 
