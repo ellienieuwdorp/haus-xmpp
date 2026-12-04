@@ -1,7 +1,7 @@
 /// The loaded messages that replies quote, for what a quote shows of its original (a thumbnail, that it was unsent).
 /// A reply sent from here names its original by local ID, a received one by the ID the original's sender gave it, which
 /// resolves as in `MessageStore.reactionTarget`. Either way the original's author must be the one the reply names, so a
-/// quote never shows what someone else sent.
+/// quote never shows what someone else sent. A reply may name them with the device they wrote from.
 public struct QuotedMessages: Sendable {
     private var byID: [String: StoredMessage] = [:]
     private var byWireID: [String: [StoredMessage]] = [:]
@@ -16,7 +16,8 @@ public struct QuotedMessages: Sendable {
 
     public func original(of reply: MessageReply) -> StoredMessage? {
         let original = byID[reply.messageID] ?? sole(byWireID[reply.messageID] ?? [])
-        return original?.senderID == reply.senderID ? original : nil
+        guard let original, original.senderID == reply.senderID || reply.senderID.hasPrefix(original.senderID + "/") else { return nil }
+        return original
     }
 
     private func sole(_ named: [StoredMessage]) -> StoredMessage? {

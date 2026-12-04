@@ -51,6 +51,7 @@ private func replyMessage(_ reply: MessageReply?) -> StoredMessage {
     let forged = message("forged", from: "peer", wire: "w", authenticated: false)
     #expect(original("w", by: "peer", in: [photo]) == "photo")
     #expect(original("w", by: "a", in: [photo]) == nil, "someone else's message")
+    #expect(original("w", by: "peer/phone", in: [photo]) == "photo")
     #expect(original("w", by: "peer", in: [forged]) == "forged")
     #expect(original("w", by: "peer", in: [forged, photo]) == "photo", "the authenticated ID wins")
     #expect(original("w", by: "peer", in: [forged, message("other", from: "peer", wire: "w", authenticated: false)]) == nil)

@@ -220,7 +220,7 @@ struct ConversationPresenter {
                                failure: (message.returnedRevision?.rejection ?? (message.transportState == .failed ? message.rejection : nil))
                                    .map { RejectionCopy.reason($0, isGroup: isGroup) },
                                returned: message.returnedRevision,
-                               reply: reply.map { TimelineReply(author: quoteAuthor($0.senderID),
+                               reply: reply.map { TimelineReply(author: quoteAuthor(original?.senderID ?? $0.senderID),
                                                                 body: quotedRemoval ?? $0.body,
                                                                 thumbnail: quotedRemoval != nil ? nil : quoteStill(of: $0, original: original),
                                                                 messageID: original?.id ?? ($0.messageID.isEmpty ? nil : $0.messageID)) },
