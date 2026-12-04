@@ -13,12 +13,12 @@ public enum PayloadCrypto {
       let key = SymmetricKey(size: .bits128)
       let nonce = AES.GCM.Nonce()
       let result = try AES.GCM.seal(plaintext, using: key, nonce: nonce)
-      let material = key.withUnsafeBytes { Data($0) } + result.tag
+      let material = key.data + result.tag
       return SealedPayload(
         payload: Data(result.ciphertext), keyMaterial: material,
-        iv: nonce.withUnsafeBytes { Data($0) })
+        iv: Data(nonce))
     case .modern:
-      let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+      let key = SymmetricKey(size: .bits256).data
       let derived = derive(key)
       let ciphertext = try cbc(
         plaintext, key: Data(derived.prefix(32)), iv: Data(derived.suffix(16)), encrypt: true)
@@ -56,10 +56,9 @@ public enum PayloadCrypto {
         HMAC<SHA256>.authenticationCode(
           for: sealed.payload, using: SymmetricKey(data: derived[32..<64])
         ).prefix(16))
-      let valid = withDataPointers([expected, Data(sealed.keyMaterial.suffix(16))]) {
-        om_equal($0[0], $0[1], 16) == 1
+      guard om_equal(expected.span, sealed.keyMaterial.suffix(16).span) == 1 else {
+        throw OMEMOCryptoError.authenticationFailed
       }
-      guard valid else { throw OMEMOCryptoError.authenticationFailed }
       do {
         return try cbc(
           sealed.payload, key: Data(derived.prefix(32)), iv: Data(derived.suffix(16)),
@@ -71,14 +70,12 @@ public enum PayloadCrypto {
     HKDF<SHA256>.deriveKey(
       inputKeyMaterial: SymmetricKey(data: key), salt: Data(repeating: 0, count: 32),
       info: Data("OMEMO Payload".utf8), outputByteCount: 80
-    ).withUnsafeBytes { Data($0) }
+    ).data
   }
   private static func cbc(_ input: Data, key: Data, iv: Data, encrypt: Bool) throws -> Data {
-    try withDataPointers([key, iv, input]) { pointers in
-      try output {
-        om_aes_cbc(
-          encrypt ? 1 : 0, pointers[0], key.count, pointers[1], pointers[2], input.count, $0)
-      }
-    }
+    try unsafe output { unsafe om_aes_cbc(encrypt ? 1 : 0, key.span, iv.span, input.span, $0) }
   }
+}
+extension SymmetricKey {
+  var data: Data { unsafe withUnsafeBytes { unsafe Data($0) } }
 }
