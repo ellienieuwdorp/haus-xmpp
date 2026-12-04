@@ -101,7 +101,7 @@ struct AccountEncryptionState: Codable {
     var unlisted: [String: String] = [:]
     // Owners with a listed device that a message needs keys for while its lookup went unanswered.
     var awaitingKeys: Set<String> = []
-    // By device record ID: when a device's message could not be read, and the last repair tried.
+    // When a device's message could not be read, by device record, and the last repair tried, by device.
     var brokenSessions: [String: Date] = [:]
     var repairAttempts: [String: Date] = [:]
     init(engines: [String: Data]) { self.engines = engines }

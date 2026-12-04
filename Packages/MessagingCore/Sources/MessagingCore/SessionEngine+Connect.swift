@@ -116,6 +116,7 @@ extension SessionEngine {
             retriedRooms = []
             walking = false
             drainTask?.cancel()
+            repairTask?.cancel()
             delegate?.connectionChanged(state)
         }
     }

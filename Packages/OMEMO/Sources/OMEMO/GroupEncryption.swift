@@ -266,7 +266,7 @@ extension OMEMOService {
             guard local.deviceID == localID else { throw OMEMOError.stateUnavailable }
             let address = DeviceAddress(jid: message.sender, deviceID: device.deviceID)
             try local.trustIdentity(device.identityKey, for: address, resetSession: device.identityChanged)
-            state.sessionWorks(device)
+            state.sessionWorks(device, sentAt: sentAt ?? now())
             let key = keys[0]
             let decrypted: DecryptedIncoming
             do {

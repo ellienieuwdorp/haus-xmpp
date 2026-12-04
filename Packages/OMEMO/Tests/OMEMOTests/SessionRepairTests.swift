@@ -83,7 +83,7 @@ extension OMEMOService {
     private func repair(_ f: ServiceFixture, _ service: OMEMOService? = nil, rooms: Set<String> = [], blocked: XMPPBlocklist = .init(),
                         log: TransportLog = TransportLog()) async throws -> Int {
         try await (service ?? f.b).repairBrokenSessions(account: f.bob, joinedRooms: rooms, blocked: blocked,
-                                                        transport: CountingTransport(base: f.bTransport, log: log)).count
+                                                        transport: CountingTransport(base: f.bTransport, log: log)) { _ in true }
     }
 
     func testABrokenSessionIsRepairedOncePerDayAcrossRelaunches() async throws {
@@ -136,7 +136,11 @@ extension OMEMOService {
         _ = try? await f.b.receive(account: f.bob, message: old, transport: f.bTransport)
         let afterOld = try await f.b.brokenSessions(f.bob)
         XCTAssertEqual(afterOld, 0)
+        let delayed = try await send(f, "Delayed")
         _ = try? await f.b.receive(account: f.bob, message: try await leftOut(), transport: f.bTransport)
+        // Sent before the one that left this device out.
+        let readable = try await f.b.receive(account: f.bob, message: delayed, transport: f.bTransport, sentAt: start - 60)
+        XCTAssertTrue(readable)
         let repaired = try await repair(f)
         XCTAssertEqual(repaired, 1)
     }
@@ -155,6 +159,10 @@ extension OMEMOService {
         XCTAssertEqual(calls, [])
         _ = try await f.bStore.enqueueOutgoing(StoredMessage(id: "reply", accountID: f.bob, chatID: f.alice, senderID: f.bob, body: "Unreadable here",
                                                              sentAt: start + 1, isOutgoing: true))
+        let queued = try await repair(f, log: log)
+        XCTAssertEqual(queued, 0)
+        let submission = try await f.bStore.claimNextOutgoing(accountID: f.bob)
+        XCTAssertNotNil(submission)
         let seen = try await repair(f)
         XCTAssertEqual(seen, 1)
     }
@@ -164,7 +172,16 @@ extension OMEMOService {
         let devices = try await f.b.load(f.bob).1.devices
         let alice = try XCTUnwrap(devices.first { $0.jid == f.alice && $0.active })
         try await f.b.loseSessions(f.bob)
+        let unread = try await send(f, "Empty").envelope
+        let empty = XMPPOMEMOEnvelope(profile: .modern, senderDeviceID: unread.senderDeviceID, keys: unread.keys, iv: nil, payload: nil)
+        _ = try? await f.b.receive(account: f.bob, message: f.message(empty, fallbackBody: false), transport: f.bTransport)
+        let afterEmpty = try await f.b.brokenSessions(f.bob)
+        XCTAssertEqual(afterEmpty, 0, "Two repairs would answer each other")
         await fails(f)
+        do {
+            _ = try await f.b.repairBrokenSessions(account: f.bob, joinedRooms: [], blocked: .init(), transport: OfflineTransport()) { _ in false }
+            XCTFail("A lost stream answers nothing")
+        } catch { XCTAssertTrue(error is CancellationError) }
         let other = try OMEMOEngine(profile: .modern, deviceID: alice.deviceID).bundle()
         await f.server.publish(f.alice, XMPPOMEMOBundle(profile: .modern, deviceID: other.deviceID, identityKey: other.identityKey,
                                                         signedPreKeyID: other.signedPreKeyID, signedPreKey: other.signedPreKey,
@@ -246,8 +263,8 @@ extension OMEMOService {
             let other = try await service.load(f.alice).1.devices.first { $0.jid == f.alice && $0.active }
             let device = try XCTUnwrap(other)
             await service.requestRepair(account: f.alice, owner: f.alice, deviceID: device.deviceID, profile: .modern)
-            let repairs = try await service.repairBrokenSessions(account: f.alice, joinedRooms: [], blocked: .init(), transport: f.aTransport)
-            XCTAssertEqual(repairs.count, 1)
+            let repairs = try await service.repairBrokenSessions(account: f.alice, joinedRooms: [], blocked: .init(), transport: f.aTransport) { _ in true }
+            XCTAssertEqual(repairs, 1)
         }
         let settled = try await settles()
         XCTAssertTrue(settled)

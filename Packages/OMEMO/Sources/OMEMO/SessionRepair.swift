@@ -7,18 +7,19 @@ extension AccountEncryptionState {
     static let repairInterval: TimeInterval = 24 * 60 * 60
 
     // A clock set back never holds a device back for longer.
-    func mayRepair(_ deviceID: String, at date: Date) -> Bool {
-        repairAttempts[deviceID].map { !(0..<Self.repairInterval).contains(date.timeIntervalSince($0)) } ?? true
+    func mayRepair(_ device: EncryptionDevice, at date: Date) -> Bool {
+        repairAttempts[device.repairKey].map { !(0..<Self.repairInterval).contains(date.timeIntervalSince($0)) } ?? true
     }
 
-    mutating func noteRepairAttempt(_ deviceID: String, at date: Date) {
-        repairAttempts = repairAttempts.filter { !mayRepair($0.key, at: date) }
-        repairAttempts[deviceID] = date
-    }
-
-    // Saved only with what `device` sent: its session works, whoever repaired it.
-    mutating func sessionWorks(_ device: EncryptionDevice) {
+    mutating func noteRepairAttempt(_ device: EncryptionDevice, at date: Date) {
+        repairAttempts = repairAttempts.filter { (0..<Self.repairInterval).contains(date.timeIntervalSince($0.value)) }
+        repairAttempts[device.repairKey] = date
         brokenSessions[device.id] = nil
+    }
+
+    // Whoever repaired it. An older message says nothing about a session that broke since.
+    mutating func sessionWorks(_ device: EncryptionDevice, sentAt: Date) {
+        if let brokenAt = brokenSessions[device.id], brokenAt <= sentAt { brokenSessions[device.id] = nil }
         if let index = devices.firstIndex(where: { $0.id == device.id }) { devices[index].identityChanged = false }
     }
 }
@@ -27,12 +28,11 @@ extension OMEMOService {
     /// False while old messages are read: they tell nothing about the sessions devices use now.
     @TaskLocal public static var requestsRepairs = true
 
-    // Records a trusted device whose new message this device cannot read. Nothing is sent here, so the notification
-    // extension records requests too.
+    // Sends nothing, so the notification extension records requests too.
     func requestRepair(account: String, owner: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async {
         guard Self.requestsRepairs, let (revision, old) = try? await load(account),
               let device = old.devices.last(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == deviceID }),
-              device.trust.permitsEncryption, old.brokenSessions[device.id] == nil, old.mayRepair(device.id, at: now()) else { return }
+              device.trust.permitsEncryption, old.brokenSessions[device.id] == nil, old.mayRepair(device, at: now()) else { return }
         var state = old
         state.brokenSessions[device.id] = now()
         // Safe to drop: the device's next message asks again.
@@ -47,17 +47,18 @@ extension OMEMOService {
 
     /// Rebuilds the sessions that could not read a trusted device's message, with an empty message each, at most one
     /// attempt per device in 24 hours. Trust and identities never change. An owner who could not tell that this account
-    /// is online waits until the user writes to them. Returns the queued updates.
-    public func repairBrokenSessions(account: String, joinedRooms: Set<String>, blocked: XMPPBlocklist,
-                                     transport: any OMEMOTransport) async throws -> Set<String> {
+    /// is online waits until the user writes to them. `answers` tells whether the stream still answers after an error;
+    /// when not, the rest waits. Returns how many messages it queued.
+    public func repairBrokenSessions(account: String, joinedRooms: Set<String>, blocked: XMPPBlocklist, transport: any OMEMOTransport,
+                                     answers: @Sendable (any Error) async -> Bool) async throws -> Int {
         let (_, state) = try await load(account)
-        var queued: Set<String> = []
+        var queued = 0
         for (id, requestedAt) in state.brokenSessions.sorted(by: { $0.key < $1.key }) {
             try Task.checkCancellation()
-            guard let device = state.repairableDevice(id), state.mayRepair(id, at: now()), !blocked.blocks(device.jid),
+            guard let device = state.repairableDevice(id), state.mayRepair(device, at: now()), !blocked.blocks(device.jid),
                   try await seesAccountOnline(device.jid, since: requestedAt, joinedRooms: joinedRooms, account: account, state: state),
-                  let update = try await repair(device, account: account, transport: transport) else { continue }
-            queued.insert(update)
+                  try await repair(device, account: account, transport: transport, answers: answers) else { continue }
+            queued += 1
         }
         return queued
     }
@@ -68,9 +69,9 @@ extension OMEMOService {
         return try await store.answersChat(accountID: account, chatID: owner, since: date)
     }
 
-    // Reads the published list and keys without storing them: what else the owner published waits for a refresh and its review.
-    private func repair(_ device: EncryptionDevice, account: String, transport: any OMEMOTransport) async throws -> String? {
-        let session = await transport.omemoDeviceEpoch()?.session
+    // Stores nothing the owner published: new devices and keys wait for a refresh and its review.
+    private func repair(_ device: EncryptionDevice, account: String, transport: any OMEMOTransport,
+                        answers: @Sendable (any Error) async -> Bool) async throws -> Bool {
         var bundle: XMPPOMEMOBundle?
         do {
             if try await transport.publishedOMEMODevices(for: device.jid, profile: device.profile)?.contains(device.deviceID) == true {
@@ -79,27 +80,27 @@ extension OMEMOService {
         } catch {
             try Task.checkCancellation()
             // A lost stream answers nothing about the device.
-            guard await transport.omemoDeviceEpoch()?.session == session else { return nil }
+            guard await answers(error) else { throw CancellationError() }
         }
         let published = bundle
         return try await gate.run { try await self.repairLocked(device.id, with: published, account: account) }
     }
 
     // The attempt counts whatever came back, so an owner without usable keys is asked once a day too.
-    private func repairLocked(_ deviceID: String, with bundle: XMPPOMEMOBundle?, account: String) async throws -> String? {
+    private func repairLocked(_ deviceID: String, with bundle: XMPPOMEMOBundle?, account: String) async throws -> Bool {
         let (revision, old) = try await load(account)
         // The device may have written, or lost its trust, meanwhile.
-        guard old.brokenSessions[deviceID] != nil, old.mayRepair(deviceID, at: now()), let device = old.repairableDevice(deviceID) else { return nil }
+        guard old.brokenSessions[deviceID] != nil, let device = old.repairableDevice(deviceID), old.mayRepair(device, at: now()) else { return false }
         var state = old
         if let bundle, bundle.identityKey == device.identityKey, let control = try? rebuildSession(with: device, bundle: bundle, state: &state) {
             try await store.saveEncryptionState(accountID: account, expectedRevision: revision, data: encode(state, account: account), control: control)
             committed(state, revision: revision, account: account)
-            return control.id
+            return true
         }
         state = old
-        state.noteRepairAttempt(deviceID, at: now())
+        state.noteRepairAttempt(device, at: now())
         try await save(state, revision: revision, account: account)
-        return nil
+        return false
     }
 
     // The old session is archived, so delayed messages still decrypt.
@@ -110,10 +111,15 @@ extension OMEMOService {
         try local.establishSession(with: address, bundle: cryptoBundle(bundle))
         let control = try keyTransport(from: local, to: address, profile: device.profile)
         state.engines[device.profile.rawValue] = try local.snapshot()
-        state.sessionWorks(device)
-        state.noteRepairAttempt(device.id, at: now())
+        state.sessionWorks(device, sentAt: .distantFuture)
+        state.noteRepairAttempt(device, at: now())
         return control
     }
+}
+
+extension EncryptionDevice {
+    // One device is one attempt, whichever OMEMO version it wrote in.
+    fileprivate var repairKey: String { "\(jid)|\(deviceID)" }
 }
 
 extension AccountEncryptionState {

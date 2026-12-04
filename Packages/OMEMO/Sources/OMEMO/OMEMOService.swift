@@ -901,7 +901,7 @@ public actor OMEMOService {
             let address = DeviceAddress(jid: sender, deviceID: device.deviceID)
             // Outside the failure handler: malformed stored key bytes are a state problem, not this message's.
             try local.trustIdentity(device.identityKey, for: address, resetSession: device.identityChanged)
-            state.sessionWorks(device)
+            state.sessionWorks(device, sentAt: sentAt ?? now())
             let key = addressedKeys[0]
             let decrypted: DecryptedIncoming
             do {

@@ -113,7 +113,7 @@ extension OMEMOService {
                                              readMarker: decrypted.readMarker,
                                              queuesReceipt: queuesReceipt(decrypted, message: message, sender: sender, peer: peer, state: state)),
                      from: item)
-        batch.read.append(device)
+        batch.read.append((device, item.sentAt ?? now()))
         if key.keyExchange {
             batch.preKeyProfiles.insert(profile)
             // One answer per device: it is encrypted after every message the batch read from that device.
@@ -152,7 +152,7 @@ extension OMEMOService {
                 try engine.replenishPreKeys()
                 state.engines[profile.rawValue] = try engine.snapshot()
             }
-            for device in batch.read { state.sessionWorks(device) }
+            for (device, sentAt) in batch.read { state.sessionWorks(device, sentAt: sentAt) }
             for profile in batch.preKeyProfiles { state.pendingBundlePublications.insert(profile.rawValue) }
             try await store.commitEncryptedIncoming(accountID: account, expectedRevision: base.revision, state: encode(state, account: account),
                                                     commits: batch.commits, controls: controls)
@@ -184,7 +184,7 @@ private final class ReceiveBatch {
     var events: Set<[String]> = []
     var answers: [(address: DeviceAddress, profile: XMPPOMEMOProfile)] = []
     var preKeyProfiles: Set<XMPPOMEMOProfile> = []
-    var read: [EncryptionDevice] = []
+    var read: [(EncryptionDevice, Date)] = []
 
     func append(_ commit: EncryptedIncomingCommit, from item: ArchivedEncryptedMessage) {
         commits.append(commit)
