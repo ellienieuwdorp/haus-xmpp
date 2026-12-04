@@ -24,19 +24,22 @@ struct ReadSyncTests {
     @Test func pullAppliesOwnItemsAndIgnoresUnknownOrRefused() async throws {
         let (store, encryption) = try await fixture()
         let sync = ReadSync(store: store)
+        func pull(_ fetch: @Sendable () async throws -> [XMPPDisplayedItem]) async throws -> Bool? {
+            try await sync.pull(account: account, encryption: encryption, fetch: fetch)
+        }
         // A server without the node, or one that refuses: nothing changes, nothing fails.
-        #expect(try await !sync.pull(account: account, encryption: encryption, fetch: { throw XMPPIQError.stanza(condition: "feature-not-implemented") }))
+        #expect(try await pull { throw XMPPIQError.stanza(condition: "feature-not-implemented") } == false)
         // Nor does a slow or lost connection: the pull is best effort wherever it runs.
-        #expect(try await !sync.pull(account: account, encryption: encryption, fetch: { throw XMPPClientError.timedOut }))
-        #expect(try await !sync.pull(account: account, encryption: encryption, fetch: { throw XMPPClientError.notConnected }))
-        #expect(try await !sync.pull(account: account, encryption: encryption, fetch: { throw XMPPClientError.connectionClosed }))
-        await #expect(throws: CancellationError.self) { try await sync.pull(account: account, encryption: encryption, fetch: { throw CancellationError() }) }
-        #expect(try await !sync.pull(account: account, encryption: encryption, fetch: { [XMPPDisplayedItem(chat: "bob@localhost", stanzaID: "unknown", by: "alice@localhost")] }))
+        #expect(try await pull { throw XMPPClientError.timedOut } == nil)
+        #expect(try await pull { throw XMPPClientError.notConnected } == nil)
+        #expect(try await pull { throw XMPPClientError.connectionClosed } == nil)
+        await #expect(throws: CancellationError.self) { try await pull { throw CancellationError() } }
+        #expect(try await pull { [XMPPDisplayedItem(chat: "bob@localhost", stanzaID: "unknown", by: "alice@localhost")] } == false)
         #expect(try await store.pendingNotifications(accountID: account).claimed.count == 2)
         try await store.commitEncryptedIncoming(accountID: account, sender: peer, digest: "m3", expectedRevision: 3, state: Data([3]),
             message: StoredMessage(id: "m3", accountID: account, chatID: peer, senderID: peer, body: "Synthetic", sentAt: Date(timeIntervalSince1970: 1_800_000_010),
                                    encryptionProfile: "modern", wireID: "m3"), archiveStanzaID: "s-m3")
-        #expect(try await sync.pull(account: account, encryption: encryption, fetch: { [XMPPDisplayedItem(chat: "bob@localhost", stanzaID: "s-m3", by: "alice@localhost")] }))
+        #expect(try await pull { [XMPPDisplayedItem(chat: "bob@localhost", stanzaID: "s-m3", by: "alice@localhost")] } == true)
         #expect(try await store.readPointer(accountID: account, chatID: peer)?.messageID == "m3")
         // Read on another device before this run's claim: nothing is left to alert.
         #expect(try await store.pendingNotifications(accountID: account).claimed.count == 0)

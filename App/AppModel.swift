@@ -250,7 +250,7 @@ final class AppModel {
     @ObservationIgnored private var pushTokenTask: Task<Void, Never>?
     @ObservationIgnored private var notificationTapTask: Task<Void, Never>?
     // One XEP-0490 publication at a time; a read made meanwhile asks for one more.
-    @ObservationIgnored var readPublication = (running: false, again: false)
+    @ObservationIgnored var readPublication = (running: false, again: false, fetched: UUID?.none)
     private(set) var attachmentFiles: [String: URL] = [:]
     @ObservationIgnored let chatLibraries = ChatLibraryRegistry()
     var attachmentDownloads: [String: AttachmentDownloadState] { downloads.states }
@@ -3224,13 +3224,12 @@ final class AppModel {
 
     // After catch-up, so other devices' XEP-0490 items name messages we hold.
     private func syncReadState(account: String, client: XMPPClient, token: UUID) {
-        guard !isDemo, let store, let encryption else { return }
+        guard !isDemo else { return }
         activeEncryptionOperations += 1
+        readPublication.fetched = nil
         Task {
             defer { activeEncryptionOperations -= 1 }
-            do {
-                if try await ReadSync(store: store).pull(account: account, client: client, encryption: encryption), generation == token { refreshSoon(.chats) }
-            } catch { Self.syncLog.notice("read state not fetched: \(ConnectionSetup.detail(error), privacy: .public)") }
+            _ = await fetchReadState(account: account, client: client, token: token)
             guard generation == token else { return }
             publishReadState()
             await DeliveredNotificationCleaner.removeCatchUpPlaceholders(accountID: account)
@@ -3929,7 +3928,9 @@ extension AppModel: NotificationActionEnvironment {
 
     private func flushBackgroundAction(_ session: NotificationActionSession) async {
         guard session.ready, !session.isOver, let client = session.client, let store, let encryption, let outboxSender else { return }
-        _ = try? await ReadSync(store: store).push(account: session.account, client: client)
+        // What is not published stays pending for the next connection.
+        _ = try? await ReadSync(store: store).exchange(account: session.account, client: client, encryption: encryption,
+                                                       timeout: session.budget.remaining(at: .now, atMost: .seconds(3)))
         let drain = OutboxDrain(account: session.account, client: client, encryption: encryption, store: store,
                                 sender: outboxSender, joinedGroups: session.joinedRooms)
         do { _ = try await drain.run() }

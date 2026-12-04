@@ -9,25 +9,33 @@ public struct ReadSync: Sendable {
     private let store: MessageStore
     public init(store: MessageStore) { self.store = store }
 
-    /// Best effort: only a storage failure or cancellation propagates. Returns true when any chat's pointer moved.
+    /// Best effort: only a storage failure or cancellation propagates. Returns whether any chat's pointer moved; nil when the
+    /// server did not answer, so a publication might replace a newer position.
     @discardableResult
-    public func pull(account: String, client: XMPPClient, encryption: OMEMOService, timeout: Duration = XMPPClient.iqTimeout) async throws -> Bool {
+    public func pull(account: String, client: XMPPClient, encryption: OMEMOService, timeout: Duration = XMPPClient.iqTimeout) async throws -> Bool? {
         try await pull(account: account, encryption: encryption, fetch: { try await client.fetchDisplayedSync(timeout: timeout) })
     }
 
-    func pull(account: String, encryption: OMEMOService, fetch: @Sendable () async throws -> [XMPPDisplayedItem]) async throws -> Bool {
+    func pull(account: String, encryption: OMEMOService, fetch: @Sendable () async throws -> [XMPPDisplayedItem]) async throws -> Bool? {
         try await fetched(account: account, encryption: encryption, fetch: fetch)()
     }
 
     // The fetch alone, which may run beside an archive walk; what it returns applies the pointers once the walk
     // committed, so the ids resolve. A failed fetch applies nothing.
     func fetched(account: String, encryption: OMEMOService,
-                 fetch: @Sendable () async throws -> [XMPPDisplayedItem]) async throws -> @Sendable () async throws -> Bool {
+                 fetch: @Sendable () async throws -> [XMPPDisplayedItem]) async throws -> @Sendable () async throws -> Bool? {
         let items: [XMPPDisplayedItem]
         do { items = try await fetch() }
         catch is CancellationError { throw CancellationError() }
-        catch { try Task.checkCancellation(); return { false } }
+        catch let error as XMPPIQError where error != .requestLimit { return { false } }
+        catch { try Task.checkCancellation(); return { nil } }
         return { try await encryption.receiveDisplayedSync(account: account, items: items, pulled: true) }
+    }
+
+    /// Pulls, then pushes; publishes nothing when the server did not answer. For a connection that walks no archive.
+    public func exchange(account: String, client: XMPPClient, encryption: OMEMOService, timeout: Duration) async throws {
+        guard try await pull(account: account, client: client, encryption: encryption, timeout: timeout) != nil else { return }
+        try await push(account: account, client: client)
     }
 
     /// Stops at the first failure; the rest stays pending. Returns the number published.
