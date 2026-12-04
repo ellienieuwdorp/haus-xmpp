@@ -38,8 +38,8 @@ extension MessageStore {
         return true
     }
 
-    /// Caller must explicitly warn that retry can duplicate a message already accepted remotely. A file failed by
-    /// `resetEncryption` is refused: it would stay queued for good, since its key material can never be opened.
+    /// Caller must explicitly warn that retry can duplicate a message already accepted remotely. A message failed
+    /// because encryption was set up again is refused: the keys to send it are gone.
     public func retryOutgoing(accountID: String, messageID: String) throws {
         try requireTransportOwnership()
         return try connection.transaction {
@@ -92,9 +92,9 @@ extension MessageStore {
             }.min()
     }
 
-    /// Fails a queued message that no server would take, with the reason (an RFC 6120 condition). Nothing was sent, and
-    /// a retry sends it as it was saved. False when it is no longer queued.
-    public func failQueuedOutgoing(accountID: String, messageID: String, rejection: String) throws -> Bool {
+    /// Fails a queued message for a reason: the RFC 6120 condition of a server that would not take it, or
+    /// `encryptionResetRejection`. False when it is no longer queued.
+    @discardableResult public func failQueuedOutgoing(accountID: String, messageID: String, rejection: String) throws -> Bool {
         try requireTransportOwnership()
         return try connection.transaction {
             try connection.execute("UPDATE outbox SET state='failed',rejection=? WHERE account_id=? AND message_id=? AND state='queued'",

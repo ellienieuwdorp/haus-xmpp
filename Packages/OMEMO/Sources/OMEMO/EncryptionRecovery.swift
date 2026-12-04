@@ -22,7 +22,7 @@ public struct EncryptionLossCounts: Sendable, Equatable {
     /// Retained ciphertext that would have been a message bubble; each becomes an unreadable placeholder. Key
     /// transports and other non-bubble rows are consumed and not counted.
     public let waitingMessages: Int
-    /// Queued messages with a file and no prepared ciphertext: their key material was sealed, so they cannot be sent.
+    /// Queued messages with a file: its key material was sealed, so they cannot be sent.
     public let unsendableFiles: Int
     public init(waitingMessages: Int, unsendableFiles: Int) { self.waitingMessages = waitingMessages; self.unsendableFiles = unsendableFiles }
 }
@@ -86,7 +86,8 @@ extension OMEMOService {
             let deviceID = try Self.newDeviceID(avoiding: oldIDs)
             let legacy = try OMEMOEngine(profile: .legacy, deviceID: deviceID)
             let modern = try OMEMOEngine(profile: .modern, sharingIdentityWith: legacy)
-            let state = AccountEncryptionState(engines: ["legacy": try legacy.snapshot(), "modern": try modern.snapshot()])
+            var state = AccountEncryptionState(engines: ["legacy": try legacy.snapshot(), "modern": try modern.snapshot()])
+            state.retiredBundles = try await bundlesToRetract(account: account, replacing: states.first { $0.accountID == account }?.deviceID)
             replacement = EncryptionReset.Replacement(accountID: account, deviceID: deviceID, data: try encode(state, account: account))
         }
         for item in states { forgetState(item.accountID) }

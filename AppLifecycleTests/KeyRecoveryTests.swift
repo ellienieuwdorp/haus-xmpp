@@ -114,6 +114,44 @@ import OMEMO
         let overview = try await reopened.overview(account: account, peer: account)
         XCTAssertEqual(overview.localDeviceID, newID)
     }
+
+    // In the lifecycle run's own store, which the host app's model has open too: only this account's rows are unreadable.
+    func testTheAppSetsEncryptionUpAgainAndOpensStorage() async throws {
+        let account = "lifecycle-\(UUID().uuidString.lowercased())@localhost"
+        // Opened first, so the store's key exists.
+        let earlier = AppModel()
+        await earlier.prepare()
+        let store = try XCTUnwrap(earlier.store), saved = earlier.preferences.string(forKey: "lastAccount")
+        addTeardownBlock { @MainActor in
+            earlier.preferences.set(saved, forKey: "lastAccount")
+            try await store.acquireTransportOwnership()
+            if let state = try await store.encryptionState(accountID: account) {
+                let discarded = EncryptionReset.Discarded(accountID: account, revision: state.revision, placeholders: [], consumed: [])
+                try await store.resetEncryption(EncryptionReset(discarded: [discarded], replacement: nil))
+            }
+            try await store.releaseTransportOwnership()
+            try await store.eraseLocalAccount(accountID: account)
+        }
+        try await store.saveEncryptionState(accountID: account, expectedRevision: nil, data: Data([1]))
+        try await store.recordEncryptionDeviceID(accountID: account, deviceID: 111)
+        earlier.preferences.set(account, forKey: "lastAccount")
+
+        let model = AppModel()
+        await model.prepare()
+        XCTAssertEqual(model.keyRecovery?.states.map(\.accountID), [account])
+        XCTAssertNil(model.store, "nothing uses the store until the user decides")
+        await model.startEncryptionOver()
+        XCTAssertNil(model.error)
+        XCTAssertNil(model.keyRecovery)
+        XCTAssertNotNil(model.store)
+        XCTAssertEqual(model.accountID, account)
+        let state = try await store.encryptionState(accountID: account), retired = try await store.retiredOwnDevices(accountID: account)
+        XCTAssertNotNil(state?.deviceID)
+        XCTAssertEqual(retired, [111])
+        // The lease is free again for the connection or the notification extension.
+        try await store.acquireTransportOwnership()
+        try await store.releaseTransportOwnership()
+    }
 }
 
 private actor RecoveryServer {

@@ -97,6 +97,8 @@ struct AccountEncryptionState: Codable {
     var incompatiblePeers: [String: Bool] = [:]
     var pendingBundlePublications: Set<String> = []
     var groupRooms: [String: [String]] = [:]
+    // By version, device IDs of this account that left its list and whose bundles are still to be retracted.
+    var retiredBundles: [String: Set<UInt32>] = [:]
     // Contacts whose device list is gone while devices it named are still stored, each with the connection that first
     // found it gone (empty when unknown).
     var unlisted: [String: String] = [:]
@@ -107,6 +109,7 @@ struct AccountEncryptionState: Codable {
     var repairAttempts: [String: Date] = [:]
     init(engines: [String: Data]) { self.engines = engines }
     enum CodingKeys: String, CodingKey {
+        case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
         case brokenSessions, repairAttempts
     }
@@ -120,6 +123,7 @@ struct AccountEncryptionState: Codable {
         incompatiblePeers = try values.decodeIfPresent([String: Bool].self, forKey: .incompatiblePeers) ?? [:]
         pendingBundlePublications = try values.decodeIfPresent(Set<String>.self, forKey: .pendingBundlePublications) ?? []
         groupRooms = try values.decodeIfPresent([String: [String]].self, forKey: .groupRooms) ?? [:]
+        retiredBundles = try values.decodeIfPresent([String: Set<UInt32>].self, forKey: .retiredBundles) ?? [:]
         unlisted = try values.decodeIfPresent([String: String].self, forKey: .unlisted) ?? [:]
         awaitingKeys = try values.decodeIfPresent(Set<String>.self, forKey: .awaitingKeys) ?? []
         brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]

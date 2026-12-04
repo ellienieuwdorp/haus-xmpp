@@ -1088,29 +1088,11 @@ public actor MessageStore {
         }
     }
 
-    /// Queued messages of `accountID` whose file can no longer be sealed once the wrapping key is lost, for the
-    /// recovery screen (`unsendableFileCondition`).
-    public func unsendableFileCount(accountID: String) throws -> Int {
-        try connection.query("SELECT COUNT(*) FROM outbox o WHERE \(Self.unsendableFileCondition)", [.text(accountID)]).first?[0].integer ?? 0
-    }
-
-    /// `outbox.rejection` of a queued file that `resetEncryption` failed. Its key material was sealed with the lost
-    /// key, so it can never be sealed: `retryOutgoing` refuses it, and only attaching the file again sends it.
-    public static let encryptionResetRejection = "encryption-reset"
-
-    // Queued, never claimed messages of account `?1` with a file and no prepared ciphertext: sealing them needs the
-    // file's key material, which was sealed with the lost key.
-    private static let unsendableFileCondition = """
-        o.account_id=?1 AND o.state='queued'
-        AND EXISTS (SELECT 1 FROM attachments a WHERE a.account_id=o.account_id AND a.message_id=o.message_id)
-        AND NOT EXISTS (SELECT 1 FROM encrypted_outbox e WHERE e.account_id=o.account_id AND e.message_id=o.message_id)
-        """
-
     /// Starts encryption over after the wrapping key was lost, in one transaction under the lease: each discarded row
     /// goes (only at the revision it was assessed at), its recorded device ID is retired for both profiles, every one of
     /// that account's retained ciphertexts gets its final outcome (an `encryptionReset` placeholder, or only its consumed
-    /// replay identity; a placeholder that does not validate is consumed instead), and its queued files that can no
-    /// longer be sealed fail. The replacement identity, if any, is written last under a device ID no discarded or retired
+    /// replay identity; a placeholder that does not validate is consumed instead), and what it was sending lets go of the
+    /// old keys (`resetOutgoing`). The replacement identity, if any, is written last under a device ID no discarded or retired
     /// row of its account used. Nothing else changes: messages, chats, files, preferences and checkpoints stay.
     public func resetEncryption(_ reset: EncryptionReset) throws {
         try requireTransportOwnership()
@@ -1144,8 +1126,7 @@ public actor MessageStore {
                 guard try connection.query("SELECT 1 FROM pending_encrypted_inbox WHERE account_id=? LIMIT 1", [account]).isEmpty else {
                     throw MessageStoreError.invalidTransition
                 }
-                try connection.execute("UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?2 WHERE sequence IN (SELECT o.sequence FROM outbox o WHERE \(Self.unsendableFileCondition))",
-                                       [account, .text(Self.encryptionResetRejection)])
+                try resetOutgoing(accountID: item.accountID)
             }
             if let replacement = reset.replacement {
                 let account = Value.text(replacement.accountID)

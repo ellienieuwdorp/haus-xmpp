@@ -17,12 +17,6 @@ extension AppModel {
         isBlocked(chatID) || isMessageRequest(chatID) || isRemovedFromGroup(chatID) || groupChats[chatID]?.joinFailure != nil
     }
 
-    // An encryption reset forgets its rooms, and a room not known to be one would pass for a person under its own name.
-    func everyGroupRoom(account: String, encryption: OMEMOService, store: MessageStore) async throws -> [String: [String]] {
-        let joined = try await store.roomsWithNickname(accountID: account).map { ($0, [String]()) }
-        return try await encryption.knownGroupRooms(account: account).merging(joined) { known, _ in known }
-    }
-
     // A chat the user had keeps its title. What the room said before the chat was there has not been stored.
     func saveJoinedRoom(_ room: String, account: String, client: XMPPClient, store: MessageStore) async throws {
         try await store.createChatIfMissing(accountID: account, chatID: room, title: String(room.prefix { $0 != "@" }))

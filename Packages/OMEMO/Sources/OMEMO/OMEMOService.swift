@@ -32,6 +32,8 @@ public actor OMEMOService {
     // Receive paths keep an engine between messages instead of importing the snapshot each time. An entry is used
     // only while its bytes equal the loaded state's snapshot, and is taken out while a change is open.
     var liveEngines: [String: [XMPPOMEMOProfile: (snapshot: Data, engine: OMEMOEngine)]] = [:]
+    // Given-up IDs this connection took out of a device list.
+    var justUnlisted: Set<UInt32> = []
     // Versions whose bundle the latest `initialize` published; only those may be advertised by
     // `maintainLocalAdvertisement`.
     var publishedBundles: [String: Set<XMPPOMEMOProfile>] = [:]
@@ -223,6 +225,8 @@ public actor OMEMOService {
             }
             profiles.append(profile)
         }
+        // First, so a removal cut short after the list changed is still followed by the retraction.
+        try await expectRetraction(of: selected)
         for profile in profiles {
             var confirmed = false
             for _ in 0..<3 {
@@ -287,6 +291,7 @@ public actor OMEMOService {
                 try await store.advanceRetiredOwnDevices(accountID: account, profile: profile.rawValue, deviceIDs: gone, to: .removed)
                 pending.subtract(gone)
                 removed.formUnion(gone)
+                justUnlisted.formUnion(gone)
             }
             localListed = confirmed.contains(local.deviceID)
             if localListed, !removingRetired || pending.isDisjoint(with: confirmed) { return }
@@ -329,15 +334,14 @@ public actor OMEMOService {
     /// messages enqueued during preparation wait for the next pass.
     public func prepareAvailableMessages(account: String, transport: any OMEMOTransport) async throws -> EncryptionPreparation {
         try await gate.run {
-            let queued = try await self.store.queuedOutgoing(accountID: account)
+            let queued = try await self.queuedDirectMessages(account: account)
             var ready = Set<String>(), firstFailure: OMEMOError?
             var blocked: [String: String] = [:], failed: [String: [RejectedOutgoing]] = [:]
             var droppedReplies = Set<String>(), droppedLinkPreviews = Set<String>()
-            let (_, currentState) = try await self.load(account)
             // A chat's devices are fetched once per pass, not per message, so several files sent together do not each
             // wait behind a refresh.
             var refreshed = Set<String>()
-            for message in queued where currentState.groupRooms[message.chatID] == nil && failed[message.chatID] == nil {
+            for message in queued where failed[message.chatID] == nil {
                 do {
                     try Task.checkCancellation()
                     let wire = try await self.store.encryptedOutgoing(accountID: account, messageID: message.id)
@@ -492,7 +496,8 @@ public actor OMEMOService {
     }
 
     private func prepareUpdatesLocked(account: String, transport: any OMEMOTransport, deferringReceipts: Bool) async throws -> EncryptionPreparation {
-        let queued = try await pendingUpdates(account: account, deferringReceipts: deferringReceipts)
+        let rooms = try await knownGroupRooms(account: account)
+        let queued = try await pendingUpdates(account: account, deferringReceipts: deferringReceipts).filter { rooms[$0.chatID] == nil }
         var ready = Set(try await store.queuedUpdates(accountID: account, kind: .keyTransport).map(\.id)), blocked: [String: String] = [:]
         var droppedLinkPreviews = Set<String>()
         var failure: OMEMOError?
@@ -502,7 +507,6 @@ public actor OMEMOService {
             do {
                 try Task.checkCancellation()
                 let (_, selected) = try await load(account)
-                if selected.groupRooms[update.chatID] != nil { continue }
                 let legacy = selected.profiles[update.chatID] == .legacy
                 if legacy, let plain = update.plain {
                     // Legacy peers (Conversations) only speak unencrypted XEP-0444/0184/0424; the exact stanza is the wire.
@@ -516,8 +520,7 @@ public actor OMEMOService {
                     try await refreshUnlessCurrent(account: account, peer: update.chatID, profile: profile, transport: transport, updateSelection: false)
                     refreshed.insert([update.chatID, profile.rawValue])
                 }
-                if let wire = try await store.updateWire(accountID: account, updateID: update.id) {
-                    let saved = try JSONDecoder().decode(PreparedEnvelope.self, from: wire)
+                if let saved = try await sealedUpdate(account: account, updateID: update.id) {
                     let (_, state) = try await load(account)
                     try validatePrepared(saved, state: state, account: account)
                 } else {
@@ -725,38 +728,11 @@ public actor OMEMOService {
     private func validatePrepared(_ saved: PreparedEnvelope, state: AccountEncryptionState, account: String) throws {
         let owners = Set(saved.recipientIdentities.compactMap { id in state.devices.first { $0.id == id }?.jid }).union([account])
         let current = state.devices.filter { owners.contains($0.jid) && $0.profile == saved.envelope.profile && $0.active }
-        guard !current.contains(where: { $0.trust == .undecided }),
+        guard !current.contains(where: { $0.trust == .undecided }), try saved.envelope.senderDeviceID == localDeviceID(state, saved.envelope.profile),
               current.filter({ $0.trust.permitsEncryption }).map(\.id).sorted() == saved.recipientIdentities.sorted() else { throw OMEMOError.recipientSetChanged }
         for id in saved.recipientIdentities {
             guard let device = state.devices.first(where: { $0.id == id }), device.active, device.trust.permitsEncryption else { throw OMEMOError.trustRequired }
         }
-    }
-
-    /// Only for the stanza inside a validated own-server archive wrapper, never a live echo. An exact ciphertext match
-    /// proves this is our saved send, so untrusted outer IDs alone cannot promote an intention to server acceptance.
-    public func reconcileArchivedOutgoing(account: String, message: XMPPEncryptedMessage) async throws -> Bool {
-        guard message.provenance == .sentCarbon, bare(message.from) == account, let recipient = message.to else { return false }
-        let (_, state) = try await load(account)
-        let local = try engine(state, message.envelope.profile)
-        guard message.envelope.senderDeviceID == local.deviceID else { return false }
-        if let intention = try await store.message(accountID: account, messageID: message.id),
-           intention.isOutgoing, intention.senderID == account, intention.chatID == bare(recipient),
-           let wire = try await store.encryptedOutgoing(accountID: account, messageID: message.id) {
-            let saved = try JSONDecoder().decode(PreparedEnvelope.self, from: wire)
-            guard saved.envelope == message.envelope else { return false }
-            return try await store.reconcileArchivedOutgoing(accountID: account, messageID: message.id, expectedEncryptedWire: wire)
-        }
-        if let update = try await store.update(accountID: account, updateID: message.id), update.chatID == bare(recipient),
-           let wire = try await store.updateWire(accountID: account, updateID: message.id) {
-            guard savedEnvelope(wire) == message.envelope else { return false }
-            return try await store.reconcileArchivedUpdate(accountID: account, updateID: message.id, expectedWire: wire)
-        }
-        return false
-    }
-
-    // A sealed update wire is a prepared envelope (reactions) or a bare envelope (key transports).
-    nonisolated func savedEnvelope(_ wire: Data) -> XMPPOMEMOEnvelope? {
-        (try? JSONDecoder().decode(PreparedEnvelope.self, from: wire))?.envelope ?? (try? JSONDecoder().decode(XMPPOMEMOEnvelope.self, from: wire))
     }
 
     /// Ciphertext from an unknown or unapproved sender device is retained before any network request or trust wait.

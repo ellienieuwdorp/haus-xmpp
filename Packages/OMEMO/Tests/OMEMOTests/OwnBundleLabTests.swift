@@ -59,6 +59,17 @@ struct OwnBundleLabTests {
             }
             // A second pass finds its own identity under its ID in both versions.
             try await service.initialize(account: account, transport: client)
+            // Twice: what is already gone counts as retracted.
+            if name == "second" {
+                for profile in [XMPPOMEMOProfile.legacy, .modern, .legacy, .modern] {
+                    try await client.retractOMEMOBundle(deviceID: local, profile: profile)
+                    await #expect(throws: XMPPIQError.stanza(condition: "item-not-found")) {
+                        try await client.fetchOMEMOBundle(for: account, deviceID: local, profile: profile)
+                    }
+                    let first = try #require(await client.fetchOMEMODevices(for: account, profile: profile).first { $0 != local })
+                    #expect(try await client.fetchOMEMOBundle(for: account, deviceID: first, profile: profile).deviceID == first)
+                }
+            }
             try await store.close()
         }
         await client.disconnectAndWait()

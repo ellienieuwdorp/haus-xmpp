@@ -3151,7 +3151,7 @@
   "file_length": [
    [
     "",
-    2278
+    2268
    ]
   ],
   "force_unwrapping": [
@@ -3474,10 +3474,6 @@
     0
    ],
    [
-    "try connection.execute(\"UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?2 WHERE sequence IN (SELECT o.sequence FROM outbox o WHERE \\(Self.unsendableFileCondition))\",",
-    0
-   ],
-   [
     "try connection.execute(\"UPDATE outgoing_updates SET reactions_json=? WHERE account_id=? AND id=?\", [.text(plain), .text(accountID), .text(updateID)])",
     0
    ],
@@ -3541,7 +3537,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2001
+    1991
    ]
   ]
  },
@@ -4871,7 +4867,7 @@
   "file_length": [
    [
     "",
-    1033
+    1012
    ]
   ],
   "function_body_length": [
@@ -4949,7 +4945,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    985
+    964
    ]
   ]
  },

@@ -477,11 +477,6 @@
       "7"
     ]
   },
-  "Packages/OMEMO/Tests/OMEMOTests/OwnBundleLabTests.swift" : {
-    "comment.density" : [
-      "7"
-    ]
-  },
   "Packages/OMEMO/Tests/OMEMOTests/ReadStateServiceTests.swift" : {
     "comment.density" : [
       "13"
