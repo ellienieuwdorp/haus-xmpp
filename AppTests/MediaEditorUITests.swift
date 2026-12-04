@@ -25,7 +25,7 @@ final class MediaEditorUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [met], timeout: timeout), .completed, message, file: file, line: line)
     }
 
-    @MainActor func testCroppingTurningAndDrawingAPhotoUpdatesItsTile() {
+    @MainActor func testCroppingTurningAndDrawingOnAPhotoBeforeSendingIt() {
         continueAfterFailure = false
         let app = openAlex(["-appearanceMode", "light"])
         app.buttons["attachFile"].tap()
@@ -33,72 +33,60 @@ final class MediaEditorUITests: XCTestCase {
         let photo = app.descendants(matching: .any).matching(identifier: "recentPhoto-0").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 60))
         photo.tap()
-        let tile = tiles(in: app).firstMatch
-        XCTAssertTrue(tile.waitForExistence(timeout: 60))
-        XCTAssertEqual(tile.value as? String ?? "", "")
+        XCTAssertTrue(app.buttons["editorCropTool"].waitForExistence(timeout: 60), "the photo opens by itself")
+        capture(app, "Approval")
 
-        tile.tap()
+        app.buttons["editorCropTool"].tap()
         let done = app.buttons["editorDone"], crop = app.descendants(matching: .any).matching(identifier: "cropArea").firstMatch
-        XCTAssertTrue(crop.waitForExistence(timeout: 60), "the editor opens on the crop tool")
+        XCTAssertTrue(crop.waitForExistence(timeout: 60))
         XCTAssertGreaterThanOrEqual(done.frame.width, 44)
         XCTAssertEqual(crop.value as? String, "100 percent wide, 100 percent high")
-        capture(app, "Crop, light")
-
+        XCTAssertFalse(app.buttons["cropReset"].exists)
         app.buttons["editorRotate"].tap()
         crop.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.01))
             .press(forDuration: 0.2, thenDragTo: crop.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.25)))
         waitFor({ crop.value as? String != "100 percent wide, 100 percent high" }, "the corner handle cropped the photo")
-        capture(app, "Turned and cropped, light")
+        XCTAssertTrue(app.buttons["cropReset"].exists)
+        capture(app, "Turned and cropped")
+        done.tap()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 60))
 
         app.buttons["editorDrawTool"].tap()
         let canvas = app.descendants(matching: .any).matching(identifier: "drawingCanvas").firstMatch
         XCTAssertTrue(canvas.waitForExistence(timeout: 60))
+        XCTAssertFalse(app.buttons["editorUndo"].isEnabled)
         canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3))
             .press(forDuration: 0.1, thenDragTo: canvas.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.6)))
-        capture(app, "Draw, light")
-
+        waitFor({ app.buttons["editorUndo"].isEnabled }, "the stroke can be undone")
+        capture(app, "Draw")
         done.tap()
         XCTAssertTrue(done.waitForNonExistence(timeout: 60))
-        waitFor({ tile.value as? String == "Edited" }, "the tile shows the edit once it is prepared again")
-        XCTAssertTrue(app.buttons["sendMessage"].isEnabled)
-        capture(app, "Tray after the edit, light")
 
-        // Revert, inside the editor, gives the photo back as it was picked.
-        tile.tap()
-        XCTAssertTrue(app.buttons["editorRevert"].waitForExistence(timeout: 60))
-        app.buttons["editorRevert"].tap()
-        waitFor({ tile.value as? String ?? "" == "" }, "reverted")
+        // Sending puts the screen away and leaves nothing behind in the composer.
+        app.buttons["approvalSend"].tap()
+        XCTAssertTrue(app.buttons["approvalSend"].waitForNonExistence(timeout: 60))
+        XCTAssertTrue(tiles(in: app).firstMatch.waitForNonExistence(timeout: 60))
     }
 
-    @MainActor func testTrimmingAVideoAndTheEditorInDark() {
+    @MainActor func testTrimmingAVideoFromTheTray() {
         continueAfterFailure = false
         let app = openAlex(["-appearanceMode", "dark", "-haus-seed-tray"])
         let tiles = tiles(in: app)
-        waitFor({ tiles.count == 2 }, "the demo photo and video in the tray", timeout: 30)
+        waitFor({ tiles.count == 2 }, "the demo photo and video in the tray")
 
-        tiles.element(boundBy: 0).tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "cropArea").firstMatch.waitForExistence(timeout: 60))
-        capture(app, "Crop, dark")
-        app.buttons["editorDrawTool"].tap()
-        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "drawingCanvas").firstMatch.waitForExistence(timeout: 60))
-        capture(app, "Draw, dark")
-        app.buttons["editorCancel"].tap()
-        XCTAssertTrue(app.buttons["editorCancel"].waitForNonExistence(timeout: 60))
-        XCTAssertEqual(tiles.element(boundBy: 0).value as? String ?? "", "", "Cancel leaves the photo as it was")
-
-        let video = tiles.element(boundBy: 1)
-        video.tap()
+        tiles.element(boundBy: 1).tap()
         let start = app.descendants(matching: .any).matching(identifier: "trimStart").firstMatch
         let summary = app.descendants(matching: .any).matching(identifier: "trimSummary").firstMatch
         XCTAssertTrue(start.waitForExistence(timeout: 60))
         XCTAssertGreaterThanOrEqual(start.frame.width, 44)
         let whole = summary.label
-        capture(app, "Trim, dark")
-        start.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5))
+        start.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.2, thenDragTo: start.coordinate(withNormalizedOffset: CGVector(dx: 4, dy: 0.5)))
         waitFor({ summary.label != whole }, "the selection got shorter")
-        capture(app, "Trimmed, dark")
-        app.buttons["editorDone"].tap()
-        waitFor({ video.value as? String == "Edited" }, "the trimmed video is prepared again", timeout: 30)
+        capture(app, "Trimmed")
+
+        app.buttons["approvalCancel"].tap()
+        XCTAssertTrue(start.waitForNonExistence(timeout: 60))
+        XCTAssertEqual(tiles.element(boundBy: 1).value as? String ?? "", "", "Cancel leaves the tray as it was")
     }
 }

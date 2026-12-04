@@ -41,8 +41,8 @@ enum MediaEditRenderer {
         // The model's transforms have the origin at the top left; CoreGraphics has it at the bottom left.
         context.translateBy(x: 0, y: CGFloat(height))
         context.scaleBy(x: CGFloat(width) / crop.width, y: -CGFloat(height) / crop.height)
-        context.translateBy(x: -crop.minX, y: -crop.minY)
-        context.concatenate(ImageEdit.turn(edit.quarterTurns, size: upright))
+        context.concatenate(edit.cut(crop))
+        context.concatenate(edit.placement(of: upright))
         context.translateBy(x: 0, y: upright.height)
         context.scaleBy(x: 1, y: -1)
         context.draw(image, in: CGRect(origin: .zero, size: upright))

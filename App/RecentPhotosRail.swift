@@ -54,14 +54,11 @@ final class RecentPhotosRail: UIView, UIScrollViewDelegate {
     private var backdrop: UIView?
     private let library = RecentPhotosLibrary.shared
     private var assets: PHFetchResult<PHAsset>?
-    private var selection: [String] = []
-    private var trayCount = 0
-    private var loading: Set<String> = []
     private var geometry = RecentPhotosRailGeometry(size: .zero)
     private var tiles: [Int: RecentPhotoTile] = [:]
     private var spareTiles: [RecentPhotoTile] = []
     private var elements: [RecentPhotoElement] = []
-    // A touch that stops the rail coasting selects nothing, as in a scroll view.
+    // A touch that stops the rail coasting opens nothing, as in a scroll view.
     private var touchStoppedScrolling = false
     var onAccessChanged: (Bool) -> Void = { _ in }
 
@@ -132,7 +129,7 @@ final class RecentPhotosRail: UIView, UIScrollViewDelegate {
             tile.frame = geometry.frame(of: item)
             tile.isHidden = false
             tile.show(asset: asset, manager: library.imageManager, side: geometry.side, scale: traitCollection.displayScale)
-            configureState(tile, asset: asset)
+            tile.setCompact(traitCollection.verticalSizeClass == .compact)
             tiles[item] = tile
         }
     }
@@ -238,21 +235,6 @@ final class RecentPhotosRail: UIView, UIScrollViewDelegate {
         count == 0 ? message("No recent photos", button: nil) : nil
     }
 
-    func update(selection: [String], trayCount: Int) {
-        let changed = selection != self.selection
-        self.selection = selection
-        self.trayCount = trayCount
-        loading.subtract(selection)
-        if changed { refreshTiles() }
-    }
-
-    private func refreshTiles() {
-        for (item, tile) in tiles {
-            guard let asset = asset(at: item) else { continue }
-            configureState(tile, asset: asset)
-        }
-    }
-
     private func showAccessPrompt() {
         let denied = PHPhotoLibrary.authorizationStatus(for: .readWrite) != .notDetermined
         setBackdrop(message("Allow photo access to pick from your recent photos.", button: denied ? "Open Settings" : "Allow Access") { [weak self] in
@@ -302,32 +284,9 @@ final class RecentPhotosRail: UIView, UIScrollViewDelegate {
         return assets.object(at: item)
     }
 
-    private func position(of asset: PHAsset) -> Int? {
-        selection.firstIndex(of: asset.localIdentifier).map { $0 + 1 }
-    }
-
-    private func configureState(_ tile: RecentPhotoTile, asset: PHAsset) {
-        tile.setState(selected: position(of: asset), loading: loading.contains(asset.localIdentifier),
-                      compact: traitCollection.verticalSizeClass == .compact)
-    }
-
     @discardableResult func select(_ item: Int) -> Bool {
         guard let keyboard, let asset = asset(at: item) else { return false }
-        let id = asset.localIdentifier
-        if selection.contains(id) { keyboard.deselect(id); return true }
-        guard !loading.contains(id) else { return true }
-        guard trayCount + loading.count < ComposerPlan.trayLimit else {
-            keyboard.refuse("You can attach up to \(ComposerPlan.trayLimit) files at a time.")
-            return true
-        }
-        loading.insert(id)
-        refreshTiles()
-        Task { [weak self, keyboard] in
-            await keyboard.select(asset)
-            // Refused picks (too large, unreadable) never reach the selection; stop their spinner here.
-            self?.loading.remove(id)
-            self?.refreshTiles()
-        }
+        keyboard.select(asset, showing: tiles[item]?.image)
         return true
     }
 
@@ -348,16 +307,6 @@ final class RecentPhotosRail: UIView, UIScrollViewDelegate {
 
     func accessibilityLabel(of item: Int) -> String? {
         asset(at: item).map { RecentPhotoTile.describe($0).label }
-    }
-
-    func accessibilityValue(of item: Int) -> String? {
-        guard let asset = asset(at: item) else { return nil }
-        return position(of: asset).map { "Selected, \($0) of \(selection.count)" } ?? (loading.contains(asset.localIdentifier) ? "Adding" : nil)
-    }
-
-    func accessibilityTraits(of item: Int) -> UIAccessibilityTraits {
-        guard let asset = asset(at: item), position(of: asset) != nil else { return [.image, .button] }
-        return [.image, .button, .selected]
     }
 
     // Brings a focused photo fully on screen, as a scroll view does for its focused cell.
@@ -403,6 +352,7 @@ private final class RecentPhotoElement: UIAccessibilityElement {
         self.rail = rail
         super.init(accessibilityContainer: rail)
         accessibilityIdentifier = "recentPhoto-\(item)"
+        accessibilityTraits = [.image, .button]
     }
 
     override var accessibilityFrame: CGRect {
@@ -412,16 +362,6 @@ private final class RecentPhotoElement: UIAccessibilityElement {
 
     override var accessibilityLabel: String? {
         get { rail?.accessibilityLabel(of: item) }
-        set {}
-    }
-
-    override var accessibilityValue: String? {
-        get { rail?.accessibilityValue(of: item) }
-        set {}
-    }
-
-    override var accessibilityTraits: UIAccessibilityTraits {
-        get { rail?.accessibilityTraits(of: item) ?? [.image, .button] }
         set {}
     }
 

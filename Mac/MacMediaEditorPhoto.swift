@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Crop and turn with the shared overlay, or draw freehand on the cropped picture. Strokes are kept in the upright
+// Crop, turn, mirror and straighten on the shared stage, or draw freehand on the cropped picture. Strokes are kept in the upright
 // display image's pixels, so they stay on the same part of the picture through any later crop or turn.
 struct MacPhotoEditor: View {
     enum Tool: Hashable { case crop, draw }
@@ -32,11 +32,12 @@ struct MacPhotoEditor: View {
             toolbar
             GeometryReader { proxy in stage(in: proxy.size) }
                 .background(Color.black, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            if tool == .crop { MacStraightenSlider(state: state) }
             HStack {
                 if isEdited { Button("Revert", action: onRevert).accessibilityIdentifier("editorRevert") }
                 Spacer()
-                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
-                Button("Done", action: finish).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
+                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction).accessibilityIdentifier("editorCancel")
+                Button("Done", action: finish).keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent).accessibilityIdentifier("editorDone")
             }
         }
         .padding(20)
@@ -53,8 +54,7 @@ struct MacPhotoEditor: View {
             .fixedSize()
             Divider().frame(height: 20)
             if tool == .crop {
-                Button("Rotate", systemImage: "rotate.right") { state.rotate() }
-                Button("Reset", systemImage: "arrow.counterclockwise") { state.reset() }.disabled(state.isFullFrame)
+                MacCropTools(state: state)
             } else {
                 ForEach(InkColor.allCases) { ink in
                     Button { color = ink } label: {
@@ -85,13 +85,7 @@ struct MacPhotoEditor: View {
         let box = CGSize(width: max(1, size.width - 32), height: max(1, size.height - 32))
         switch tool {
         case .crop:
-            if let turned = state.turned {
-                let fitted = Self.fit(state.turnedSize, in: box)
-                Image(decorative: turned, scale: 1).resizable()
-                    .frame(width: fitted.width, height: fitted.height)
-                    .overlay { CropOverlay(crop: state.crop) { state.setCrop($0, from: $1) } }
-                    .frame(width: size.width, height: size.height)
-            }
+            MacCropStage(state: state).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         case .draw:
             if let cropped {
                 let fitted = Self.fit(CGSize(width: cropped.width, height: cropped.height), in: box)

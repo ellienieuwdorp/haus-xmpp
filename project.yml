@@ -150,8 +150,9 @@ targets:
           - ComposerIntake.swift
           - ComposerTray.swift
           - ComposerField.swift
-          # The iPhone's photo and video editor (PencilKit, a UIKit player); the Mac's is in Mac/MacMediaEditor*.swift.
+          # The iPhone's pickers; what they pick goes to AppShared/MediaApproval.
           - MediaEditor/**
+          - PhotoLibraryOriginal.swift
           - ConversationTimeline.swift
           - ConversationTimelineJump.swift
           - ConversationTimelineLinks.swift
@@ -188,7 +189,9 @@ targets:
           # The Mac's icon is the iPhone art in the macOS shape, in Mac/Assets.xcassets.
           - Assets.xcassets
       - Shared
-      - AppShared
+      - path: AppShared
+        # The iPhone's screen to approve, edit and caption; the Mac's editor is in Mac/MacMediaEditor*.swift.
+        excludes: [MediaApproval/**]
       - Mac
       # The Share extension's model and screen, which the Debug-only `-haus-share-sheet` hook (Mac/MacShareDebug.swift)
       # hosts in a window of the signed app.
@@ -351,7 +354,8 @@ targets:
           - ShareExtension.entitlements
           - Info.plist
       - Shared
-      - AppShared
+      - path: AppShared
+        excludes: [MediaApproval/**]
       - ShareExtensionMac
     dependencies:
       - package: MessageStore

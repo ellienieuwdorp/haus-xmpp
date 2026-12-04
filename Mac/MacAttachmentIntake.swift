@@ -4,6 +4,26 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+// What a tray item keeps to be edited again. The file it had before any edit stays, so Revert needs no new encode.
+struct EditableMedia {
+    let source: MediaSource
+    let baseline: MediaEdit?
+    var edit: MediaEdit?
+    let original: PreparedAttachment
+    let originalPreview: PlatformImage?
+
+    init?(_ picked: PickedMedia, preview: PlatformImage?) {
+        guard let source = picked.source else { return nil }
+        self.source = source
+        baseline = picked.edit
+        edit = picked.edit
+        original = picked.prepared
+        originalPreview = preview
+    }
+
+    var isEdited: Bool { edit != baseline }
+}
+
 struct MacTrayItem: Identifiable {
     let id = UUID()
     let label: String
@@ -217,5 +237,51 @@ struct MacTrayItem: Identifiable {
         let made = PickedOriginal.job(file: url, limit: limit, store: store)
         job = made
         return try await made(first)
+    }
+}
+
+extension MediaSourceStore {
+    // A picker item's original as a file of the tray's own: a movie as a file, so a large clip never sits in memory twice.
+    func keep(photo item: PhotosPickerItem) async throws -> MediaSource {
+        if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+            guard let movie = try await item.loadTransferable(type: PickedMovie.self) else { throw AttachmentPreparer.Failure.unreadable }
+            do {
+                return try adopt(movie.url, kind: .video, name: "video")
+            } catch {
+                // The copy is in the temporary folder, which the system empties anyway.
+                try? FileManager.default.removeItem(at: movie.url)
+                throw error
+            }
+        }
+        guard let data = try await item.loadTransferable(type: Data.self) else { throw AttachmentPreparer.Failure.unreadable }
+        let type = item.supportedContentTypes.first { $0.conforms(to: .image) }
+        return try keep(data, kind: .image, name: "photo", fileExtension: type?.preferredFilenameExtension ?? "jpg")
+    }
+}
+
+extension PickedOriginal {
+    // A photo or video file keeps a copy as its original; anything else prepares straight from where it is.
+    static func job(file url: URL, limit: Int, store: MediaSourceStore) -> @Sendable (_ keepingFirst: Int?) async throws -> PickedMedia {
+        let type = UTType(filenameExtension: url.pathExtension)
+        guard let kind = MediaSource.kind(of: type) else {
+            return { first in
+                PickedMedia(try await AttachmentPreparer.prepare(fileURL: url, name: url.lastPathComponent, type: type, limit: limit, keepingFirst: first))
+            }
+        }
+        let original = PickedOriginal { try store.keep(copyOf: url, kind: kind, name: url.lastPathComponent) }
+        return { first in try await original.prepare(keepingFirst: first, limit: limit) }
+    }
+}
+
+// A file, so a large clip never sits in memory twice.
+private struct PickedMovie: Transferable {
+    let url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(contentType: .movie) { SentTransferredFile($0.url) } importing: { received in
+            let name = UUID().uuidString + "." + (received.file.pathExtension.isEmpty ? "mov" : received.file.pathExtension)
+            let copy = FileManager.default.temporaryDirectory.appending(path: name)
+            try FileManager.default.copyItem(at: received.file, to: copy)
+            return PickedMovie(url: copy)
+        }
     }
 }

@@ -1,7 +1,6 @@
 import MessageStore
 import MessagingCore
 import OSLog
-import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 import XMPPProtocol
@@ -24,17 +23,12 @@ import XMPPProtocol
     var tray: [PendingAttachment] = [] {
         didSet {
             PendingAttachment.discardSources(of: oldValue, keeping: tray)
-            if let editingAttachment, !tray.contains(where: { $0.id == editingAttachment }) { closeEditor() }
         }
     }
-    let intake = ComposerIntake()
-    // The attachment editor over the chat; it closes when its item leaves the tray.
-    @ObservationIgnored var editingAttachment: UUID?
-    @ObservationIgnored weak var editor: UIViewController?
+    // Picking and approving, over the chat.
+    @ObservationIgnored weak var mediaFlow: MediaFlowController?
     var dispatching = false
     @ObservationIgnored let linkPreview = ComposerLinkPreview()
-    // A rail pick still preparing when Send took the tray stays out of the next message.
-    @ObservationIgnored var sends = 0
     // A tap outside the field makes UIKit accept a pending autocorrection after touch-down but before the button's
     // action runs.
     @ObservationIgnored var draftAtSendTouch: (typed: String, shown: String, at: Date)?
@@ -82,9 +76,6 @@ struct ConversationView: View {
     // Still in the navigation path: a chat pushed over this one hides it without leaving it.
     let routed: () -> Bool
     @State private var composerState = ComposerState()
-    @State private var showingPhotoPicker = false
-    @State private var photoItems: [PhotosPickerItem] = []
-    @State private var importingFile = false
     @State private var query = ""
     @State private var showingSearch = false
     @State private var starredOnly = false
@@ -162,7 +153,6 @@ struct ConversationView: View {
         let chatID = chatID
         let files = state.tray
         state.closeAttachments()
-        state.sends += 1
         state.dispatching = true
         let plan = ComposerPlan.ReplyPlan(caption: text, reply: reply) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
         Task {
@@ -185,17 +175,10 @@ struct ConversationView: View {
         }
     }
 
-    private func attach(capture: CameraCapture) {
-        let limit = model.attachmentLimit
-        guard let source = try? MediaSourceStore.shared.keep(capture: capture) else { model.error = "This file could not be attached."; return }
-        let original = PickedOriginal(source)
-        composerState.intake.add([{ try await original.prepare(keepingFirst: $0, limit: limit) }], to: composerState, model: model)
-    }
-
-    private func attach(files result: Result<[URL], any Error>) {
-        guard case .success(let urls) = result else { return }
-        let limit = model.attachmentLimit
-        composerState.intake.add(urls.map { PickedOriginal.job(file: $0, limit: limit, store: .shared) }, to: composerState, model: model)
+    private func openMedia(_ start: ComposerMediaStart) {
+        let placeholder = ComposerPlan.trayPlaceholder(reply: replyingTo) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
+        let chat = ComposerMediaChat(name: title, captionPlaceholder: placeholder, canSend: { !model.isSending && model.canSend(to: chatID) }, send: send)
+        composerState.openMedia(start, in: chat, model: model)
     }
 
     var body: some View {
@@ -296,7 +279,6 @@ struct ConversationView: View {
             }
         }
         .modifier(FixedNavigationBar())
-        .shorteningDialog(composerState.intake.offer) { composerState.intake.answer($0, accepted: $1, state: composerState, model: model) }
         .sheet(isPresented: Binding(get: { joiningGroup != nil }, set: { if !$0 { joiningGroup = nil } })) {
             NavigationStack {
                 GroupJoinView(model: model, room: joiningGroup ?? "") { room in
@@ -319,23 +301,10 @@ struct ConversationView: View {
         .onChange(of: model.encryptionNeedsReview) { reviewDismissed = false }
         .onChange(of: model.encryptionIncomingReview) { reviewDismissed = false }
         .onChange(of: model.encryptionStatus) { reviewDismissed = false }
-        .photosPicker(isPresented: $showingPhotoPicker, selection: $photoItems, maxSelectionCount: max(1, ComposerPlan.trayLimit - composerState.tray.count),
-                      selectionBehavior: .ordered, matching: .any(of: [.images, .videos]))
-        .fileImporter(isPresented: $importingFile, allowedContentTypes: [.item], allowsMultipleSelection: true) { attach(files: $0) }
-        .onChange(of: photoItems) { _, items in
-            guard !items.isEmpty else { return }
-            photoItems = []
-            let limit = model.attachmentLimit
-            let jobs: [ComposerIntake.Job] = items.map { item in
-                let original = PickedOriginal { try await MediaSourceStore.shared.keep(photo: item) }
-                return { try await original.prepare(keepingFirst: $0, limit: limit) }
-            }
-            composerState.intake.add(jobs, to: composerState, model: model)
-        }
         // Also on coming back: the chat may be in the navigation path twice, and its other composer may have sent the text.
         .onAppear(perform: openDraft)
         .onChange(of: [chatID, model.accountID, String(model.drafts.revision)], openDraft)
-        .onChange(of: [chatID, model.accountID]) { composerState.closeAttachments(); composerState.tray = []; composerState.intake.reset() }
+        .onChange(of: [chatID, model.accountID]) { composerState.closeAttachments(); composerState.closeMedia(reopening: nil); composerState.tray = [] }
         // The list's search and compose bar goes with the push instead of lingering over the composer after it.
         .toolbarVisibility(.hidden, for: .bottomBar)
         // Before the first frame: a cached page puts the newest messages on screen as the push starts.
@@ -348,18 +317,14 @@ struct ConversationView: View {
         // pages (details, and the pages they lead to) the chat stays open; the root closes it if they lead anywhere else.
         .onDisappear {
             if !underDetails { model.closeChat(chatID) }
-            if !routed() { composerState.intake.reset(); composerState.tray = []; composerState.chatDraft = nil }
+            if !routed() { composerState.closeMedia(reopening: nil); composerState.tray = []; composerState.chatDraft = nil }
         }
     }
 
     // Hosted inside the timeline controller, outside this view's environment, so the accent travels with it.
     private var composer: some View {
         ConversationComposer(model: model, chatID: chatID, state: composerState, replyingTo: $replyingTo, editing: editing,
-                             attaching: composerState.intake.attaching,
-                             authorName: authorName, onSend: send, onCancelEditing: cancelEditing,
-                             onPickPhoto: { showingPhotoPicker = true }, onPickFile: { importingFile = true },
-                             onAttachAsset: { await composerState.intake.attach(asset: $0, to: composerState, model: model) },
-                             onAttachCapture: { attach(capture: $0) })
+                             authorName: authorName, onSend: send, onCancelEditing: cancelEditing, onOpenMedia: openMedia)
             .tint(Color(uiColor: AccentTheme.current.tint))
     }
 
@@ -461,16 +426,12 @@ struct ConversationComposer: View {
     @Bindable var state: ComposerState
     @Binding var replyingTo: ChatMessage?
     let editing: ChatMessage?
-    let attaching: Bool
     @FocusState private var focused: Bool
     @Environment(\.colorScheme) private var colorScheme
     let authorName: (String) -> String
     let onSend: () -> Void
     let onCancelEditing: () -> Void
-    let onPickPhoto: () -> Void
-    let onPickFile: () -> Void
-    let onAttachAsset: (PHAsset) async -> Void
-    let onAttachCapture: (CameraCapture) -> Void
+    let onOpenMedia: (ComposerMediaStart) -> Void
     // Counts presses of "+", so the haptic answers the finger and not a programmatic close.
     @State private var attachPresses = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -485,8 +446,6 @@ struct ConversationComposer: View {
 
     private var canSend: Bool {
         guard !model.isSending, !state.dispatching, model.canSend(to: chatID) else { return false }
-        // An edited file still preparing again goes out only once it is ready.
-        if showsTray, state.tray.contains(where: \.reworking) { return false }
         return ComposerPlan.hasContent(draft: state.draft, editing: editing, hasFiles: showsTray)
     }
 
@@ -495,15 +454,11 @@ struct ConversationComposer: View {
                                  suppressed: showsTray || editing != nil)
     }
 
-    private var selectedAssetIDs: [String] { state.tray.compactMap(\.assetIdentifier) }
-
     private var panelActions: AttachmentPanelActions {
         let state = state
         let model = model
-        return AttachmentPanelActions(field: { state.field }, select: onAttachAsset, deselect: { id in
-            guard !state.dispatching else { return }
-            state.tray.removeAll { $0.assetIdentifier == id }
-        }, capture: onAttachCapture, photos: onPickPhoto, files: onPickFile, refuse: { model.error = $0 },
+        return AttachmentPanelActions(field: { state.field }, select: { onOpenMedia(.recent($0, $1)) }, camera: { onOpenMedia(.camera) },
+                                      photos: { onOpenMedia(.photos) }, files: { onOpenMedia(.files) }, refuse: { model.error = $0 },
         dismissed: { state.attachmentsOpen = false }, restore: { if !state.attachmentsOpen { state.attachmentsOpen = true } })
     }
 
@@ -513,17 +468,14 @@ struct ConversationComposer: View {
             state.attachmentsOpen.toggle()
         } label: {
             ZStack {
-                if attaching, !state.attachmentsOpen { ProgressView() }
-                else {
-                    Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
-                        .rotationEffect(.degrees(state.attachmentsOpen ? 135 : 0))
-                        .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.3), value: state.attachmentsOpen)
-                }
+                Image(systemName: "plus").font(.system(size: 20, weight: .semibold))
+                    .rotationEffect(.degrees(state.attachmentsOpen ? 135 : 0))
+                    .animation(reduceMotion ? nil : .spring(duration: 0.3, bounce: 0.3), value: state.attachmentsOpen)
             }
         }
         .buttonStyle(CircularGlassButtonStyle(diameter: 44, tinted: false))
         // Closing always works; opening waits for anything that is still changing the tray or the text.
-        .disabled(!state.attachmentsOpen && (editing != nil || state.dispatching || attaching || model.isSending))
+        .disabled(!state.attachmentsOpen && (editing != nil || state.dispatching || model.isSending))
         .sensoryFeedback(.impact(weight: .light), trigger: attachPresses)
         .accessibilityLabel(state.attachmentsOpen ? "Close attachments" : "Add attachment")
         .accessibilityHint(state.attachmentsOpen ? "" : "Shows recent photos, the camera and files")
@@ -574,8 +526,8 @@ struct ConversationComposer: View {
                             ComposerLinkPreviewCard(state: state.linkPreview.state) { state.linkPreview.remove() }
                         }
                         if showsTray {
-                            AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } onEdit: { id in
-                                state.openEditor(id, model: model)
+                            AttachmentTray(items: state.tray, frozen: state.dispatching) { id in state.tray.removeAll { $0.id == id } } onOpen: {
+                                onOpenMedia(.tray($0))
                             }
                         }
                         HStack(alignment: .bottom, spacing: 4) {
@@ -608,11 +560,8 @@ struct ConversationComposer: View {
         .onChange(of: state.focused) { _, wanted in focused = wanted }
         // Opening focuses the field itself, with the panel already its input view, so it comes up in one animation.
         .onChange(of: state.attachmentsOpen) { _, open in
-            if open { state.attachmentKeyboard.open(actions: panelActions, selection: selectedAssetIDs, trayCount: state.tray.count) }
+            if open { state.attachmentKeyboard.open(actions: panelActions) }
             else { state.attachmentKeyboard.showKeyboard() }
-        }
-        .onChange(of: selectedAssetIDs + [String(state.tray.count)]) {
-            state.attachmentKeyboard.update(selection: selectedAssetIDs, trayCount: state.tray.count)
         }
         .onChange(of: showsAttach) { _, shown in if !shown { state.closeAttachments() } }
         .onChange(of: state.draft) { _, draft in if draft != state.restoredDraft { model.draftChanged(draft, in: chatID) } }
@@ -700,48 +649,5 @@ struct QuoteStill: View {
                 guard let url else { image = nil; return }
                 if let hit = AttachmentThumbnails.cached(for: url) { image = hit } else { image = nil; image = await AttachmentThumbnails.image(for: url, mediaType: mediaType) }
             }
-    }
-}
-
-// Watches the window and never takes part in the touch, so the button on top of it behaves normally.
-struct TouchDownProbe: UIViewRepresentable {
-    let onTouchDown: () -> Void
-
-    func makeUIView(context: Context) -> ProbeView {
-        let view = ProbeView()
-        view.isUserInteractionEnabled = false
-        view.onTouchDown = onTouchDown
-        return view
-    }
-
-    func updateUIView(_ view: ProbeView, context: Context) { view.onTouchDown = onTouchDown }
-
-    final class ProbeView: UIView {
-        var onTouchDown: () -> Void = {}
-        private lazy var watcher = TouchWatcher(probe: self)
-
-        override func willMove(toWindow newWindow: UIWindow?) {
-            super.willMove(toWindow: newWindow)
-            window?.removeGestureRecognizer(watcher)
-            newWindow?.addGestureRecognizer(watcher)
-        }
-    }
-
-    // Fails on the first touch, so it never delays, cancels or claims one.
-    final class TouchWatcher: UIGestureRecognizer {
-        private unowned let probe: ProbeView
-
-        init(probe: ProbeView) {
-            self.probe = probe
-            super.init(target: nil, action: nil)
-            cancelsTouchesInView = false
-            delaysTouchesBegan = false
-            delaysTouchesEnded = false
-        }
-
-        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            if touches.contains(where: { probe.bounds.contains($0.location(in: probe)) }) { probe.onTouchDown() }
-            state = .failed
-        }
     }
 }

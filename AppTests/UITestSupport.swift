@@ -70,9 +70,10 @@ extension XCUIApplication {
         let centre = CGVector(dx: 0.5, dy: 0.5)
         for index in 0..<count { grid.element(boundBy: index).coordinate(withNormalizedOffset: centre).tap() }
         buttons["Done"].coordinate(withNormalizedOffset: centre).tap()
-        let removes = buttons.matching(identifier: "removeAttachment")
-        let filled = NSPredicate { _, _ in removes.count == count }
+        XCTAssertTrue(buttons["approvalSend"].waitForExistence(timeout: 60), "The approval screen")
+        let others = buttons.matching(identifier: "approvalTile")
+        let filled = NSPredicate { _, _ in others.count == count - 1 }
         XCTAssertEqual(XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: filled, object: nil)], timeout: 60), .completed,
-                       "\(count) photos in the tray")
+                       "\(count) photos to approve")
     }
 }

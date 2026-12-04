@@ -37,14 +37,6 @@ extension ComposerState {
         defer { draftAtSendTouch = nil }
         guard let touch = draftAtSendTouch, Date.now.timeIntervalSince(touch.at) < 2 else { return typed }
         if draft == touch.shown { return touch.typed }
-        return Self.uncorrected(typed: touch.typed, current: typed) ?? typed
-    }
-
-    // Added text (dictation finishing) or a change reaching past the last word returns nil, so it stands.
-    static func uncorrected(typed: String, current: String) -> String? {
-        let shared = zip(typed, current).prefix { $0 == $1 }.count
-        let word = typed.dropFirst(shared)
-        guard !word.isEmpty, !word.contains(where: \.isWhitespace) else { return nil }
-        return typed
+        return TypedText.uncorrected(typed: touch.typed, current: typed) ?? typed
     }
 }
