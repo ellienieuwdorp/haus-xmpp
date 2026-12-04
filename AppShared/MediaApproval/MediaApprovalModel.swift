@@ -16,7 +16,7 @@ import UIKit
     }
     enum Tool { case crop, draw }
 
-    private(set) var items: [MediaApprovalItem]
+    private(set) var items: [MediaApprovalItem] { didSet { actions.itemsChanged(items) } }
     var focus: UUID? { didSet { if focus != oldValue { loadPage() } } }
     private(set) var page: (id: UUID, content: Page)?
     // The photo on screen as it will be sent.

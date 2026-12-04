@@ -27,7 +27,7 @@ struct MediaApprovalView: View {
             }
             if model.tool == nil { bars.transition(.opacity) }
             tool.transition(.opacity)
-            if model.sending { progress }
+            if model.sending, model.request.showsProgress { progress }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: model.tool)
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: typing)
@@ -52,10 +52,12 @@ struct MediaApprovalView: View {
 
     private var topBar: some View {
         HStack(spacing: 12) {
-            Button { model.cancel() } label: { Image(systemName: "xmark").font(.system(size: 17, weight: .semibold)) }
+            Button { model.cancel() } label: {
+                Image(systemName: model.request.returns ? "chevron.backward" : "xmark").font(.system(size: 17, weight: .semibold))
+            }
                 .buttonStyle(CircularGlassButtonStyle(diameter: 44, tinted: false))
                 .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Cancel").accessibilityIdentifier("approvalCancel")
+                .accessibilityLabel(model.request.returns ? "Back" : "Cancel").accessibilityIdentifier("approvalCancel")
             Spacer(minLength: 0)
             if !model.request.recipients.isEmpty {
                 let names = model.request.recipients.formatted(.list(type: .and))

@@ -47,6 +47,9 @@ struct MediaApprovalRequest {
     // The last page when nil.
     var focus: UUID?
     var notice: String?
+    // The way out is Back, to the screen before it.
+    var returns = false
+    var showsProgress = true
 }
 
 enum MediaApprovalOutcome: Equatable {
@@ -60,6 +63,7 @@ enum MediaApprovalOutcome: Equatable {
     var send: (_ items: [MediaApprovalItem], _ caption: String) async -> MediaApprovalOutcome
     var cancel: (_ caption: String) -> Void
     var captionChanged: (String) -> Void = { _ in }
+    var itemsChanged: ([MediaApprovalItem]) -> Void = { _ in }
     // Nil hides the button. Returns the items in their new order, or nil when nothing was picked.
     var addMore: ((_ items: [MediaApprovalItem]) async -> [MediaApprovalItem]?)?
 }
