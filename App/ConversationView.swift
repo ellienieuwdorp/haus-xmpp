@@ -395,7 +395,6 @@ struct ConversationView: View {
                                 showingSearch = false
                                 query = ""
                             }
-                            .padding(.horizontal, 4)
                             if !searchTerm.isEmpty {
                                 Text(messages.isEmpty ? "No results in this conversation" : "\(messages.count) \(messages.count == 1 ? "message" : "messages") found")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -403,7 +402,7 @@ struct ConversationView: View {
                                     .padding(.horizontal, 16).padding(.bottom, 10)
                             }
                         }
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ConversationSearchBar.cornerRadius, style: .continuous))
                         .transition(bannerTransition)
                     }
                     if starredOnly {
