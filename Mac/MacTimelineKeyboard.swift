@@ -39,18 +39,40 @@ enum MacTimelineKey: Equatable {
 }
 
 extension MacTimelineTableView {
-    // The focused message speaks for the table, as its ring shows.
+    // The focused message speaks for the table, with or without its ring.
     override var accessibilityFocusedUIElement: Any? { timeline?.focusedElement ?? super.accessibilityFocusedUIElement }
+}
+
+extension MacTimelineController {
+    // A click leaves the ring off: the jump's highlight marks where it landed, and the next arrow key starts from there.
+    var ringID: String? { focusedByKey ? focusedID : nil }
+
+    // A choice in a menu the keyboard opened may not arrive as a key, so any other event leaves the ring as it was.
+    var jumpsByKey: Bool {
+        switch NSApp.currentEvent?.type {
+        case .keyDown: true
+        case .leftMouseDown, .leftMouseUp, .rightMouseUp: false
+        default: focusedByKey
+        }
+    }
+
+    func bubbleTextKey(_ key: MacTimelineKey, in id: String) {
+        switch key {
+        case .scroll(let move):
+            scroll(move)
+        case .focus(let forward):
+            requestKeyboardFocus()
+            moveFocus(forward: forward, from: id)
+        case .escape:
+            onEscape()
+        }
+    }
 }
 
 extension MacTimelineTableController {
     fileprivate var focusedElement: MacTimelineMessageElement? {
-        var found: MacTimelineMessageElement?
-        table.enumerateAvailableRowViews { rowView, _ in
-            guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell, cell.showsFocusRing else { return }
-            found = cell.element
-        }
-        return found
+        guard view.window?.firstResponder === table, let id = timeline?.focusedID, let row = row(of: id) else { return nil }
+        return (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell)?.tile(showing: id).element
     }
 
     // VoiceOver follows the keyboard's focus.

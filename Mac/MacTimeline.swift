@@ -1353,7 +1353,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     }
 
     func focusChanged() {
-        let ringID = tableHasFocus ? timeline?.focusedID : nil
+        let ringID = tableHasFocus ? timeline?.ringID : nil
         table.enumerateAvailableRowViews { rowView, _ in
             (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.tiles.forEach { $0.showsFocusRing = $0.message?.id == ringID && ringID != nil }
         }
@@ -1521,7 +1521,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         }
         for cell in cell.tiles {
             cell.highlighted = timeline?.highlightedID == cell.message?.id
-            cell.showsFocusRing = tableHasFocus && timeline?.focusedID == cell.message?.id
+            cell.showsFocusRing = tableHasFocus && timeline?.ringID == cell.message?.id
             #if DEBUG
             cell.updateToolbarVisibility()
             #endif

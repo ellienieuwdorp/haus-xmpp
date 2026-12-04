@@ -27,6 +27,7 @@ import SwiftUI
     private(set) var loadingAll = false
     // Kept when focus moves elsewhere, so coming back finds it.
     private(set) var focusedID: String?
+    @ObservationIgnored private(set) var focusedByKey = false
     private(set) var hasKeyboardFocus = false
     @ObservationIgnored var onEscape: () -> Void = {}
     @ObservationIgnored var onTab: () -> Void = {}
@@ -197,6 +198,7 @@ import SwiftUI
     func scrollTo(quotedMessage reference: String) { show(.quoted(reference)) }
 
     private func show(_ target: TimelineJumpTarget) {
+        let byKey = jumpsByKey
         model.openUnread.jump()
         clearFilter()
         revealing?.cancel()
@@ -213,7 +215,7 @@ import SwiftUI
             readerMoved()
             highlight(id)
             if case .listed = target { requestKeyboardFocus() }
-            setFocused(id)
+            setFocused(id, byKey: byKey)
             table.focusVoiceOver(on: id)
         }
     }
@@ -346,14 +348,15 @@ import SwiftUI
     // key.
     func keyboardFocusChanged(_ focused: Bool, byKey: Bool) {
         if hasKeyboardFocus != focused { hasKeyboardFocus = focused }
+        if focused { focusedByKey = byKey }
         table.focusChanged()
         guard focused, byKey, !table.isOnScreen(focusedID) else { return }
         setFocused(TimelineMessageFocus.step(from: nil, forward: false, ids: messages.map(\.id), placed: table.placedRows(), frameHeight: table.frameHeight))
     }
 
-    private func setFocused(_ id: String?) {
-        guard id != focusedID else { return }
-        focusedID = id
+    private func setFocused(_ id: String?, byKey: Bool = true) {
+        guard id != focusedID || byKey != focusedByKey else { return }
+        (focusedID, focusedByKey) = (id, byKey)
         table.focusChanged()
     }
 
@@ -388,19 +391,7 @@ import SwiftUI
     func requestKeyboardFocus() { table.takeKeyboardFocus() }
 
     func bubbleTextFocused(_ id: String) {
-        setFocused(id)
-    }
-
-    func bubbleTextKey(_ key: MacTimelineKey, in id: String) {
-        switch key {
-        case .scroll(let move):
-            scroll(move)
-        case .focus(let forward):
-            requestKeyboardFocus()
-            moveFocus(forward: forward, from: id)
-        case .escape:
-            onEscape()
-        }
+        setFocused(id, byKey: false)
     }
 
     #if DEBUG

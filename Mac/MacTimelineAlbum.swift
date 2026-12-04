@@ -156,9 +156,11 @@ final class MacTileMarkView: NSView {
 
     override func layout() {
         super.layout()
+        // The ring's stroke stays inside the tile; the highlight alone covers all of it.
+        let inset: CGFloat = shape.strokeColor == nil ? 0 : shape.lineWidth / 2
         let radii = RectangleCornerRadii(topLeading: corners.topLeading, bottomLeading: corners.bottomLeading,
                                          bottomTrailing: corners.bottomTrailing, topTrailing: corners.topTrailing)
-        shape.path = UnevenRoundedRectangle(cornerRadii: radii, style: .continuous).path(in: bounds.insetBy(dx: 2, dy: 2)).cgPath
+        shape.path = UnevenRoundedRectangle(cornerRadii: radii, style: .continuous).path(in: bounds.insetBy(dx: inset, dy: inset)).cgPath
     }
 }
 
