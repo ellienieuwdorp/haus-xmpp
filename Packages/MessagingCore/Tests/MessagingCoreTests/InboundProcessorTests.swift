@@ -114,6 +114,13 @@ struct InboundProcessorTests {
         let events = try await store.eventsForChat(accountID: account, chatID: peer, messageIDs: ["t", "mine"]).values.joined()
         #expect(Set(events.map(\.kind)) == [.reaction, .displayed, .retraction])
         #expect(events.allSatisfy { $0.updatedAt == held })
+
+        // Taken back within the stamp's second, under an ID that sorts first.
+        var removal = try #require(XMPPClient.decodeOutgoingReactionXML(
+            XMPPClient.reactionXML(to: account, targetID: "w", reactions: [], id: "r0"), from: peer))
+        removal.serverStamp = held
+        #expect(try await processor.process(.reaction(removal)) == .stored)
+        #expect(try await store.eventsForChat(accountID: account, chatID: peer, messageIDs: ["t"])["t"]?.first { $0.kind == .reaction }?.id == "r0")
     }
 
     // Only a bounce from the address we sent to fails the send; an error one of the peer's resources wrote does not,

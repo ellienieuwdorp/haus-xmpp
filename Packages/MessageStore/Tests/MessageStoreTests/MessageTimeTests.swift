@@ -26,6 +26,8 @@ private func correct(_ store: MessageStore, _ id: String, to minutes: Double, co
         let pointer = try await store.readPointer(accountID: account, chatID: peer)
         let alerts = try await store.pendingNotificationMessageIDs(accountID: account)
 
+        try await correct(store, "unread", to: 50) // the archive's first page is not committed yet
+        try await store.recordEmptyArchive(accountID: account, archiveID: account)
         try await correct(store, "pointer", to: 5)
         try await correct(store, "read", to: 25)   // would become unread
         try await correct(store, "early", to: 15)  // would become read
@@ -36,8 +38,7 @@ private func correct(_ store: MessageStore, _ id: String, to minutes: Double, co
 
         let messages = try await store.messages(accountID: account, chatID: peer)
         #expect(messages.map(\.id) == ["pointer", "read", "early", "unread"])
-        #expect(messages.map(\.sentAt) == [time(5), time(10), time(30), time(50)])
-        #expect(messages.map(\.timeSource) == [.archive, .delivery, .delivery, .archive])
+        #expect(messages.map { ($0.sentAt.timeIntervalSince(time(0)) / 60).rounded() } == [5, 20, 20, 50])
         #expect(try await store.unreadMessages(accountID: account, chatID: peer) == UnreadMessages(count: 2, firstMessageID: "early"))
         #expect(try await store.readPointer(accountID: account, chatID: peer) == pointer)
         #expect(try await store.pendingNotificationMessageIDs(accountID: account) == alerts)

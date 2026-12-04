@@ -686,7 +686,7 @@ public actor OMEMOService {
         guard !actor.isEmpty, !peer.isEmpty, values.count <= 12 else { return false }
         let event = AuthenticatedReaction(id: reaction.id, chatID: peer, actorID: actor, targetWireID: reaction.targetID,
                                           reactions: values, updatedAt: min(sentAt ?? Date(), Date()))
-        do { try await store.recordReaction(accountID: account, reaction: event) }
+        do { try await store.recordReaction(accountID: account, reaction: event, live: sentAt == nil || reaction.serverStamp != nil) }
         catch MessageStoreError.invalidValue { return false }
         // Our own plain send coming back from the archive proves the server accepted it.
         if actor == account, let update = try await store.reactionUpdate(accountID: account, updateID: reaction.id), update.chatID == peer,
@@ -824,7 +824,7 @@ public actor OMEMOService {
         var retained = try previous.map { try JSONDecoder().decode(RetainedEnvelope.self, from: $0.wire) }
             ?? RetainedEnvelope(from: message.from, to: message.to, envelope: message.envelope, provenance: message.provenance, sentAt: sentAt ?? Date(),
                                 replaces: message.replaces, expectsBubble: Self.expectsBubble(message), timeSource: message.timeSource(sentAt))
-        if let previous, let sentAt, retained.sentAt != sentAt {
+        if let previous, let sentAt, retained.sentAt != sentAt, retained.timeSource != .archive || message.timeSource(sentAt) == .archive {
             // The digest covers only the addressed key and payload: require the whole envelope and conversation
             // context to match before changing durable metadata.
             let retainedRecipient: String

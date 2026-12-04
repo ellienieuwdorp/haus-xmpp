@@ -108,6 +108,7 @@ final class ArchivedReceiveTests: XCTestCase {
         let message = try await send(f, 1)[0], sent = Date(timeIntervalSince1970: 1_790_000_000)
         isTrue(try await f.b.receive(account: f.bob, message: message, transport: f.bTransport))
         equal(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.timeSource), [.delivery])
+        try await f.bStore.recordEmptyArchive(accountID: f.bob, archiveID: f.bob)
         // A second live copy never corrects, whatever our server stamped on it.
         var held = message
         held.serverStamp = sent.addingTimeInterval(-3_600)

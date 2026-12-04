@@ -33,6 +33,7 @@ import XMPPProtocol
                                                  roomStanzaID: "stanza-late", hasFallbackBody: true)
         _ = try await f.b.receiveGroup(account: f.bob, message: live, transport: bt)
         let sentAt = Date(timeIntervalSince1970: 1_790_000_000)
+        try await f.bStore.recordEmptyArchive(accountID: f.bob, archiveID: roomID)
         let archived = try reflected("late", prepared, from: f.alice, stanzaID: "stanza-late")
         _ = try await f.b.receiveGroup(account: f.bob, message: archived, transport: bt, sentAt: sentAt)
         let stored = try await f.bStore.messages(accountID: f.bob, chatID: roomID)

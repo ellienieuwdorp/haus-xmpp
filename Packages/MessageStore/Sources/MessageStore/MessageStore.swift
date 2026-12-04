@@ -2266,8 +2266,8 @@ public actor MessageStore {
     }
 
     /// An unencrypted XEP-0444 event: the actor is server-authenticated only. Same projection rules.
-    public func recordReaction(accountID: String, reaction: AuthenticatedReaction) throws {
-        try insertEvent(accountID: accountID, event: try reaction.event())
+    public func recordReaction(accountID: String, reaction: AuthenticatedReaction, live: Bool = false) throws {
+        try insertEvent(accountID: accountID, event: live ? followingNewest(reaction.event(), accountID: accountID) : reaction.event())
     }
 
     /// Any inbound message-scoped event whose actor the caller has authenticated (or, for plain
