@@ -20,7 +20,7 @@ An XMPP client stack in Swift: transport, stream management, archive recovery an
 - The server binds the resource, never the account: a bind for another bare JID ends the session.
 - `sendMessage` sends plaintext for tests and lab tools; it is never a fallback for an encrypted chat.
 - A completed send means the local socket accepted the bytes. A XEP-0198 acknowledgement means server acceptance only, never recipient delivery.
-- Every counted outbound stanza is journaled before its socket write. Resumption replays only the exact saved bytes, and only after `permitsResumption` approves the snapshot; encrypted applications must override it to revalidate recipient trust. A refused resume never retransmits.
+- Every counted outbound stanza is journaled before its socket write. Resumption replays only the exact saved bytes, and only after `permitsResumption` approves the snapshot; encrypted applications must override it to revalidate recipient trust. A message `withholdsFromReplay` names is not written again and stays unacknowledged unless the server counted it. A refused resume never retransmits.
 - An inbound message that produced events is followed by `.streamManagementBarrier(token)`. The advertised `h` never exceeds the persisted handled count, which advances only after the consumer acknowledges contiguous tokens.
 - Archive pages carry `handledTokens`: persist every result and the cursor before acknowledging them. A partial page that fails disconnects, so no acknowledgement gap stays on a live connection.
 - Only own-account wrappers are unwrapped (carbons from our bare JID, MAM results from our archive); foreign or nested wrappers are discarded whole. Recognized OMEMO content never falls back to its plaintext body.
