@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3444
+    3435
    ]
   ],
   "function_body_length": [
@@ -309,7 +309,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    2990
+    2981
    ]
   ]
  },
@@ -4837,7 +4837,7 @@
   "file_length": [
    [
     "",
-    1012
+    1002
    ]
   ],
   "function_body_length": [
@@ -4915,7 +4915,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    964
+    963
    ]
   ]
  },
