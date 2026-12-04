@@ -261,21 +261,19 @@ final class AppModel {
     }
     @ObservationIgnored private var uploadReconciliation = UploadReconciliation()
     private var serverProfiles: ServerProfileMemory { ServerProfileMemory(defaults: preferences, streamProfiles: sessionDefaults) }
-    var files: AttachmentFiles? { storageDirectory.map { AttachmentFiles(directory: $0, account: accountID) } }
     let linkPreviewCenter = LinkPreviewCenter()
     let contactLinks = ContactLinkCenter()
     let drafts = ChatDrafts()
     // Hosts serving the account's own files never get a preview: our upload slots' GET hosts and received-file hosts.
     var linkPreviewUploadHosts: Set<String> = []
     @ObservationIgnored var linkPreviewHostsAccount: String?
-    var linkPreviewFolder: URL? { storageDirectory.map { AttachmentFiles.root(directory: $0, account: accountID) } }
-    var linkPreviewCache: (any LinkPreviewCaching)? { store }
     func linkPreviewRosterEntry(_ contact: String) -> LinkPreviewPolicy.RosterEntry {
         guard lastSeenTracker.rosterLoaded else { return .notLoaded }
         return lastSeenTracker.roster[contact].map { .item($0.subscription) } ?? .absent
     }
-    @ObservationIgnored private var uploader: AttachmentUploader?
-    @ObservationIgnored private var storageDirectory: URL?
+    @ObservationIgnored private(set) var uploader: AttachmentUploader?
+    @ObservationIgnored let fileCleanup = AttachmentFileCleanup()
+    @ObservationIgnored private(set) var storageDirectory: URL?
     @ObservationIgnored private lazy var uploadPasses = RerunningPass { [weak self] in self?.uploadPass() }
     @ObservationIgnored lazy var uploadHolds = UploadHolds(resume: { [weak self] in self?.startUploads() }, notify: { [weak self] in self?.error = $0 })
     @ObservationIgnored let downloads = AttachmentDownloadCenter(configuration: .ephemeral)
@@ -1677,6 +1675,7 @@ final class AppModel {
     private func selectAccount(_ account: String) {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
         guard account != accountID else { preferences.set(account, forKey: "lastAccount"); return }
+        stopUploads(of: accountID)
         accountID = account
         groupChats = [:]
         reactableGroupMessages = []
@@ -3586,6 +3585,7 @@ final class AppModel {
         } else { rooms = [:] }
         let storedChats = try await chatsAcceptingContacts(store: store, account: account, retained: Set(pending.keys), rooms: Set(rooms.keys))
         guard accountID == account else { return }
+        removeUnsentFiles()
         accountPreferences = try await store.accountPreferences(accountID: account)
         notificationPreviewsEnabled = accountPreferences.notificationPreviews
         // In the grace the stream is still up, so what arrives is presented here as the extension would have.

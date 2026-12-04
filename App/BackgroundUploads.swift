@@ -259,6 +259,18 @@ struct UploadSettler: Sendable {
         await journal.serially { await settleNow(account: account, detectsStranded: detectsStranded, now: now) }
     }
 
+    // Each row forgets its attempt first, so the cancellation does not count as a failed upload.
+    func stop(account: String) async {
+        await journal.serially {
+            let live = await tasks.states().filter { $0.phase == .live && $0.tag?.account == account }
+            for id in Set(live.compactMap { $0.tag?.messageID }) {
+                // A row left as it was counts one failed upload, which is tried again.
+                try? await store.setAttachmentUploadTask(accountID: account, messageID: id, taskID: nil, url: nil)
+            }
+            await tasks.apply(resume: [], cancel: Set(live.map(\.taskID)))
+        }
+    }
+
     private func settleNow(account: String, detectsStranded: Bool, now: Date) async -> Settlement {
         let states = await tasks.states()
         let outcomes = journal.outcomes(account: account)

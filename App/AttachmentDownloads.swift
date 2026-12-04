@@ -276,6 +276,7 @@ final class AttachmentDownloadCenter {
     private(set) var states: [String: AttachmentDownloadState] = [:]
     @ObservationIgnored var onFile: (_ account: String, _ messageIDs: [String], _ file: URL) -> Void = { _, _, _ in }
     @ObservationIgnored var openSecret: (AttachmentDownloadJob) throws -> (key: Data, iv: Data)? = { _ in throw CancellationError() }
+    @ObservationIgnored var onSaved: (AttachmentDownloadJob) async -> Void = { _ in }
     @ObservationIgnored private let downloader: AttachmentDownloader
     @ObservationIgnored private let lookahead: Int
     @ObservationIgnored private var queue: AttachmentDownloadQueue
@@ -367,6 +368,7 @@ final class AttachmentDownloadCenter {
                     await downloader.download(job.attachment, secret: secret, automatic: job.automatic, knownSender: job.knownSender, to: job.destination)
                 case .failure: .state(.failed)
                 }
+                if outcome == .saved { await self?.onSaved(job) }
                 self?.finish(key, job: job, outcome: outcome)
             }
         }

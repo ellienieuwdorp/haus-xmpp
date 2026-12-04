@@ -1,5 +1,6 @@
 import Foundation
 import MessageStore
+import MessagingCore
 import OMEMO
 import XMPPProtocol
 
@@ -7,6 +8,9 @@ extension AppModel: ComposerLinkPreviewSource {
     var linkPreviews: [String: FetchedLinkPreview] {
         linkPreviewCenter.account == accountID ? linkPreviewCenter.results : [:]
     }
+
+    var linkPreviewFolder: URL? { storageDirectory.map { AttachmentFiles.root(directory: $0, account: accountID) } }
+    var linkPreviewCache: (any LinkPreviewCaching)? { store }
 
     // Read before the account's timelines are published; a failed read is tried again on the next load.
     func loadLinkPreviewHosts(store: MessageStore, account: String) async {
