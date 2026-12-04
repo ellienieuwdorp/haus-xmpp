@@ -150,6 +150,7 @@ targets:
           - ComposerIntake.swift
           - ComposerTray.swift
           - ComposerField.swift
+          - ComposerPaste.swift
           # The iPhone's pickers; what they pick goes to AppShared/MediaApproval.
           - MediaEditor/**
           - PhotoLibraryOriginal.swift

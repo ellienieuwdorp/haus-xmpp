@@ -520,7 +520,7 @@ struct ConversationComposer: View {
                                 .lineLimit(1...5)
                                 .padding(.leading, 16).padding(.vertical, 11)
                                 .focused($focused)
-                                .background(FieldAnchor { [state] in state.fieldAnchor = $0 })
+                                .composerField(state, model: model, editing: editing != nil) { onOpenMedia(.pasted($0)) }
                                 .accessibilityIdentifier("messageComposer")
                             Button(action: onSend) {
                                 Image(systemName: editing == nil ? "arrow.up" : "checkmark").font(.system(size: 17, weight: .bold))
