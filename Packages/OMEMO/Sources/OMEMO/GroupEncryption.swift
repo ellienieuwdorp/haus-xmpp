@@ -139,9 +139,9 @@ extension OMEMOService {
         // still need review.
         let recipients = state.devices.filter { members.contains($0.jid) && $0.profile == .modern && $0.active
                                                 && !$0.isLeftOutOfGroups(account: account) }
-        guard recipients.allSatisfy({ $0.trust.permitsEncryption }) else { throw OMEMOError.trustRequired }
         let missing = state.membersWithoutKeys(members, account: account)
         guard missing.isEmpty else { throw OMEMOError.membersWithoutKeys(missing) }
+        guard recipients.allSatisfy({ $0.trust.permitsEncryption }) else { throw OMEMOError.trustRequired }
         try state.requireDevices(of: members, .modern)
         guard !recipients.isEmpty, recipients.count <= 1024 else { throw OMEMOError.noDevices }
         return recipients

@@ -74,7 +74,12 @@ struct GroupChatState {
     // A membership read that leaves us out is the room's answer, as a removal presence is.
     mutating func noteFailure(_ error: any Error, issue: String? = nil) {
         if let issue { self.issue = issue }
-        if case .membersWithoutKeys(let members)? = error as? OMEMOError { withoutKeys = members }
+        switch error as? OMEMOError {
+        case .membersWithoutKeys(let members)?: withoutKeys = members
+        // Devices are reviewed once every member has keys.
+        case .trustRequired?: withoutKeys = []
+        default: break
+        }
         if case .notMember? = error as? XMPPGroupError { noteRemoval(.notMember) }
     }
 

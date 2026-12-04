@@ -233,6 +233,9 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertEqual(encryption(), .unavailable("Waiting for encryption keys"))
         room.noteFailure(OMEMOError.concurrentChange)
         XCTAssertEqual(room.withoutKeys, [carol])
+        room.noteFailure(OMEMOError.trustRequired)
+        XCTAssertEqual(room.withoutKeys, [], "only a review is left")
+        room.noteFailure(OMEMOError.membersWithoutKeys([carol]))
         room.notePrepared()
         XCTAssertEqual(encryption(), .encrypted(verified: false))
     }
