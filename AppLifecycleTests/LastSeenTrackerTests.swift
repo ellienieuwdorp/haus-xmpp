@@ -76,24 +76,23 @@ final class LastSeenTrackerTests: XCTestCase {
         XCTAssertEqual(tracker.lastSeen(for: alex), .lastSeen(start + 5))
     }
 
-    func testANewSessionDropsWhoWasAvailableButAResumedOneKeepsIt() {
+    func testAResumedSessionAsksForEachContactsPresenceAgain() {
         var tracker = loaded([XMPPRosterItem(jid: alex, subscription: .both)])
         tracker.apply(presence("phone", available: true), account: me, isContact: true, now: start)
-        tracker.resetConnection()
-        tracker.resetConnection() // a disconnect followed by a session reset must not lose what was held
-        tracker.beginConnection(resumed: true)
-        XCTAssertEqual(tracker.lastSeen(for: alex), .online, "a resumed session gets no probe answer for an unchanged contact")
-        tracker.applyRoster([XMPPRosterItem(jid: alex, subscription: .both)], replacesAll: true)
-        XCTAssertEqual(tracker.askStep(for: alex, now: start + 1), .nothing, "no XEP-0012 query for a contact still online")
-        tracker.apply(presence("phone", available: false), account: me, isContact: true, now: start + 30)
-        XCTAssertEqual(tracker.lastSeen(for: alex), .lastSeen(start + 30), "a departure queued while detached still dates the contact")
-
-        tracker.apply(presence("phone", available: true), account: me, isContact: true, now: start + 40)
+        for connection in 1...2 {
+            tracker.resetConnection()
+            tracker.beginConnection(resumed: true)
+            tracker.applyRoster([XMPPRosterItem(jid: alex, subscription: .both)], replacesAll: true)
+            XCTAssertNil(tracker.lastSeen(for: alex), "a departure may have gone to the notification extension")
+            XCTAssertEqual(tracker.askStep(for: alex, now: start), .probe, "connection \(connection)")
+            tracker.apply(presence("phone", available: true), account: me, isContact: true, now: start)
+            XCTAssertEqual(tracker.askStep(for: alex, now: start), .nothing)
+            XCTAssertEqual(tracker.lastSeen(for: alex), .online)
+        }
         tracker.resetConnection()
         tracker.beginConnection(resumed: false)
-        XCTAssertEqual(tracker.lastSeen(for: alex), .lastSeen(start + 30), "a new session waits for the probe answers")
-        tracker.beginConnection(resumed: true)
-        XCTAssertEqual(tracker.lastSeen(for: alex), .lastSeen(start + 30), "what a new session dropped is not restored later")
+        tracker.applyRoster([XMPPRosterItem(jid: alex, subscription: .both)], replacesAll: true)
+        XCTAssertEqual(tracker.askStep(for: alex, now: start), .queryLastActivity, "the server probes for a new session")
     }
 
     // MARK: Filtering

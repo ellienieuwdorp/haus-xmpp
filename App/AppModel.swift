@@ -1882,7 +1882,6 @@ final class AppModel {
     func streamOnline(client: XMPPClient?, resumed: Bool) async {
         // XEP-0012: the client answers queries to our full address only while the account shares last seen.
         await client?.setSharesLastActivity(accountPreferences.lastSeen)
-        // A resumed session gets no probe answers: keep who was available on the previous stream.
         lastSeenTracker.beginConnection(resumed: resumed)
         syncOpenChatLastSeen()
         checkBookmarks(resumed: resumed)
@@ -2149,7 +2148,13 @@ final class AppModel {
 
     func setupStep(_ step: String) { if !session.isReady { session = .connected(settingUp: step) } }
 
-    func setupReady() { session = .ready; encryptionAttention.keysPublished(); joinGroupsWaitingForKeys() }
+    func setupReady() {
+        session = .ready
+        encryptionAttention.keysPublished()
+        joinGroupsWaitingForKeys()
+        // The roster may have come first, when nothing could be asked.
+        if let openChatID { requestLastSeen(for: openChatID) }
+    }
 
     func keysUnpublished(detail: String) {
         session = .receiving
@@ -3067,8 +3072,8 @@ final class AppModel {
         syncOpenChatLastSeen()
     }
 
-    // A presence subscription once per connection, or an XEP-0012 query at most once a minute while the contact shows
-    // no available resource. A refused or failed query leaves the header unknown.
+    // A presence subscription or probe once per connection, or an XEP-0012 query at most once a minute while the contact
+    // shows no available resource. A refused or failed query leaves the header unknown.
     private func requestLastSeen(for chatID: String) {
         guard !isDemo, session.isReady, transportWanted, !quiescing, let client, isDirectChat(chatID) else { return }
         let token = generation
@@ -3076,6 +3081,12 @@ final class AppModel {
         case .nothing: return
         case .subscribe:
             Task { await askForPresence(of: chatID, client: client) }
+        case .probe:
+            Task { [weak self] in
+                // A server may leave a probe for an absent contact unanswered.
+                guard (try? await client.probePresence(of: chatID)) != nil, let self, self.generation == token else { return }
+                self.requestLastSeen(for: chatID)
+            }
         case .queryLastActivity:
             Task { [weak self] in
                 guard let seconds = try? await client.lastActivity(of: chatID), let self, self.generation == token else { return }
