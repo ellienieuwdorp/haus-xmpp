@@ -132,6 +132,8 @@ private struct MacAccountSheet: View {
             SignInView(model: model)
                 .frame(minWidth: 440, idealWidth: 460, minHeight: 460, idealHeight: 520)
                 .themedRoot()
+                // The first attempt selects the account before it connects; the form stays for its outcome.
+                .onAppear { signingIn = true }
         }
     }
 }

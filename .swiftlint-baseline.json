@@ -101,7 +101,7 @@
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
-    16
+    14
    ],
    [
     "func loadAvatar(for chatID: String) async {",
@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3538
+    3536
    ]
   ],
   "function_body_length": [
@@ -137,7 +137,7 @@
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
-    76
+    73
    ],
    [
     "func loadDemo() async {",
@@ -317,7 +317,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3069
+    3067
    ]
   ]
  },
