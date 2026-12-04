@@ -425,31 +425,16 @@ struct ConversationView: View {
     }
 
     private var trustReviewCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "exclamationmark.shield")
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.orange)
-                    .frame(width: 36, height: 36).background(.orange.opacity(0.15), in: Circle())
-                VStack(alignment: .leading, spacing: 1) {
-                    // With no send waiting, only reading waits: the messages came from a device in the OMEMO version
-                    // this chat does not send with.
-                    Text(ChatDeviceReview.headline(sendingWaits: model.encryptionNeedsReview, isGroup: isGroup,
-                        ownDevicesOnly: model.encryptionReviewIsOwnDevice, identityChanged: model.encryptionReviewIdentityChanged, title: title))
-                        .font(.subheadline.weight(.semibold))
-                    Text(ChatDeviceReview.explanation(sendingWaits: model.encryptionNeedsReview, identityChanged: model.encryptionReviewIdentityChanged))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            HStack(spacing: 8) {
-                Button { showDetails(encryptionRoute) } label: { Text("Review device").frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .filledActionStyle()
-                Button { reviewDismissed = true } label: { Text("Later").frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .buttonStyle(.bordered)
-            }
-            .buttonBorderShape(.capsule)
-        }
-        .padding(14)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        // With no send waiting, only reading waits: the messages came from a device in the OMEMO version this chat does not
+        // send with.
+        let sendingWaits = model.encryptionNeedsReview, identityChanged = model.encryptionReviewIdentityChanged
+        return ReviewCard(symbol: "exclamationmark.shield",
+                          title: ChatDeviceReview.headline(sendingWaits: sendingWaits, isGroup: isGroup, ownDevicesOnly: model.encryptionReviewIsOwnDevice,
+                                                           identityChanged: identityChanged, title: title),
+                          message: ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: identityChanged),
+                          primary: .init(title: "Review device", identifier: "deviceReview.open") { showDetails(encryptionRoute) },
+                          secondary: .init(title: "Later", identifier: "deviceReview.later") { reviewDismissed = true })
+            .accessibilityIdentifier("deviceReview.card")
     }
 }
 
