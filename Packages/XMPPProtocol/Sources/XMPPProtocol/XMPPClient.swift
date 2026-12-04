@@ -95,8 +95,8 @@ public enum XMPPEvent: Sendable, Equatable {
     /// `roomDetails`: what the room says about itself changed, or is new on this connection.
     case groupPresence(room: String), roomDetails(room: String, XMPPRoomDetails)
     case omemoDevices(owner: String, profile: XMPPOMEMOProfile, devices: [UInt32])
-    /// nil means the avatar was removed. The bytes are fetched lazily.
-    case avatarMetadata(owner: String, metadata: XMPPAvatarMetadata?)
+    /// nil means the avatar, or the name a contact published (XEP-0172), was removed. The avatar's bytes are fetched lazily.
+    case avatarMetadata(owner: String, metadata: XMPPAvatarMetadata?), publishedName(owner: String, name: String?)
     case encryptionFailure(from: String, id: String?)
     /// A server bounced one of our stanzas. Routed before content parsing; never decrypted.
     case messageError(XMPPMessageError)
@@ -932,8 +932,8 @@ public actor XMPPClient {
             try emit(.omemoDevices(owner: update.owner, profile: update.profile, devices: update.devices))
         } else if let retraction = Self.parsedRetraction(node, provenance: provenance) {
             try emit(.retraction(retraction.stamped(serverStamp)))
-        } else if provenance == .direct, let update = Self.avatarUpdate(node) {
-            try emit(.avatarMetadata(owner: update.owner, metadata: update.metadata))
+        } else if provenance == .direct, let update = ProfileWire.event(node) {
+            try emit(update)
         } else if let reaction = Self.parsedReaction(node, provenance: provenance) {
             try emit(.reaction(reaction.stamped(serverStamp)))
         } else if let receipt = Self.parsedReceipt(node, provenance: provenance) {

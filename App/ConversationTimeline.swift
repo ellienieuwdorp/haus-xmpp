@@ -1623,7 +1623,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         dateHeight.isActive = !hasHeader
         dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 8 : 0)
         configureSpacing(belowHeader: hasHeader, showsUnreadDivider: row.showsUnreadDivider)
-        author.text = showsAuthor ? message.author : nil
+        author.text = showsAuthor ? message.authorLine : nil
         author.isHidden = !showsAuthor
         authorHeight.isActive = !showsAuthor
         author.textColor = message.author.map(AvatarPalette.textColor(for:)) ?? theme.tint

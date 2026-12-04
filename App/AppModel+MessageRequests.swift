@@ -5,6 +5,8 @@ import XMPPProtocol
 extension AppModel {
     func isMessageRequest(_ chatID: String) -> Bool { chats.contains { $0.id == chatID && $0.isRequest } }
 
+    func heldMessages(in chatID: String) -> Int { chats.first { $0.id == chatID }?.heldCount ?? 0 }
+
     func showsDeviceReview(_ chatID: String) -> Bool { !isMessageRequest(chatID) && (encryptionNeedsReview || encryptionIncomingReview) }
 
     // Presence is asked for, shared and shown only here.

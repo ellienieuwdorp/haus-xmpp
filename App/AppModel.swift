@@ -12,27 +12,10 @@ import XMPPProtocol
 import MessagingCore
 import OMEMO
 
-struct ChatSummary: Identifiable {
-    let id: String
-    let title: String
-    let preview: String
-    let isPinned: Bool
-    var avatarHash: String? = nil
-    var lastMessageAt: Date? = nil
-    var lastMessageIsOutgoing = false
-    var lastMessageState: OutgoingTransportState? = nil
-    var lastMessageReceipt: MessageEventKind? = nil
-    var notification = ChatNotificationSetting()
-    var unreadCount = 0, badgeCount = 0
-    var isRequest = false
-    var firstUnreadID: String? = nil
-    var contactName: String? = nil
-    var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
-}
-
 @MainActor @Observable
 final class AppModel {
     private(set) var chats: [ChatSummary] = []
+    private(set) var peerNames = PeerNames()
     // A cold start must not flash the empty state before the stored rows arrive.
     private(set) var hasLoadedChats = false
     @ObservationIgnored private var notificationCleanup = DeliveredNotificationCleaner.Trigger()
@@ -161,7 +144,7 @@ final class AppModel {
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored var reconnection = ReconnectPolicy()
     private(set) var userWantsOffline = false
-    @ObservationIgnored private var authenticationRejected = false
+    @ObservationIgnored var authenticationRejected = false
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     // Set as a chat opens, before its store read returns, and kept across pop-back and reconnect; only another chat or
     // account replaces it.
@@ -314,7 +297,7 @@ final class AppModel {
             guard let self, self.accountID == account else { return }
             for id in messageIDs { self.attachmentFiles[id] = file }
         }
-        contactLinks.onChange = { [weak self] in self?.applyContactNames() }
+        contactLinks.onChange = { [weak self] in self?.showNames() }
         downloads.openSecret = { [weak self] job in
             guard let encryption = self?.encryption else { throw OMEMOError.unavailable }
             return try encryption.openAttachmentSecret(account: job.account, secret: job.attachment.secret, sealedAs: job.attachment.sealedAccount)
@@ -647,15 +630,8 @@ final class AppModel {
             return false
         } catch {
             guard generation == token else { await connection.disconnect(); return false }
-            let message = connectFailed(error)
-            session = .offline(reason: message)
-            // A server that signs in another account is not retried either: the entered address needs a look.
-            if Self.isAuthenticationFailure(error) || error is XMPPIdentityError {
-                authenticationRejected = true
-                signInRequested = true
-            }
-            signInFailed(message, manual: manual)
-            reconcile()
+            session = .offline(reason: connectFailed(error))
+            if await signInFailed(error, account: account, manual: manual, token: token) { reconcile() }
             return false
         }
     }
@@ -1687,6 +1663,7 @@ final class AppModel {
         reactableGroupMessages = []
         avatars = [:]; avatarChecked = []; signInProblem = nil
         contactLinks.reset()
+        peerNames = PeerNames()
         chats = []
         hasLoadedChats = account.isEmpty // sign-out shows its empty state at once
         messages = []
@@ -1946,6 +1923,9 @@ final class AppModel {
             publishTyping()
         case .groupPresence(let room):
             await updateGroupPresence(room, token: token)
+            await learnNicknames(in: room, token: token)
+        case .publishedName(let owner, let name):
+            await learnNames([owner: name], from: .published, token: token)
         case .bookmarks(let changed):
             bookmarksChanged(changed)
         case .omemoDevices(let owner, let profile, _):
@@ -1966,6 +1946,8 @@ final class AppModel {
         case .rosterItems(let items, let replacesAll):
             guard !isDemo else { return }
             lastSeenTracker.applyRoster(items, replacesAll: replacesAll)
+            await learnRosterNames(items, replacesAll: replacesAll, token: token)
+            guard generation == token else { return }
             if items.contains(where: { isMessageRequest($0.jid) }) { refreshSoon(.chats) }
             // While the account does not share last seen, every presence subscription in the roster is revoked on each
             // connection, so a switch turned off offline or elsewhere takes effect.
@@ -2065,17 +2047,10 @@ final class AppModel {
         return AvatarStore.notificationImageData(root: storageRoot, account: accountID, hash: hash)
     }
 
-    func chatName(for chatID: String) -> String {
-        chats.first { $0.id == chatID }?.displayTitle ?? AppModel.displayName(for: chatID, title: contactLinks.links[chatID]?.name)
-    }
-
-    private func applyContactNames() {
-        let renamed = chats.map { chat in
-            var chat = chat
-            chat.contactName = contactLinks.links[chat.id]?.name
-            return chat
-        }
-        if renamed.map(\.contactName) != chats.map(\.contactName) { chats = renamed }
+    private func showNames() {
+        peerNames.contacts = contactLinks.links.compactMapValues(\.name)
+        let renamed = chats.map { $0.named(by: peerNames) }
+        if renamed.map(\.title) != chats.map(\.title) { chats = renamed }
     }
 
     private func loadStoredAvatars(_ stored: [StoredChat]) {
@@ -3145,9 +3120,8 @@ final class AppModel {
         let account = accountID, epoch = donationEpoch
         guard !isDemo, testSessionID == nil, let storageRoot, let store, mayDonate(to: chatID, account: account, epoch: epoch) else { return }
         let chat = chats.first { $0.id == chatID }
-        let titles = Dictionary(chats.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
-        let conversation = SuggestedConversation.outgoing(accountID: account, chatID: chatID, title: chat?.title, avatarHash: chat?.avatarHash,
-                                                          roomMembers: groupChats[chatID]?.members, titles: titles, links: contactLinks.links)
+        let conversation = SuggestedConversation(accountID: account, names: peerNames, links: contactLinks.links)
+            .outgoing(chatID: chatID, avatarHash: chat?.avatarHash, roomMembers: groupChats[chatID]?.members)
         Task.detached {
             await OutgoingDonation.donate([conversation], store: store,
                                           avatar: { AvatarStore.suggestionImageData(root: storageRoot, account: account, hash: $0) },
@@ -3514,16 +3488,14 @@ final class AppModel {
         try await noteLeftGroups(store: store, account: account)
         await contactLinks.load(store: store, account: account, root: storageRoot)
         guard accountID == account else { return }
-        let reviewPreview = "Encrypted message needs attention"
-        let summaries = storedChats.filter { $0.request != .declined }.map { ChatSummary(id: $0.id, title: $0.title,
-            preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
-                last.isRetracted ? TimelineMessage.removal(isModerated: last.isModerated)
-                    : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
-                        : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
-            isPinned: $0.isPinned, avatarHash: $0.avatarHash,
-            lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
-            lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            badgeCount: $0.badgeCount, isRequest: $0.request != nil, firstUnreadID: $0.firstUnreadMessageID, contactName: contactLinks.links[$0.id]?.name) }
+        let names = try await store.peerNames(accountID: account)
+        let held = pending.isEmpty ? [:] : try await store.heldMessages(accountID: account)
+        guard accountID == account else { return }
+        if names != peerNames { peerNames = names }
+        let summaries = storedChats.filter { $0.request != .declined }.map {
+            ChatSummary($0, accountID: account, isGroup: isGroup($0.id), names: names)
+                .holding(pending[$0.id] == nil ? nil : held[$0.id] ?? HeldMessages())
+        }
         // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat, a message was unsent or
         // retained ciphertext was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)

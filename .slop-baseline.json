@@ -348,11 +348,6 @@
       "35"
     ]
   },
-  "Packages/MessageStore/Tests/MessageStoreTests/ContactLinkTests.swift" : {
-    "comment.density" : [
-      "25"
-    ]
-  },
   "Packages/MessageStore/Tests/MessageStoreTests/MessageStoreTestSupport.swift" : {
     "comment.density" : [
       "7"

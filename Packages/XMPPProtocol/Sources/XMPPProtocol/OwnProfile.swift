@@ -28,6 +28,20 @@ enum ProfileWire {
         return name.isEmpty ? nil : String(name.prefix(maximumNameLength))
     }
 
+    static func event(_ message: XMLNode) -> XMPPEvent? {
+        if let update = XMPPClient.avatarUpdate(message) { return .avatarMetadata(owner: update.owner, metadata: update.metadata) }
+        return nameUpdate(message).map { .publishedName(owner: $0.owner, name: $0.name) }
+    }
+
+    // A retracted item and an empty name both mean that there is none.
+    static func nameUpdate(_ message: XMLNode) -> (owner: String, name: String?)? {
+        guard message.name == "message", message.namespace == "jabber:client", let owner = message.attributes["from"], OMEMOWire.bareJID(owner) == owner,
+              let event = try? OMEMOWire.singleton(message, "event", OMEMOWire.eventNamespace),
+              let items = try? OMEMOWire.singleton(event, "items", OMEMOWire.eventNamespace), items.attributes["node"] == nickNode,
+              let change = items.children.first else { return nil }
+        return (owner, change.child("nick", namespace: nickNode).flatMap { name($0.text) })
+    }
+
     static func metadata(id: String, bytes: Int, side: Int) -> String {
         "<metadata xmlns='\(AvatarWire.metadataNode)'>"
             + "<info id='\(id)' type='image/png' bytes='\(bytes)' width='\(side)' height='\(side)'/></metadata>"

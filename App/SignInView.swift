@@ -186,6 +186,8 @@ struct SignInView: View {
                         .accessibilityIdentifier("exploreSamples")
                 }
             }
+            // With the automatic style a tap anywhere in the row, the disabled Sign In button included, presses them all.
+            .buttonStyle(.borderless)
         }
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets())

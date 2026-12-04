@@ -28,8 +28,8 @@ struct ConversationSearchBar: UIViewRepresentable {
         }
     }
 
-    // UISearchBar's fitting height grows with Dynamic Type and carries 10 pt above and below the field; the glass
-    // group pads itself, so trim that to 4 pt each side.
+    // UISearchBar's fitting height grows with Dynamic Type and carries 10 pt above and below the field; 8 pt each side
+    // matches the margin it leaves beside the field.
     func sizeThatFits(_ proposal: ProposedViewSize, uiView bar: UISearchBar, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite else { return nil }
         let fitted = bar.systemLayoutSizeFitting(CGSize(width: width, height: UIView.layoutFittingCompressedSize.height),
@@ -37,8 +37,9 @@ struct ConversationSearchBar: UIViewRepresentable {
         return CGSize(width: width, height: max(Self.minimumHeight, ceil(fitted.height) - Self.trimmedMargin))
     }
 
-    static let trimmedMargin: CGFloat = 12
-    static let minimumHeight: CGFloat = 52
+    static let trimmedMargin: CGFloat = 4
+    static let minimumHeight: CGFloat = 60
+    static let cornerRadius: CGFloat = 30 // the field's own curve at that margin
 
     @MainActor final class Coordinator: NSObject, UISearchBarDelegate {
         var parent: ConversationSearchBar

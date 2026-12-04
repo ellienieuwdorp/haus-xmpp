@@ -18,14 +18,6 @@ enum ShareRules {
         var displayTitle: String { ContactName.display(for: id, title: title) }
     }
 
-    // A linked contact's name and photo come first (`ContactLink`); rooms are never linked.
-    static func chat(id: String, storedTitle: String, isGroup: Bool, isPinned: Bool, verifiedAvatarHash: String?, lastActivity: Date?,
-                     link: ContactLink?) -> Chat {
-        let link = isGroup ? nil : link
-        return Chat(id: id, title: link?.name ?? storedTitle, isGroup: isGroup, isPinned: isPinned,
-                    avatarHash: ContactLink.avatarHash(verified: verifiedAvatarHash, link: link), lastActivity: lastActivity, encryption: .pending)
-    }
-
     static func unavailableReason(_ chat: Chat, hasFiles: Bool, filesAccepted: Bool?, isBlocked: Bool) -> String? {
         if isBlocked { return "Blocked" }
         if case .unavailable(let reason) = chat.encryption { return reason }

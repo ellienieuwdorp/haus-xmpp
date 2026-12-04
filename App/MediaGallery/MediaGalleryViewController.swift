@@ -265,11 +265,7 @@ final class MediaGalleryViewController: UIViewController, UIPageViewControllerDa
             ?? "\(page.isVideo ? "Video" : "Photo"), \(item.sentAt.formatted(date: .abbreviated, time: .shortened))"
     }
 
-    // As the timeline names authors: "You", a group member by their nickname, otherwise the chat's name.
-    private func sender(of item: ChatLibraryItem) -> String {
-        if item.isOutgoing { return "You" }
-        return model.isGroup(chatID) ? item.senderID : model.chatName(for: chatID)
-    }
+    private func sender(of item: ChatLibraryItem) -> String { model.senderName(item.senderID, isOutgoing: item.isOutgoing, in: chatID) }
 
     private func accessibilityLabel(for page: MediaGalleryPage) -> String {
         let item = page.item

@@ -84,7 +84,7 @@ private func presence(_ xml: String, rooms: Set<String> = []) throws -> XMPPEven
         </query></iq>
         """)
     #expect(try PresenceWire.rosterResult(result) == [
-        .init(jid: "alex@example.test", subscription: .both),
+        .init(jid: "alex@example.test", subscription: .both, name: "Alex"),
         .init(jid: "maya@example.test", subscription: .none, askPending: true),
         .init(jid: "sam@example.test", subscription: .none),
     ])

@@ -15,6 +15,31 @@ extension AppModel {
         if manual || signInProblem?.text != text { signInProblem = SignInProblem(text: text) }
     }
 
+    // Whether the connection may be tried again.
+    func signInFailed(_ error: any Error, account: String, manual: Bool, token: UUID) async -> Bool {
+        let message = Self.failureMessage(for: error)
+        if manual, await forgetUnusedAccount(account) {
+            signInFailed(message, manual: true)
+            return false
+        }
+        guard engine.generation == token else { return false }
+        // A server that signs in another account is not retried either: the entered address needs a look.
+        if Self.isAuthenticationFailure(error) || error is XMPPIdentityError {
+            authenticationRejected = true
+            signInRequested = true
+        }
+        signInFailed(message, manual: manual)
+        return true
+    }
+
+    // While an account is selected the app offers neither sign-in, samples nor a restore, so one that never signed in here
+    // is not kept.
+    func forgetUnusedAccount(_ account: String) async -> Bool {
+        guard let store, let used = try? await store.storedAccountIDs(), !used.contains(account), accountID == account else { return false }
+        await signOut()
+        return accountID.isEmpty
+    }
+
     // UI test sessions never touch the Keychain, so they sign in without FAST.
     func signInConfiguration(_ account: String, carbons: Bool) -> XMPPSASL2Configuration {
         SharedSession.sasl2(accountID: account, carbons: carbons, tokens: testSessionID == nil ? FastTokenKeychain() : nil, defaults: sessionDefaults)

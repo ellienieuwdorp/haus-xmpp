@@ -340,8 +340,7 @@ struct ChatMediaGrid: View {
     private func cell(_ item: ChatLibraryItem) -> some View {
         let file = model.localFile(for: item)
         let action = ChatMediaAction.decide(localFile: file, attachment: item.attachment, download: model.attachmentDownloads[item.id])
-        let sender = ChatMediaFormat.sender(item.senderID, isOutgoing: item.isOutgoing, isGroup: model.isGroup(chatID),
-                                           chatTitle: model.chatName(for: chatID))
+        let sender = model.senderName(item.senderID, isOutgoing: item.isOutgoing, in: chatID)
         return ChatMediaCell(item: item, file: file, action: action, sender: sender, anchors: anchors) { activate(item, in: state.library) }
             .id(item.id)
             #if os(macOS)
@@ -390,7 +389,6 @@ struct ChatDocumentList: View {
 
     var body: some View {
         let months = ChatMediaFormat.months(state.library.items, date: \.sentAt, calendar: calendar, locale: locale)
-        let isGroup = model.isGroup(chatID), title = model.chatName(for: chatID)
         GroupedList {
             ForEach(months) { month in
                 Section {
@@ -399,7 +397,7 @@ struct ChatDocumentList: View {
                         ChatDocumentRow(item: item, file: file,
                                         action: ChatMediaAction.decide(localFile: file, attachment: item.attachment,
                                                                        download: model.attachmentDownloads[item.id]),
-                                        sender: ChatMediaFormat.sender(item.senderID, isOutgoing: item.isOutgoing, isGroup: isGroup, chatTitle: title)) {
+                                        sender: model.senderName(item.senderID, isOutgoing: item.isOutgoing, in: chatID)) {
                             activate(item, in: state.library)
                         }
                         .onAppearInShownTab { model.libraryItemsShown([item], in: chatID) }

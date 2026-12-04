@@ -24,7 +24,6 @@ struct BubbleMediaCorners: Equatable {
     var bottomLeading: CGFloat = 0
     var bottomTrailing: CGFloat = 0
 
-    // From the bubble's own corners.
     func covering(belowQuote: Bool, reachesBottom: Bool) -> BubbleMediaCorners {
         BubbleMediaCorners(topLeading: belowQuote ? 0 : topLeading, topTrailing: belowQuote ? 0 : topTrailing,
                            bottomLeading: reachesBottom ? bottomLeading : 0, bottomTrailing: reachesBottom ? bottomTrailing : 0)
@@ -38,7 +37,6 @@ enum MediaOverlay {
     static let scrimOpacity: CGFloat = 0.42
     static let strongScrimOpacity: CGFloat = 0.72
     static func opacity(strong: Bool) -> CGFloat { strong ? strongScrimOpacity : scrimOpacity }
-    // Round the ink inside each capsule.
     static let padding = CGSize(width: 6, height: 2.5)
     // From the bubble's bottom edge to the ink, on the iPhone and the Mac.
     static let bottomInset: CGFloat = 8
@@ -143,8 +141,9 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var reactions: [TimelineReaction] = []
     var canReact: Bool = false
     var reactionUnavailableReason: String? = nil
+    // The address a run and its colour follow.
     var author: String? = nil
-    // Who VoiceOver names for a received message without an author line.
+    var authorName: String? = nil
     var contactName: String? = nil
     var isRetracted = false
     var isModerated = false
@@ -155,6 +154,8 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var unreadable: UnreadableReason? = nil
     // Listed by search or the starred filter, out of its place in the chat.
     var isResult = false
+
+    var authorLine: String? { author.map { authorName ?? ContactName.display(for: $0, title: nil) } }
 
     var showsPlaceholder: Bool { isRetracted || unreadable != nil }
     var placeholder: String {
@@ -180,7 +181,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     // `videoDuration` is the attached video's length once read from its file.
     func accessibilityDescription(sender: String?, videoDuration: TimeInterval? = nil) -> String {
         let shown = displayedText
-        let speaker = isOutgoing ? "You" : (sender ?? author ?? contactName ?? "Contact")
+        let speaker = isOutgoing ? "You" : (sender ?? authorLine ?? contactName ?? "Contact")
         var descriptions = [shown.isEmpty ? speaker : "\(speaker): \(shown)"]
         if unreadable != nil { descriptions.append("not readable on this device") }
         if isEdited { descriptions.append("edited") }

@@ -13,7 +13,7 @@ struct MacChatList: View {
 
     private var visibleChats: [ChatSummary] {
         guard !searchTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.title.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
+        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
     }
 
     private var showsOwnDeviceReview: Bool {
@@ -40,7 +40,7 @@ struct MacChatList: View {
                 ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }
             ForEach(visibleChats) { chat in
-                ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], avatarSize: 40,
+                ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typingNames(in: chat.id), avatarSize: 40,
                         isBlocked: model.isBlocked(chat.id))
                     .padding(.vertical, 4)
                     .padding(.horizontal, 8)
@@ -93,7 +93,7 @@ struct MacNewChatSheet: View {
     private var suggestedChats: [ChatSummary] {
         let chats = model.chats.sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
         guard !recipientTerm.isEmpty else { return chats }
-        return chats.filter { $0.title.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
+        return chats.filter { $0.displayTitle.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
     }
 
     private var offersNewAddress: Bool {

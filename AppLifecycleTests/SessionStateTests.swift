@@ -13,6 +13,28 @@ final class SessionStateTests: XCTestCase {
         XCTAssertNil(model.error)
     }
 
+    // Only a signed-out app offers sign-in, samples and a restore, so a refused first sign-in leaves no account selected.
+    @MainActor func testARefusedFirstSignInLeavesNoAccountSelected() async throws {
+        let model = AppModel(), saved = model.preferences.string(forKey: "lastAccount")
+        let account = "refused-\(UUID().uuidString.lowercased())@localhost"
+        model.preferences.set(account, forKey: "lastAccount")
+        await model.prepare()
+        let store = try XCTUnwrap(model.store)
+        addTeardownBlock { @MainActor in
+            model.preferences.set(saved, forKey: "lastAccount")
+            try await store.eraseLocalAccount(accountID: account)
+        }
+        XCTAssertEqual(model.accountID, account)
+        try await store.upsertChat(accountID: account, chatID: "alex@localhost", title: "Alex")
+        let forgotUsed = await model.forgetUnusedAccount(account)
+        XCTAssertFalse(forgotUsed, "an account with data here stays")
+        XCTAssertEqual(model.accountID, account)
+        try await store.eraseLocalAccount(accountID: account)
+        let forgotUnused = await model.forgetUnusedAccount(account)
+        XCTAssertTrue(forgotUnused)
+        XCTAssertEqual(model.accountID, "")
+    }
+
     func testReconnectDelayIsImmediateThenDoublesAndCapsAtAMinute() {
         XCTAssertEqual(ReconnectPolicy.delay(attempt: 0), .zero)
         for attempt in 1...12 {

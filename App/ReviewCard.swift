@@ -1,7 +1,7 @@
 import MessagingCore
 import SwiftUI
 
-// A question about the account, above the chats.
+// A question above the chats or over the messages of one. Solid, since whatever scrolls under glass decides its contrast.
 struct ReviewCard: View {
     struct Action {
         let title: String
@@ -14,6 +14,9 @@ struct ReviewCard: View {
     let message: String
     let primary: Action
     let secondary: Action
+
+    // The system's secondary label is under 4.5:1 on a light surface.
+    private static let messageColor = Color.primary.opacity(0.72)
 
     #if os(iOS)
     private static let buttonPadding: CGFloat = 4, padding: CGFloat = 14, cornerRadius: CGFloat = 26
@@ -30,7 +33,7 @@ struct ReviewCard: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.subheadline.weight(.semibold))
-                    Text(message).font(.footnote).foregroundStyle(.secondary)
+                    Text(message).font(.footnote).foregroundStyle(Self.messageColor)
                 }
                 #if os(macOS)
                 .lineLimit(nil)
@@ -39,14 +42,17 @@ struct ReviewCard: View {
             }
             HStack(spacing: 8) {
                 button(primary).filledActionStyle()
-                button(secondary).buttonStyle(.bordered)
+                button(secondary).buttonStyle(.bordered).tint(.primary)
             }
             .buttonBorderShape(.capsule)
         }
         .padding(Self.padding)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+        .background(Color.secondaryGroupedBackground, in: shape)
+        .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
         .accessibilityElement(children: .contain)
     }
+
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous) }
 
     private func button(_ action: Action) -> some View {
         Button(action: action.perform) { Text(action.title).frame(maxWidth: .infinity).padding(.vertical, Self.buttonPadding) }

@@ -47,8 +47,6 @@ public struct ContactLink: Sendable, Equatable, CustomStringConvertible {
     /// The name a linked chat shows, ahead of its stored title and then the address's local part.
     public var name: String? { displayName.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } }
 
-    public static func title(_ stored: String?, link: ContactLink?) -> String? { link?.name ?? stored }
-
     /// Avatar precedence: the peer's verified avatar, then the contact's photo; the photo first when the user asked.
     public static func avatarHash(verified: String?, link: ContactLink?) -> String? {
         guard let photo = link?.imageHash else { return verified }

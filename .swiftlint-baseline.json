@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3469
+    3444
    ]
   ],
   "function_body_length": [
@@ -137,7 +137,7 @@
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
-    72
+    66
    ],
    [
     "func loadDemo() async {",
@@ -236,10 +236,6 @@
     0
    ],
    [
-    "lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,",
-    0
-   ],
-   [
     "let endpoint = savedEndpoint ?? Self.retainingSavedState(previous: sessionAccount, replacement: NotificationAccount(accountID: username + \"@\" + requestedDomain,",
     0
    ],
@@ -313,7 +309,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    2998
+    2990
    ]
   ]
  },
@@ -405,10 +401,6 @@
    ]
   ],
   "line_length": [
-   [
-    "Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }",
-    0
-   ],
    [
     "ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 40)",
     0
@@ -665,7 +657,7 @@
   "file_length": [
    [
     "",
-    563
+    547
    ]
   ],
   "line_length": [
@@ -2100,12 +2092,6 @@
   ]
  },
  "AppShared/ShareRules.swift": {
-  "function_parameter_count": [
-   [
-    "static func chat(id: String, storedTitle: String, isGroup: Bool, isPinned: Bool, verifiedAvatarHash: String?, lastActivity: Date?,",
-    7
-   ]
-  ],
   "line_length": [
    [
     "if !unsaved.isEmpty { notes.append(saved.isEmpty ? \"Nothing could be saved. Share it again.\" : \"Some of this couldn't be saved. Share what's missing again.\") }",
@@ -2118,14 +2104,6 @@
    [
     "private static func copiedFile(at url: URL, suggestedName: String?) async -> SharedItem? {",
     0
-   ]
-  ]
- },
- "AppShared/SuggestedConversation.swift": {
-  "function_parameter_count": [
-   [
-    "static func outgoing(accountID: String, chatID: String, title: String?, avatarHash: String?, roomMembers: [String]?,",
-    7
    ]
   ]
  },
@@ -3143,7 +3121,7 @@
   "file_length": [
    [
     "",
-    2268
+    2257
    ]
   ],
   "force_unwrapping": [
@@ -3529,7 +3507,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    1991
+    1980
    ]
   ]
  },

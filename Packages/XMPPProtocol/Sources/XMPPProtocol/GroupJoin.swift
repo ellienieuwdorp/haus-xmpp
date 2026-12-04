@@ -82,6 +82,12 @@ extension XMPPClient {
     /// The nickname a joined room knows us by: the one asked for, the one it assigned, or our address after a conflict.
     public func groupRoomNickname(_ room: String) -> String? { groupRooms[room].flatMap { $0.joined ? $0.nickname : nil } }
 
+    /// What the people in a room call themselves there, by address.
+    public func groupRoomNicknames(_ room: String) -> [String: String] {
+        let occupants = (groupRooms[room]?.occupants ?? [:]).sorted { $0.key < $1.key }
+        return Dictionary(occupants.map { ($0.value, String($0.key.dropFirst(room.count + 1))) }, uniquingKeysWith: { first, _ in first })
+    }
+
     /// A room let us in and nobody has taken it yet. What it archived before our presence reached no live session, so its
     /// archive needs a look from after the join.
     public var hasAdmittedRooms: Bool { groupRooms.values.contains(where: \.admitted) }

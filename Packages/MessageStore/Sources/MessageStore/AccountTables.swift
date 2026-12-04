@@ -16,7 +16,7 @@ public enum AccountTable: String, CaseIterable, Sendable {
     case notificationCandidates = "notification_candidates", pendingNotificationCandidates = "pending_notification_candidates"
     case reactionNotificationCandidates = "reaction_notification_candidates", reactionNotificationsPosted = "reaction_notifications_posted"
     case linkPreviewCache = "link_preview_cache"
-    case contactLinks = "contact_links"
+    case contactLinks = "contact_links", peerNames = "peer_names"
 
     public enum Transfer: Sendable, Equatable {
         case copy
@@ -54,6 +54,9 @@ public enum AccountTable: String, CaseIterable, Sendable {
         case .contactLinks:
             Policy(transfer: .omit(reason: "a Contacts identifier means something only on the device that made the link"),
                    signOut: .keep(reason: "the link belongs to this device and this account"))
+        case .peerNames:
+            // Every sign-in is told them again.
+            Policy(transfer: .copy, signOut: .delete)
         }
     }
 }

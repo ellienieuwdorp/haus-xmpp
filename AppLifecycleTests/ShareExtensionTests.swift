@@ -111,26 +111,6 @@ final class ShareExtensionTests: XCTestCase {
                        "a search reaches chats beyond the recent ones")
     }
 
-    // A linked contact's name first, its photo after a verified avatar unless the user chose the photo; a room is never
-    // linked.
-    func testThePickerNamesAndPicturesALinkedChatAsTheAppDoes() {
-        let verified = String(repeating: "a", count: 40), photo = String(repeating: "b", count: 40)
-        var link = ContactLink(accountID: "me@x", jid: "bob@x", contactIdentifier: "C-1", source: .picker, displayName: "Robin Okafor",
-                               imageHash: photo, isReachable: false)
-        func listed(_ link: ContactLink?, id: String = "bob@x", group: Bool = false, avatar: String? = verified) -> ShareRules.Chat {
-            ShareRules.chat(id: id, storedTitle: id, isGroup: group, isPinned: false, verifiedAvatarHash: avatar, lastActivity: nil, link: link)
-        }
-        XCTAssertEqual(listed(nil).displayTitle, "bob")
-        XCTAssertEqual(listed(link).displayTitle, "Robin Okafor")
-        XCTAssertEqual(listed(link).avatarHash, verified)
-        XCTAssertEqual(listed(link, avatar: nil).avatarHash, photo)
-        link.usesContactPhoto = true
-        XCTAssertEqual(listed(link).avatarHash, photo)
-        let room = listed(link, id: "room@muc.x", group: true)
-        XCTAssertEqual(room.title, "room@muc.x")
-        XCTAssertEqual(room.avatarHash, verified)
-    }
-
     func testChatsThatCannotTakeTheShareSayWhy() {
         let direct = chat("a@x"), room = chat("room@muc.x", group: true)
         XCTAssertNil(ShareRules.unavailableReason(direct, hasFiles: true, filesAccepted: true, isBlocked: false))
@@ -330,14 +310,13 @@ final class ShareExtensionTests: XCTestCase {
     }
 
     func testTheSuggestedConversationNamesTheChatAndRoomMembersLikeTheirChats() {
-        let direct = SuggestedConversation.outgoing(accountID: "me@x", chatID: "bob@x", title: "bob@x", avatarHash: "h", roomMembers: nil,
-                                                    titles: [:], links: [:])
+        let direct = SuggestedConversation(accountID: "me@x", names: PeerNames(), links: [:]).outgoing(chatID: "bob@x", avatarHash: "h", roomMembers: nil)
         XCTAssertEqual(direct.recipients.map(\.displayName), ["bob"])
         XCTAssertEqual(direct.recipients.first?.avatarHash, "h")
         XCTAssertEqual(direct.recipients.first?.contactIdentifier, nil)
         XCTAssertFalse(direct.isGroup)
-        let room = SuggestedConversation.outgoing(accountID: "me@x", chatID: "room@muc.x", title: "Book club", avatarHash: nil,
-                                                  roomMembers: ["me@x", "carol@x"], titles: ["carol@x": "Carol"], links: [:])
+        let room = SuggestedConversation(accountID: "me@x", names: PeerNames(contacts: ["carol@x": "Carol", "room@muc.x": "Book club"]), links: [:])
+            .outgoing(chatID: "room@muc.x", avatarHash: nil, roomMembers: ["me@x", "carol@x"])
         XCTAssertEqual(room.groupName, "Book club")
         XCTAssertEqual(room.recipients.map(\.displayName), ["Carol"])
         XCTAssertEqual(room.conversationIdentifier, NotificationIdentity.thread(accountID: "me@x", chatID: "room@muc.x"))
@@ -351,8 +330,8 @@ final class ShareExtensionTests: XCTestCase {
                         isReachable: reachable)
         }
         func bob(_ links: [String: ContactLink], avatar: String? = verified) -> NotificationCommunication.Person? {
-            SuggestedConversation.outgoing(accountID: "me@x", chatID: "bob@x", title: "bob@x", avatarHash: avatar, roomMembers: nil, titles: [:],
-                                           links: links).recipients.first
+            SuggestedConversation(accountID: "me@x", names: PeerNames(contacts: links.compactMapValues(\.name)), links: links)
+                .outgoing(chatID: "bob@x", avatarHash: avatar, roomMembers: nil).recipients.first
         }
         XCTAssertEqual(bob(["bob@x": link("bob@x", "C-1")]),
                        NotificationCommunication.Person(handle: "bob@x", displayName: "Robin Okafor", avatarHash: verified, contactIdentifier: "C-1"))
@@ -364,9 +343,10 @@ final class ShareExtensionTests: XCTestCase {
         // Another chat's link names nobody here.
         XCTAssertNil(bob(["carol@x": link("carol@x", "C-2")])?.contactIdentifier)
 
-        let room = SuggestedConversation.outgoing(accountID: "me@x", chatID: "room@muc.x", title: "Book club", avatarHash: nil,
-                                                  roomMembers: ["carol@x", "dave@x"], titles: ["dave@x": "Dave"],
-                                                  links: ["carol@x": link("carol@x", "C-2"), "room@muc.x": link("room@muc.x", "C-3")])
+        let room = SuggestedConversation(
+            accountID: "me@x", names: PeerNames(contacts: ["carol@x": "Robin Okafor", "dave@x": "Dave", "room@muc.x": "Book club"]),
+            links: ["carol@x": link("carol@x", "C-2"), "room@muc.x": link("room@muc.x", "C-3")]
+        ).outgoing(chatID: "room@muc.x", avatarHash: nil, roomMembers: ["carol@x", "dave@x"])
         XCTAssertEqual(room.groupName, "Book club")
         XCTAssertEqual(room.recipients.map(\.displayName), ["Robin Okafor", "Dave"])
         XCTAssertEqual(room.recipients.map(\.contactIdentifier), ["C-2", nil])

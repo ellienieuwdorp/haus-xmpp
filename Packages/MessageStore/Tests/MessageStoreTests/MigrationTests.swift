@@ -5,7 +5,7 @@ import Testing
 @testable import MessageStore
 
 // The schema this build writes. A schema bump changes this one literal.
-private let currentSchemaVersion: Int32 = 34
+private let currentSchemaVersion: Int32 = 35
 
 struct MigrationTests {
     @Test func openingStampsTheCurrentSchemaAndRefusesANewerOne() async throws {

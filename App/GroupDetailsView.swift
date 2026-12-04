@@ -1,4 +1,5 @@
 import SwiftUI
+import MessageStore
 import OMEMO
 import XMPPProtocol
 
@@ -49,7 +50,7 @@ struct GroupDetailsView: View {
                         Button { selectedDevice = device } label: { DeviceRow(device: device, status: status(device)) }
                             .buttonStyle(.plain).accessibilityIdentifier("groupDevice.\(device.deviceID)")
                     }
-                } header: { Text(member == model.accountID ? "You · \(member)" : member).textCase(nil) }
+                } header: { memberHeader(member) }
             }
             let previousDevices = state.devices.filter { !state.members.contains($0.jid) }
             if !previousDevices.isEmpty {
@@ -57,7 +58,7 @@ struct GroupDetailsView: View {
                     ForEach(previousDevices) { device in
                         Button { selectedDevice = device } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(device.jid).foregroundStyle(.primary)
+                                Text([name(of: device.jid), device.jid].compactMap(\.self).joined(separator: " · ")).foregroundStyle(.primary)
                                 Text("Device \(device.deviceID) · \(status(device))").font(.caption).foregroundStyle(.secondary)
                             }.frame(minHeight: 44, alignment: .leading)
                         }.buttonStyle(.plain).accessibilityIdentifier("groupDevice.\(device.deviceID)")
@@ -78,11 +79,23 @@ struct GroupDetailsView: View {
         }
         .sheet(item: $selectedDevice) { device in
             DeviceFingerprintSheet(model: model, chatID: room, device: device,
-                                   name: device.jid == model.accountID ? nil : String(device.jid.prefix { $0 != "@" })) { trust in
+                                   name: device.jid == model.accountID ? nil : ContactName.display(for: device.jid, title: name(of: device.jid))) { trust in
                 Task { await model.setDeviceTrust(device, trust: trust, chatID: room); selectedDevice = nil }
             }
         }
         .task { await model.loadGroupDetails(room: room) }
+    }
+
+    private func name(of member: String) -> String? { model.peerNames.name(of: member, in: room) }
+
+    // A name is the person's own choice, so the address stands beside every one.
+    private func memberHeader(_ member: String) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if let name = member == model.accountID ? "You" : name(of: member) { Text(name).font(.headline).foregroundStyle(.primary) }
+            Text(member).font(.subheadline)
+        }
+        .textCase(nil)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private var topic: some View {
@@ -144,7 +157,7 @@ struct GroupRemovedBar: View {
         let state = model.groupChats[room] ?? GroupChatState(), reason = Self.reason(state)
         HStack(spacing: 12) {
             Text(reason)
-                .font(.subheadline).foregroundStyle(.secondary)
+                .font(.subheadline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if state.canRejoin {
                 Button { Task { await model.rejoinGroup(room) } } label: {

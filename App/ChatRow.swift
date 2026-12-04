@@ -11,6 +11,7 @@ struct ChatRow: View {
     var typing: [String]? = nil
     var avatarSize: CGFloat = 52
     var isBlocked = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     // Short on screen; VoiceOver says the long form ("Monday" for "Mon", "21 November" for "21/11").
     static func timeLabel(_ date: Date, now: Date, calendar: Calendar, locale: Locale = .autoupdatingCurrent, spoken: Bool = false) -> String {
@@ -74,48 +75,81 @@ struct ChatRow: View {
     var body: some View {
         HStack(spacing: 12) {
             ChatAvatar(key: chat.id, name: chat.displayTitle, image: avatar, isGroup: isGroup, size: avatarSize)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(chat.displayTitle).font(.headline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-                        // A room picks its own name; only the hidden avatar tells it from a person's.
-                        .accessibilityLabel(isGroup ? "\(chat.displayTitle), group" : chat.displayTitle)
-                    // Follows the name rather than leading the time, whose width changes from row to row.
-                    if isBlocked {
-                        Text(Image(systemName: "hand.raised.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
-                    } else if chat.notification.isMuted() {
-                        Text(Image(systemName: "bell.slash.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            // Beside the time a large name keeps only a few letters.
+            if typeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: 2) {
+                    name.lineLimit(2)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        time
+                        Spacer(minLength: 0)
+                        marker
                     }
-                    Spacer(minLength: 8)
-                    if let date = chat.lastMessageAt {
-                        Text(Self.timeLabel(date, now: .now, calendar: .current))
-                            .font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
-                            .accessibilityLabel(Self.timeLabel(date, now: .now, calendar: .current, spoken: true))
-                    }
+                    previewLine.lineLimit(2)
                 }
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    // Two lines are reserved and kept while hidden, so every row has one height.
-                    preview.font(.subheadline).foregroundStyle(.secondary).lineLimit(2, reservesSpace: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .opacity(typing == nil ? 1 : 0)
-                        .accessibilityHidden(typing != nil)
-                        .overlay(alignment: .topLeading) {
-                            if let typing {
-                                Text(TypingTracker.description(typing, isGroup: isGroup))
-                                    .font(.subheadline).foregroundStyle(Color(platform: AccentTheme.current.tint)).lineLimit(1)
-                                    .transition(.opacity)
-                            }
-                        }
-                        .animation(.easeInOut(duration: 0.2), value: typing)
-                    // One trailing slot under the time (unread count, else pin) keeps both right-aligned down the list.
-                    if chat.unreadCount > 0, !isBlocked {
-                        UnreadPill(count: chat.unreadCount)
-                    } else if chat.isPinned {
-                        Text(Image(systemName: "pin.fill")).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        name.lineLimit(1)
+                        Spacer(minLength: 8)
+                        time.layoutPriority(1)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        // Two lines are reserved and kept while hidden, so every row has one height.
+                        previewLine.lineLimit(2, reservesSpace: true)
+                        marker
                     }
                 }
             }
         }
+        // By default it starts at the row's first text, which is the initial in a letter avatar.
+        .alignmentGuide(.listRowSeparatorLeading) { _ in avatarSize + 12 }
         .contentShape(Rectangle())
+    }
+
+    private var name: some View {
+        // Follows the name rather than leading the time, whose width changes from row to row.
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(chat.displayTitle).font(.headline.weight(.semibold)).foregroundStyle(.primary)
+                // A room picks its own name; only the hidden avatar tells it from a person's.
+                .accessibilityLabel(isGroup ? "\(chat.displayTitle), group" : chat.displayTitle)
+            if isBlocked {
+                Text(Image(systemName: "hand.raised.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            } else if chat.notification.isMuted() {
+                Text(Image(systemName: "bell.slash.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+        }
+    }
+
+    @ViewBuilder private var time: some View {
+        if let date = chat.lastMessageAt {
+            Text(Self.timeLabel(date, now: .now, calendar: .current))
+                .font(.footnote).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                .accessibilityLabel(Self.timeLabel(date, now: .now, calendar: .current, spoken: true))
+        }
+    }
+
+    private var previewLine: some View {
+        preview.font(.subheadline).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .opacity(typing == nil ? 1 : 0)
+            .accessibilityHidden(typing != nil)
+            .overlay(alignment: .topLeading) {
+                if let typing {
+                    Text(TypingTracker.description(typing, isGroup: isGroup))
+                        .font(.subheadline).foregroundStyle(Color(platform: AccentTheme.current.tint)).lineLimit(1)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: typing)
+    }
+
+    // One trailing slot under the time (unread count, else pin) keeps both right-aligned down the list.
+    @ViewBuilder private var marker: some View {
+        if chat.newCount > 0, !isBlocked {
+            UnreadPill(count: chat.newCount)
+        } else if chat.isPinned {
+            Text(Image(systemName: "pin.fill")).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
+        }
     }
 }
 
