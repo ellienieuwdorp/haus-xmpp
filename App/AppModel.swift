@@ -2262,7 +2262,7 @@ final class AppModel {
             guard generation == token else { return }
             if let removal { groupChats[room]?.noteRemoval(removal) } else if let failure { roomRejoinFailed(room, error: failure) }
             guard groupChats[room]?.noteMembership(value, connection: token) == true else { return }
-            if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: false) }
+            if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: groupChats[room]?.withoutKeys.isEmpty == false) }
             await adoptNickname(in: room, client: client, token: token)
             if value?.joined == true { startOutbox() }
         } catch {
@@ -2333,6 +2333,10 @@ final class AppModel {
             groupChats[room]?.members = current?.members ?? overview.room.members
             groupChats[room]?.joined = current?.joined == true
             groupChats[room]?.noteMembershipConfirmed()
+            if !overview.membersWithoutKeys.isEmpty {
+                let missing = OMEMOError.membersWithoutKeys(overview.membersWithoutKeys)
+                groupChats[room]?.noteFailure(missing, issue: groupFailure(missing))
+            }
             let devices = try await encryption.cachedGroupDevices(account: account, room: room)
             guard generation == token, accountID == account else { return }
             groupChats[room]?.devices = devices
@@ -2558,7 +2562,7 @@ final class AppModel {
                 return self.encryptionAttention.hold(blocked, shownChat: self.encryptionShownChatID)
             },
             groupPrepared: { [weak self] room in
-                if let self, self.generation == token { self.groupChats[room]?.issue = nil }
+                if let self, self.generation == token { self.groupChats[room]?.notePrepared() }
             },
             groupFailed: { [weak self] room, error in
                 guard let self, self.generation == token else { return [] }

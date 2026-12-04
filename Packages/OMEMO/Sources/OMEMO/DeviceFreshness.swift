@@ -85,7 +85,7 @@ extension OMEMOService {
         await lookups.ask(lists: listLookups(owners), bundles: try await advertisedLookups(owners, account: account, profile: .modern, state: old))
         let refreshed = try await mergeRefreshed(owners, account: account, profile: .modern, lookups: lookups, into: &state)
         try await save(state, revision: revision, account: account)
-        guard refreshed.otherVersionOnly.isEmpty else { throw OMEMOError.unsupportedProfile }
+        guard refreshed.otherVersionOnly.isEmpty else { throw OMEMOError.membersWithoutKeys(refreshed.otherVersionOnly.keys.sorted()) }
         if let reading, await transport.omemoDeviceEpoch()?.isUnchanged(since: reading.epoch) == true {
             freshDevices.record(owners, account: account, profile: .modern, reading: reading, refreshed: refreshed)
         }

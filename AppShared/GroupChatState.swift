@@ -15,6 +15,8 @@ struct GroupChatState {
         didSet { if joined { removal = nil; mayRejoin = false; joinFailure = nil; rejoining = false } }
     }
     var issue: String?
+    // Members, by address, that sending waits for.
+    private(set) var withoutKeys: [String] = []
     // The room's own word that it no longer counts us, held across disconnects until a join succeeds.
     private(set) var removal: XMPPGroupRemoval?
     // A kick and leaving keep the affiliation; otherwise only a membership read that lists us again makes a join worth trying.
@@ -72,11 +74,17 @@ struct GroupChatState {
     // A membership read that leaves us out is the room's answer, as a removal presence is.
     mutating func noteFailure(_ error: any Error, issue: String? = nil) {
         if let issue { self.issue = issue }
+        if case .membersWithoutKeys(let members)? = error as? OMEMOError { withoutKeys = members }
         if case .notMember? = error as? XMPPGroupError { noteRemoval(.notMember) }
     }
 
-    mutating func noteMembershipConfirmed() {
+    mutating func notePrepared() {
         issue = nil
+        withoutKeys = []
+    }
+
+    mutating func noteMembershipConfirmed() {
+        notePrepared()
         if removal != nil { mayRejoin = true }
     }
 
@@ -112,6 +120,7 @@ struct GroupChatState {
         if let issue = joinFailure ?? issue { return issue }
         if !joined { return "Waiting to join group" }
         if needsReview(account: account) { return "Review group encryption devices" }
+        if !withoutKeys.isEmpty { return "Waiting for encryption keys" }
         return "Group messages are end-to-end encrypted"
     }
 }

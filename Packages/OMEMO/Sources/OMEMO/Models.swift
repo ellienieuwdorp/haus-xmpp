@@ -61,6 +61,8 @@ public struct EncryptionOverview: Sendable {
 
 public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
     case unavailable, noDevices, trustRequired, identityChanged, notForThisDevice
+    /// Group members, by address, with no keys or with a device that reads only the other OMEMO version.
+    case membersWithoutKeys([String])
     /// Permanently unreadable here (a trusted device's ciphertext failed to decrypt, or keys addressed this device
     /// ambiguously). Thrown only after the durable outcome exists; nothing is retained for review.
     case undecryptable
@@ -73,7 +75,8 @@ public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
         case .unsupportedMessageUpdate: "This message can't be unsent or edited from here. Nothing was sent unencrypted."
         case .cannotRetireCurrentDevice: "This device cannot be removed while it is in use."
         case .unavailable: "Encryption is not ready. Connect to finish setting it up."
-        case .noDevices: "No compatible encryption devices were found. Your message is waiting safely on this device."
+        case .noDevices: "No encryption keys were found. The address may be wrong, or encryption isn’t set up there yet. Messages are sent once it is."
+        case .membersWithoutKeys: "Some members can’t receive encrypted messages yet. Messages are sent once they can."
         case .trustRequired: "Review the encryption devices before sending or opening messages."
         case .identityChanged: "A device’s encryption identity changed. Compare its new fingerprint before continuing."
         case .notForThisDevice: "This message was not encrypted for this device."

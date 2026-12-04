@@ -380,7 +380,8 @@ public actor OMEMOService {
         let account = message.accountID
         let (revision, old) = try await load(account)
         var state = old
-        guard let profile = state.profiles[message.chatID] else { throw OMEMOError.unavailable }
+        // No version is selected before the recipient publishes one.
+        guard let profile = state.profiles[message.chatID] else { throw OMEMOError.noDevices }
         let plaintext = try EncryptedContent.encode(body: message.body, reply: message.reply,
                                                     sender: account, recipient: message.chatID, modern: profile == .modern,
                                                     originID: message.id, fileSharing: message.attachment.map { try fileSharing(for: $0, account: account) },

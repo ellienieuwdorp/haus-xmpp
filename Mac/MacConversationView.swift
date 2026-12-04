@@ -96,6 +96,11 @@ struct MacConversationView: View {
             // The banner's review sheet decides each device that sending or reading waits on, by its fingerprint.
             VStack(spacing: 0) {
                 MacDeviceReviewBanner(model: model, chatID: chatID, title: title)
+                if let hold = model.sendingHold(in: chatID) {
+                    SendingHoldNotice(text: hold)
+                        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.horizontal, 16).padding(.top, 8)
+                }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { timeline?.table.setBars(banner: $0) }
         }

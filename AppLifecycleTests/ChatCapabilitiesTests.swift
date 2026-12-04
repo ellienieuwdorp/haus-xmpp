@@ -223,6 +223,32 @@ final class ChatCapabilitiesTests: XCTestCase {
                        "accepted is not verified")
     }
 
+    // Only a message that could be sealed, or a later check of the members, ends the wait.
+    func testGroupWaitingForAMembersKeysIsNotEncrypted() throws {
+        let me = "me@example.org", bob = "bob@example.org", carol = "carol@example.org"
+        var room = GroupChatState(members: [me, bob, carol], devices: [try device(bob, 11, .accepted)])
+        room.joined = true
+        func encryption() -> ChatCapabilities.Encryption { group(.stored(DeviceTrustFacts(room, account: me)), joined: true, ready: true).encryption }
+        room.noteFailure(OMEMOError.membersWithoutKeys([carol]))
+        XCTAssertEqual(encryption(), .unavailable("Waiting for encryption keys"))
+        room.noteFailure(OMEMOError.concurrentChange)
+        XCTAssertEqual(room.withoutKeys, [carol])
+        room.notePrepared()
+        XCTAssertEqual(encryption(), .encrypted(verified: false))
+    }
+
+    func testAMessageWaitingForKeysIsNotedUntilAPassFindsThem() throws {
+        var attention = EncryptionAttention()
+        let noDevices = try XCTUnwrap(OMEMOError.noDevices.errorDescription)
+        for _ in 0..<2 {
+            attention.hold(["bob@example.org": noDevices], shownChat: nil)
+            attention.settlePass(heldForTrust: [])
+            XCTAssertEqual(attention.waitingForKeys, ["bob@example.org"])
+        }
+        attention.settlePass(heldForTrust: [])
+        XCTAssertEqual(attention.waitingForKeys, [])
+    }
+
     // The group pill follows `groupRecipients`: an undecided own device and another member's rejected device still hold
     // the group.
     func testRejectedOwnDeviceDoesNotHoldTheGroup() throws {

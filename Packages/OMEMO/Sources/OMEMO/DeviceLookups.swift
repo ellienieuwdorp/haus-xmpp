@@ -231,6 +231,13 @@ extension AccountEncryptionState {
         guard awaitingKeys.isDisjoint(with: keys) else { throw XMPPClientError.timedOut }
     }
 
+    func membersWithoutKeys(_ members: [String], account: String) -> [String] {
+        members.filter { member in
+            member != account && (unlisted[Self.listKey(member, .modern)] != nil
+                || !devices.contains { $0.jid == member && $0.profile == .modern && $0.active })
+        }
+    }
+
     // No published list is a server's lapse or an owner who gave up OMEMO: a second connection that finds none decides,
     // and `requireDevices` holds messages meanwhile. The account's own list always names this device, so it can only lapse.
     mutating func keepsDevices(withoutListOf owner: String, _ profile: XMPPOMEMOProfile, account: String, connection: UUID?) -> Bool {
