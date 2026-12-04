@@ -173,6 +173,8 @@ public enum OutgoingTransportState: String, Equatable, Sendable {
 public struct OutboxSubmission: Equatable, Sendable {
     public let message: StoredMessage
     public let attemptID: String
+    // No earlier attempt may have written the ciphertext.
+    let isFirstAttempt: Bool
 }
 
 /// Local snapshot of a selected message. This is not a validated incoming protocol reference.

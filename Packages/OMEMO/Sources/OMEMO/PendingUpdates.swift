@@ -75,6 +75,7 @@ extension OMEMOService {
               let wireID = isGroup ? try await store.reactionReference(accountID: account, messageID: messageID) : target.wireID,
               try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID)?.id == target.id
         else { throw OMEMOError.unsupportedMessageUpdate }
+        if kind == .correction { try requireFileKeys(of: target) }
         let id = UUID().uuidString
         // An edit sends the whole message: the shown preview goes along only while its link stays in the text and the
         // chat is modern; otherwise the correction removes it on both sides.

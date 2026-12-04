@@ -22,7 +22,7 @@ public struct EncryptionLossCounts: Sendable, Equatable {
     /// Retained ciphertext that would have been a message bubble; each becomes an unreadable placeholder. Key
     /// transports and other non-bubble rows are consumed and not counted.
     public let waitingMessages: Int
-    /// Queued messages with a file and no prepared ciphertext: their key material was sealed, so they cannot be sent.
+    /// Queued messages with a file: its key material was sealed, so they cannot be sent.
     public let unsendableFiles: Int
     public init(waitingMessages: Int, unsendableFiles: Int) { self.waitingMessages = waitingMessages; self.unsendableFiles = unsendableFiles }
 }

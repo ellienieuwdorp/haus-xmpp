@@ -20,7 +20,7 @@ struct RetryCopy {
     let title: String
     let button: String
     let explanation: String
-    // A file failed when encryption was set up again has lost its key, so the store refuses a retry.
+    // Setting encryption up again took the keys it needs, so the store refuses a retry.
     let isPossible: Bool
 
     init(_ message: ChatMessage?, isGroup: Bool) {
@@ -32,12 +32,14 @@ struct RetryCopy {
         case let returned? where returned.body == nil:
             (title, button) = ("Unsend this message again?", "Unsend again")
         case .some: (title, button) = ("Send this edit again?", "Send again")
-        case nil: (title, button) = (isPossible ? "Send this message again?" : "This file can’t be sent", "Send again")
+        case nil: (title, button) = (isPossible ? "Send this message again?" : "This message can’t be sent", "Send again")
         }
-        if let returned, let reason {
+        if !isPossible, let reason {
+            explanation = reason
+        } else if let returned, let reason {
             explanation = "\(returned.notice). \(reason) Trying again only helps once that has changed."
         } else if let reason {
-            explanation = isPossible ? "It wasn't delivered. \(reason) Sending again only helps once that has changed." : reason
+            explanation = "It wasn't delivered. \(reason) Sending again only helps once that has changed."
         } else {
             explanation = "The recipient may already have it. Sending again could create a duplicate."
         }
@@ -70,8 +72,8 @@ enum RejectionCopy {
     static func reason(_ rejection: String, isGroup: Bool) -> String {
         switch rejection {
         case "blocked": "You blocked this contact."
-        // Not a server's answer: `MessageStore.resetEncryption` failed a queued file whose key went with the old encryption.
-        case MessageStore.encryptionResetRejection: "Encryption was set up again before it was sent. Attach the file again to send it."
+        // Not a server's answer: what it needs to be sent went with the old encryption.
+        case MessageStore.encryptionResetRejection: "Encryption was set up again before delivery was confirmed. If it didn’t arrive, send it as a new message."
         case "item-not-found", "service-unavailable", "gone", "jid-malformed", "registration-required", "subscription-required":
             isGroup ? "The group isn't available." : "This address doesn't exist or isn't accepting messages."
         case "remote-server-not-found": "Their server couldn't be found."

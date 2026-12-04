@@ -3171,7 +3171,7 @@
   "file_length": [
    [
     "",
-    2340
+    2322
    ]
   ],
   "force_unwrapping": [
@@ -3307,10 +3307,6 @@
    ],
    [
     "guard let row = try connection.query(\"SELECT id,wire FROM outgoing_updates WHERE account_id=? AND state='queued' AND wire IS NOT NULL\" + selection + \" ORDER BY sequence LIMIT 1\", [.text(accountID)] + ordered.map(Value.text)).first,",
-    0
-   ],
-   [
-    "guard let row = try connection.query(\"SELECT message_id FROM outbox WHERE account_id=? AND state='queued'\" + selection + Self.uploadedOnly + \" ORDER BY sequence LIMIT 1\", parameters).first else { return nil }",
     0
    ],
    [
@@ -3514,10 +3510,6 @@
     0
    ],
    [
-    "try connection.execute(\"UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?2 WHERE sequence IN (SELECT o.sequence FROM outbox o WHERE \\(Self.unsendableFileCondition))\",",
-    0
-   ],
-   [
     "try connection.execute(\"UPDATE outgoing_updates SET reactions_json=? WHERE account_id=? AND id=?\", [.text(plain), .text(accountID), .text(updateID)])",
     0
    ],
@@ -3589,7 +3581,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2065
+    2047
    ]
   ]
  },
@@ -4931,7 +4923,7 @@
   "file_length": [
    [
     "",
-    1044
+    1023
    ]
   ],
   "function_body_length": [
@@ -5013,7 +5005,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    991
+    970
    ]
   ]
  },

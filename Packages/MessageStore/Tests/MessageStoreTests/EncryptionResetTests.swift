@@ -57,10 +57,12 @@ struct EncryptionResetTests {
     }
 
     // The failed file's key material is still sealed with the lost key: queued again it could never be sealed and
-    // would sit in the outbox for good, so retry refuses it. A file failed for any other reason can still be retried.
-    @Test func aFileFailedByTheResetCannotBeQueuedAgain() async throws {
+    // would sit in the outbox for good, so retry refuses it, also when it had failed before. A file failed later can
+    // still be retried.
+    @Test(arguments: ["queued", "failed"]) func aFileFailedByTheResetCannotBeQueuedAgain(state: String) async throws {
         try await withEncryptedStore(account: account, chats: [(peer, "Bob")]) { store, url in
             #expect(try await store.enqueueOutgoing(photo("photo")))
+            #expect(sqliteExecute(url: url, sql: "UPDATE outbox SET state='\(state)'"))
             try await store.resetEncryption(EncryptionReset(discarded: [.init(accountID: account, revision: 1, placeholders: [], consumed: [])], replacement: nil))
             await #expect(throws: MessageStoreError.invalidTransition) { try await store.retryOutgoing(accountID: account, messageID: "photo") }
             #expect(sqliteRows(url: url, sql: "SELECT state,rejection FROM outbox") == [["failed", MessageStore.encryptionResetRejection]])
@@ -70,6 +72,28 @@ struct EncryptionResetTests {
             #expect(sqliteExecute(url: url, sql: "UPDATE outbox SET state='failed' WHERE message_id='other'"))
             try await store.retryOutgoing(accountID: account, messageID: "other")
             #expect(sqliteRows(url: url, sql: "SELECT state FROM outbox WHERE message_id='other'") == [["queued"]])
+        }
+    }
+
+    @Test func onlyQueuedUpdatesThatNeedTheLostKeysFail() async throws {
+        try await withEncryptedStore(account: account, chats: [(peer, "Bob")]) { store, url in
+            let text = StoredMessage(id: "text", accountID: account, chatID: peer, senderID: account, body: "Hi", isOutgoing: true)
+            for message in [photo("photo"), text] { #expect(try await store.enqueueOutgoing(message)) }
+            #expect(sqliteExecute(url: url, sql: "UPDATE messages SET wire_id=id"))
+            for target in ["photo", "text"] {
+                #expect(try await store.enqueueMessageUpdate(accountID: account, id: "edit-" + target, kind: .correction, chatID: peer,
+                                                             targetMessageID: target, body: "Hello"))
+            }
+            try await store.saveEncryptionState(accountID: account, expectedRevision: 1, data: Data([5]),
+                                                control: EncryptionControl(id: "keys", recipient: peer, wire: Data([1])))
+            #expect(sqliteExecute(url: url, sql: "UPDATE outbox SET state='serverAccepted'"))
+
+            let discarded = EncryptionReset.Discarded(accountID: account, revision: 2, placeholders: [], consumed: [])
+            try await store.resetEncryption(EncryptionReset(discarded: [discarded], replacement: nil))
+            #expect(sqliteRows(url: url, sql: "SELECT id,state,rejection FROM outgoing_updates ORDER BY id")
+                    == [["edit-photo", "failed", MessageStore.encryptionResetRejection], ["edit-text", "queued", "NULL"]])
+            // The file shows its old caption again.
+            #expect(try await store.eventsForChat(accountID: account, chatID: peer, messageIDs: ["photo", "text"]).keys.sorted() == ["text"])
         }
     }
 
