@@ -92,6 +92,8 @@ public enum NotificationPlanner {
     public static let fallbackBody = "You may have new messages"
     /// Content-free: no text, sender or recipient of the message.
     public static let unsentBody = "A message hasn't been sent yet. Open Haus to send it."
+    /// Content-free too: what came back, or from whom, only the app shows.
+    public static let returnedBody = "Something you sent wasn't delivered. Open Haus to try again."
     /// Retained ciphertext waiting for trust or keys.
     public static let reviewBody = "Sent an encrypted message. Open the chat to review."
     public static let unreadableBody = "Sent a message this device can't read"

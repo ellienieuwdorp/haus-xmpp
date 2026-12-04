@@ -273,6 +273,25 @@ struct NotificationPresenterTests {
         }
     }
 
+    @Test func aReturnedMessageLeavesOneQuietNoticeThatNamesNothingAndOutlivesLaterRuns() async throws {
+        try await withStore { store in
+            let posting = FakePosting()
+            var presenter = NotificationPresenter(posting: posting)
+            presenter.noticesReturns = true
+            try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress())
+            #expect(await posting.added.isEmpty)
+            try await store.upsertChat(accountID: account, chatID: "bob@example.org", title: "Bob")
+            try await store.enqueueOutgoing(StoredMessage(id: "m", accountID: account, chatID: "bob@example.org", senderID: account, body: "Secret",
+                                                          isOutgoing: true))
+            try await store.finishOutgoingSubmission(#require(await store.claimNextOutgoing(accountID: account)))
+            _ = try await store.rejectOutgoing(accountID: account, chatID: "bob@example.org", wireID: "m", rejection: "service-unavailable")
+            for _ in 0..<2 { try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress()) }
+            let notice = try #require(await posting.added.first)
+            #expect(notice.title.isEmpty && notice.body == NotificationPlanner.returnedBody && !notice.playsSound && notice.destination == nil)
+            #expect(await posting.delivered.map(\.identifier) == [notice.identifier])
+        }
+    }
+
     @Test func messagesReadElsewhereLeaveNotificationCenterAtTheEndOfARun() async throws {
         try await withStore { store in
             let first = try await receive(store, body: "One", at: 1)
