@@ -97,6 +97,6 @@ private func item(_ chat: String, id: String, by: String) -> String {
     let result = try node("<iq type='result' from='\(account)' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:bookmarks:1'>\(items)</items></pubsub></iq>")
     #expect(throws: XMPPIQError.malformedResponse) { try DisplayedSync.items(fromResult: result) }
     let logged = XMPPClient.shape(result)
-    #expect(logged == "iq#1[pubsub#1[items#2[item#1[…],item#1[…]]]]")
+    #expect(logged == "iq#1[pubsub#1[items#2[item#1[displayed#1[stanza-id]],item#1[displayed#1[stanza-id]]]]]")
     for value in ["romeo", "orchard", "capulet", "juliet", "secret", "room-7", "bookmarks"] { #expect(!logged.contains(value)) }
 }

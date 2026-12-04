@@ -236,7 +236,7 @@ struct AccountTransfer: Sendable {
             Self.log.notice("transfer \(id, privacy: .public) packed: \(manifest.entries.count, privacy: .public) entries, \(manifest.totalBytes, privacy: .public) bytes")
             return moved
         } catch {
-            Self.log.error("transfer failed; putting the data back: \(String(describing: error), privacy: .public)")
+            Self.log.error("transfer failed; putting the data back: \(loggedCause(error), privacy: .public)")
             try? rollBackExport()
             throw error
         }
@@ -475,7 +475,7 @@ struct AccountTransfer: Sendable {
             // The commit point.
             try PreUpgradeSnapshot.removeIfPresent(locations.importJournal)
         } catch {
-            Self.log.error("restore failed; putting this install's data back: \(String(describing: error), privacy: .public)")
+            Self.log.error("restore failed; putting this install's data back: \(loggedCause(error), privacy: .public)")
             rollBackImport(previous)
             throw error
         }

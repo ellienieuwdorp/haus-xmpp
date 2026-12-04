@@ -461,8 +461,7 @@ final class AppModel {
             upgradeState = .newerData
         } catch {
             if upgradeState != .none { upgradeState = .none }
-            // The error names a step and a file at most, never message contents.
-            Self.syncLog.error("could not open storage: \(String(reflecting: error), privacy: .public)")
+            Self.syncLog.error("could not open storage: \(loggedCause(error), privacy: .public)")
             self.error = "Could not open local message storage."
             hasLoadedChats = true // show the empty state behind the alert, not a blank screen
         }
@@ -916,13 +915,13 @@ final class AppModel {
                 return
             }
         } catch where !FileManager.default.fileExists(atPath: snapshots.locations.returnJournal.path) {
-            Self.syncLog.error("return refused: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("return refused: \(loggedCause(error), privacy: .public)")
             upgradeState = .restored(snapshots.restoredState())
             self.error = "This version’s data could not be put back: " + PreUpgradeSnapshot.describe(error)
             return
         } catch {
             // Part way: its journal finishes it on this open or the next launch.
-            Self.syncLog.error("return interrupted: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("return interrupted: \(loggedCause(error), privacy: .public)")
         }
         upgradeState = .preparing
         await openStorage()
@@ -939,7 +938,7 @@ final class AppModel {
                 return
             }
         } catch {
-            Self.syncLog.error("upgrade of the restored data refused: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("upgrade of the restored data refused: \(loggedCause(error), privacy: .public)")
             upgradeState = .restored(snapshots.restoredState())
             self.error = "The previous version’s data could not be backed up: " + PreUpgradeSnapshot.describe(error)
             return
@@ -993,7 +992,7 @@ final class AppModel {
             upgradeState = .restored(snapshots.restoredState())
         } catch where !FileManager.default.fileExists(atPath: snapshots.locations.journal.path) {
             // Nothing changed: the backup did not verify, or the store could not be handed over.
-            Self.syncLog.error("restore refused before any change: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore refused before any change: \(loggedCause(error), privacy: .public)")
             // Whatever the lease is at this point: a background transition during the restore left it alone, and the restore
             // gives it up here if the app is no longer in front.
             hasTransportOwnership = await store.holdsTransportOwnership
@@ -1004,7 +1003,7 @@ final class AppModel {
             reconcile()
         } catch {
             // Part way: the journal finishes it, here or on the next launch.
-            Self.syncLog.error("restore interrupted: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore interrupted: \(loggedCause(error), privacy: .public)")
             try? await store.close()
             closeStorageAfterRestore()
             await openStorage()
@@ -1133,7 +1132,7 @@ final class AppModel {
             quiescing = false
             transferState = .moved(moved)
         } catch {
-            Self.syncLog.error("transfer failed: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("transfer failed: \(loggedCause(error), privacy: .public)")
             // Before the store moved it is still open under the lease; after, it was closed and put back.
             try? await store.close()
             closeStorageAfterRestore()
@@ -1160,7 +1159,7 @@ final class AppModel {
         transferState = .settling
         do { try transfers.rollBackExport() }
         catch {
-            Self.syncLog.error("could not take the moved data back: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("could not take the moved data back: \(loggedCause(error), privacy: .public)")
             transferState = .moved(moved)
             self.error = "The data could not be put back on this \(ThisDevice.noun)."
             return
@@ -1176,7 +1175,7 @@ final class AppModel {
         transferState = .settling
         do { try transfers.deleteMovedData() }
         catch {
-            Self.syncLog.error("could not delete the moved data: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("could not delete the moved data: \(loggedCause(error), privacy: .public)")
             transferState = .moved(moved)
             self.error = "The data could not be deleted from this \(ThisDevice.noun). Try again."
             return
@@ -1215,7 +1214,7 @@ final class AppModel {
                 }
             }.value
         } catch {
-            Self.syncLog.error("restore refused: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore refused: \(loggedCause(error), privacy: .public)")
             return AccountTransfer.describe(error)
         }
         guard canRestoreTransfer, self.store === store else { return "A restore can’t start right now." }
@@ -1233,7 +1232,7 @@ final class AppModel {
         do {
             try await transfers.commit(staged, store: store, now: Date())
         } catch {
-            Self.syncLog.error("restore failed: \(String(describing: error), privacy: .public)")
+            Self.syncLog.error("restore failed: \(loggedCause(error), privacy: .public)")
             if await store.holdsTransportOwnership {
                 // Refused before the store closed: it is as it was.
                 try? await store.releaseTransportOwnership()
@@ -2702,18 +2701,18 @@ final class AppModel {
             guard isCurrent else { return }
             encryptionOverviewChatID = chatID
             encryptionOverview = overview
-            let summary = [chatID, account].map { owner -> String in
-                let name = owner == account ? "you" : AppModel.displayName(for: owner, title: nil)
+            let summary = { (contact: String) in [chatID, account].map { owner -> String in
+                let name = owner == account ? "you" : contact
                 let advertised = overview.advertisedDevices[owner] ?? 0
                 let missing = overview.unavailableDevices[owner] ?? 0
                 let active = overview.devices.filter { $0.jid == owner && $0.active && $0.profile == overview.profile
                     && !(owner == account && $0.deviceID == overview.localDeviceID) }.count
                 return "\(name): \(advertised) advertised, \(active) usable" + (missing > 0 ? ", \(missing) without keys" : "")
-            }.joined(separator: " · ")
-            let note = "Last refresh (\(overview.profile.label)): \(summary)"
+            }.joined(separator: " · ") }
+            let note = "Last refresh (\(overview.profile.label)): \(summary(AppModel.displayName(for: chatID, title: nil)))"
             refreshFence[chatID] = (token, note)
             encryptionAttention.note(note)
-            Logger(subsystem: "haus.xmpp.ios", category: "encryption").info("Device refresh: \(summary, privacy: .public)")
+            Logger(subsystem: "haus.xmpp.ios", category: "encryption").info("Device refresh: \(summary("contact"), privacy: .public)")
         } catch {
             guard isCurrent else { return }
             let detail: String
