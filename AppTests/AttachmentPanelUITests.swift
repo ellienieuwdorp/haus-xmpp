@@ -233,8 +233,9 @@ final class AttachmentPanelUITests: XCTestCase {
         openPanel(in: app)
 
         // A panel that was up comes back with the app, as the keyboard it stands in for does.
-        XCUIDevice.shared.press(.home)
-        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 60))
+        let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
+        settings.activate()
+        XCTAssertTrue(settings.navigationBars.firstMatch.waitForExistence(timeout: 60))
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
         XCTAssertTrue(app.buttons["attachPhotos"].waitForExistence(timeout: 60), "The panel came back")
