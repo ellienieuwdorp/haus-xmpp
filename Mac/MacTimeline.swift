@@ -1820,9 +1820,9 @@ extension MacTimelineTableController {
         for row in visible.location..<min(entries.count, NSMaxRange(visible)) {
             guard case .message(let newest) = entries[row], !newest.message.isOutgoing,
                   TimelineScrollPolicy.reads(frameEdges(ofRow: row), visibleHeight: frameHeight) else { continue }
-            guard newest.message.id != seen.id else { return }
+            guard newest.message.id != seen.id, timeline?.seen(newest.message.id) == true else { return }
             seen.id = newest.message.id
-            return timeline?.seen(newest.message.id) ?? ()
+            return
         }
     }
 

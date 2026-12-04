@@ -18,6 +18,12 @@ struct TimelineViewport: Equatable {
 
     func clamped(_ value: CGFloat) -> CGFloat { min(maximumOffset, max(minimumOffset, value)) }
 
+    func offset(centering frame: CGRect) -> CGFloat {
+        (frame.height > visibleHeight ? frame.minY - 8 : frame.midY - visibleHeight / 2) - insetTop
+    }
+
+    func isAbove(_ frame: CGRect?) -> Bool { frame.map { $0.maxY <= offset + insetTop } ?? true }
+
     // What of a frame shows between the bars and the composer, or the nearer edge when none of it does.
     func visiblePart(of frame: CGRect) -> CGRect {
         let top = min(insetTop, height - insetBottom), bottom = height - insetBottom

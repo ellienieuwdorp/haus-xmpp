@@ -1683,7 +1683,7 @@ final class AppModel {
         // A load of the previous account may have set its badge again while that account was signing out.
         if !accountID.isEmpty { appBadge = nil; setAppBadge(0) }
         accountID = account
-        groupChats = [:]
+        (groupChats, conversationIntent) = ([:], nil)
         reactableGroupMessages = []
         avatars = [:]
         avatarChecked = []
@@ -3535,7 +3535,7 @@ final class AppModel {
         // List animates a reorder only inside an explicit transaction.
         withAnimation(summaries.map(\.id) == chats.map(\.id) ? nil : .default) { chats = summaries }
         hasLoadedChats = true
-        if let openChatID { openUnread.counted(summaries.first { $0.id == openChatID }?.unreadCount ?? 0) }
+        if openChatID != nil { openUnread.counted(summaries.first { $0.id == openChatID }) }
         updateAppBadge(summaries)
     }
 

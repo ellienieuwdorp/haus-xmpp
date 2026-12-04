@@ -153,6 +153,7 @@ targets:
           # The iPhone's photo and video editor (PencilKit, a UIKit player); the Mac's is in Mac/MacMediaEditor*.swift.
           - MediaEditor/**
           - ConversationTimeline.swift
+          - ConversationTimelineJump.swift
           - ConversationTimelineLinks.swift
           - ConversationTimelineParts.swift
           - ConversationTimelineUnread.swift

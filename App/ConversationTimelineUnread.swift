@@ -27,6 +27,10 @@ struct TimelineFilterPlace {
         return false
     }
 
+    mutating func returns(to place: Place) {
+        if isFiltered { kept = place }
+    }
+
     mutating func take() -> Place? {
         guard !isFiltered else { return nil }
         defer { kept = nil }

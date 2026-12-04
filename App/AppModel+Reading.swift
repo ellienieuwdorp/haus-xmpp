@@ -37,7 +37,7 @@ extension AppModel {
         do {
             let moved = try await store.markRead(accountID: seen.accountID, chatID: seen.chatID, throughMessageID: seen.messageID)
             let unread = try await store.unreadMessages(accountID: seen.accountID, chatID: seen.chatID)
-            if accountID == seen.accountID, openChatID == seen.chatID { openUnread.counted(unread?.count ?? 0) }
+            if accountID == seen.accountID, openChatID == seen.chatID { openUnread.counted(unread?.count ?? 0, from: unread?.firstMessageID) }
             return moved
         } catch {
             // Reported again as the chat is read again.

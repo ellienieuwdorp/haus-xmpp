@@ -95,6 +95,23 @@ import XCTest
         XCTAssertEqual(unread.firstID, "c", "what the catch-up still brings was not read")
     }
 
+    func testAJumpReadsNothingWhileUnreadMessagesAreAboveTheScreen() {
+        unread.opened(firstUnread: "c", count: 3)
+        XCTAssertTrue(unread.reads { $0 == "c" }, "reading on without a jump")
+        for end in [unread.wentToNewest, unread.messageSent, { _ = self.unread.reads { _ in false } }] {
+            unread.jump()
+            XCTAssertFalse(unread.reads { _ in false }, "still on its way")
+            unread.landed()
+            XCTAssertFalse(unread.reads { $0 == "c" })
+            end()
+            XCTAssertTrue(unread.reads { $0 == "c" })
+        }
+        unread.jump()
+        unread.landed()
+        unread.counted(0, from: nil)
+        XCTAssertTrue(unread.reads { _ in true }, "read on another device")
+    }
+
     // A model with its own store: 150 unread messages, more than a page, opened, read in part and closed.
     func testOpeningReachesTheFirstUnreadMessageAndReadingGoesForward() async throws {
         let account = "synthetic@example.org", chat = "peer@example.org"

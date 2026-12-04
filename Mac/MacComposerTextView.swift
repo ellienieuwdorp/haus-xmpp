@@ -188,6 +188,8 @@ final class MacComposerTextView: NSTextView {
             // window leaves them in a field already given them (Find Chat's search field).
             if window.firstResponder is NSTableView, NSApp.currentEvent?.type == .keyDown { wantsFocus = false; return }
             if (window.firstResponder as? NSTextView)?.isFieldEditor == true { wantsFocus = false; return }
+            // A jump from a search result closes search, and the message has the keys.
+            if (window.firstResponder as? MacTimelineTableView)?.timeline?.timeline?.highlightedID != nil { wantsFocus = false; return }
             focus()
         }
     }

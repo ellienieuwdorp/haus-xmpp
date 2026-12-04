@@ -134,6 +134,7 @@ import SwiftUI
 
     func scrolled(byReader: Bool, moving: Bool) {
         if byReader { requestOlderIfNeeded(byReader: true) }
+        if byReader, table.distanceFromBottom < 0.1 { model.openUnread.wentToNewest() }
         if moving || dayChip != nil { updateDayChip() }
     }
 
@@ -179,38 +180,42 @@ import SwiftUI
         case .pageUp: table.scroll(by: page)
         case .pageDown: table.scroll(by: -page)
         case .top: table.scrollToOldest()
-        case .bottom: table.scrollToNewest()
+        case .bottom:
+            endJump()
+            model.openUnread.wentToNewest()
+            table.scrollToNewest()
         }
         readerMoved()
+        if table.distanceFromBottom < 0.1 { model.openUnread.wentToNewest() }
         if key == .top || key == .pageUp { requestOlderIfNeeded(byReader: true) }
     }
 
-    // A message older than the loaded window is paged in first, as far as the store and archive go; one that never
-    // turns up leaves the timeline where it was. Filters close first: a result is shown in the whole conversation.
-    func scrollTo(messageID id: String) {
+    // A message older than the loaded window is paged in first, as far as the store and archive go. Filters close first:
+    // a result is shown in the whole conversation.
+    func scrollTo(messageID id: String) { show(.listed(id)) }
+
+    func scrollTo(quotedMessage reference: String) { show(.quoted(reference)) }
+
+    private func show(_ target: TimelineJumpTarget) {
+        model.openUnread.jump()
         clearFilter()
         revealing?.cancel()
-        revealing = Task { await reveal { id } }
-    }
-
-    // A quoted message not stored yet is looked for again after each page of history.
-    func scrollTo(quotedMessage reference: String) {
-        clearFilter()
-        revealing?.cancel()
-        revealing = Task { [model, chatID] in await reveal { await model.quotedMessageID(reference, in: chatID) } }
-    }
-
-    private func reveal(_ resolve: () async -> String?) async {
-        let search = TimelineMessageSearch(history: model, chatID: chatID, clock: ContinuousClock())
-        guard let id = await search.find(resolve: resolve, isShown: { indexByID[$0] != nil }, settle: { _ in await settle() }) else {
-            #if DEBUG
-            MacDebugHooks.log("timeline: message not found")
-            #endif
-            return
+        revealing = Task {
+            let search = TimelineMessageSearch(history: model, chatID: chatID, clock: ContinuousClock())
+            let found = await search.find(target, isShown: { indexByID[$0] != nil }, settle: { _ in await settle() })
+            guard !Task.isCancelled else { return }
+            defer {
+                model.openUnread.landed()
+                table.reportSeenAgain()
+            }
+            guard let id = found else { return }
+            table.center(id)
+            readerMoved()
+            highlight(id)
+            if case .listed = target { requestKeyboardFocus() }
+            setFocused(id)
+            table.focusVoiceOver(on: id)
         }
-        table.center(id)
-        readerMoved()
-        highlight(id)
     }
 
     private func settle() async {
@@ -442,15 +447,24 @@ extension MacTimelineController {
 
     var showsJumpToNewest: Bool { isFarFromNewest || isShortOfNewest && unreadCount > 0 }
 
+    private func endJump() {
+        revealing?.cancel()
+        model.openUnread.landed()
+    }
+
     func jump() {
+        endJump()
         guard TimelineScrollPolicy.jumpTarget(unreadTop: table.unreadTop, visibleHeight: table.frameHeight) == .unread else { return scroll(.bottom) }
         table.scrollToUnread()
         // The day chip would cover the divider.
         readerMoved(showingDayChip: false)
     }
 
-    func seen(_ id: String) {
-        if !isFiltered { model.messageSeen(id) }
+    func seen(_ id: String) -> Bool {
+        guard !isFiltered, let top = table.placedRows().first?.index,
+              model.openUnread.reads(unlessAbove: { indexByID[$0].map { $0 < top } ?? true }) else { return false }
+        model.messageSeen(id)
+        return true
     }
 }
 

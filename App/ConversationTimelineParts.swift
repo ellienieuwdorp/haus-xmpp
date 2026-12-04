@@ -204,7 +204,7 @@ final class TimelineHighlightView: UIView {
     }
 }
 
-// A tap on a quote looks for its message in `history`, and only while the timeline still shows that chat and account.
+// A jump looks for its message in `history`, and only while the timeline still shows that chat and account.
 @MainActor
 struct TimelineQuoteJump {
     weak var history: (any TimelineHistory)?

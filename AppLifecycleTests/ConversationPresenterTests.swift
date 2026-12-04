@@ -48,9 +48,9 @@ final class ConversationPresenterTests: XCTestCase {
     }
 
     private func message(_ id: String, from sender: String = peer, chat: String = peer, body: String = "Hi", transport: OutgoingTransportState? = nil,
-                         reply: MessageReply? = nil, unreadable: UnreadableReason? = nil, retracted: Bool = false) -> ChatMessage {
+                         reply: MessageReply? = nil, unreadable: UnreadableReason? = nil, retracted: Bool = false, wire: String? = nil) -> ChatMessage {
         var message = StoredMessage(id: id, accountID: Self.account, chatID: chat, senderID: sender, body: body,
-                                    isOutgoing: sender == Self.account, transportState: transport, reply: reply, encryptionProfile: "modern",
+                                    isOutgoing: sender == Self.account, transportState: transport, reply: reply, encryptionProfile: "modern", wireID: wire,
                                     unreadableReason: unreadable)
         message.isRetracted = retracted
         return message
@@ -110,7 +110,7 @@ final class ConversationPresenterTests: XCTestCase {
     // snapshot's media type before the photo loads.
     func testQuotesFollowTheQuotedMessage() throws {
         source.messages = [
-            message("unsent", body: "", retracted: true),
+            message("unsent", body: "", retracted: true, wire: "wire"),
             message("text", from: Self.account, reply: MessageReply(messageID: "unsent", senderID: Self.peer, body: "See you at ten")),
             message("photo", reply: MessageReply(messageID: "elsewhere", senderID: Self.account, body: "Photo", mediaType: "image/jpeg")),
         ]
@@ -122,6 +122,8 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(photo.author, "You")
         XCTAssertEqual(photo.thumbnail?.mediaType, "image/jpeg")
         XCTAssertNil(photo.thumbnail?.localURL, "not loaded, so nothing to show in the slot yet")
+        source.messages.append(message("received", reply: MessageReply(messageID: "wire", senderID: Self.peer, body: "See you at ten")))
+        XCTAssertEqual(try shown("received").reply?.body, "Message unsent", "a received reply names the wire ID")
     }
 
     // A reply without a reference carries its quotation in the body: the bubble shows it as a quote of the loaded

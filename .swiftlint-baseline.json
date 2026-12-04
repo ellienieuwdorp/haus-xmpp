@@ -461,7 +461,7 @@
   "file_length": [
    [
     "",
-    1608
+    1592
    ]
   ],
   "force_unwrapping": [
@@ -657,7 +657,7 @@
   "type_body_length": [
    [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    737
+    736
    ]
   ]
  },

@@ -436,10 +436,12 @@ extension TimelineCellSemanticsTests {
     let accountID = "me@example.org"
     let messagesLoadedFor: String? = "alex@example.org"
     let oldestLoadedMessageID: String? = "m0"
+    let openUnread = OpenChatUnread()
     func hasLoaded(_ messageID: String) -> Bool { messageID.hasPrefix("m") }
     func loadOlderMessages(all: Bool) -> Bool { false }
     func isBackfilling(chat: String) -> Bool { false }
-    func quotedMessageID(_ reference: String, in chatID: String) -> String? { reference == "wire-m0" ? "m0" : nil }
+    func quotedMessageID(_ reference: String, in chatID: String) -> String? { ["wire-m0", "m0"].contains(reference) ? "m0" : nil }
+    func couldNotShowMessage(stored: Bool) { XCTFail("the message is there") }
 }
 
 @MainActor private enum PinnedTouch {
