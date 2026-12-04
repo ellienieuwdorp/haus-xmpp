@@ -43,6 +43,7 @@ import XMPPProtocol
     public internal(set) var eventTask: Task<Void, Never>?
     public internal(set) var setupTask: Task<Void, Never>?
     public internal(set) var drainTask: Task<Void, Never>?
+    var repairTask: Task<Void, Never>?
     /// Cancelled by a reset, joined by a quiesce and by the next connection.
     public var backfillTask: Task<Void, Never>? { didSet { if backfillTask == nil { startRoomCatchUp() } } }
     /// A join boundary query holds the archive query: no backfill starts meanwhile.
@@ -122,6 +123,7 @@ import XMPPProtocol
         pathProbe?.cancel()
         retryTimer?.cancel()
         drainTask?.cancel()
+        repairTask?.cancel()
         // Cancelled, not cleared: the next connection and a quiesce join the handle.
         setupTask?.cancel()
         // Cancelled, not cleared: a new connection's walk must never meet an old backfill.
@@ -161,6 +163,7 @@ import XMPPProtocol
         await handover.backfill?.value
         if backfillTask == handover.backfill { backfillTask = nil }
         await drainTask?.value
+        await repairTask?.value
     }
 
     /// Kept or taken, never by force: two minutes of a lease held elsewhere, or a change of generation or transport
@@ -240,12 +243,13 @@ import XMPPProtocol
     public func quiesce(deadline: Duration?, release: (@MainActor () async -> Bool)?) async -> TransportQuiesce.Outcome {
         quiescing = true
         let start = clock.now()
-        let events = eventTask, setup = setupTask, backfill = backfillTask, drain = drainTask
+        let events = eventTask, setup = setupTask, backfill = backfillTask, drain = drainTask, repairs = repairTask
         let previous = resetConnection()
         // The farewell is bounded by the client's own write limits; the reader it joins is the transport's last user.
         let disconnect = previous.map { client in Task { await client.disconnectAndWait() } }
         let work = [TransportQuiesce.Work("disconnect", disconnect), TransportQuiesce.Work("event consumer", events),
-                    TransportQuiesce.Work("setup", setup), TransportQuiesce.Work("backfill", backfill), TransportQuiesce.Work("outbox", drain)]
+                    TransportQuiesce.Work("setup", setup), TransportQuiesce.Work("backfill", backfill), TransportQuiesce.Work("outbox", drain),
+                    TransportQuiesce.Work("session repair", repairs)]
         let limit = QuiesceDeadline(at: deadline, clock: clock)
         activeDeadline = limit
         defer { if activeDeadline === limit { activeDeadline = nil } }

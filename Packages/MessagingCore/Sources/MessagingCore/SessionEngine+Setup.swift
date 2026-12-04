@@ -96,7 +96,7 @@ extension SessionEngine {
             pause: { try await clock.sleep(clock.now() + ConnectionSetup.retryDelay(attempt: $0)) })
     }
 
-    private static func answers(_ client: XMPPClient, after error: any Error) async -> Bool {
+    static func answers(_ client: XMPPClient, after error: any Error) async -> Bool {
         if case XMPPClientError.timedOut = error { return await client.probeLiveness(within: .seconds(5)) }
         return await client.isOnline
     }

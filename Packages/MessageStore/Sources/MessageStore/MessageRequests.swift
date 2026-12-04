@@ -57,6 +57,17 @@ extension MessageStore {
         }
     }
 
+    /// Whether the other side of a direct chat can tell that this device is online: it gets delivery receipts, or a
+    /// message the user wrote here after `date` was sent.
+    public func answersChat(accountID: String, chatID: String, since date: Date) throws -> Bool {
+        let receipts = try accountPreferences(accountID: accountID).deliveryReceipts
+        return try !connection.query("""
+            SELECT 1 FROM chats c WHERE account_id=?1 AND id=?2 AND request IS NULL
+            AND (?3 OR EXISTS (SELECT 1 FROM messages m JOIN outbox o ON o.account_id=m.account_id AND o.message_id=m.id
+                               WHERE m.account_id=?1 AND m.chat_id=?2 AND m.sent_at>?4 AND o.state NOT IN ('queued','failed')))
+            """, [.text(accountID), .text(chatID), .integer(receipts ? 1 : 0), .real(date.timeIntervalSince1970)]).isEmpty
+    }
+
     /// The user takes part in these chats from now on. Needs no transport lease.
     public func acceptRequests(accountID: String, chatIDs: [String]) throws {
         try connection.transaction { for chatID in chatIDs { try acceptRequest(accountID: accountID, chatID: chatID) } }

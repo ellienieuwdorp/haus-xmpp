@@ -4807,7 +4807,7 @@
   "cyclomatic_complexity": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    31
+    30
    ]
   ],
   "force_unwrapping": [
@@ -4861,7 +4861,7 @@
   "cyclomatic_complexity": [
    [
     "private func receiveLocked(account: String, message: XMPPEncryptedMessage, sentAt: Date?, transport: any OMEMOTransport) async throws -> Bool {",
-    36
+    35
    ],
    [
     "public func retryPendingIncoming(account: String, transport: any OMEMOTransport,",
@@ -4871,7 +4871,7 @@
   "file_length": [
    [
     "",
-    1038
+    1033
    ]
   ],
   "function_body_length": [
@@ -4883,10 +4883,6 @@
   "line_length": [
    [
     "? placeholder(for: message, account: account, reason: .retentionLimit, sentAt: retained.sentAt, key: .ciphertext(sender: sender, digest: digest)) : nil",
-    0
-   ],
-   [
-    "_ = try await receive(account: account, message: XMPPEncryptedMessage(id: item.digest, from: value.from, to: value.to, originID: nil, envelope: value.envelope, provenance: value.provenance,",
     0
    ],
    [
@@ -4953,7 +4949,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    990
+    985
    ]
   ]
  },

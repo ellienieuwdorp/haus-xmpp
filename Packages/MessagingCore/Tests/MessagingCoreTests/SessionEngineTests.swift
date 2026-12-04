@@ -165,6 +165,27 @@ import XMPPProtocol
         try await close(connection)
     }
 
+    @Test func sessionsAreRepairedOnlyInFrontAndAfterTheArchiveWalk() async throws {
+        let recorder = Recorder()
+        let engine = try engine(recorder), connection = try connection(engine)
+        engine.encryption = connection.encryption
+        engine.attach(connection.client)
+        engine.hasTransportOwnership = true
+        engine.isReady = true
+        engine.startRepairs()
+        #expect(engine.repairTask == nil, "the walk still runs")
+        engine.archiveWalkFinished = true
+        engine.startRepairs()
+        let repairs = try #require(engine.repairTask)
+        #expect(engine.outboxIdle, "sending never waits for it")
+        engine.backgroundRequested(grace: true)
+        #expect(repairs.isCancelled)
+        await repairs.value
+        engine.startRepairs()
+        #expect(engine.repairTask == nil)
+        try await close(connection)
+    }
+
     @Test func aLaterCatchUpNeverSharesTheArchiveQuery() async throws {
         let recorder = Recorder()
         let engine = try engine(recorder), connection = try connection(engine)

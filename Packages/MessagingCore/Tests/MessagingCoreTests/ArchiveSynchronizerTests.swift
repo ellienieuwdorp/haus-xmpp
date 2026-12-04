@@ -49,7 +49,7 @@ struct ArchiveSynchronizerTests {
                     #expect(bound == .after("room-first"))
                     return page("room-last", sequence: 3)
                 },
-                process: { await trace.record("durable:\($0.archiveID)") },
+                process: { await trace.record("\(OMEMOService.requestsRepairs ? "new" : "history"):\($0.archiveID)") },
                 acknowledge: { tokens async throws in
                     let sequence = try #require(tokens.first).sequence
                     let expected = sequence == 1 ? "own" : sequence == 2 ? "room-first" : "room-last"
@@ -59,8 +59,8 @@ struct ArchiveSynchronizerTests {
                 }, disconnect: { await trace.record("disconnect") }, progress: { _ in })
             try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations)
             // A fresh direct archive starts newest-first; the room with a checkpoint stays forward-only.
-            #expect(await trace.events == ["fetch:\(account):before(nil)", "durable:own", "ack:1", "fetch:\(account):after(own)", "refresh:\(room)",
-                "fetch:\(room):after(older-room)", "durable:room-first", "ack:2", "fetch:\(room):after(room-first)", "durable:room-last", "ack:3"])
+            #expect(await trace.events == ["fetch:\(account):before(nil)", "history:own", "ack:1", "fetch:\(account):after(own)", "refresh:\(room)",
+                "fetch:\(room):after(older-room)", "new:room-first", "ack:2", "fetch:\(room):after(room-first)", "new:room-last", "ack:3"])
             #expect(try await store.archiveCheckpoint(accountID: account, archiveID: account)?.cursor == "own")
         }
     }

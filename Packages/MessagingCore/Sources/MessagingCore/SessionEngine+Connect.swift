@@ -117,6 +117,7 @@ extension SessionEngine {
             retriedRooms = []
             walking = false
             drainTask?.cancel()
+            repairTask?.cancel()
             delegate?.connectionChanged(state)
         }
     }
@@ -187,6 +188,9 @@ extension SessionEngine {
             if outcome == .stored {
                 await flushEncryptionControls(account: account, client: client)
                 guard generation == token else { return }
+            } else if case .excluded = outcome, archiveWalkFinished {
+                // It may have asked for a session repair.
+                startOutbox()
             }
             if case .rejected(let returned) = outcome, returned.isRetried { await scheduleRetry() }
             await delegate?.inboundSettled(event, outcome: outcome, token: token)

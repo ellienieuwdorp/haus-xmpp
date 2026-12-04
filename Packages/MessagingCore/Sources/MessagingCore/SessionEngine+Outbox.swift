@@ -47,6 +47,7 @@ extension SessionEngine {
         // A different account or session may have become ready while this attempt settled.
         if outboxRequested || generation != token { startOutbox() }
         if generation == token { delegate?.outboxIdle(token: token) }
+        startRepairs()
     }
 
     // Without a ready session the request waits for the next one, as any other does.

@@ -71,6 +71,7 @@ extension SessionEngine {
         backgroundExpired = false
         backgroundPhase = grace ? .grace : .quiescing
         pathProbe?.cancel()
+        repairTask?.cancel()
         Self.lifecycleLog.notice("background requested, grace allowed \(grace, privacy: .public)")
     }
 

@@ -162,8 +162,8 @@ extension OMEMOService {
             // Same rule as a direct envelope: a would-be bubble leaves a durable placeholder before the error.
             let reason: UnreadableReason = keys.isEmpty ? .notForThisDevice : .malformedContent
             if Self.expectsBubble(message) {
-                _ = try await store.recordUnreadableMessage(groupPlaceholder(for: message, account: account, reason: reason, sentAt: sentAt,
-                                                                             key: .ciphertext(sender: message.sender, digest: try unaddressedGroupDigest(message))))
+                try await recordUnaddressed(message.envelope, groupPlaceholder(for: message, account: account, reason: reason, sentAt: sentAt,
+                                                                               key: .ciphertext(sender: message.sender, digest: try unaddressedGroupDigest(message))))
             }
             throw keys.isEmpty ? OMEMOError.notForThisDevice : OMEMOError.undecryptable
         }
@@ -252,7 +252,7 @@ extension OMEMOService {
             guard local.deviceID == localID else { throw OMEMOError.stateUnavailable }
             let address = DeviceAddress(jid: message.sender, deviceID: device.deviceID)
             try local.trustIdentity(device.identityKey, for: address, resetSession: device.identityChanged)
-            if let index = state.devices.firstIndex(where: { $0.id == device.id }) { state.devices[index].identityChanged = false }
+            state.sessionWorks(device, sentAt: sentAt ?? now())
             let key = keys[0]
             let decrypted: DecryptedIncoming
             do {

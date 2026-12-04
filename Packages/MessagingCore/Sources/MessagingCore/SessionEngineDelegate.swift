@@ -11,6 +11,7 @@ import XMPPProtocol
     var mayDrainOutbox: Bool { get }
     /// The rooms joined on this connection, whose queued group messages a pass sends.
     var joinedRooms: Set<String> { get }
+    var blocklist: XMPPBlocklist { get }
     func nickname(in room: String, account: String) -> String
     func uploadsFresh(account: String) -> Bool
     /// Seconds of background time for named transport work, ended by the returned closure; nil when none is needed.
@@ -86,6 +87,7 @@ extension SessionEngineDelegate {
     public var wantsTransport: Bool { true }
     public var mayDrainOutbox: Bool { true }
     public var joinedRooms: Set<String> { [] }
+    public var blocklist: XMPPBlocklist { XMPPBlocklist() }
     public func nickname(in room: String, account: String) -> String { String(account.prefix { $0 != "@" }) }
     public func uploadsFresh(account: String) -> Bool { false }
     public func backgroundActivity(_ name: String) -> (@MainActor () -> Void)? { nil }
