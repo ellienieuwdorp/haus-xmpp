@@ -60,6 +60,11 @@ extension OMEMOService {
         return false
     }
 
+    // A sealed update wire is a prepared envelope (reactions) or a bare envelope (key transports).
+    nonisolated func savedEnvelope(_ wire: Data) -> XMPPOMEMOEnvelope? {
+        (try? JSONDecoder().decode(PreparedEnvelope.self, from: wire))?.envelope ?? (try? JSONDecoder().decode(XMPPOMEMOEnvelope.self, from: wire))
+    }
+
     // Also what a device ID given up since sent, proved by the exact ciphertext.
     func isOwnSend(_ message: XMPPEncryptedGroupMessage, account: String, localID: UInt32) async throws -> Bool {
         guard message.sender == account else { return false }

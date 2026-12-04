@@ -32,6 +32,9 @@ extension SessionEngine {
             let phases = timings.summary([.features, .carbons, .uploads, .keys, .rejoin, .walk, .retry])
             Self.syncLog.notice("setup finished +\(self.syncElapsed(), privacy: .public) ms \(phases, privacy: .public)")
         }
+        guard setupIsCurrent(connection.token) else { return }
+        // What fails waits for the next connection.
+        try? await encryption.retractRetiredBundles(account: account, transport: connection.client)
     }
 
     // Every operation runs inside the setup task under the generation fence; none spawns an unstructured task.

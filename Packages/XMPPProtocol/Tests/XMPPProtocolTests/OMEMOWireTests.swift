@@ -28,6 +28,13 @@ private func bundle(_ profile: XMPPOMEMOProfile) -> XMPPOMEMOBundle {
     }
 }
 
+@Test func retractingABundleLeavesOtherDevicesBundlesAlone() {
+    #expect(XMPPClient.bundleRetractionXML(deviceID: 123, profile: .legacy)
+            == "<pubsub xmlns='http://jabber.org/protocol/pubsub#owner'><delete node='eu.siacs.conversations.axolotl.bundles:123'/></pubsub>")
+    #expect(XMPPClient.bundleRetractionXML(deviceID: 123, profile: .modern)
+            == "<pubsub xmlns='http://jabber.org/protocol/pubsub'><retract node='urn:xmpp:omemo:2:bundles'><item id='123'/></retract></pubsub>")
+}
+
 @Test func encryptedStanzasKeepCiphertextAndNeverCarryPlaintextFallbacks() throws {
     for profile in XMPPOMEMOProfile.allCases {
         let envelope = XMPPOMEMOEnvelope(profile: profile, senderDeviceID: 91,

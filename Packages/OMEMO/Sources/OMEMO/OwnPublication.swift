@@ -26,7 +26,8 @@ extension OMEMOService {
             let deviceID = try Self.newDeviceID(avoiding: try await store.retiredOwnDevices(accountID: account))
             let legacy = try OMEMOEngine(profile: .legacy, deviceID: deviceID)
             let modern = try OMEMOEngine(profile: .modern, sharingIdentityWith: legacy)
-            let state = AccountEncryptionState(engines: ["legacy": try legacy.snapshot(), "modern": try modern.snapshot()])
+            var state = AccountEncryptionState(engines: ["legacy": try legacy.snapshot(), "modern": try modern.snapshot()])
+            state.retiredBundles = try await bundlesToRetract(account: account)
             try await store.saveEncryptionState(accountID: account, expectedRevision: nil, data: encode(state, account: account))
         }
         let (_, identityState) = try await load(account)

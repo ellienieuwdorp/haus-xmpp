@@ -3,7 +3,7 @@ import MessageStore
 import XMPPProtocol
 @testable import OMEMO
 
-// What the device ID an account gave up leaves behind: ciphertext still in the outbox.
+// What the device ID an account gave up leaves behind: ciphertext still in the outbox, and bundles on the server.
 @MainActor
 final class RetiredDeviceTests: XCTestCase {
     // Alice's store only has another wrapping key, and she sets encryption up again.
@@ -94,5 +94,72 @@ final class RetiredDeviceTests: XCTestCase {
         let stored = try await f.aStore.messages(accountID: f.alice, chatID: roomID)
         XCTAssertEqual(stored.map(\.body), ["sent", "waiting"])
         XCTAssertEqual(stored.first?.transportState, .serverAccepted)
+    }
+
+    func testARemovedDevicesBundleIsRetractedUnlessItListsItselfAgain() async throws {
+        for returns in [false, true] {
+            let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+            try await f.initialize(.modern)
+            let (_, second) = try await f.addSecondAliceDevice()
+            let removed = try await second.localIdentity(account: f.alice, profile: .modern).deviceID
+            let devices = try await f.a.refreshOwnDevices(account: f.alice, transport: f.aTransport)
+            try await f.a.retireOwnDevice(account: f.alice, deviceID: try XCTUnwrap(devices.first { $0.deviceID == removed }).id, transport: f.aTransport)
+            if returns { try await second.maintainLocalAdvertisement(account: f.alice, profile: .modern, transport: f.aTransport) }
+            try await f.a.retractRetiredBundles(account: f.alice, transport: RetractingTransport(base: f.aTransport, refuses: true))
+            let refused = await published(f, removed)
+            XCTAssertEqual(refused, [.legacy, .modern])
+            try await f.a.retractRetiredBundles(account: f.alice, transport: RetractingTransport(base: f.aTransport))
+            let left = await published(f, removed)
+            XCTAssertEqual(left, returns ? [.modern] : [])
+            // Settled: leaving the list some other way later is not the removal the user asked for.
+            let local = try await f.a.localIdentity(account: f.alice, profile: .modern).deviceID
+            await f.server.publish(f.alice, [local], .modern)
+            try await f.a.retractRetiredBundles(account: f.alice, transport: RetractingTransport(base: f.aTransport))
+            let last = await published(f, removed)
+            XCTAssertEqual(last, left)
+        }
+    }
+
+    func testStartingOverRetractsTheReplacedBundle() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let old = try await f.a.localIdentity(account: f.alice, profile: .modern).deviceID
+        let (service, deviceID) = try await startOver(f)
+        // Still listed: nothing is retracted before the new device list is published.
+        try await service.retractRetiredBundles(account: f.alice, transport: RetractingTransport(base: f.aTransport))
+        let before = await published(f, old)
+        XCTAssertEqual(before, [.legacy, .modern])
+        try await service.initialize(account: f.alice, transport: f.aTransport)
+        try await service.retractRetiredBundles(account: f.alice, transport: RetractingTransport(base: f.aTransport))
+        // The old device, if still in use, gets until the next connection to list itself again.
+        let removed = await published(f, old)
+        XCTAssertEqual(removed, [.legacy, .modern])
+        try await service.retractRetiredBundles(account: f.alice, transport: RetractingTransport(base: f.aTransport))
+        let after = await published(f, old), new = await published(f, deviceID)
+        XCTAssertEqual(after, [])
+        XCTAssertEqual(new, [.legacy, .modern])
+    }
+
+    private func published(_ f: ServiceFixture, _ deviceID: UInt32) async -> Set<XMPPOMEMOProfile> {
+        var found: Set<XMPPOMEMOProfile> = []
+        for profile in XMPPOMEMOProfile.allCases where (try? await f.server.bundle(f.alice, deviceID, profile)) != nil { found.insert(profile) }
+        return found
+    }
+}
+
+private struct RetractingTransport: OMEMORetractionTransport {
+    let base: TestTransport
+    var refuses = false
+    func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
+        try await base.fetchOMEMODevices(for: jid, profile: profile)
+    }
+    func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
+        try await base.fetchOMEMOBundle(for: jid, deviceID: deviceID, profile: profile)
+    }
+    func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws { try await base.publishOMEMODevices(devices, profile: profile) }
+    func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { try await base.publishOMEMOBundle(bundle) }
+    func retractOMEMOBundle(deviceID: UInt32, profile: XMPPOMEMOProfile) async throws {
+        if refuses { throw XMPPIQError.stanza(condition: "internal-server-error") }
+        await base.server.withdraw(base.account, deviceID, profile)
     }
 }

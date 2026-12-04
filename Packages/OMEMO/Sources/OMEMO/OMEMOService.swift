@@ -36,6 +36,8 @@ public actor OMEMOService {
     // Receive paths keep an engine between messages instead of importing the snapshot each time. An entry is used
     // only while its bytes equal the loaded state's snapshot, and is taken out while a change is open.
     var liveEngines: [String: [XMPPOMEMOProfile: (snapshot: Data, engine: OMEMOEngine)]] = [:]
+    // Given-up IDs this connection took out of a device list.
+    var justUnlisted: Set<UInt32> = []
     // Versions whose bundle the latest `initialize` published; only those may be advertised by
     // `maintainLocalAdvertisement`.
     var publishedBundles: [String: Set<XMPPOMEMOProfile>] = [:]
@@ -237,6 +239,8 @@ public actor OMEMOService {
             }
             profiles.append(profile)
         }
+        // First, so a removal cut short after the list changed is still followed by the retraction.
+        try await expectRetraction(of: selected)
         for profile in profiles {
             var confirmed = false
             for _ in 0..<3 {
@@ -301,6 +305,7 @@ public actor OMEMOService {
                 try await store.advanceRetiredOwnDevices(accountID: account, profile: profile.rawValue, deviceIDs: gone, to: .removed)
                 pending.subtract(gone)
                 removed.formUnion(gone)
+                justUnlisted.formUnion(gone)
             }
             localListed = confirmed.contains(local.deviceID)
             if localListed, !removingRetired || pending.isDisjoint(with: confirmed) { return }
@@ -747,11 +752,6 @@ public actor OMEMOService {
         for id in saved.recipientIdentities {
             guard let device = state.devices.first(where: { $0.id == id }), device.active, device.trust.permitsEncryption else { throw OMEMOError.trustRequired }
         }
-    }
-
-    // A sealed update wire is a prepared envelope (reactions) or a bare envelope (key transports).
-    nonisolated func savedEnvelope(_ wire: Data) -> XMPPOMEMOEnvelope? {
-        (try? JSONDecoder().decode(PreparedEnvelope.self, from: wire))?.envelope ?? (try? JSONDecoder().decode(XMPPOMEMOEnvelope.self, from: wire))
     }
 
     /// Ciphertext from an unknown or unapproved sender device is retained before any network request or trust wait.
