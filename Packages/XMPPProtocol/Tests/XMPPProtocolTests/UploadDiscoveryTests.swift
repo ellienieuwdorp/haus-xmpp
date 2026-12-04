@@ -23,7 +23,7 @@ struct UploadDiscoveryTests {
         var info: [String: Answer]
     }
 
-    private static func connected(to server: LoopbackServer) async throws -> XMPPClient {
+    static func connected(to server: LoopbackServer) async throws -> XMPPClient {
         let client = server.client()
         async let online: Void = server.connect(client)
         try await server.authenticate(features: "")

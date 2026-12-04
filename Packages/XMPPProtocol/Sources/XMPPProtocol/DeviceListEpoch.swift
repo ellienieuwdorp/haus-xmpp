@@ -58,9 +58,7 @@ struct DeviceListObservation {
               let event = try? OMEMOWire.singleton(message, "event", OMEMOWire.eventNamespace),
               let items = try? OMEMOWire.singleton(event, "items", OMEMOWire.eventNamespace),
               let profile = XMPPOMEMOProfile.allCases.first(where: { $0.devicesNode == items.attributes["node"] }),
-              items.children.count == 1, let item = try? OMEMOWire.singleton(items, "item", OMEMOWire.eventNamespace),
-              item.attributes["id"] == "current", item.children.count == 1,
-              let devices = try? OMEMOWire.parseDevices(item.children[0], profile: profile) else { return nil }
+              let devices = try? OMEMOWire.parseDeviceItem(items, profile: profile) else { return nil }
         return (owner, profile, devices)
     }
 }

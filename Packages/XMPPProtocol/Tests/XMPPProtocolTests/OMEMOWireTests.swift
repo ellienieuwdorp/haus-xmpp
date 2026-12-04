@@ -165,3 +165,30 @@ private func bundle(_ profile: XMPPOMEMOProfile) -> XMPPOMEMOBundle {
     let two = "<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='eu.siacs.conversations.axolotl.devicelist'><item id='a'/><item id='b'/></items></pubsub></iq>"
     #expect(throws: XMPPIQError.malformedResponse) { try XMPPClient.decodeDeviceList(omemoNode(two), profile: .legacy) }
 }
+
+@Test func onlyLegacyDeviceListsAreReadDespiteAForeignItemIDOrBrokenEntries() throws {
+    // Nil for a list neither a fetch nor a push accepts; they always agree.
+    func devices(_ items: String, _ profile: XMPPOMEMOProfile) throws -> [UInt32]? {
+        let fetched = try? XMPPClient.decodeDeviceList(omemoNode("<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+            + "<items node='\(profile.devicesNode)'>\(items)</items></pubsub></iq>"), profile: profile)
+        let pushed = DeviceListObservation.deviceUpdate(try omemoNode("<message from='b@example.test'>"
+            + "<event xmlns='http://jabber.org/protocol/pubsub#event'><items node='\(profile.devicesNode)'>\(items)</items></event></message>"))
+        #expect(fetched == pushed?.devices)
+        return fetched
+    }
+    for profile in XMPPOMEMOProfile.allCases {
+        let name = profile == .legacy ? "list" : "devices", legacy = profile == .legacy
+        func item(_ id: String, _ entries: String) -> String { "<item\(id)><\(name) xmlns='\(profile.namespace)'>\(entries)</\(name)></item>" }
+        let good = "<device id='7'/><device id='3'/>"
+        #expect(try devices(item(" id='current'", good), profile) == [3, 7])
+        #expect(try devices(item(" id='5f2a'", good), profile) == (legacy ? [3, 7] : nil))
+        #expect(try devices(item("", good), profile) == (legacy ? [3, 7] : nil))
+        for broken in ["<device id='0'/>", "<device/>", "<device id='x'/>", "<device id='7'/>", "<device xmlns='urn:wrong' id='9'/>", "<other id='9'/>"] {
+            #expect(try devices(item(" id='current'", good + broken), profile) == (legacy ? [3, 7] : nil), "\(broken)")
+        }
+        // No usable entry is not an empty list, and several items name no single list.
+        #expect(try devices(item(" id='current'", "<device id='0'/><other/>"), profile) == nil)
+        #expect(try devices(item(" id='current'", ""), profile) == [])
+        #expect(try devices(item(" id='current'", good) + item(" id='old'", good), profile) == nil)
+    }
+}

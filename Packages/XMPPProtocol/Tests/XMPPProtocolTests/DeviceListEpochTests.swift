@@ -72,3 +72,19 @@ private func devicePush(_ owner: String, ids: [UInt32]) -> String {
 @Test func aClientThatIsNotOnlineVouchesForNothing() async {
     #expect(await XMPPClient().omemoDeviceEpoch() == nil)
 }
+
+// The account's own list is written back with changes, which would delete entries a lenient read skipped.
+@Test func onlyContactsListsAreReadWithoutTheirBrokenEntries() async throws {
+    let server = try await LoopbackServer.start()
+    let client = try await UploadDiscoveryTests.connected(to: server)
+    for (owner, expected) in [("bob@localhost", [UInt32(7)]), ("alice@localhost", nil)] {
+        async let devices = client.publishedOMEMODevices(for: owner, profile: .legacy)
+        let query = try await server.next()
+        try await server.send("<iq type='result' id='\(query.attributes["id"] ?? "")' from='\(owner)'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+            + "<items node='\(XMPPOMEMOProfile.legacy.devicesNode)'><item id='current'><list xmlns='\(XMPPOMEMOProfile.legacy.namespace)'>"
+            + "<device id='7'/><device id='3000000000'/></list></item></items></pubsub></iq>")
+        #expect((try? await devices) == expected, "\(owner)")
+    }
+    await client.disconnect()
+    await server.stop()
+}
