@@ -120,6 +120,13 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     #expect(message.sender == groupAlice)
     let conflict = xml.replacingOccurrences(of: "</message>", with: "<x xmlns='\(GroupChatWire.user)'><item jid='mallory@example.test'/></x></message>")
     #expect(throws: (any Error).self) { try GroupChatWire.message(groupNode(conflict), account: groupBob, room: groupRoom, state: state) }
+    #expect(message.senderIsListed)
+    // Added since the list was read: the room's own presence names the sender, and the mark that it is not on the list
+    // stays with the ciphertext.
+    state.members = [groupBob]
+    let added = try GroupChatWire.message(groupNode(xml), account: groupBob, room: groupRoom, state: state)
+    #expect(added.sender == groupAlice && !added.senderIsListed)
+    #expect(try !JSONDecoder().decode(XMPPEncryptedGroupMessage.self, from: JSONEncoder().encode(added)).senderIsListed)
     state.occupants = [:]
     #expect(throws: (any Error).self) { try GroupChatWire.message(groupNode(xml), account: groupBob, room: groupRoom, state: state) }
 }

@@ -68,6 +68,9 @@ public struct XMPPEncryptedGroupMessage: Sendable, Equatable, Codable {
     public let hasFallbackBody: Bool
     /// A live stanza our server held for this session (see `XMPPEncryptedMessage.serverStamp`). Not encoded.
     public var serverStamp: Date? = nil
+    /// False when the sender's address comes from room presence alone, as for a member added since the list was last
+    /// read. Only a new read may then let the message decrypt.
+    public var senderIsListed = true
     public init(id: String, room: String, occupant: String, sender: String, envelope: XMPPOMEMOEnvelope, provenance: XMPPGroupProvenance = .liveOccupant, roomStanzaID: String? = nil,
                 hasFallbackBody: Bool = false) throws {
         guard OMEMOWire.validStanzaID(id), roomStanzaID.map(OMEMOWire.validStanzaID) ?? true, OMEMOWire.bareJID(room) == room,
@@ -76,7 +79,7 @@ public struct XMPPEncryptedGroupMessage: Sendable, Equatable, Codable {
         self.id = id; self.room = room; self.occupant = occupant; self.sender = sender; self.envelope = envelope; self.provenance = provenance; self.roomStanzaID = roomStanzaID
         self.hasFallbackBody = hasFallbackBody
     }
-    private enum CodingKeys: String, CodingKey { case id, room, occupant, sender, envelope, provenance, roomStanzaID, hasFallbackBody }
+    private enum CodingKeys: String, CodingKey { case id, room, occupant, sender, envelope, provenance, roomStanzaID, hasFallbackBody, senderIsListed }
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(id: values.decode(String.self, forKey: .id), room: values.decode(String.self, forKey: .room),
@@ -86,6 +89,7 @@ public struct XMPPEncryptedGroupMessage: Sendable, Equatable, Codable {
                       roomStanzaID: values.decodeIfPresent(String.self, forKey: .roomStanzaID),
                       // Older retained envelopes lack this field.
                       hasFallbackBody: values.decodeIfPresent(Bool.self, forKey: .hasFallbackBody) ?? false)
+        senderIsListed = try values.decodeIfPresent(Bool.self, forKey: .senderIsListed) ?? true
     }
 
 }
@@ -206,7 +210,7 @@ enum GroupChatWire {
     static func message(_ node: XMLNode, account: String, room: String, state: GroupRoomState) throws -> XMPPEncryptedGroupMessage {
         guard node.name == "message", node.namespace == "jabber:client", node.attributes["type"] == "groupchat",
               let occupant = node.attributes["from"], OMEMOWire.bareJID(occupant) == room,
-              let sender = state.occupants[occupant], state.members.contains(sender), state.joined,
+              let sender = state.occupants[occupant], state.joined,
               node.attributes["to"].map({ OMEMOWire.bareJID($0) == account }) ?? true,
               node.children.filter({ $0.name == "encrypted" }).count == 1,
               let encrypted = node.children.first(where: { $0.name == "encrypted" }) else { throw XMPPGroupError.unknownOccupant }
@@ -219,9 +223,11 @@ enum GroupChatWire {
                 guard OMEMOWire.bareJID(jid) == sender else { throw XMPPGroupError.unknownOccupant }
             }
         }
-        return try XMPPEncryptedGroupMessage(id: node.attributes["id"] ?? UUID().uuidString, room: room, occupant: occupant,
-                                             sender: sender, envelope: OMEMOWire.parseEnvelope(encrypted), roomStanzaID: stanzaID(node, room: room),
-                                             hasFallbackBody: !node.children("body", namespace: "jabber:client").isEmpty)
+        var message = try XMPPEncryptedGroupMessage(id: node.attributes["id"] ?? UUID().uuidString, room: room, occupant: occupant,
+                                                    sender: sender, envelope: OMEMOWire.parseEnvelope(encrypted), roomStanzaID: stanzaID(node, room: room),
+                                                    hasFallbackBody: !node.children("body", namespace: "jabber:client").isEmpty)
+        message.senderIsListed = state.members.contains(sender)
+        return message
     }
     // Only inside an authenticated MAM query. Historical nicknames cannot use today's occupant map: the service must
     // include the archived author's real JID.
