@@ -99,11 +99,7 @@ enum AttachmentPreparer {
     }
 
     static func prepareImage(_ source: CGImageSource, name: String, limit: Int) throws -> PreparedAttachment {
-        try prepareImage(name: name, limit: limit) { pixels in
-            CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: pixels, kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
-        }
+        try prepareImage(name: name, limit: limit) { pixels in MediaEditRenderer.upright(source, maxPixels: pixels) }
     }
 
     // An image already decoded and upright, such as an edited photo, down the same ladder.

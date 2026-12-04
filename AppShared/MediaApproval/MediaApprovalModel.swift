@@ -17,7 +17,7 @@ import UIKit
     enum Tool { case crop, draw }
 
     private(set) var items: [MediaApprovalItem] { didSet { actions.itemsChanged(items) } }
-    var focus: UUID? { didSet { if focus != oldValue { loadPage() } } }
+    var focus: UUID? { didSet { if started, focus != oldValue { loadPage() } } }
     private(set) var page: (id: UUID, content: Page)?
     // The photo on screen as it will be sent.
     private(set) var shown: UIImage?
@@ -35,6 +35,9 @@ import UIKit
     @ObservationIgnored private var previewing: Task<Void, Never>?
     @ObservationIgnored private var dispatch: Task<Void, Never>?
     @ObservationIgnored private var adding = false
+    // The view around this one makes a model each time it updates and shows only the first, so `init` neither loads
+    // anything nor reads what is observed.
+    @ObservationIgnored private var started = false
 
     // Sharp enough for a page part-way through a swipe.
     nonisolated static let previewPixels = 640
@@ -46,11 +49,12 @@ import UIKit
         caption = request.caption
         notice = request.notice
         focus = request.focus ?? request.items.last?.id
-        for item in items { previews[item.id] = item.placeholder }
+        previews = Dictionary(request.items.compactMap { item in item.placeholder.map { (item.id, $0) } }, uniquingKeysWith: { first, _ in first })
     }
 
     func start() {
         guard page == nil else { return }
+        started = true
         loadPage()
         loadPreviews()
     }

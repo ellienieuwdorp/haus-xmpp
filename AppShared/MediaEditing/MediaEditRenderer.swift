@@ -17,10 +17,16 @@ enum MediaEditRenderer {
     static func upright(_ source: CGImageSource, maxPixels: Int) -> CGImage? {
         CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixels), kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+            kCGImageSourceThumbnailMaxPixelSize: max(1, cheapPixels(source, maxPixels)), kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
     }
 
-    // Decodes no more of the original than the crop needs at `maxPixels`.
+    // ImageIO decodes at 1/2, 1/4 or 1/8 of the side. One only just too small costs four times the memory at the next step.
+    private static func cheapPixels(_ source: CGImageSource, _ maxPixels: Int) -> Int {
+        guard let size = uprightSize(of: source) else { return maxPixels }
+        let side = Int(max(size.width, size.height))
+        return [2, 4, 8].map { side / $0 }.first { $0 <= maxPixels && $0 * 100 >= maxPixels * 97 } ?? maxPixels
+    }
+
     static func render(_ source: CGImageSource, edit: ImageEdit, maxPixels: Int) -> CGImage? {
         guard let size = uprightSize(of: source) else { return nil }
         let crop = edit.pixelRect(in: ImageEdit.turnedSize(size, quarterTurns: edit.quarterTurns))
