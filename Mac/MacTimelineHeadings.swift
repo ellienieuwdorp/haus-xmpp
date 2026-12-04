@@ -8,6 +8,8 @@ struct MacRowHeadings: Sendable {
 
     private static let spacing: CGFloat = 10
 
+    init(bottom: CGFloat) { self.bottom = bottom }
+
     init(_ input: MacRowInput, metrics: MacTimelineMetrics) {
         guard input.header != nil || input.showsUnreadDivider else {
             bottom = input.startsRun ? 10 : 2

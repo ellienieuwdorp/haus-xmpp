@@ -184,6 +184,8 @@ final class ConversationCollectionView: UICollectionView {
 // The band behind a message a jump lands on, which fades as the Mac's row tint does; the bubble keeps its colours.
 @MainActor
 final class TimelineHighlightView: UIView {
+    var strength: CGFloat = 0.15
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
@@ -195,7 +197,7 @@ final class TimelineHighlightView: UIView {
 
     func show(_ shown: Bool, animated: Bool) {
         layer.removeAllAnimations()
-        backgroundColor = AccentTheme.current.tint.withAlphaComponent(0.15)
+        backgroundColor = AccentTheme.current.tint.withAlphaComponent(strength)
         guard !shown, animated, alpha > 0, !UIAccessibility.isReduceMotionEnabled else {
             alpha = shown ? 1 : 0
             return
@@ -366,16 +368,16 @@ struct FieldAnchor: UIViewRepresentable {
 }
 
 extension UIBezierPath {
-    static func bubble(in rect: CGRect, radius: CGFloat, bottomLeft: CGFloat, bottomRight: CGFloat) -> UIBezierPath {
-        let radius = min(radius, rect.height / 2), bottomLeft = min(bottomLeft, radius), bottomRight = min(bottomRight, radius)
+    static func bubble(in rect: CGRect, corners: BubbleMediaCorners) -> UIBezierPath {
         let path = UIBezierPath()
-        func arc(_ x: CGFloat, _ y: CGFloat, _ radius: CGFloat, from start: CGFloat) {
-            path.addArc(withCenter: CGPoint(x: x, y: y), radius: radius, startAngle: start, endAngle: start + .pi / 2, clockwise: true)
+        func arc(_ corner: CGFloat, _ x: (CGFloat) -> CGFloat, _ y: (CGFloat) -> CGFloat, from start: CGFloat) {
+            let radius = min(corner, rect.height / 2)
+            path.addArc(withCenter: CGPoint(x: x(radius), y: y(radius)), radius: radius, startAngle: start, endAngle: start + .pi / 2, clockwise: true)
         }
-        arc(rect.maxX - radius, rect.minY + radius, radius, from: -.pi / 2)
-        arc(rect.maxX - bottomRight, rect.maxY - bottomRight, bottomRight, from: 0)
-        arc(rect.minX + bottomLeft, rect.maxY - bottomLeft, bottomLeft, from: .pi / 2)
-        arc(rect.minX + radius, rect.minY + radius, radius, from: .pi)
+        arc(corners.topTrailing, { rect.maxX - $0 }, { rect.minY + $0 }, from: -.pi / 2)
+        arc(corners.bottomTrailing, { rect.maxX - $0 }, { rect.maxY - $0 }, from: 0)
+        arc(corners.bottomLeading, { rect.minX + $0 }, { rect.maxY - $0 }, from: .pi / 2)
+        arc(corners.topLeading, { rect.minX + $0 }, { rect.minY + $0 }, from: .pi)
         path.close()
         return path
     }
@@ -392,6 +394,10 @@ extension UICornerConfiguration {
 @MainActor
 final class ReactionPill: UIView {
     static let height: CGFloat = 24
+    // Reaches into the footer's bottom padding only, so the pill never covers the time row at any text size.
+    static let hang: CGFloat = 4
+    // The part of the pill below the bubble, plus 6pt, so it never meets the next message.
+    static let roomBelowBubble = height - hang + 6
 
     private let onTap: (() -> Void)?
     let isOverflow: Bool

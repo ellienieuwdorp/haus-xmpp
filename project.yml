@@ -153,6 +153,7 @@ targets:
           # The iPhone's photo and video editor (PencilKit, a UIKit player); the Mac's is in Mac/MacMediaEditor*.swift.
           - MediaEditor/**
           - ConversationTimeline.swift
+          - ConversationTimelineAlbum.swift
           - ConversationTimelineLinks.swift
           - ConversationTimelineParts.swift
           - ConversationTimelineUnread.swift
@@ -415,6 +416,7 @@ targets:
       - AppLifecycleTests/MediaEditTests.swift
       - AppLifecycleTests/MediaDurationTests.swift
       - AppLifecycleTests/MessageActionMenuTests.swift
+      - AppLifecycleTests/TimelineAlbumTests.swift
       - AppLifecycleTests/TimelineMessageFocusTests.swift
       - AppLifecycleTests/TimelineMessageSearchTests.swift
       - AppLifecycleTests/TimelineScrollPolicyTests.swift

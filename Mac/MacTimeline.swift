@@ -160,7 +160,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     private let mainMeasurer: MacRowMeasurer
     private let queueMeasurer: MacRowMeasurer
 
-    private enum Entry: Equatable {
+    enum Entry: Equatable {
         // The room a short timeline leaves, so its messages start at the top. A row cannot be under a point tall, so
         // the bottom inset takes that point back.
         case filler
@@ -176,18 +176,20 @@ final class MacTimelineGeneration: @unchecked Sendable {
             case .typing: TimelineItems.typingID
             }
         }
+
+        var messages: [TimelineMessage] { if case .message(let row) = self { row.tiles.map(\.message) } else { [] } }
     }
 
     // Newest first: `entries[0]` is the bottom row.
-    private var entries: [Entry] = []
-    private var indexByID: [String: Int] = [:]
+    private(set) var entries: [Entry] = []
+    private(set) var indexByID: [String: Int] = [:]
     // A record holds for one revision. An update measured on the queue keeps its new revisions to itself until
     // `commit`.
     private var revisions: [String: Int] = [:]
     private var revisionCounter = 0
     // The record each cell shows, changed only together with its row's height (`publish`, a reload, a commit). Rows not
     // measured yet have none and an estimated height.
-    private var layouts: [String: MacRowLayout] = [:]
+    private(set) var layouts: [String: MacRowLayout] = [:]
     private var layoutWidths: [String: CGFloat] = [:]
     private var inputs: [String: MacRowInput] = [:]
     private var hostedHeights: [String: CGFloat] = [:]
@@ -455,19 +457,19 @@ final class MacTimelineGeneration: @unchecked Sendable {
             placeOpening()
         } else if followsEnd {
             scroll(toDistanceFromBottom: 0)
-        } else if let rest = restingPlace, let row = indexByID[rest.id] {
+        } else if let rest = restingPlace, let row = row(of: rest.id) {
             let height = table.rect(ofRow: row).height
             place(row: row, top: TimelineScrollPolicy.reachableTop(rest.top, rowHeight: height, frameHeight: frameHeight))
         }
     }
 
-    private func frameEdges(ofRow row: Int) -> (top: CGFloat, bottom: CGFloat) {
+    func frameEdges(ofRow row: Int) -> (top: CGFloat, bottom: CGFloat) {
         let rect = table.rect(ofRow: row)
         let top = visibleFrame.maxY
         return (top - rect.maxY, top - rect.minY)
     }
 
-    func placedRows() -> [TimelineScrollPolicy.PlacedRow] {
+    func placedEntries() -> [TimelineScrollPolicy.PlacedRow] {
         let range = table.rows(in: visibleFrame)
         guard range.length > 0, let timeline else { return [] }
         let count = timeline.rows.count
@@ -481,8 +483,8 @@ final class MacTimelineGeneration: @unchecked Sendable {
     }
 
     func isOnScreen(_ id: String?) -> Bool {
-        guard let id, let row = indexByID[id] else { return false }
-        let edges = frameEdges(ofRow: row)
+        guard let id, let row = row(of: id) else { return false }
+        let edges = frameEdges(of: id, row: row)
         return edges.bottom > 0 && edges.top < frameHeight
     }
 
@@ -497,14 +499,14 @@ final class MacTimelineGeneration: @unchecked Sendable {
     }
 
     func readerRow() -> TimelineScrollPolicy.PlacedRow? {
-        TimelineScrollPolicy.readerRow(placedRows(), visibleTop: 0, visibleBottom: frameHeight)
+        TimelineScrollPolicy.readerRow(placedEntries(), visibleTop: 0, visibleBottom: frameHeight)
     }
 
     // What changes below the reader are compensated against: the lowest row in sight and its bottom above the clip
     // origin.
     private struct Anchor {
-        let id: String
-        let offset: CGFloat
+        let id: String, offset: CGFloat
+        let edges: MacAnchorEdges
     }
 
     private func captureAnchor() -> Anchor? {
@@ -514,28 +516,30 @@ final class MacTimelineGeneration: @unchecked Sendable {
         var row = range.location
         while row < min(entries.count, NSMaxRange(range)) - 1, !isMessage(row) { row += 1 }
         guard row < entries.count else { return nil }
-        return Anchor(id: entries[row].id, offset: table.rect(ofRow: row).minY - clip.minY)
+        return Anchor(id: entries[row].id, offset: table.rect(ofRow: row).minY - clip.minY, edges: anchorEdges(of: entries[row].id, row: row, from: clip.minY))
     }
 
     private func restore(_ anchor: Anchor?) {
-        guard let anchor, let row = indexByID[anchor.id] else { return }
-        adjust(followingWithin: nil) { scroll(toY: table.rect(ofRow: row).minY - anchor.offset) }
+        guard let anchor, let row = row(of: anchor.id) else { return }
+        adjust(followingWithin: nil) { scroll(toY: anchorEdges(of: anchor.id, row: row).origin(holding: anchor.edges)) }
     }
 
     func center(_ id: String) {
-        guard let row = indexByID[id] else { return }
+        guard let row = row(of: id) else { return }
         measureForJump(around: row)
         let height = table.rect(ofRow: row).height
         let top = TimelineScrollPolicy.reachableTop(max(0, (frameHeight - height) / 2), rowHeight: height, frameHeight: frameHeight)
         adjust { place(row: row, top: top) }
+        // An album may be taller than the frame.
+        reveal(id, margin: MacTimelineController.focusMargin)
     }
 
     func reveal(_ id: String, margin: CGFloat) {
-        guard let row = indexByID[id] else { return }
+        guard let row = row(of: id) else { return }
         measureForJump(around: row)
-        let edges = frameEdges(ofRow: row)
+        let edges = frameEdges(of: id, row: row)
         guard let top = TimelineMessageFocus.revealTop(top: edges.top, bottom: edges.bottom, frameHeight: frameHeight, margin: margin) else { return }
-        adjust { place(row: row, top: TimelineScrollPolicy.reachableTop(top, rowHeight: edges.bottom - edges.top, frameHeight: frameHeight)) }
+        adjust { place(row: row, top: rowTop(at: top, row: row, message: edges)) }
     }
 
     // A frame's height of rows each side of the target, measured now so it lands where it is put; the cost is bounded
@@ -619,8 +623,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         let listed = Set(old.map(\.id))
         return new.compactMap { entry in
             guard case .message(let row) = entry, !listed.contains(row.message.id), let input = inputs[row.message.id],
-                  input.message != row.message || input.header != row.dateHeader || input.startsRun != row.startsRun
-                    || input.showsUnreadDivider != row.showsUnreadDivider else { return nil }
+                  input.row != row else { return nil }
             return row.message.id
         }
     }
@@ -703,7 +706,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
             scroll(toDistanceFromBottom: 0)
             followsEnd = true
         case .row(let id, let top):
-            if let row = indexByID[id] {
+            if let row = row(of: id) {
                 // Its place depends on the height of every row below it.
                 measureForJump(around: row)
                 place(row: row, top: top)
@@ -1127,7 +1130,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         if !isLiveScrolling {
             if update?.stopsAtUnread == true, let row = unreadRow { measureForJump(around: row) }
             // One exact compensation: the lowest row in sight back where it was.
-            if let anchor, let row = indexByID[anchor.id] { scroll(toY: table.rect(ofRow: row).minY - anchor.offset) }
+            if let anchor, let row = row(of: anchor.id) { scroll(toY: anchorEdges(of: anchor.id, row: row).origin(holding: anchor.edges)) }
             if let update { travel(update) }
         }
         adjusting = false
@@ -1281,13 +1284,9 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     private func updateShown() {
         let range = table.rows(in: visibleFrame)
-        var now = Set<String>()
-        var appeared: [TimelineMessage] = []
-        for row in range.location..<min(entries.count, NSMaxRange(range)) {
-            guard case .message(let message) = entries[row] else { continue }
-            now.insert(message.message.id)
-            if !shownIDs.contains(message.message.id) { appeared.append(message.message) }
-        }
+        let shown = (range.location..<max(range.location, min(entries.count, NSMaxRange(range)))).flatMap { entries[$0].messages.reversed() }
+        let now = Set(shown.map(\.id))
+        let appeared = shown.filter { !shownIDs.contains($0.id) }
         let gone = shownIDs.subtracting(now)
         shownIDs = now
         // Oldest first, as rows appear in a list.
@@ -1317,7 +1316,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     private func replySwipeCell(at point: NSPoint) -> MacTimelineMessageCell? {
         guard table.visibleRect.contains(point), visibleFrame.contains(point) else { return nil }
         let row = table.row(at: point)
-        guard row >= 0, let cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell,
+        guard row >= 0, let cell = (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell)?.tile(at: point, in: table),
               cell.ownsReplySwipe(at: table.convert(point, to: cell)) else { return nil }
         return cell
     }
@@ -1328,7 +1327,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
             let point = table.convert(window.mouseLocationOutsideOfEventStream, from: nil)
             if table.visibleRect.contains(point), visibleFrame.contains(point) {
                 let row = table.row(at: point)
-                if row >= 0 { cell = table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell }
+                if row >= 0 { cell = (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? MacTimelineMessageCell)?.tile(at: point, in: table) }
             }
         }
         guard cell !== hovered else { return }
@@ -1356,16 +1355,14 @@ final class MacTimelineGeneration: @unchecked Sendable {
     func focusChanged() {
         let ringID = tableHasFocus ? timeline?.focusedID : nil
         table.enumerateAvailableRowViews { rowView, _ in
-            guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell else { return }
-            cell.showsFocusRing = cell.message?.id == ringID && ringID != nil
+            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.tiles.forEach { $0.showsFocusRing = $0.message?.id == ringID && ringID != nil }
         }
     }
 
     func highlightChanged() {
         let id = timeline?.highlightedID
         table.enumerateAvailableRowViews { rowView, _ in
-            guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell else { return }
-            cell.highlighted = cell.message?.id == id && id != nil
+            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.tiles.forEach { $0.highlighted = $0.message?.id == id && id != nil }
         }
     }
 
@@ -1394,7 +1391,8 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     // Includes what a click on the bubble does, which a keyboard cannot otherwise reach.
     func openMenu(for id: String) {
-        guard let row = indexByID[id], let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return }
+        guard let row = row(of: id), let host = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return }
+        let cell = host.tile(showing: id)
         let menu = cell.keyboardMenu()
         #if DEBUG
         // A menu runs its own event loop, which nothing ends in a scripted run: the tour reads it instead.
@@ -1422,7 +1420,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     // Each entry resolves to its message's element when VoiceOver moves to it, which scrolls it in.
     private func rotorEntries(_ rotor: NSAccessibilityCustomRotor) -> [(token: String, label: String)] {
         guard let timeline else { return [] }
-        let messages = timeline.rows.map(\.message)
+        let messages = timeline.rows.flatMap(\.tiles).map(\.message)
         let contactName = context.contactName
         if rotor.type == .link {
             return messages.flatMap { message in
@@ -1450,10 +1448,10 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     func element(for token: String) -> MacTimelineMessageElement? {
         let id = String(token.split(separator: "\u{0}", maxSplits: 1).first ?? "")
-        guard indexByID[id] != nil else { return nil }
+        guard row(of: id) != nil else { return nil }
         reveal(id, margin: MacTimelineController.focusMargin)
-        guard let row = indexByID[id], let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return nil }
-        return cell.element
+        guard let row = row(of: id), let cell = table.view(atColumn: 0, row: row, makeIfNecessary: true) as? MacTimelineMessageCell else { return nil }
+        return cell.tile(showing: id).element
     }
 
     func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
@@ -1517,12 +1515,17 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     private func configure(_ cell: MacTimelineMessageCell, row: Int, layout: MacRowLayout, message: TimelineMessage) {
         cell.configure(layout, message: message)
-        cell.highlighted = timeline?.highlightedID == message.id
-        cell.showsFocusRing = tableHasFocus && timeline?.focusedID == message.id
-        if cell === hovered, hovered?.message?.id != message.id { cell.hovering = false }
-        #if DEBUG
-        cell.updateToolbarVisibility()
-        #endif
+        // A record may be for an earlier state of the row, until it is measured again.
+        for (tile, record) in zip(cell.album.further, layout.furtherTiles) {
+            tile.configure(record, message: entries[row].messages.first { $0.id == record.key.id } ?? record.input.message)
+        }
+        for cell in cell.tiles {
+            cell.highlighted = timeline?.highlightedID == cell.message?.id
+            cell.showsFocusRing = tableHasFocus && timeline?.focusedID == cell.message?.id
+            #if DEBUG
+            cell.updateToolbarVisibility()
+            #endif
+        }
     }
 
     private func hostedCell(_ view: AnyView) -> NSView {
@@ -1534,7 +1537,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
 
     func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
-        guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell, cell === hovered else { return }
+        guard let cell = hovered, cell.isDescendant(of: rowView) else { return }
         hovered = nil
         cell.hovering = false
     }
@@ -1595,7 +1598,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
 
     func debugHoverChanged() {
         table.enumerateAvailableRowViews { rowView, _ in
-            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.updateToolbarVisibility()
+            (rowView.view(atColumn: 0) as? MacTimelineMessageCell)?.tiles.forEach { $0.updateToolbarVisibility() }
         }
     }
 
@@ -1819,10 +1822,10 @@ extension MacTimelineTableController {
         let visible = table.rows(in: visibleFrame)
         for row in visible.location..<min(entries.count, NSMaxRange(visible)) {
             guard case .message(let newest) = entries[row], !newest.message.isOutgoing,
-                  TimelineScrollPolicy.reads(frameEdges(ofRow: row), visibleHeight: frameHeight) else { continue }
-            guard newest.message.id != seen.id else { return }
-            seen.id = newest.message.id
-            return timeline?.seen(newest.message.id) ?? ()
+                  let read = newestRead(in: row) else { continue }
+            guard read != seen.id else { return }
+            seen.id = read
+            return timeline?.seen(read) ?? ()
         }
     }
 

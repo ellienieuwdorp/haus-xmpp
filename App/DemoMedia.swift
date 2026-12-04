@@ -36,7 +36,7 @@ extension DemoSamples {
             timetable.map { message("sample-alex-timetable", outgoing: false, "", at: 18, 12, file: $0) },
             message("sample-alex-ferry-link", outgoing: false, "It’s online too: https://example.org/ferry/timetable", at: 18, 13),
             message("sample-alex-evening", outgoing: true, "Perfect, saving these for the weekend.", at: 18, 20),
-        ].compactMap { $0 }
+        ].compactMap { $0 } + (try await albumMessages(files: files, morning: morning))
         #else
         return []
         #endif

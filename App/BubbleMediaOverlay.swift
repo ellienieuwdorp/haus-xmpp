@@ -13,14 +13,13 @@ final class BubbleMediaOverlay {
     private var reachesBottom: NSLayoutConstraint?
     private var besideFooter: NSLayoutConstraint?
     private var aboveCaption: NSLayoutConstraint?
+    private var atTop: NSLayoutConstraint?
     private var shown: (id: String?, video: URL?)
     private weak var media: UIView?
-    private var radius: CGFloat = 0
 
     // Inside the media's area, so all of it is clipped with the media; the footer stays the bubble's.
-    func install(in area: UIView, media: UIView, bubble: UIView, footer: UIView, radius: CGFloat) {
+    func install(in area: UIView, media: UIView, bubble: UIView, footer: UIView) {
         self.media = media
-        self.radius = radius
         for view in [playGlyph, durationBadge, footerScrim] as [UIView] {
             view.isHidden = true
             area.addSubview(view)
@@ -29,6 +28,7 @@ final class BubbleMediaOverlay {
         reachesBottom = area.bottomAnchor.constraint(equalTo: bubble.bottomAnchor)
         besideFooter = durationBadge.centerYAnchor.constraint(equalTo: footer.centerYAnchor)
         aboveCaption = durationBadge.bottomAnchor.constraint(equalTo: media.bottomAnchor, constant: padding.height - MediaOverlay.bottomInset)
+        atTop = durationBadge.topAnchor.constraint(equalTo: media.topAnchor, constant: MediaOverlay.bottomInset - padding.height)
         NSLayoutConstraint.activate([
             playGlyph.centerXAnchor.constraint(equalTo: media.centerXAnchor), playGlyph.centerYAnchor.constraint(equalTo: media.centerYAnchor),
             durationBadge.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 12 - padding.width),
@@ -41,14 +41,16 @@ final class BubbleMediaOverlay {
     }
 
     // Captionless media reaches the bubble's bottom with the footer over it; otherwise the footer follows the text. The
-    // media takes the bubble's corners where it reaches them.
-    func place(reachingBottom: Bool, footerAfterText: NSLayoutConstraint, bubbleBottom: (bottomLeft: CGFloat, bottomRight: CGFloat), belowQuote: Bool) {
-        let corners = BubbleMediaCorners(top: radius, bottomLeading: bubbleBottom.bottomLeft, bottomTrailing: bubbleBottom.bottomRight,
-                                         belowQuote: belowQuote, reachesBottom: reachingBottom)
-        media?.cornerConfiguration = .bubbleMedia(corners)
-        NSLayoutConstraint.deactivate([footerAfterText, reachesBottom, besideFooter, aboveCaption].compactMap { $0 })
-        NSLayoutConstraint.activate([reachingBottom ? reachesBottom : footerAfterText, reachingBottom ? besideFooter : aboveCaption].compactMap { $0 })
-        footerScrim.isHidden = !reachingBottom
+    // media takes the bubble's corners where it reaches them. An album's tile is too narrow for a footer and a length on
+    // one line.
+    func place(reachingBottom: Bool, footerAfterText: NSLayoutConstraint, in bubble: BubbleMediaCorners, of row: TimelineRow) {
+        media?.cornerConfiguration = .bubbleMedia(bubble.covering(belowQuote: row.message.reply != nil, reachesBottom: reachingBottom))
+        let isTile = row.album != nil
+        NSLayoutConstraint.deactivate([footerAfterText, reachesBottom, besideFooter, aboveCaption, atTop].compactMap { $0 })
+        let badge = isTile ? atTop : reachingBottom ? besideFooter : aboveCaption
+        NSLayoutConstraint.activate([reachingBottom ? reachesBottom : footerAfterText, badge].compactMap { $0 })
+        footerScrim.isHidden = !reachingBottom || !row.showsFooter
+        playGlyph.transform = isTile ? CGAffineTransform(scaleX: MediaOverlay.tilePlayScale, y: MediaOverlay.tilePlayScale) : .identity
     }
 
     // Below text the star keeps its slot, so starring never widens the bubble. Over media the scrim hugs the ink, so an
