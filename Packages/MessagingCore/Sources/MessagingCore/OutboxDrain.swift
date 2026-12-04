@@ -49,40 +49,45 @@ public struct OutboxDrain: Sendable {
         let preparation = try await encryption.prepareAvailableMessages(account: account, transport: client)
         var heldForTrust = await hooks.hold(preparation.blockedChats)
         if !preparation.droppedReplies.isEmpty { await hooks.repliesDropped(preparation.droppedReplies) }
-        var preparedIDs = preparation.messageIDs
         let requestAcknowledgement: @Sendable () async -> Void = {
             // A request that cannot be written leaves the stanzas unacknowledged, for a resume or the archive to settle.
             try? await client.requestAcknowledgement()
         }
-        for message in try await store.queuedOutgoing(accountID: account) where joinedGroups.contains(message.chatID) {
-            do {
-                try await encryption.prepareGroupMessage(account: account, messageID: message.id, room: message.chatID, transport: client)
-                preparedIDs.insert(message.id)
-                await hooks.groupPrepared(message.chatID)
-            } catch {
-                if error is CancellationError { throw error }
-                heldForTrust.formUnion(await hooks.groupFailed(message.chatID, error))
-            }
-        }
-        try await Self.acknowledging(request: requestAcknowledgement) { messagesWritten in
-            try await sender.drain(accountID: account, messageIDs: preparedIDs, send: { message in
-                if joinedGroups.contains(message.chatID) {
-                    let prepared: PreparedGroupMessage
-                    do {
-                        prepared = try await encryption.outgoingGroupEnvelope(account: account, messageID: message.id, room: message.chatID, transport: client)
-                    } catch { throw OutboxSendFailure.notAttempted }
-                    await messagesWritten.note()
-                    _ = try await client.sendEncryptedGroupMessage(room: message.chatID, envelope: prepared.envelope, id: message.id, expectedMembers: prepared.members)
-                } else {
-                    let envelope: XMPPOMEMOEnvelope
-                    do { envelope = try await encryption.outgoingEnvelope(account: account, messageID: message.id) }
-                    catch { throw OutboxSendFailure.notAttempted }
-                    await messagesWritten.note()
-                    // Always requested; the receipt settings only gate what we send back.
-                    _ = try await client.sendEncryptedMessage(to: message.chatID, envelope: envelope, id: message.id,
-                                                              requestReceipt: true, markable: true)
+        try await Self.preparingAgainAfterRefusal(while: { await client.isOnline }) {
+            var preparedIDs = preparation.messageIDs
+            for message in try await store.queuedOutgoing(accountID: account) where joinedGroups.contains(message.chatID) {
+                do {
+                    try await encryption.prepareGroupMessage(account: account, messageID: message.id, room: message.chatID, transport: client)
+                    preparedIDs.insert(message.id)
+                    await hooks.groupPrepared(message.chatID)
+                } catch {
+                    if error is CancellationError { throw error }
+                    heldForTrust.formUnion(await hooks.groupFailed(message.chatID, error))
                 }
-            }, didChange: hooks.didChange)
+            }
+            return preparedIDs
+        } send: { preparedIDs in
+            try await Self.acknowledging(request: requestAcknowledgement) { messagesWritten in
+                try await sender.drain(accountID: account, messageIDs: preparedIDs, send: { message in
+                    if joinedGroups.contains(message.chatID) {
+                        let prepared: PreparedGroupMessage
+                        do {
+                            prepared = try await encryption.outgoingGroupEnvelope(account: account, messageID: message.id, room: message.chatID,
+                                                                                      transport: client)
+                        } catch { throw OutboxSendFailure.notAttempted }
+                        await messagesWritten.note()
+                        _ = try await client.sendEncryptedGroupMessage(room: message.chatID, envelope: prepared.envelope, id: message.id, expectedMembers: prepared.members)
+                    } else {
+                        let envelope: XMPPOMEMOEnvelope
+                        do { envelope = try await encryption.outgoingEnvelope(account: account, messageID: message.id) }
+                        catch { throw OutboxSendFailure.notAttempted }
+                        await messagesWritten.note()
+                        // Always requested; the receipt settings only gate what we send back.
+                        _ = try await client.sendEncryptedMessage(to: message.chatID, envelope: envelope, id: message.id,
+                                                                  requestReceipt: true, markable: true)
+                    }
+                }, didChange: hooks.didChange)
+            }
         }
         // Preparation seals; the flush re-validates and sends.
         let updates = try await encryption.prepareAvailableUpdates(account: account, transport: client, deferringReceipts: defersReceipts)
@@ -123,6 +128,16 @@ public struct OutboxDrain: Sendable {
             case .plainReceipt(let to, let targetID, let kind):
                 _ = try await client.sendReceipt(to: to, targetID: targetID, kind: kind, id: update.id)
             }
+        }
+    }
+
+    // A refused message is queued again with nothing written. The members usually just changed, so it is prepared for the
+    // new ones and tried once more; nothing else may start another pass. On a lost connection the rest stays queued.
+    static func preparingAgainAfterRefusal(while online: () async -> Bool, _ prepare: () async throws -> Set<String>,
+                                           send: (Set<String>) async throws -> Void) async throws {
+        do { try await send(prepare()) } catch OutboxSendFailure.notAttempted {
+            guard await online() else { throw OutboxSendFailure.notAttempted }
+            try await send(prepare())
         }
     }
 

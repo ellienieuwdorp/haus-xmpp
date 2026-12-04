@@ -84,6 +84,17 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertFalse(member.mayRejoin, "nothing to rejoin without a removal")
     }
 
+    func testOnlyAMembershipChangeOrAFailureRestartsTheGroup() throws {
+        let me = "me@example.org", connection = UUID()
+        var room = GroupChatState(members: [me])
+        let first = try XMPPGroupRoomSnapshot(room: "r@example.org", members: [me], revision: 1, joined: true)
+        XCTAssertTrue(room.noteMembership(first, connection: connection))
+        XCTAssertFalse(room.noteMembership(first, connection: connection), "someone went away")
+        room.noteFailure(XMPPGroupError.incompleteMembership, issue: "Could not read the members.")
+        XCTAssertTrue(room.noteMembership(first, connection: connection), "a failed send is tried again")
+        XCTAssertTrue(room.noteMembership(first, connection: UUID()), "another connection counts anew")
+    }
+
     func testAJoinFailureHoldsUntilTheRoomAdmitsUsAndALostConnectionIsNone() {
         let me = "me@example.org"
         var room = GroupChatState(members: [me])

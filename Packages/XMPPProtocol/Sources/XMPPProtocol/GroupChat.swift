@@ -68,6 +68,9 @@ public struct XMPPEncryptedGroupMessage: Sendable, Equatable, Codable {
     public let hasFallbackBody: Bool
     /// A live stanza our server held for this session (see `XMPPEncryptedMessage.serverStamp`). Not encoded.
     public var serverStamp: Date? = nil
+    /// False when the sender's address comes from room presence alone, as for a member added since the list was last
+    /// read. Only a new read may then let the message decrypt.
+    public var senderIsListed = true
     public init(id: String, room: String, occupant: String, sender: String, envelope: XMPPOMEMOEnvelope, provenance: XMPPGroupProvenance = .liveOccupant, roomStanzaID: String? = nil,
                 hasFallbackBody: Bool = false) throws {
         guard OMEMOWire.validStanzaID(id), roomStanzaID.map(OMEMOWire.validStanzaID) ?? true, OMEMOWire.bareJID(room) == room,
@@ -76,7 +79,7 @@ public struct XMPPEncryptedGroupMessage: Sendable, Equatable, Codable {
         self.id = id; self.room = room; self.occupant = occupant; self.sender = sender; self.envelope = envelope; self.provenance = provenance; self.roomStanzaID = roomStanzaID
         self.hasFallbackBody = hasFallbackBody
     }
-    private enum CodingKeys: String, CodingKey { case id, room, occupant, sender, envelope, provenance, roomStanzaID, hasFallbackBody }
+    private enum CodingKeys: String, CodingKey { case id, room, occupant, sender, envelope, provenance, roomStanzaID, hasFallbackBody, senderIsListed }
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(id: values.decode(String.self, forKey: .id), room: values.decode(String.self, forKey: .room),
@@ -86,11 +89,12 @@ public struct XMPPEncryptedGroupMessage: Sendable, Equatable, Codable {
                       roomStanzaID: values.decodeIfPresent(String.self, forKey: .roomStanzaID),
                       // Older retained envelopes lack this field.
                       hasFallbackBody: values.decodeIfPresent(Bool.self, forKey: .hasFallbackBody) ?? false)
+        senderIsListed = try values.decodeIfPresent(Bool.self, forKey: .senderIsListed) ?? true
     }
 
 }
 
-struct GroupRoomState {
+struct GroupRoomState: Equatable {
     var members: [String] = []
     var occupants: [String: String] = [:]
     var revision: UInt64 = 0
@@ -108,19 +112,21 @@ struct GroupRoomState {
     var restored = false
     // The room's last discovery advertised `muc#self-ping-optimization`: it answers a self-ping itself.
     var answersSelfPing = false
+    // By real address, kept while a member is away so that coming back changes nothing. Empty for restored occupancy.
+    var standings: [String: GroupOccupantStanding] = [:]
 
     var sendable: Bool { joined && !restored }
 
-    // Occupant presence and nickname changes bump `revision`, so an unchanged revision means no observable presence
-    // changed since validation.
+    // Membership, occupant addresses and our own occupancy bump `revision`, so an unchanged one means no presence spoke
+    // against the validated list.
     private var refreshDecision: GroupRoomRefreshDecision {
         guard !members.isEmpty, let validatedRevision else { return .readTwice }
         return validatedRevision == revision ? .cached : .readOnceExpecting(members)
     }
 
-    // Granting or revoking membership for a user not in the room sends no presence (XEP-0045 §9.3, §9.4). Only archive
-    // paging may reuse the validation; sends and key distribution read at least once so an added member gets the key
-    // and a removed one stops getting it.
+    // Granting or revoking membership for a user not in the room sends no presence (XEP-0045 §9.3, §9.4). Archive paging
+    // and the checks between sealing a message and writing it may reuse the validation; sealing and key distribution
+    // read at least once so an added member gets the key and a removed one stops getting it.
     func refreshDecision(reusingValidation: Bool) -> GroupRoomRefreshDecision {
         let decision = refreshDecision
         guard !reusingValidation, decision == .cached else { return decision }
@@ -141,34 +147,6 @@ struct GroupRoomState {
         self.nickname = nickname
         joined = false
         revision &+= 1
-    }
-}
-
-enum GroupRoomRefreshDecision: Equatable {
-    // Return the stored snapshot, zero IQs.
-    case cached
-    // One read; accept it without a second when it equals the last validated list.
-    case readOnceExpecting([String])
-    // Never validated on this connection: two agreeing reads.
-    case readTwice
-}
-
-// Shared by every caller asking for the room meanwhile; cancelled only when every waiter was, or by `finish`.
-struct GroupRoomRefresh: Sendable {
-    let id: UUID
-    let task: Task<XMPPGroupRoomSnapshot, any Error>
-    var waiters: Int
-}
-
-// A caller that must read never joins a refresh that may answer from the cache.
-struct GroupRoomRefreshKey: Hashable, Sendable {
-    let room: String
-    let reusesValidation: Bool
-
-    // Most thorough first.
-    static func joinable(room: String, reusingValidation: Bool) -> [GroupRoomRefreshKey] {
-        let reading = GroupRoomRefreshKey(room: room, reusesValidation: false)
-        return reusingValidation ? [reading, GroupRoomRefreshKey(room: room, reusesValidation: true)] : [reading]
     }
 }
 
@@ -204,7 +182,7 @@ enum GroupChatWire {
     static func message(_ node: XMLNode, account: String, room: String, state: GroupRoomState) throws -> XMPPEncryptedGroupMessage {
         guard node.name == "message", node.namespace == "jabber:client", node.attributes["type"] == "groupchat",
               let occupant = node.attributes["from"], OMEMOWire.bareJID(occupant) == room,
-              let sender = state.occupants[occupant], state.members.contains(sender), state.joined,
+              let sender = state.occupants[occupant], state.joined,
               node.attributes["to"].map({ OMEMOWire.bareJID($0) == account }) ?? true,
               node.children.filter({ $0.name == "encrypted" }).count == 1,
               let encrypted = node.children.first(where: { $0.name == "encrypted" }) else { throw XMPPGroupError.unknownOccupant }
@@ -217,9 +195,11 @@ enum GroupChatWire {
                 guard OMEMOWire.bareJID(jid) == sender else { throw XMPPGroupError.unknownOccupant }
             }
         }
-        return try XMPPEncryptedGroupMessage(id: node.attributes["id"] ?? UUID().uuidString, room: room, occupant: occupant,
-                                             sender: sender, envelope: OMEMOWire.parseEnvelope(encrypted), roomStanzaID: stanzaID(node, room: room),
-                                             hasFallbackBody: !node.children("body", namespace: "jabber:client").isEmpty)
+        var message = try XMPPEncryptedGroupMessage(id: node.attributes["id"] ?? UUID().uuidString, room: room, occupant: occupant,
+                                                    sender: sender, envelope: OMEMOWire.parseEnvelope(encrypted), roomStanzaID: stanzaID(node, room: room),
+                                                    hasFallbackBody: !node.children("body", namespace: "jabber:client").isEmpty)
+        message.senderIsListed = state.members.contains(sender)
+        return message
     }
     // XEP-0425: only the room itself, never an occupant, may remove someone else's message.
     static func moderation(_ node: XMLNode, room: String) -> XMPPRetraction? {
@@ -274,7 +254,9 @@ enum GroupChatWire {
             return refuse(node, room: room, account: account, state: &state)
         }
         guard occupant.hasPrefix(room + "/") else { return }
-        state.revision &+= 1
+        var changed = false
+        let occupancy = (state.joined, state.restored)
+        defer { if changed || (state.joined, state.restored) != occupancy { state.revision &+= 1 } }
         // While a nickname change waits for its answer, another member may be the one holding the nickname.
         let ownOccupant = occupant == room + "/" + (state.nickname ?? "") && (state.occupants[occupant] ?? account) == account
         let xs = node.children.filter { $0.name == "x" && $0.namespace == user }
@@ -290,6 +272,9 @@ enum GroupChatWire {
                 if occupant == room + "/" + (state.nickname ?? "") { refuse(node, room: room, account: account, state: &state) }
                 return
             }
+            let gone = state.occupants[occupant]
+            changed = ownOccupant || !staysMember(node, items: items, standing: gone.flatMap { state.standings[$0] })
+            if changed, let gone { state.standings[gone] = nil }
             state.occupants[occupant] = nil
             if ownOccupant {
                 state.joined = false; state.restored = false
@@ -298,7 +283,10 @@ enum GroupChatWire {
             return
         }
         // A complete membership refresh is still required before this mapping can authorize message routing.
+        let standing = GroupOccupantStanding(affiliation: affiliation, role: items[0].attributes["role"])
+        changed = state.standings[jid] != standing || state.occupants[occupant].map { $0 != jid } ?? false
         state.occupants[occupant] = jid
+        state.standings[jid] = standing
         let admitsUs = jid == account && xs[0].children.contains {
             $0.name == "status" && $0.namespace == user && $0.attributes["code"] == "110"
         }
@@ -315,6 +303,13 @@ enum GroupChatWire {
         state.joinFailure = nil
         state.joinAttempt = nil
         if entered { state.admitted = true }
+    }
+    // Going offline or leaving keeps the affiliation, and an absent member is still a recipient.
+    private static func staysMember(_ node: XMLNode, items: [XMLNode], standing: GroupOccupantStanding?) -> Bool {
+        guard node.attributes["type"] == "unavailable", removal(node) == nil,
+              let affiliation = items.first?.attributes["affiliation"], ["member", "admin", "owner"].contains(affiliation),
+              items.allSatisfy({ $0.attributes["affiliation"] == affiliation }) else { return false }
+        return standing.map { $0.affiliation == affiliation } ?? true
     }
     private static func refuse(_ node: XMLNode, room: String, account: String, state: inout GroupRoomState) {
         if let own = state.nickname.map({ room + "/" + $0 }), state.occupants[own] == account { state.occupants[own] = nil }
@@ -373,9 +368,9 @@ extension XMPPClient {
         try await refreshGroupRoom(room, reusingValidation: false)
     }
 
-    /// `reusingValidation: true` returns the last validated list without a read while no occupant presence or nickname
-    /// change arrived. Only for archive paging after the walk validated the room: affiliation changes for absent users
-    /// send no presence, so this may be stale for the rest of the walk.
+    /// `reusingValidation: true` returns the last validated list without a read while no presence changed the room's
+    /// membership. Only for archive paging after the walk validated the room, and between sealing a message and writing
+    /// it: affiliation changes for absent users send no presence, so this may be stale until the next read.
     public func refreshGroupRoom(_ room: String, reusingValidation: Bool) async throws -> XMPPGroupRoomSnapshot {
         let account = try groupAccount()
         guard OMEMOWire.bareJID(room) == room else { throw XMPPGroupError.unsupportedRoom }
@@ -463,13 +458,5 @@ extension XMPPClient {
         guard let nickname = groupRooms[room]?.nickname else { return }
         groupRooms[room] = nil
         try await groupWrite("<presence to='\(xmlEscaped(room + "/" + nickname))' type='unavailable'/>")
-    }
-    public func sendEncryptedGroupMessage(room: String, envelope: XMPPOMEMOEnvelope, id: String,
-                                           expectedMembers: [String]) async throws -> String {
-        let snapshot = try await refreshGroupRoom(room)
-        guard snapshot.joined else { throw XMPPGroupError.notJoined }
-        guard snapshot.members == expectedMembers.sorted() else { throw XMPPGroupError.membershipChanged }
-        try await groupWrite(GroupChatWire.outgoing(room: room, envelope: envelope, id: id), snapshot: snapshot)
-        return id
     }
 }

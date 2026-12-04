@@ -34,6 +34,10 @@ private struct StreamTransport: OMEMOGroupTransport {
         await stream.readRoom()
         return try XMPPGroupRoomSnapshot(room: room, members: members, revision: 1, joined: true)
     }
+    func refreshGroupRoom(_ room: String, reusingValidation: Bool) async throws -> XMPPGroupRoomSnapshot {
+        if !reusingValidation { await stream.readRoom() }
+        return try XMPPGroupRoomSnapshot(room: room, members: members, revision: 1, joined: true)
+    }
     func omemoDeviceEpoch() async -> XMPPDeviceEpoch? { await stream.epoch }
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
         await stream.lookedUp()
@@ -188,6 +192,15 @@ private struct StreamTransport: OMEMOGroupTransport {
         XCTAssertGreaterThan(again, lookups)
         reads = await stream.roomReads
         XCTAssertEqual(reads, 7)
+        // A send reads the room as it is sealed and relies on that until it is written.
+        transport.members = [f.alice, f.bob]
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: room, title: "Room")
+        let message = StoredMessage(id: "once", accountID: f.alice, chatID: room, senderID: f.alice, body: "Hi", isOutgoing: true)
+        _ = try await f.aStore.enqueueOutgoing(message)
+        try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: room, transport: transport)
+        _ = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: message.id, room: room, transport: transport)
+        reads = await stream.roomReads
+        XCTAssertEqual(reads, 8)
     }
 }
 

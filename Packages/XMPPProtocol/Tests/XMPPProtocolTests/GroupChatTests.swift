@@ -120,8 +120,47 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     #expect(message.sender == groupAlice)
     let conflict = xml.replacingOccurrences(of: "</message>", with: "<x xmlns='\(GroupChatWire.user)'><item jid='mallory@example.test'/></x></message>")
     #expect(throws: (any Error).self) { try GroupChatWire.message(groupNode(conflict), account: groupBob, room: groupRoom, state: state) }
+    #expect(message.senderIsListed)
+    // Added since the list was read: the room's own presence names the sender, and the mark that it is not on the list
+    // stays with the ciphertext.
+    state.members = [groupBob]
+    let added = try GroupChatWire.message(groupNode(xml), account: groupBob, room: groupRoom, state: state)
+    #expect(added.sender == groupAlice && !added.senderIsListed)
+    #expect(try !JSONDecoder().decode(XMPPEncryptedGroupMessage.self, from: JSONEncoder().encode(added)).senderIsListed)
     state.occupants = [:]
     #expect(throws: (any Error).self) { try GroupChatWire.message(groupNode(xml), account: groupBob, room: groupRoom, state: state) }
+}
+// Going away, coming back and leaving change nobody's membership, so a send in flight stands. A removal, a ban, a kick, a new
+// affiliation, role or real address does.
+@Test func onlyMembershipChangesMoveTheRevision() throws {
+    func presence(_ item: String, type: String = "", inside: String = "", codes: [String] = []) throws -> XMPPProtocol.XMLNode {
+        try groupNode("<presence from='\(groupRoom)/bob'\(type)>\(inside)<x xmlns='\(GroupChatWire.user)'><item \(item)/>"
+                      + codes.map { "<status code='\($0)'/>" }.joined() + "</x></presence>")
+    }
+    let bob = "jid='\(groupBob)/phone'", here = "affiliation='member' role='participant' "
+    var state = GroupRoomState(members: [groupAlice, groupBob], joined: true, nickname: "self")
+    GroupChatWire.applyPresence(try presence(here + bob), room: groupRoom, account: groupAlice, state: &state)
+    let gone = " type='unavailable'"
+    let cases: [(XMPPProtocol.XMLNode, Bool)] = [
+        (try presence(here + bob, inside: "<show>away</show>"), false),
+        (try presence(here + "jid='\(groupBob)/tablet'"), false),
+        (try presence("affiliation='member' role='none' " + bob, type: gone), false),
+        (try presence("affiliation='member' role='none' " + bob, type: gone, codes: ["307"]), true),
+        (try presence("affiliation='outcast' role='none' " + bob, type: gone, codes: ["301"]), true),
+        (try presence("affiliation='none' role='none' " + bob, type: gone, codes: ["321"]), true),
+        (try groupNode("<presence from='\(groupRoom)/bob' type='unavailable'/>"), true),
+        (try presence("affiliation='admin' role='participant' " + bob), true),
+        (try presence("affiliation='member' role='visitor' " + bob), true),
+        (try presence(here + "jid='carol@example.test/phone'"), true),
+    ]
+    for (node, changes) in cases {
+        var after = state
+        GroupChatWire.applyPresence(node, room: groupRoom, account: groupAlice, state: &after)
+        #expect((after.revision != state.revision) == changes, "\(node)")
+    }
+    let revision = state.revision
+    for node in [cases[2].0, try presence(here + bob)] { GroupChatWire.applyPresence(node, room: groupRoom, account: groupAlice, state: &state) }
+    #expect(state.revision == revision && state.occupants[groupRoom + "/bob"] == groupBob, "away and back")
 }
 
 @Test func groupPresenceAcceptsConsistentMultipleResourcesAndRejectsMixedIdentities() throws {

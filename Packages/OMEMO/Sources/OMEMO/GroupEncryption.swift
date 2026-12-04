@@ -4,16 +4,6 @@ import MessageStore
 import OMEMOCrypto
 import XMPPProtocol
 
-public protocol OMEMOGroupTransport: OMEMOTransport {
-    func refreshGroupRoom(_ room: String) async throws -> XMPPGroupRoomSnapshot
-}
-extension XMPPClient: OMEMOGroupTransport {}
-
-public struct PreparedGroupMessage: Sendable {
-    public let envelope: XMPPOMEMOEnvelope
-    public let members: [String]
-}
-
 public struct GroupEncryptionOverview: Sendable {
     public let room: XMPPGroupRoomSnapshot
     public let devices: [EncryptionDevice]
@@ -64,8 +54,9 @@ extension OMEMOService {
     public func refreshGroupDevices(account: String, room: String, transport: any OMEMOGroupTransport) async throws -> GroupEncryptionOverview {
         try await gate.run { try await self.refreshGroupLocked(account: account, room: room, transport: transport) }
     }
-    func refreshGroupLocked(account: String, room: String, transport: any OMEMOGroupTransport) async throws -> GroupEncryptionOverview {
-        let snapshot = try await transport.refreshGroupRoom(room)
+    func refreshGroupLocked(account: String, room: String, transport: any OMEMOGroupTransport,
+                            reusingValidation: Bool = false) async throws -> GroupEncryptionOverview {
+        let snapshot = try await transport.refreshGroupRoom(room, reusingValidation: reusingValidation)
         guard snapshot.room == room, snapshot.members.contains(account), snapshot.members.count <= 100 else { throw XMPPGroupError.incompleteMembership }
         let owners = Array(Set(snapshot.members + [account])).sorted()
         var confirmed = snapshot
@@ -97,9 +88,9 @@ extension OMEMOService {
             let recipients = try await self.groupRecipients(state: state, members: overview.room.members, account: account)
             if let wire = try await self.store.encryptedOutgoing(accountID: account, messageID: messageID) {
                 let saved = try JSONDecoder().decode(PreparedEnvelope.self, from: wire)
-                guard saved.groupMembers == overview.room.members, saved.envelope.profile == .modern,
-                      saved.recipientIdentities.sorted() == recipients.map(\.id).sorted() else { throw OMEMOError.recipientSetChanged }
-                return
+                if saved.groupMembers == overview.room.members, saved.envelope.profile == .modern,
+                   saved.recipientIdentities.sorted() == recipients.map(\.id).sorted() { return }
+                guard try await self.store.discardUnsentCiphertext(accountID: account, messageID: messageID) else { throw OMEMOError.recipientSetChanged }
             }
             let plaintext = try EncryptedContent.encode(body: message.body, reply: message.reply, sender: account,
                                                         recipient: room, modern: true, originID: message.id,
@@ -118,12 +109,12 @@ extension OMEMOService {
         }
     }
 
-    /// Refreshes complete membership and devices immediately before submitting saved ciphertext.
-    /// The transport must additionally compare expectedMembers at its final room send boundary.
+    /// Checks saved ciphertext against the membership `prepareGroupMessage` read in the same pass, and reads again only if
+    /// presence changed it since. The transport must additionally compare expectedMembers at its final room send boundary.
     public func outgoingGroupEnvelope(account: String, messageID: String, room: String,
                                        transport: any OMEMOGroupTransport) async throws -> PreparedGroupMessage {
         try await gate.run {
-            let overview = try await self.refreshGroupLocked(account: account, room: room, transport: transport)
+            let overview = try await self.refreshGroupLocked(account: account, room: room, transport: transport, reusingValidation: true)
             guard overview.room.joined else { throw XMPPGroupError.notJoined }
             guard let message = try await self.store.message(accountID: account, messageID: messageID), message.chatID == room,
                   message.isOutgoing, message.senderID == account,
@@ -204,7 +195,8 @@ extension OMEMOService {
         if known?.trust == .rejected {
             return try await recordRejectedGroupDevice(account: account, message: message, digest: digest, sentAt: retained.sentAt)
         }
-        let membershipStale = storedMembers == nil || (message.provenance == .liveOccupant && !(storedMembers?.contains(message.sender) ?? false))
+        let membershipStale = storedMembers == nil
+            || (message.provenance == .liveOccupant && !(message.senderIsListed && storedMembers?.contains(message.sender) == true))
         let retentionSkipped = pending == nil && !membershipStale && storedMembers?.contains(account) == true
             && known?.trust.permitsEncryption == true
         // A would-be bubble waiting for trust or keys alerts without content. Stale membership alone does not alert
@@ -233,19 +225,13 @@ extension OMEMOService {
                                                              notification: pending == nil ? alert : nil)
             return true
         }
-        var refreshedMembers: [String]?
-        if membershipStale {
-            refreshedMembers = try await refreshGroupLocked(account: account, room: message.room, transport: transport).room.members
-        }
-        if known == nil {
-            // Only the sender device is unknown (or the room refresh did not cover this sender): one device list and one
-            // bundle, which also covers historical senders who have left the room.
-            let current = refreshedMembers == nil ? first : try await load(account).1
-            let coveredByRoomRefresh = refreshedMembers?.contains(message.sender) ?? false
-            if senderDevice(current) == nil, !coveredByRoomRefresh, message.provenance != .liveOccupant || refreshedMembers == nil {
-                try await refreshSenderDeviceLocked(account: account, owner: message.sender, deviceID: message.envelope.senderDeviceID,
-                                                    profile: .modern, transport: transport)
-            }
+        var members = storedMembers
+        if membershipStale { members = try await readGroupMembersLocked(account: account, for: message, transport: transport) }
+        // One device list and one bundle, which also covers historical senders who have left the room. Another member's
+        // missing keys never hold this message.
+        if known == nil, message.provenance != .liveOccupant || members?.contains(message.sender) == true {
+            try await refreshSenderDeviceLocked(account: account, owner: message.sender, deviceID: message.envelope.senderDeviceID,
+                                                profile: .modern, transport: transport)
         }
         do {
             let (revision, old) = try await load(account)

@@ -91,6 +91,7 @@ extension SessionEngine {
             // First, so a new member's read baseline is stored before the room's first walk.
             await delegate?.received(event, token: token)
             await roomsAdmitted([room], token: token)
+            await retryHeldMessages(in: room, token: token)
         default:
             await delegate?.received(event, token: token)
         }

@@ -20,6 +20,8 @@ struct GroupChatState {
 
     // Why the last join did not let us in, held like a removal.
     private(set) var joinFailure: String?
+    // The membership the last presence event showed, on its connection.
+    private var seenMembership: (connection: UUID, revision: UInt64)?
     // The user asked to join again and the room has not answered.
     private(set) var rejoining = false
     var canRejoin: Bool { !rejoining && (mayRejoin || joinFailure != nil) }
@@ -28,6 +30,17 @@ struct GroupChatState {
         self.members = members
         self.devices = devices ?? []
         devicesLoaded = devices != nil
+    }
+
+    // True when who is in the group changed, our own place included, since the last call, or a failure may be over.
+    mutating func noteMembership(_ snapshot: XMPPGroupRoomSnapshot?, connection: UUID) -> Bool {
+        joined = snapshot?.joined == true
+        guard let snapshot else { seenMembership = nil; return false }
+        let failed = issue != nil
+        members = snapshot.members
+        issue = nil
+        defer { seenMembership = (connection, snapshot.revision) }
+        return failed || seenMembership.map { $0 != (connection, snapshot.revision) } ?? true
     }
 
     mutating func noteRemoval(_ removal: XMPPGroupRemoval) {

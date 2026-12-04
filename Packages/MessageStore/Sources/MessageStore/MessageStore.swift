@@ -598,25 +598,14 @@ public actor MessageStore {
                 selection = " AND message_id IN (" + messageIDs.map { _ in "?" }.joined(separator: ",") + ")"
                 parameters += messageIDs.map(Value.text)
             } else { selection = "" }
-            guard let row = try connection.query("SELECT message_id FROM outbox WHERE account_id=? AND state='queued'" + selection + Self.uploadedOnly + " ORDER BY sequence LIMIT 1", parameters).first else { return nil }
+            let queued = "SELECT message_id,attempt_id FROM outbox WHERE account_id=? AND state='queued'" + selection + Self.uploadedOnly
+            guard let row = try connection.query(queued + " ORDER BY sequence LIMIT 1", parameters).first else { return nil }
             let attemptID = UUID().uuidString
             try connection.execute("UPDATE outbox SET state='submitting',attempt_id=? WHERE account_id=? AND message_id=? AND state='queued'",
                                    [.text(attemptID), .text(accountID), .text(row[0].string)])
             let message = try connection.query("SELECT \(Self.columns) FROM messages WHERE account_id=? AND id=?",
                                                [.text(accountID), .text(row[0].string)]).first.map(decodeRow)!
-            return OutboxSubmission(message: message, attemptID: attemptID)
-        }
-    }
-
-    /// Safe only when the caller knows no wire-send operation was invoked for this attempt.
-    @discardableResult public func releaseUnsentSubmission(_ submission: OutboxSubmission) throws -> Bool {
-        try requireTransportOwnership()
-        return try connection.transaction {
-            try connection.execute("""
-                UPDATE outbox SET state='queued',attempt_id=NULL
-                WHERE account_id=? AND message_id=? AND state='submitting' AND attempt_id=?
-                """, [.text(submission.message.accountID), .text(submission.message.id), .text(submission.attemptID)])
-            return try connection.query("SELECT changes()").first?[0].integer == 1
+            return OutboxSubmission(message: message, attemptID: attemptID, isFirstAttempt: row[1].string == Self.neverWritten)
         }
     }
 
@@ -1305,6 +1294,7 @@ public actor MessageStore {
                   try connection.query("SELECT state FROM outbox WHERE account_id=? AND message_id=?", [.text(accountID), .text(messageID)]).first?[0].string == "queued" else { throw MessageStoreError.invalidTransition }
             try writeEncryptionState(accountID: accountID, expectedRevision: expectedRevision, data: state)
             try connection.execute("INSERT INTO encrypted_outbox(account_id,message_id,wire) VALUES(?,?,?)", [.text(accountID), .text(messageID), .blob(wire)])
+            try markNeverWritten(accountID: accountID, messageID: messageID)
             try connection.execute("UPDATE messages SET encryption_profile=?,wire_id=?,wire_id_authenticated=? WHERE account_id=? AND id=?", [.text(profile), authenticateWireID ? .text(messageID) : .null, .integer(profile == "modern" && authenticateWireID ? 1 : 0), .text(accountID), .text(messageID)])
             // The sealed content left the reply out; the stored message must not claim one.
             if clearReply { try connection.execute("UPDATE messages SET reply_json=NULL WHERE account_id=? AND id=?", [.text(accountID), .text(messageID)]) }
