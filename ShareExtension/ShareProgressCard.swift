@@ -20,10 +20,10 @@ struct ShareProgressCard: View {
 
     @ViewBuilder private var progress: some View {
         Text(model.isSent ? "Sent" : "Sending…").font(.headline)
-        ProgressView(value: model.progress).accessibilityLabel("Sending")
+        ProgressView(value: model.isSent ? 1 : model.progress).accessibilityLabel("Sending")
         // Once queued it goes out from the app too, so closing loses nothing.
         Button(model.isPreparing ? "Cancel" : "Close") { if model.isPreparing { model.stopPreparing() } else { close() } }
-            .buttonStyle(.glass).controlSize(.large)
+            .cardActionStyle(prominent: false)
             .keyboardShortcut(.cancelAction)
             .disabled(model.isSent)
             .accessibilityIdentifier("shareStop")
@@ -35,7 +35,7 @@ struct ShareProgressCard: View {
             ScrollView { rows }
         }
         Button("Done", action: close)
-            .buttonStyle(.glassProminent).controlSize(.large)
+            .cardActionStyle(prominent: true)
             .keyboardShortcut(.defaultAction)
             .accessibilityIdentifier("shareDone")
     }
@@ -48,6 +48,17 @@ struct ShareProgressCard: View {
             if let note = model.outcomeNote { Text(note).font(.footnote).foregroundStyle(.secondary).padding(.top, 8) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// Push buttons on the Mac; on the iPhone glass.
+private extension View {
+    @ViewBuilder func cardActionStyle(prominent: Bool) -> some View {
+        #if os(iOS)
+        if prominent { buttonStyle(.glassProminent).controlSize(.large) } else { buttonStyle(.glass).controlSize(.large) }
+        #else
+        if prominent { buttonStyle(.borderedProminent).controlSize(.large) } else { buttonStyle(.bordered).controlSize(.large) }
+        #endif
     }
 }
 
