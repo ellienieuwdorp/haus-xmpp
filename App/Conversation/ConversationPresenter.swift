@@ -25,6 +25,7 @@ protocol ConversationSource: AnyObject {
     func canRevise(_ message: StoredMessage) -> Bool
     func isBackfilling(chat: String) -> Bool
     func isBlocked(_ chatID: String) -> Bool
+    func heldMessages(in chatID: String) -> Int
     // Fetches start when a message is displayed, never at insert time.
     func linkPreviewDisplayed(_ messageID: String)
     func mayFetchLinkPreview(for message: StoredMessage) -> Bool
@@ -75,15 +76,19 @@ struct ConversationPresenter {
     }
 
     var emptyNotice: (title: String, systemImage: String)? {
-        Self.emptyNotice(isEmpty: messages.isEmpty, loadedFor: source.messagesLoadedFor, chatID: chatID, searchTerm: searchTerm, starredOnly: starredOnly)
+        let isEmpty = messages.isEmpty
+        return Self.emptyNotice(isEmpty: isEmpty, loadedFor: source.messagesLoadedFor, chatID: chatID, searchTerm: searchTerm, starredOnly: starredOnly,
+                                held: isEmpty ? source.heldMessages(in: chatID) : 0)
     }
 
     // Blank, not empty, while this chat's first page is pending or the loaded page is still another chat's.
     static func emptyNotice(isEmpty: Bool, loadedFor: String?, chatID: String, searchTerm: String,
-                            starredOnly: Bool) -> (title: String, systemImage: String)? {
+                            starredOnly: Bool, held: Int = 0) -> (title: String, systemImage: String)? {
         guard isEmpty, loadedFor == chatID else { return nil }
         if !searchTerm.isEmpty { return ("No matching messages", "magnifyingglass") }
-        return starredOnly ? ("No starred messages", "star") : ("No messages yet", "bubble.left")
+        if starredOnly { return ("No starred messages", "star") }
+        if held > 0 { return (held == 1 ? "An encrypted message is waiting" : "\(held) encrypted messages are waiting", "lock") }
+        return ("No messages yet", "bubble.left")
     }
 
     // Search and the starred filter show a slice of history, so they show no loading cell.
@@ -272,12 +277,12 @@ struct ConversationPresenter {
     private func reactionUnavailableReason(_ message: ChatMessage) -> String? {
         guard !source.canReact(to: message) else { return nil }
         if source.isDemo { return "Sample messages can't be reacted to" }
+        if message.encryptionProfile == "pending" { return "This message hasn’t been sent yet" }
         guard message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return "This message isn't encrypted" }
         if isGroup { return source.canSend(to: chatID) ? "This message has no group identity yet" : "Join the group to react" }
         guard let overview = source.encryptionOverview else { return "Checking \(title)'s encryption version…" }
         if overview.profile == .modern, !message.wireIDAuthenticated { return "This message has no authenticated identity" }
         return message.wireID == nil ? "This message has no identity to react to" : "Reactions aren't available for this message"
-        if message.encryptionProfile == "pending" { return "This message hasn’t been sent yet" }
     }
 
     // Search and the starred filter leave messages out, so a message they show proves nothing read up to it, and the

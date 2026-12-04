@@ -12,24 +12,6 @@ import XMPPProtocol
 import MessagingCore
 import OMEMO
 
-struct ChatSummary: Identifiable {
-    let id: String
-    let title: String
-    let preview: String
-    let isPinned: Bool
-    var avatarHash: String? = nil
-    var lastMessageAt: Date? = nil
-    var lastMessageIsOutgoing = false
-    var lastMessageState: OutgoingTransportState? = nil
-    var lastMessageReceipt: MessageEventKind? = nil
-    var notification = ChatNotificationSetting()
-    var unreadCount = 0, badgeCount = 0
-    var isRequest = false
-    var firstUnreadID: String? = nil
-    var contactName: String? = nil
-    var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
-}
-
 @MainActor @Observable
 final class AppModel {
     private(set) var chats: [ChatSummary] = []
@@ -3507,16 +3489,12 @@ final class AppModel {
         try await noteLeftGroups(store: store, account: account)
         await contactLinks.load(store: store, account: account, root: storageRoot)
         guard accountID == account else { return }
-        let reviewPreview = "Encrypted message needs attention"
-        let summaries = storedChats.filter { $0.request != .declined }.map { ChatSummary(id: $0.id, title: $0.title,
-            preview: pending[$0.id] != nil ? reviewPreview : ($0.lastMessage.map { last in
-                last.isRetracted ? TimelineMessage.removal(isModerated: last.isModerated)
-                    : last.unreadableReason.map(UnreadableCopy.preview) ?? (last.body.isEmpty ? (last.attachment?.kindLabel ?? "")
-                        : ConversationPresenter.shownBody(of: last, accountID: account, isGroup: isGroup(last.chatID))) } ?? ""),
-            isPinned: $0.isPinned, avatarHash: $0.avatarHash,
-            lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
-            lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            badgeCount: $0.badgeCount, isRequest: $0.request != nil, firstUnreadID: $0.firstUnreadMessageID, contactName: contactLinks.links[$0.id]?.name) }
+        let held = pending.isEmpty ? [:] : try await store.heldMessages(accountID: account)
+        guard accountID == account else { return }
+        let summaries = storedChats.filter { $0.request != .declined }.map {
+            ChatSummary($0, accountID: account, isGroup: isGroup($0.id), contactName: contactLinks.links[$0.id]?.name)
+                .holding(pending[$0.id] == nil ? nil : held[$0.id] ?? HeldMessages())
+        }
         // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat, a message was unsent or
         // retained ciphertext was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)

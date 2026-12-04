@@ -35,6 +35,8 @@ final class ConversationPresenterTests: XCTestCase {
         func isBackfilling(chat: String) -> Bool { false }
         var blocked: Set<String> = []
         func isBlocked(_ chatID: String) -> Bool { blocked.contains(chatID) }
+        var held = 0
+        func heldMessages(in chatID: String) -> Int { held }
         func linkPreviewDisplayed(_ messageID: String) {}
         // The rule itself is `LinkPreviewPolicyTests`'.
         var fetchedFor: Set<String> = [ConversationPresenterTests.peer]
@@ -429,6 +431,15 @@ extension ConversationPresenterTests {
         }
         XCTAssertEqual(try shown("waiting").reactionUnavailableReason, "This message hasn’t been sent yet")
         XCTAssertEqual(try shown("plain").reactionUnavailableReason, "This message isn't encrypted")
+    }
+
+    // A stranger's first message waits encrypted: the person did write, and nothing of it shows yet.
+    func testAChatWithOnlyHeldMessagesSaysTheyWait() {
+        source.held = 1
+        XCTAssertEqual(presenter().emptyNotice?.title, "An encrypted message is waiting")
+        source.held = 2
+        XCTAssertEqual(presenter().emptyNotice?.title, "2 encrypted messages are waiting")
+        XCTAssertEqual(presenter(starred: true).emptyNotice?.title, "No starred messages")
     }
 
     func testAnUnsentReplyQuotesNothing() throws {

@@ -107,8 +107,8 @@ struct ChatRow: View {
                         }
                         .animation(.easeInOut(duration: 0.2), value: typing)
                     // One trailing slot under the time (unread count, else pin) keeps both right-aligned down the list.
-                    if chat.unreadCount > 0, !isBlocked {
-                        UnreadPill(count: chat.unreadCount)
+                    if chat.newCount > 0, !isBlocked {
+                        UnreadPill(count: chat.newCount)
                     } else if chat.isPinned {
                         Text(Image(systemName: "pin.fill")).font(.footnote).foregroundStyle(.secondary).accessibilityHidden(true)
                     }
