@@ -18,6 +18,7 @@
 		0366ED824C09250C62227F0B /* PlatformSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B324F31F293C431B0B91594D /* PlatformSupport.swift */; };
 		037C9E756707099DA0DBC9BC /* MediaVideoPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BC70A576E7DA2FDB2AA7000 /* MediaVideoPage.swift */; };
 		0393A322A800EA038A935313 /* BlockedAddresses.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7BD0CDB24630A5C7CD70BF3 /* BlockedAddresses.swift */; };
+		03A597FB2F3D3E33768C66EC /* TimelinePagesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F84B8319A9B34CE8E426C148 /* TimelinePagesTests.swift */; };
 		03E7F044B5A0AF0044A8467B /* TimelineScrollPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03474B6E9D0B48EE5C4FC942 /* TimelineScrollPolicy.swift */; };
 		042AF83CA55297CDC307E921 /* ShareSuggestionSetting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B70CF6E3ACD3112DEA69966 /* ShareSuggestionSetting.swift */; };
 		046F051DAC54C9C4DC679F35 /* MessageStore in Frameworks */ = {isa = PBXBuildFile; productRef = 62043647D11382F6DF789C9E /* MessageStore */; };
@@ -297,6 +298,7 @@
 		6AA6E06185A6AB08527C0C47 /* EditableMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1F624CD58B86A0EE9C2F4A7 /* EditableMedia.swift */; };
 		6B37AE338313B6AF6A3DE7CB /* EmojiCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1CB468485582E56EB551F30 /* EmojiCatalog.swift */; };
 		6BDCD8C803532F7AE7D6975D /* MacReplySwipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01F4E4DCBD5CC038D275F81C /* MacReplySwipe.swift */; };
+		6BF0DB87543A91EEA93D9805 /* AppModel+TimelinePages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9753308224744C7B1C9B834B /* AppModel+TimelinePages.swift */; };
 		6C283E3D9F9C31CB4E72A440 /* MacChatList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25E35CC4DCAC6DAF5D90836E /* MacChatList.swift */; };
 		6C45B8758E92AD33331C4D2F /* XMPPProtocol in Frameworks */ = {isa = PBXBuildFile; productRef = CD7168208DE1195D93EFDAC4 /* XMPPProtocol */; };
 		6C5D42DC91587FB6C0195508 /* SharedSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECE35FFDB91D6C5604DB273F /* SharedSession.swift */; };
@@ -473,6 +475,7 @@
 		AF4FFDE24EFF287C8121FFB3 /* MacComposerLinkPreviewCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D16D4EE0ED0B33EC8BB7DE6C /* MacComposerLinkPreviewCard.swift */; };
 		AF8853E57ECFFA85DE4D6292 /* SharedSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECE35FFDB91D6C5604DB273F /* SharedSession.swift */; };
 		AFB6F1D10E4FD1F38E77344C /* XMPPNotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D6CA8152B21BE66BD1AEA1DD /* XMPPNotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		AFDC03D05A4AFBF0AC912098 /* AppModel+TimelinePages.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9753308224744C7B1C9B834B /* AppModel+TimelinePages.swift */; };
 		B105FC24BC2881265A27920E /* GroupUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2444BE96E62C6A76EDE00EDC /* GroupUITests.swift */; };
 		B10644D259B8288E6B7DB968 /* LinkPreviewPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DED03AC2C8C20A692BFCF788 /* LinkPreviewPolicy.swift */; };
 		B186C4ECF58021274FE38DF7 /* MessagingCore in Frameworks */ = {isa = PBXBuildFile; productRef = 7755EF316796DCFC27201C48 /* MessagingCore */; };
@@ -1032,6 +1035,7 @@
 		93E311FAA6823F14FF0DDE15 /* MacSplitController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacSplitController.swift; sourceTree = "<group>"; };
 		95271CA1D981A3BB07F06A3C /* OutboxUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutboxUITests.swift; sourceTree = "<group>"; };
 		97458A0AF66A781FDEE95E70 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		9753308224744C7B1C9B834B /* AppModel+TimelinePages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+TimelinePages.swift"; sourceTree = "<group>"; };
 		984E1C7FB2F6BCDCF3F9DBF7 /* ComposerLinkPreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerLinkPreviewTests.swift; sourceTree = "<group>"; };
 		99302D954A8AB89926F82FF5 /* DateChipView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateChipView.swift; sourceTree = "<group>"; };
 		99685CE5EFACB75D12ED9168 /* ShareViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViews.swift; sourceTree = "<group>"; };
@@ -1181,6 +1185,7 @@
 		F5091CBC3215D411271CAD17 /* ComposerField.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerField.swift; sourceTree = "<group>"; };
 		F7CA84D23B5006C989C0C253 /* AttachmentDownloads.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentDownloads.swift; sourceTree = "<group>"; };
 		F7D7B0F60E83D75595B85518 /* MacLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacLifecycle.swift; sourceTree = "<group>"; };
+		F84B8319A9B34CE8E426C148 /* TimelinePagesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimelinePagesTests.swift; sourceTree = "<group>"; };
 		F8F1ACDAFAEFBD5F486CBE71 /* AttachmentDownloadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttachmentDownloadTests.swift; sourceTree = "<group>"; };
 		F947440D0DD333E25A0FE6E6 /* ContactLinkingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContactLinkingTests.swift; sourceTree = "<group>"; };
 		FA7A448E9D7C66724DCB4084 /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
@@ -1514,6 +1519,7 @@
 				C0177CE11C01DFEB2F32246D /* TimelineCellSemanticsTests.swift */,
 				FFCF48ABDE1B7D75DFCDDE88 /* TimelineMessageFocusTests.swift */,
 				2993B0AECC9B2E2E96040169 /* TimelineMessageSearchTests.swift */,
+				F84B8319A9B34CE8E426C148 /* TimelinePagesTests.swift */,
 				D79B0F9D17AAB865512526A1 /* TimelinePositionTests.swift */,
 				F1CBE10482F2CC6B1546794B /* TimelineScrollPolicyTests.swift */,
 				E41E998128645D4AA55981D3 /* TypingTests.swift */,
@@ -1658,6 +1664,7 @@
 				4FEE08AD6E2A7EAAEADD026D /* AppModel+OwnDevices.swift */,
 				FE943396B5A2FE866D19B34A /* AppModel+Reading.swift */,
 				55290E729461F343556D3F70 /* AppModel+Replies.swift */,
+				9753308224744C7B1C9B834B /* AppModel+TimelinePages.swift */,
 				B4689E0E3D14BB55262444FA /* Assets.xcassets */,
 				F7CA84D23B5006C989C0C253 /* AttachmentDownloads.swift */,
 				2899AB2C75D3ED5F81F7097D /* AttachmentKeyboard.swift */,
@@ -2278,6 +2285,7 @@
 				989BE088FE6E86A6045B0DF4 /* AppModel+OwnDevices.swift in Sources */,
 				8D01648143A48DB44BFE5DD3 /* AppModel+Reading.swift in Sources */,
 				1F4411B74F9F015277672A10 /* AppModel+Replies.swift in Sources */,
+				6BF0DB87543A91EEA93D9805 /* AppModel+TimelinePages.swift in Sources */,
 				D6D0271149AEE9113476FAAA /* AppModel.swift in Sources */,
 				204392EC38F286E3301EC4A7 /* Appearance.swift in Sources */,
 				BB4D31211D0CAB5F23F04AA0 /* AppearanceView.swift in Sources */,
@@ -2709,6 +2717,7 @@
 				0BF82DF7C145DAE33FEE73B9 /* TimelineCellSemanticsTests.swift in Sources */,
 				FE2D7076A0980B94F5A80BBF /* TimelineMessageFocusTests.swift in Sources */,
 				F6C42577533BE1FBCD2E0D58 /* TimelineMessageSearchTests.swift in Sources */,
+				03A597FB2F3D3E33768C66EC /* TimelinePagesTests.swift in Sources */,
 				A5E4F824FE81D10D17BC1562 /* TimelinePositionTests.swift in Sources */,
 				051BE50BBDA14FA050ECD6F9 /* TimelineScrollPolicyTests.swift in Sources */,
 				8F9A9B4F7A065DA16DCD1143 /* TypingTests.swift in Sources */,
@@ -2758,6 +2767,7 @@
 				A780407223D1CEF887A4909C /* AppModel+OwnDevices.swift in Sources */,
 				6E72531209152CA3E9192158 /* AppModel+Reading.swift in Sources */,
 				9566296CEA867DAE94565C58 /* AppModel+Replies.swift in Sources */,
+				AFDC03D05A4AFBF0AC912098 /* AppModel+TimelinePages.swift in Sources */,
 				439AA2B03241D3866DF90D86 /* AppModel.swift in Sources */,
 				FC4EECC7C25D5A4814FAB5CF /* Appearance.swift in Sources */,
 				8E7E28FF6520AA4434D4BABA /* AppearanceView.swift in Sources */,

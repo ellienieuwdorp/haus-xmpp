@@ -8,6 +8,7 @@ import os
 public actor MessageStore {
     var state: State
     let transportOwnership: TransportOwnership
+    nonisolated let revisions = ChatRevisions()
     // `user_version` while open: a reopen finds the same schema or refuses.
     var schemaVersion: Int
 
@@ -729,6 +730,7 @@ public actor MessageStore {
     /// state and the sender's retraction/correction, plus the strongest peer receipt. Same result
     /// as `messages(limit: 1)` + `events` per chat (see `ChatListQueryTests`).
     public func chats(accountID: String) throws -> [StoredChat] {
+        try noteOtherWriters()
         let notifications = try chatNotificationSettings(accountID: accountID)
         let unread = try unreadMessages(accountID: accountID)
         let requests = try messageRequests(accountID: accountID)
@@ -2609,6 +2611,8 @@ final class Connection: @unchecked Sendable {
     // never reads lower than the truth.
     static let open = OSAllocatedUnfairLock(initialState: 0)
     private(set) var handle: OpaquePointer?
+    var tracksChatChanges = false
+    var otherWrites: Int?
     var isOpen: Bool { handle != nil }
     // SQLite is out of autocommit mode.
     var inTransaction: Bool { handle.map { sqlite3_get_autocommit($0) == 0 } ?? false }

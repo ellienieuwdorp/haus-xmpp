@@ -40,11 +40,11 @@ final class AppModel {
     private(set) var messagesLoadedFor: String?
     @ObservationIgnored private var timelineWindow = AppModel.timelinePage
     @ObservationIgnored private var loadingOlder = false
-    private nonisolated static let timelinePage = 100, timelineCeiling = 1000
+    nonisolated static let timelinePage = 100, timelineCeiling = 1000
     private static let backfillPagesPerScroll = 5, opportunisticBackfillPages = 3
-    // Newest pages of recently seen chats, so pushing one shows its tail in the first frame.
-    @ObservationIgnored private var timelinePages = TimelinePageCache()
-    @ObservationIgnored private var prefetchingPages = false
+    @ObservationIgnored var timelinePages = TimelinePageCache()
+    @ObservationIgnored var prefetchingPages = false
+    @ObservationIgnored var chatRowsOnScreen: [String: Int] = [:]
     private(set) var messageReactions: [String: [AuthenticatedReaction]] = [:]
     private(set) var messageReceipts: [String: MessageEventKind] = [:]
     private(set) var accountPreferences = AccountPreferences()
@@ -796,6 +796,7 @@ final class AppModel {
             }
         }
         linkPreviewCenter.setForeground(lifecycle.windowVisible)
+        prefetchTimelinePages()
     }
 
     // The Mac waits for this before acknowledging sleep or replying to a quit.
@@ -820,6 +821,7 @@ final class AppModel {
             typingEnd = ownTypingSend
         }
         lifecycle = signals
+        if transition.quiescesTransport { timelinePages.removeAll() }
         syncShownChatAttention()
         if Self.attention.startsReading(from: old, to: signals), let chatID = shownChatID { startedReading(chatID) }
         appBadge = nil
@@ -2644,16 +2646,17 @@ final class AppModel {
         onNotificationRoute?()
     }
 
-    // Runs before the pushed screen's first frame, while the chat list still shows the same newest message.
+    // Runs before the chat's first frame.
     func prepareChat(_ chatID: String) {
         guard openChatID != chatID || messagesLoadedFor != chatID else { return }
         openChatID = chatID; timelineWindow = AppModel.timelinePage; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]
         downloads.reset()
-        let chat = chats.first { $0.id == chatID }
-        openUnread.opened(firstUnread: chat?.firstUnreadID, count: chat?.unreadCount ?? 0)
-        // A page that ends before the first unread message would open the chat at the wrong place.
-        if let page = timelinePages.page(for: chat, account: accountID), chat?.firstUnreadID.map({ id in page.messages.contains { $0.id == id } }) ?? true {
+        if let page = cachedPage(for: chatID) {
+            openUnread.opened(firstUnread: page.unread?.firstMessageID, count: page.unread?.count ?? 0)
             publishTimeline(page, chat: chatID)
+        } else {
+            let chat = chats.first { $0.id == chatID }
+            openUnread.opened(firstUnread: chat?.firstUnreadID, count: chat?.unreadCount ?? 0)
         }
     }
 
@@ -3015,12 +3018,9 @@ final class AppModel {
     func closeChat(_ chatID: String) {
         if ownTyping?.chat == chatID { sendOwnTyping(ownTyping?.sender.left(), to: chatID); ownTyping = nil; ownTypingPause?.cancel() }
         guard openChatID == chatID else { return }
-        if messagesLoadedFor == chatID {
-            timelinePages.store(TimelinePage(messages: Array(messages.suffix(AppModel.timelinePage)), reactions: messageReactions, receipts: messageReceipts,
-                                             reactableGroupMessages: reactableGroupMessages), for: chats.first { $0.id == chatID }, account: accountID)
-        }
         openChatID = nil; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]
         downloads.reset()
+        prefetchTimelinePages()
     }
 
     func draftChanged(_ draft: String, in chatID: String) {
@@ -3431,61 +3431,8 @@ final class AppModel {
         Task { await refresh(scope); activeEncryptionOperations -= 1 }
     }
 
-    struct TimelinePage {
-        var messages: [ChatMessage]
-        var reactions: [String: [AuthenticatedReaction]] = [:]
-        var receipts: [String: MessageEventKind] = [:]
-        var reactableGroupMessages: Set<String> = []
-    }
-
-    // A page is shown only while the chat list still describes the same newest message; the real load then replaces it.
-    struct TimelinePageCache {
-        struct Tail: Equatable {
-            let lastMessageAt: Date?, preview: String, isOutgoing: Bool, state: OutgoingTransportState?, receipt: MessageEventKind?
-            init(_ chat: ChatSummary) {
-                lastMessageAt = chat.lastMessageAt; preview = chat.preview; isOutgoing = chat.lastMessageIsOutgoing
-                state = chat.lastMessageState; receipt = chat.lastMessageReceipt
-            }
-        }
-        static let prefetchCount = 8, capacity = 12
-        private var account = ""
-        private var entries: [String: (tail: Tail, page: TimelinePage)] = [:]
-        private var order: [String] = []
-
-        mutating func page(for chat: ChatSummary?, account: String) -> TimelinePage? {
-            guard let chat, account == self.account, let entry = entries[chat.id] else { return nil }
-            guard entry.tail == Tail(chat) else { remove(chat.id); return nil }
-            touch(chat.id)
-            return entry.page
-        }
-
-        mutating func store(_ page: TimelinePage, for chat: ChatSummary?, account: String) {
-            switchAccount(account)
-            guard let chat else { return }
-            guard page.messages.last?.sentAt == chat.lastMessageAt, (page.messages.last?.isOutgoing ?? false) == chat.lastMessageIsOutgoing else { remove(chat.id); return }
-            entries[chat.id] = (Tail(chat), page)
-            touch(chat.id)
-            while order.count > Self.capacity { entries[order.removeFirst()] = nil }
-        }
-
-        mutating func missing(from chats: [ChatSummary], account: String, excluding open: String?) -> [ChatSummary] {
-            switchAccount(account)
-            for chat in chats where entries[chat.id].map({ $0.tail != Tail(chat) }) ?? false { remove(chat.id) }
-            return chats.prefix(Self.prefetchCount).filter { $0.id != open && entries[$0.id] == nil }
-        }
-
-        mutating func removeAll() { account = ""; entries = [:]; order = [] }
-
-        private mutating func switchAccount(_ account: String) {
-            guard account != self.account else { return }
-            removeAll()
-            self.account = account
-        }
-        private mutating func remove(_ id: String) { entries[id] = nil; order.removeAll { $0 == id } }
-        private mutating func touch(_ id: String) { order.removeAll { $0 == id }; order.append(id) }
-    }
-
-    private func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, storedMessages: [StoredMessage]) async throws -> TimelinePage {
+    func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, stored: OpenChatPage) async throws -> TimelinePage {
+        let storedMessages = stored.messages
         var reactions: [String: [AuthenticatedReaction]] = [:], receipts: [String: MessageEventKind] = [:]
         // One bounded query: reactions, receipts, retractions and corrections together.
         let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
@@ -3505,7 +3452,7 @@ final class AppModel {
             }
         }
         return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? []) }, reactions: reactions, receipts: receipts,
-                            reactableGroupMessages: groupReactionTargets)
+                            reactableGroupMessages: groupReactionTargets, unread: stored.unread, revision: stored.revision)
     }
 
     // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
@@ -3516,7 +3463,7 @@ final class AppModel {
         }
         guard accountID == account, openChatID == chat else { return }
         timelineWindow = OpenChatUnread.window(timelineWindow, reaching: stored.oldest, ceiling: AppModel.timelineCeiling)
-        let page = try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), storedMessages: stored.messages)
+        let page = try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), stored: stored)
         guard accountID == account, openChatID == chat, !unlessLoaded || messagesLoadedFor != chat else { return }
         // A load from before reading started again cannot end the catch-up that reading waits for.
         openUnread.loaded(.init(asked: asked, oldest: stored.oldest?.messageID, firstUnread: stored.unread?.firstMessageID, messages: page.messages,
@@ -3535,32 +3482,6 @@ final class AppModel {
         chatLibraries.chatChanged(chat, account: accountID)
     }
 
-    // One chat at a time so an open waits on at most one read. Counted as an operation so a background transition joins
-    // it; it stops at the next chat once quiescing.
-    private func prefetchTimelinePages(store: MessageStore, account: String) {
-        guard !prefetchingPages, transportWanted, !quiescing, accountID == account else { return }
-        let wanted = timelinePages.missing(from: chats, account: account, excluding: openChatID)
-        guard !wanted.isEmpty else { return }
-        prefetchingPages = true
-        activeEncryptionOperations += 1
-        Task {
-            defer { prefetchingPages = false; activeEncryptionOperations -= 1 }
-            for chat in wanted {
-                guard transportWanted, !quiescing, accountID == account, openChatID != chat.id else { continue }
-                guard let messages = try? await store.messages(accountID: account, chatID: chat.id, limit: AppModel.timelinePage),
-                      let page = try? await loadTimeline(store: store, account: account, chat: chat.id, isGroup: isGroup(chat.id), storedMessages: messages),
-                      accountID == account else { continue }
-                timelinePages.store(page, for: chat, account: account)
-                // The newest photos and videos too, so their bubbles are not placeholders in the first frame.
-                for message in page.messages.suffix(12) {
-                    guard let attachment = message.attachment, attachment.mediaType.hasPrefix("image/") || attachment.mediaType.hasPrefix("video/"),
-                          let url = files?.cached(attachment, messageID: message.id) else { continue }
-                    _ = await AttachmentThumbnails.image(for: url, mediaType: attachment.mediaType)
-                }
-            }
-        }
-    }
-
     private func load(_ scope: CoalescedReload.Scope) async {
         guard let store else { return }
         let started = ContinuousClock.now
@@ -3572,7 +3493,7 @@ final class AppModel {
             await loadLinkPreviewHosts(store: store, account: account)
             if scope.contains(.chats) {
                 try await loadChats(store: store, account: account)
-                prefetchTimelinePages(store: store, account: account)
+                prefetchTimelinePages()
             }
             guard scope.contains(.openChat), accountID == account, let selected = openChatID else { return }
             // Every chat-list load, join and rejoin mirrors the known rooms into groupChats.
