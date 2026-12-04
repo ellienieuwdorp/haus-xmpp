@@ -112,6 +112,12 @@ struct NotificationActionBudget: Sendable, Equatable {
     }
 }
 
+// Whether an action connects on its own, and the saved record it signs in with.
+@MainActor struct NotificationActionConditions {
+    var isInBackground: () -> Bool = { PlatformApplication.isInBackground }
+    var credentials: () throws -> NotificationAccount? = { try NotificationAccount.load() }
+}
+
 // The action's own connection: stream management on the store, the app's resource and stream profile, and the away
 // presence, because the user is not in front and the session must not make them look online.
 enum NotificationActionConnection {

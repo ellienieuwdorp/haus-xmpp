@@ -33,8 +33,9 @@ public actor OutboxSender {
             }
             do {
                 try await send(attempt.message)
-            } catch where error is OutboxSendFailure || error is XMPPGroupError {
-                // Only a refusal before the stanza was journaled or written can safely return this claim to the queue.
+            } catch where error is OutboxSendFailure || error is XMPPGroupError || error as? XMPPClientError == .notConnected {
+                // Only a refusal before the stanza was journaled or written can safely return this claim to the queue, as
+                // that of a client that is not online.
                 try await store.releaseUnsentSubmission(attempt)
                 await didChange()
                 throw OutboxSendFailure.notAttempted

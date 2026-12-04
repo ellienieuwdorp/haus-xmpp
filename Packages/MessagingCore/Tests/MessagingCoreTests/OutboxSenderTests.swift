@@ -93,6 +93,15 @@ struct OutboxSenderTests {
         #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .unconfirmed)
     }
 
+    @Test func aMessageRefusedByAClosedClientStaysQueued() async throws {
+        let (store, _) = try await fixture()
+        let client = XMPPClient()
+        await #expect(throws: OutboxSendFailure.self) {
+            try await OutboxSender(store: store).drain(accountID: "alice") { try await client.sendMessage(to: "bob@example.org", body: $0.body, id: $0.id) }
+        }
+        #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .queued)
+    }
+
     @Test func socketFailureRemainsUnconfirmed() async throws {
         let (store, _) = try await fixture()
         let sender = OutboxSender(store: store)

@@ -109,7 +109,7 @@ final class AppModel {
     @ObservationIgnored var onNotificationRoute: (@MainActor () -> Void)?
     var requestedRoute: ChatRoute?
     @ObservationIgnored private(set) var sessionAccount: NotificationAccount?
-    @ObservationIgnored private var lifecycleTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var lifecycleTask: Task<Void, Never>?
     // Only `applyLifecycle` changes these, from the updates of the process-owned platform lifecycle driver.
     @ObservationIgnored private(set) var lifecycle = LifecycleSignals.inFront
     // Set by the lifecycle owner before `prepare()`; on iOS a launch into the background starts with `.start(.away)`.
@@ -231,7 +231,8 @@ final class AppModel {
     @ObservationIgnored private var permissionRequest: Task<Void, Never>?
     #endif
     @ObservationIgnored private var catchUpBanners = CatchUpBanners.holding
-    @ObservationIgnored private var actionSession: NotificationActionSession?
+    @ObservationIgnored private(set) var actionSession: NotificationActionSession?
+    @ObservationIgnored var actionConditions = NotificationActionConditions()
     var runsNotificationAction: Bool { actionSession != nil }
     private var drainPasses: Int { engine.drainPasses }
     @ObservationIgnored private var pushTokenTask: Task<Void, Never>?
@@ -566,7 +567,7 @@ final class AppModel {
         let requestedDomain = savedEndpoint?.domain ?? (parts.count == 2 ? JID.normalizedDomainpart(parts[1]) ?? "" : Self.bareUsernameDomain ?? "")
         let localPattern = parts.count == 2 || savedEndpoint != nil ? #"^[^@/\s]{1,64}$"# : #"^[a-z0-9][a-z0-9._-]{0,63}$"#
         let domainPattern = #"^(localhost|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+)$"#
-        guard transportWanted, !quiescing, !session.isConnecting else { return false }
+        guard await readyToConnect(), !session.isConnecting else { return false }
         guard username.range(of: localPattern, options: .regularExpression) != nil,
               requestedDomain.range(of: domainPattern, options: .regularExpression) != nil else {
             signInFailed("Enter an address such as name@example.org.", manual: true)
@@ -668,6 +669,7 @@ final class AppModel {
     }
 
     func signOut() async {
+        guard await notificationActionStopped(for: accountID) else { return }
         let account = accountID
         // What was selected meanwhile stays.
         if await forgetAccount().isCurrent {
@@ -681,12 +683,17 @@ final class AppModel {
     func disconnect() async {
         userWantsOffline = true
         reconnectTask?.cancel(); reconnectTask = nil
+        let token = generation
+        await stopNotificationAction()
+        // Signed out, or connected again, while the action ended.
+        guard userWantsOffline, generation == token else { return }
         await quiesceTransport()
     }
 
     // Undoes Disconnect: the retry backoff starts over, as after a manual sign-in.
     func reconnect() {
-        guard !accountID.isEmpty, !isDemo, !quiescing else { return }
+        // Behind an action the return to the foreground is still to come, and it connects.
+        guard !accountID.isEmpty, !isDemo, !quiescing || actionSession?.isForeground == false else { return }
         userWantsOffline = false; reconnection = ReconnectPolicy(); reconcile()
     }
 
@@ -949,13 +956,7 @@ final class AppModel {
         reconnectTask?.cancel(); reconnectTask = nil
         await stopTransportWork()
         quiescing = true
-        var leased = await store.holdsTransportOwnership
-        for _ in 0..<40 where !leased {
-            do { try await store.acquireTransportOwnership(); leased = true }
-            catch MessageStoreError.transportOwnedElsewhere { guard (try? await Task.sleep(for: .milliseconds(250))) != nil else { break } }
-            catch { break }
-        }
-        guard leased else {
+        guard await takeLease(store) else {
             hasTransportOwnership = false
             quiescing = false
             upgradeState = .none
@@ -1286,7 +1287,7 @@ final class AppModel {
         } else {
             SignOutCleanup.log.error("sign-out rows stay owed: no lease")
         }
-        await releaseLeaseInBackground(store)
+        if !actionHoldsLease { await releaseLeaseInBackground(store) }
     }
 
     // While the lock holds, background time is kept that only a later release ends (`leaseReleased`); when it runs out
@@ -1312,6 +1313,7 @@ final class AppModel {
     }
 
     private func stopTransportWork() async {
+        await stopNotificationAction()
         await engine.stopTransportWork()
     }
 
@@ -3218,7 +3220,7 @@ final class AppModel {
     }
 
     private func removeReadNotifications(account: String, store: MessageStore) {
-        guard !isDemo else { return }
+        guard postsNotificationsInThisSession, !isDemo else { return }
         activeEncryptionOperations += 1
         Task {
             defer { activeEncryptionOperations -= 1 }
@@ -3522,7 +3524,7 @@ final class AppModel {
 
 // In front it is the app's live session; in the background the store's lease plus a short-lived connection, which the
 // watchdog ends at the budget's deadline.
-@MainActor private final class NotificationActionSession {
+@MainActor final class NotificationActionSession {
     let account: String
     let isForeground: Bool
     let budget: NotificationActionBudget
@@ -3547,8 +3549,8 @@ final class AppModel {
 
     func abort() {
         aborted = true
-        guard let client else { return }
-        Task { await client.disconnect() }
+        restoration?.cancel()
+        Task { [client] in await client?.disconnect() }
     }
 }
 
@@ -3600,7 +3602,7 @@ extension AppModel: NotificationActionEnvironment {
     func abortNotificationAction() -> Bool {
         guard let session = actionSession else { return false }
         session.abort()
-        return session.holdsLease || session.acquiringLease
+        return actionHoldsLease
     }
 
     func authorizedNotificationAccount() -> String? {
@@ -3617,9 +3619,9 @@ extension AppModel: NotificationActionEnvironment {
 
     func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {
         // The saved record, not the session's: that one may hold a mistyped password.
-        guard let store, let encryption, let credentials = try? NotificationAccount.load(), credentials.accountID == account else { return false }
+        guard let store, let encryption, let credentials = try? actionConditions.credentials(), credentials.accountID == account else { return false }
         // In front (or still holding the live session while the scene goes): the app's own connection does the work.
-        if !PlatformApplication.isInBackground || (transportWanted && !quiescing && hasTransportOwnership) {
+        if !actionConditions.isInBackground() || (transportWanted && !quiescing && hasTransportOwnership) {
             actionSession = NotificationActionSession(account: account, isForeground: true, budget: budget)
             return true
         }
@@ -3697,7 +3699,8 @@ extension AppModel: NotificationActionEnvironment {
     // in flight, so the expiration handler never ends the task over a held lock.
     private func acquireActionLease(_ store: MessageStore, session: NotificationActionSession, until end: ContinuousClock.Instant) async throws {
         while true {
-            guard !session.isOver else { throw CancellationError() }
+            // A transfer or restore holds this same store's lease, so acquiring would succeed beside it.
+            guard !session.isOver, !restoringData else { throw CancellationError() }
             session.acquiringLease = true
             do {
                 try await store.acquireTransportOwnership()
@@ -3772,18 +3775,18 @@ extension AppModel: NotificationActionEnvironment {
         } else {
             await flushBackgroundAction(session)
         }
-        return await replyDelivery(messageID, account: account, budget: session.budget)
+        return await replyDelivery(messageID, account: account, session: session)
     }
 
     // A written but unacknowledged reply still counts as sent (the archive reconciles it); queued (held) and failed are
     // not sent.
-    private func replyDelivery(_ messageID: String, account: String, budget: NotificationActionBudget) async -> ReplyDelivery {
+    private func replyDelivery(_ messageID: String, account: String, session: NotificationActionSession) async -> ReplyDelivery {
         guard let store else { return .held }
-        let clock = ContinuousClock(), deadline = clock.now + budget.remaining(at: clock.now, atMost: Self.acknowledgementWait)
+        let clock = ContinuousClock(), deadline = clock.now + session.budget.remaining(at: clock.now, atMost: Self.acknowledgementWait)
         while true {
             switch try? await store.message(accountID: account, messageID: messageID)?.transportState {
             case .serverAccepted?: return .sent
-            case .submitting?, .unconfirmed?: if clock.now >= deadline { return .sent }
+            case .submitting?, .unconfirmed?: if session.isOver || clock.now >= deadline { return .sent }
             default: return .held
             }
             // Cancelled while written but unacknowledged, which counts as sent.
