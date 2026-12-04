@@ -1354,7 +1354,9 @@ public actor XMPPClient {
         await writeGate.enter()
         do {
             guard token == generation else { throw XMPPClientError.connectionClosed }
-            // Once journaled, a stanza counts as sent: the server's count covers it and a resume may send it.
+            // Once journaled, a stanza counts as sent: the next one takes the server's following count, so nothing but a
+            // lost connection may keep it from being written.
+            try Task.checkCancellation()
             try validateGroupWrite(groupSnapshot)
             if xml.hasPrefix("<message") || xml.hasPrefix("<iq") || xml.hasPrefix("<presence") {
                 try await streamManagement?.record(xml)
@@ -1366,7 +1368,6 @@ public actor XMPPClient {
     }
 
     func rawWrite(_ xml: String, expectedGeneration: UUID) async throws {
-        try Task.checkCancellation()
         guard generation == expectedGeneration else { throw XMPPClientError.connectionClosed }
         guard let connection else { throw XMPPClientError.notConnected }
         let token = generation

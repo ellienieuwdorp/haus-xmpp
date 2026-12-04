@@ -159,7 +159,7 @@ struct RoomOccupancyTests {
     }
 
     // A refusal leaves no journal entry, which the server would never acknowledge and a resume could send. A journaled
-    // message counts as sent, so it is written whatever changed meanwhile.
+    // message counts as sent, so it is written whatever changed meanwhile, the sender's cancellation included.
     @Test func aGroupSendIsRefusedBeforeItIsJournaledAndNeverAfter() async throws {
         let persistence = Persistence(nil)
         let server = try await LoopbackServer.start(), client = server.client()
@@ -183,16 +183,25 @@ struct RoomOccupancyTests {
         await #expect(throws: XMPPGroupError.membershipChanged) { _ = try await refused.value }
         #expect(await persistence.value?.journal.contains { $0.messageID == "refused" } == false)
 
+        let checked = try #require(try await client.groupRoomSnapshot(Self.room))
         await persistence.hold("journaled")
-        async let written = client.sendEncryptedGroupMessage(room: Self.room, envelope: Self.envelope, id: "journaled",
-                                                             expectedMembers: [Self.alice, Self.bob])
+        let written = Task {
+            try await client.sendEncryptedGroupMessage(room: Self.room, envelope: Self.envelope, id: "journaled",
+                                                       expectedMembers: [Self.alice, Self.bob])
+        }
         await persistence.untilHeld()
         try await server.send(Self.occupantPresence(Self.room, nickname: "carol", jid: "carol@localhost"))
         await presence()
+        written.cancel()
         await persistence.release()
-        _ = try await written
         // No membership read in between: nothing changed the room since the last one.
         #expect(try await server.next().attributes["id"] == "journaled")
+        _ = await written.result
+        let sent = await persistence.value?.outboundSent
+        await #expect(throws: XMPPGroupError.membershipChanged) {
+            try await client.groupWrite(GroupChatWire.outgoing(room: Self.room, envelope: Self.envelope, id: "late"), snapshot: checked)
+        }
+        #expect(await persistence.value?.outboundSent == sent)
         await client.disconnect()
         await server.stop()
     }
