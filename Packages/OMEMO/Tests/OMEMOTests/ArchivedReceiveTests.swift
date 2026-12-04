@@ -84,6 +84,24 @@ final class ArchivedReceiveTests: XCTestCase {
         }
     }
 
+    // Servers may stamp whole seconds, so messages sent together share one time, also across pages read backwards.
+    func testMessagesWithOneTimeKeepArchiveOrder() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let second = Date(timeIntervalSince1970: 1_790_000_000)
+        let entries = try await send(f, 12).map { ArchivedEncryptedMessage(message: $0, sentAt: second) }
+        func receive(_ range: Range<Int>) async throws {
+            try await f.b.receiveArchived(account: f.bob, messages: Array(entries[range]), transport: f.bTransport)
+        }
+        try await receive(8..<10)
+        try await IncomingMessageID.olderPage { try await receive(4..<8) }
+        try await receive(10..<12)
+        try await IncomingMessageID.olderPage { try await receive(0..<4) }
+        let stored = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
+        equal(stored.map(\.body), (1...12).map { "Message \($0)" })
+        isTrue(stored.allSatisfy { UUID(uuidString: $0.id)?.uuidString == $0.id })
+    }
+
     // A tampered copy between two valid messages becomes a placeholder; the engine reverts its step, so the original
     // decrypts right after it in the same run.
     func testTamperedMessageRevertsOnlyItsOwnStep() async throws {

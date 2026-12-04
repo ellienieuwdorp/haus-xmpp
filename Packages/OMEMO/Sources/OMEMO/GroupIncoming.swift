@@ -28,7 +28,7 @@ extension OMEMOService {
         }
         guard !content.body.isEmpty || content.fileSharing != nil else { throw OMEMOError.invalidContent }
         return DecryptedIncoming(stored: StoredMessage(
-            id: UUID().uuidString, accountID: account, chatID: message.room, senderID: message.sender, body: content.body, sentAt: sentAt,
+            id: IncomingMessageID.next(), accountID: account, chatID: message.room, senderID: message.sender, body: content.body, sentAt: sentAt,
             isOutgoing: message.sender == account, reply: content.reply, encryptionProfile: "modern",
             wireID: MessageEvent.roomReference(sender: message.sender, id: messageID),
             attachment: try content.fileSharing.map { try storedAttachment($0, account: account) },

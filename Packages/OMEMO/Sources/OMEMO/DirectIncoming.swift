@@ -46,7 +46,7 @@ extension OMEMOService {
                                         content.body, linkPreview: content.linkMetadata.map { StoredLinkPreview($0, source: .sender) }),
                                      updatedAt: date)
             } else if !content.body.isEmpty || content.fileSharing != nil {
-                stored = StoredMessage(id: UUID().uuidString, accountID: account, chatID: peer, senderID: sender,
+                stored = StoredMessage(id: IncomingMessageID.next(), accountID: account, chatID: peer, senderID: sender,
                                        body: content.body, sentAt: sentAt ?? Date(), isOutgoing: sender == account,
                                        reply: content.reply, encryptionProfile: profile.rawValue,
                                        // XEP-0444 targets the stanza id in 1:1 chats; peers without origin-id (Conversations) still get one.

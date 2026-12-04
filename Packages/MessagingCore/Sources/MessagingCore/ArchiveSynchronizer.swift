@@ -387,7 +387,7 @@ public struct ArchiveSynchronizer: Sendable {
                 await operations.disconnect(); throw error
             }
             do {
-                try await operations.processEntries(page.messages)
+                try await IncomingMessageID.olderPage { try await operations.processEntries(page.messages) }
                 try Task.checkCancellation()
                 let oldest = page.firstID ?? cursor.oldestID
                 guard page.firstID == nil || oldest != cursor.oldestID else { throw XMPPIQError.malformedResponse }

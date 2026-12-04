@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import MessageStore
+@testable import OMEMO
 @testable import XMPPProtocol
 @testable import MessagingCore
 
@@ -64,6 +65,21 @@ struct BackfillTests {
 
     private func cursor(_ store: MessageStore, _ archive: String? = nil) async throws -> ArchiveBackfillCursor? {
         try await store.archiveBackfillCursor(accountID: account, archiveID: archive ?? account)
+    }
+
+    // Messages with one time sort by ID.
+    @Test func olderPagesSortBeforeEverythingStored() async throws {
+        try await fixture { store async throws in
+            let ids = BackfillTrace(), stored = IncomingMessageID.next()
+            let ops = operations(trace: BackfillTrace(), fetch: { bound, _ in
+                switch bound {
+                case .before("n1"): return page(["x1", "x2"], sequence: 1, complete: false)
+                default: return page(["w1", "w2"], sequence: 2, complete: true)
+                }
+            }, process: { archived in await ids.record(IncomingMessageID.next() + archived.archiveID) })
+            _ = try await ArchiveSynchronizer(store: store).backfill(account: account, archive: nil, pageBudget: 5, operations: ops)
+            #expect((await ids.events + [stored + "n1"]).sorted().map { $0.suffix(2) } == ["w1", "w2", "x1", "x2", "n1"])
+        }
     }
 
     @Test func backfillPagesBackwardsCommittingEachPageBeforeTheCursorMoves() async throws {
