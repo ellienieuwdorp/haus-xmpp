@@ -41,6 +41,9 @@ struct MediaApprovalBar: View {
             }
             .padding(.horizontal, 6)
             .glassEffect(.regular, in: Capsule())
+        } else if model.page?.id != model.focus {
+            // Most pages are photos: their tools' room is kept while they load.
+            MediaToolIcon(systemImage: "crop.rotate").hidden()
         }
     }
 }

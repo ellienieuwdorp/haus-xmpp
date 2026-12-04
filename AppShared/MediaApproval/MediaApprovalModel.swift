@@ -123,9 +123,11 @@ import UIKit
         guard !sending else { return }
         video?.player.pause()
         sending = true
+        if !request.showsProgress { keepOnlyPicture() }
         dispatch = Task {
             let outcome = await actions.send(items, caption)
             sending = false
+            if started, page == nil, outcome != .done { loadPage() }
             switch outcome {
             case .done, .cancelled: break
             case .refused(let reason): notice = reason
@@ -135,6 +137,13 @@ import UIKit
                 offer = .init(seconds: seconds)
             }
         }
+    }
+
+    // An extension has too little memory to prepare photos beside what its tools work on.
+    private func keepOnlyPicture() {
+        guard photo != nil, let shown, let focus else { return }
+        previews[focus] = shown
+        closePage()
     }
 
     func stopSending() { dispatch?.cancel() }
