@@ -114,6 +114,7 @@ struct GroupRoomState: Equatable {
     var answersSelfPing = false
     // By real address, kept while a member is away so that coming back changes nothing. Empty for restored occupancy.
     var standings: [String: GroupOccupantStanding] = [:]
+    var details = XMPPRoomDetails()
 
     var sendable: Bool { joined && !restored }
 
@@ -446,8 +447,9 @@ extension XMPPClient {
         async let members = requestIQ(type: "get", to: room, payload: affiliationQuery("member"))
         async let admins = requestIQ(type: "get", to: room, payload: affiliationQuery("admin"))
         async let owners = requestIQ(type: "get", to: room, payload: affiliationQuery("owner"))
-        let answersSelfPing = try GroupChatWire.checkFeatures(try await disco, room: room)
-        groupRooms[room]?.answersSelfPing = answersSelfPing
+        let about = try await disco
+        groupRooms[room]?.answersSelfPing = try GroupChatWire.checkFeatures(about, room: room)
+        try noteRoomDetails(room, name: XMPPRoomDetails.name(about))
         var all = try GroupChatWire.members(try await members, room: room, affiliation: "member")
         all += try GroupChatWire.members(try await admins, room: room, affiliation: "admin")
         all += try GroupChatWire.members(try await owners, room: room, affiliation: "owner")

@@ -92,7 +92,8 @@ public enum XMPPEvent: Sendable, Equatable {
     case chatState(XMPPChatState)
     case encryptedMessage(XMPPEncryptedMessage)
     case encryptedGroupMessage(XMPPEncryptedGroupMessage)
-    case groupPresence(room: String)
+    /// `roomDetails`: what the room says about itself changed, or is new on this connection.
+    case groupPresence(room: String), roomDetails(room: String, XMPPRoomDetails)
     case omemoDevices(owner: String, profile: XMPPOMEMOProfile, devices: [UInt32])
     /// nil means the avatar was removed. The bytes are fetched lazily.
     case avatarMetadata(owner: String, metadata: XMPPAvatarMetadata?)

@@ -1936,7 +1936,7 @@ final class AppModel {
         let account = accountID
         switch event {
         case .state, .streamError, .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier,
-             .displayedSync, .messageError:
+             .displayedSync, .messageError, .roomDetails:
             break
         case .chatState(let update):
             // A chat state never creates a chat, and never shows for a blocked one.
@@ -2116,8 +2116,7 @@ final class AppModel {
             guard generation == token, transportWanted, !quiescing else { return nil }
             saveNickname(nickname, in: room, account: account)
             groupChats[room]?.joined = confirmed?.joined == true
-            try await store.upsertChat(accountID: account, chatID: room, title: String(room.prefix { $0 != "@" }))
-            try await store.setGroupNickname(accountID: account, room: room, nickname: self.nickname(in: room, account: account))
+            try await saveJoinedRoom(room, account: account, client: client, store: store)
             guard generation == token else { return nil }
             await refresh()
             return room
@@ -3495,11 +3494,12 @@ final class AppModel {
         let rooms: [String: [String]]
         var own: [EncryptionDevice] = []
         if let encryption, !isDemo, !account.isEmpty, try await store.encryptionState(accountID: account) != nil {
-            rooms = try await encryption.knownGroupRooms(account: account)
+            rooms = try await everyGroupRoom(account: account, encryption: encryption, store: store)
             // Unreadable own devices only hide the account-level review; sealing still refuses undecided devices.
             own = (try? await encryption.ownDevices(account: account)) ?? []
         } else { rooms = [:] }
         let storedChats = try await chatsAcceptingContacts(store: store, account: account, retained: Set(pending.keys), rooms: Set(rooms.keys))
+        let subjects = try await store.roomSubjects(accountID: account)
         guard accountID == account else { return }
         removeUnsentFiles()
         accountPreferences = try await store.accountPreferences(accountID: account)
@@ -3512,7 +3512,7 @@ final class AppModel {
         if !isDemo, own != ownDevices { ownDevices = own }
         for (room, members) in rooms {
             var value = groupChats[room] ?? GroupChatState()
-            value.members = members
+            (value.members, value.subject) = (members, subjects[room])
             groupChats[room] = value
         }
         loadStoredAvatars(storedChats)

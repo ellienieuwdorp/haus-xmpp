@@ -1,15 +1,29 @@
 import Foundation
 import MessageStore
 import MessagingCore
+import OMEMO
 import XMPPProtocol
 
 extension AppModel {
     func isRemovedFromGroup(_ chatID: String) -> Bool { groupChats[chatID]?.removal != nil }
 
-    // A blocked chat, a message request, or a group that does not let us in, shows a bar in the composer's place and
-    // sends nothing.
+    // A bar takes the composer's place in a blocked chat, a message request and a group that does not let us in.
     func composerless(_ chatID: String) -> Bool {
         isBlocked(chatID) || isMessageRequest(chatID) || isRemovedFromGroup(chatID) || groupChats[chatID]?.joinFailure != nil
+    }
+
+    // An encryption reset forgets its rooms, and a room not known to be one would pass for a person under its own name.
+    func everyGroupRoom(account: String, encryption: OMEMOService, store: MessageStore) async throws -> [String: [String]] {
+        let joined = try await store.roomsWithNickname(accountID: account).map { ($0, [String]()) }
+        return try await encryption.knownGroupRooms(account: account).merging(joined) { known, _ in known }
+    }
+
+    // A chat the user had keeps its title. What the room said before the chat was there has not been stored.
+    func saveJoinedRoom(_ room: String, account: String, client: XMPPClient, store: MessageStore) async throws {
+        try await store.createChatIfMissing(accountID: account, chatID: room, title: String(room.prefix { $0 != "@" }))
+        try await store.setGroupNickname(accountID: account, room: room, nickname: nickname(in: room, account: account))
+        let details = await client.groupRoomDetails(room)
+        try await store.setRoomDetails(accountID: account, room: room, name: details.name, subject: details.subject)
     }
 
     func saveNickname(_ nickname: String, in room: String, account: String) {

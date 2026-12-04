@@ -107,7 +107,7 @@ struct ConversationView: View {
     private var lastSeenLabel: String? {
         LastSeen.headerLabel(model.openChatLastSeen, isGroup: isGroup, isBlocked: model.isBlocked(chatID), now: lastSeenClock, calendar: .autoupdatingCurrent)
     }
-    private var headerAccessibilityLabel: String { lastSeenLabel.map { "\(title), \($0)" } ?? title }
+    private var headerAccessibilityLabel: String { [title, isGroup ? "group" : lastSeenLabel].compactMap { $0 }.joined(separator: ", ") }
     // Until measured, the narrowest iPhone's width.
     @State private var barWidth: CGFloat = 375
     private var encryptionRoute: ChatRoute { isGroup ? .groupDetails(chatID) : .encryption(chatID) }

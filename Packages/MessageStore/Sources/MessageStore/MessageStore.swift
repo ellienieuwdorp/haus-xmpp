@@ -15,7 +15,7 @@ public actor MessageStore {
     public internal(set) var sawReturn = false
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 31
+    public static let currentSchemaVersion = 32
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -431,7 +431,9 @@ public actor MessageStore {
             }
             // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
             // v30: which messages mention the account, and an index of the retractions. v31: when a returned message is sent again.
-            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate, SendRetry.migrate].forEach { try $0(connection) }
+            // v32: what a room says about itself.
+            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate, SendRetry.migrate,
+                 RoomDetails.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }

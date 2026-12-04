@@ -9,8 +9,8 @@ struct ConversationHeaderPill: View {
     let lastSeen: String?
     let maxWidth: CGFloat
 
-    // The back and options buttons, the bar's margins and the gaps between them take 140 pt of the bar.
-    static func widthLimit(inBar width: CGFloat) -> CGFloat { max(width - 140, 120) }
+    // The back and options buttons, the margins and the gaps take up to 160 pt; iOS 26 drops a header that does not fit.
+    static func widthLimit(inBar width: CGFloat) -> CGFloat { max(width - 160, 120) }
 
     var body: some View {
         CappedWidth(maxWidth: maxWidth) {

@@ -77,6 +77,8 @@ struct ChatRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(chat.displayTitle).font(.headline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                        // A room picks its own name; only the hidden avatar tells it from a person's.
+                        .accessibilityLabel(isGroup ? "\(chat.displayTitle), group" : chat.displayTitle)
                     // Follows the name rather than leading the time, whose width changes from row to row.
                     if isBlocked {
                         Text(Image(systemName: "hand.raised.fill")).font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)

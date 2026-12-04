@@ -116,6 +116,7 @@ extension XMPPClient {
               let account = OMEMOWire.bareJID(boundJID) else { return }
         guard OMEMOWire.hasEncryptedContent(node) else {
             if state.joined, let moderation = GroupChatWire.moderation(node, room: room) { try emit(.retraction(moderation)) }
+            else if state.joined, let subject = XMPPRoomDetails.subject(node) { try noteRoomDetails(room, subject: subject) }
             return
         }
         do {

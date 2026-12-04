@@ -118,10 +118,8 @@ struct ChatDetailsView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        #if os(macOS)
-        // A long name or address wraps in the narrow inspector; its lines stay centred under the avatar.
+        // A long name or address wraps; its lines stay centred under the avatar.
         .multilineTextAlignment(.center)
-        #endif
         .padding(.vertical, 10)
     }
 

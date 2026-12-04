@@ -4,6 +4,8 @@ import XMPPProtocol
 
 struct GroupChatState {
     var members: [String] = []
+    // The room's, unencrypted.
+    var subject: String?
     var devices: [EncryptionDevice] = []
     var devicesLoaded = false
     var localDeviceID: UInt32?
@@ -18,11 +20,9 @@ struct GroupChatState {
     // A kick keeps the affiliation; otherwise only a membership read that lists us again makes a join worth trying.
     private(set) var mayRejoin = false
 
-    // Why the last join did not let us in, held like a removal.
     private(set) var joinFailure: String?
     // The membership the last presence event showed, on its connection.
     private var seenMembership: (connection: UUID, revision: UInt64)?
-    // The user asked to join again and the room has not answered.
     private(set) var rejoining = false
     var canRejoin: Bool { !rejoining && (mayRejoin || joinFailure != nil) }
 

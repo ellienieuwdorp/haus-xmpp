@@ -149,7 +149,8 @@ import SwiftUI
         }
         let name = model.chatName(for: chatID)
         setTitle(name)
-        chatHeader.show(name: name, subtitle: MacChatSubtitle.text(model: model, chatID: chatID, now: .now), detailsShown: state.inspectorShown)
+        chatHeader.show(name: name, subtitle: MacChatSubtitle.text(model: model, chatID: chatID, now: .now),
+                        isGroup: model.isGroup(chatID), detailsShown: state.inspectorShown)
         let picture = (chatID: chatID, initial: name.first, image: model.avatar(for: chatID), isGroup: model.isGroup(chatID))
         if chatPicture?.chatID != picture.chatID || chatPicture?.initial != picture.initial || chatPicture?.image !== picture.image
             || chatPicture?.isGroup != picture.isGroup {
@@ -312,11 +313,11 @@ private final class MacChatHeaderButton: NSButton {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
-    func show(name: String, subtitle: String, detailsShown: Bool) {
+    func show(name: String, subtitle: String, isGroup: Bool, detailsShown: Bool) {
         if nameField.stringValue != name { nameField.stringValue = name }
         if subtitleField.stringValue != subtitle { subtitleField.stringValue = subtitle }
         subtitleField.isHidden = subtitle.isEmpty
-        setAccessibilityLabel(subtitle.isEmpty ? name : "\(name), \(subtitle)")
+        setAccessibilityLabel([name, isGroup ? "group" : "", subtitle].filter { !$0.isEmpty }.joined(separator: ", "))
         setAccessibilityHelp(detailsShown ? "Hides the chat's details." : "Shows the chat's details.")
         toolTip = detailsShown ? "Hide the chat's details (⌥⌘I)" : "Show the chat's details (⌥⌘I)"
         // A label's intrinsic width leaves out the padding its cell draws with, so the cell's size is what fits.

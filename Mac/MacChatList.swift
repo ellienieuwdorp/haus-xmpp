@@ -126,7 +126,7 @@ struct MacNewChatSheet: View {
                                 HStack(spacing: 10) {
                                     ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 28)
                                     VStack(alignment: .leading) {
-                                        Text(chat.displayTitle)
+                                        Text(chat.displayTitle).lineLimit(1)
                                         Text(chat.id).font(.footnote).foregroundStyle(.secondary)
                                     }
                                     Spacer(minLength: 0)
