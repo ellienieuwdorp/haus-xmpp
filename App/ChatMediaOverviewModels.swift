@@ -85,17 +85,6 @@ enum ChatMediaFormat {
         bytes > 0 ? ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file) : nil
     }
 
-    // A group's sender is the occupant's address, whose resource is the nickname.
-    static func sender(_ senderID: String, isOutgoing: Bool, isGroup: Bool, chatTitle: String) -> String {
-        if isOutgoing { return "You" }
-        guard isGroup else { return chatTitle }
-        if let slash = senderID.firstIndex(of: "/") {
-            let nick = senderID[senderID.index(after: slash)...]
-            if !nick.isEmpty { return String(nick) }
-        }
-        return ContactName.display(for: senderID, title: nil)
-    }
-
     // VoiceOver's reading of one grid item: what it is, who sent it and when.
     static func mediaLabel(isVideo: Bool, seconds: TimeInterval?, sender: String, day: String) -> String {
         var kind = isVideo ? "Video" : "Photo"

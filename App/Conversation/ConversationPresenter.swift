@@ -20,6 +20,7 @@ protocol ConversationSource: AnyObject {
     var openChatTyping: [String]? { get }
     var openUnread: OpenChatUnread { get }
     func isGroup(_ chatID: String) -> Bool
+    func names(in room: String, including people: [String]) -> [String: String]
     func canSend(to chatID: String) -> Bool
     func canReact(to message: StoredMessage) -> Bool
     func canRevise(_ message: StoredMessage) -> Bool
@@ -63,12 +64,14 @@ struct ConversationPresenter {
     }
 
     func authorName(_ sender: String) -> String {
-        sender == source.accountID ? "you" : (isGroup ? sender : title)
+        sender == source.accountID ? "you" : (isGroup ? names([sender])[sender] ?? sender : title)
     }
 
+    private func names(_ people: [String]) -> [String: String] { isGroup ? source.names(in: chatID, including: people) : [:] }
+
     // A quote's author line stands alone, so it is capitalized; a quote without an author has none.
-    private func quoteAuthor(_ sender: String) -> String {
-        sender.isEmpty ? "" : (sender == source.accountID ? "You" : authorName(sender))
+    private func quoteAuthor(_ sender: String, names: [String: String]) -> String {
+        sender.isEmpty ? "" : (sender == source.accountID ? "You" : names[sender] ?? authorName(sender))
     }
 
     var newestEditable: ChatMessage? {
@@ -99,7 +102,8 @@ struct ConversationPresenter {
         let quotations = quotations(in: messages)
         let quoted = Set(messages.lazy.compactMap { $0.reply?.messageID }).union(quotations.values.map(\.reply.messageID))
         let originals = QuotedMessages(named: quoted.subtracting([""]), in: source.messages)
-        return messages.map { timelineMessage($0, quotation: quotations[$0.id], originals: originals) }
+        let names = names(messages.map(\.senderID))
+        return messages.map { timelineMessage($0, quotation: quotations[$0.id], originals: originals, names: names) }
     }
 
     // Reads the title, so a view built on it observes the chat list and a rename updates its rows.
@@ -191,7 +195,7 @@ struct ConversationPresenter {
     }
 
     private func timelineMessage(_ message: ChatMessage, quotation: (reply: MessageReply, body: String)?,
-                                 originals: QuotedMessages) -> TimelineMessage {
+                                 originals: QuotedMessages, names: [String: String]) -> TimelineMessage {
         var counts: [String: Int] = [:]
         var selected: Set<String> = []
         for update in source.messageReactions[message.id] ?? [] {
@@ -214,7 +218,7 @@ struct ConversationPresenter {
             // incoming one shows no status.
             return TimelineMessage(id: message.id, body: "", isOutgoing: message.isOutgoing, isStarred: message.isStarred,
                                    sentAt: message.sentAt, status: status(message), author: isGroup && !message.isOutgoing ? message.senderID : nil,
-                                   unreadable: unreadable)
+                                   authorName: names[message.senderID], unreadable: unreadable)
         }
         let canRevise = source.canRevise(message)
         var shown = TimelineMessage(id: message.id, body: quotation?.body ?? message.body, isOutgoing: message.isOutgoing, isStarred: message.isStarred,
@@ -225,7 +229,7 @@ struct ConversationPresenter {
                                failure: (message.returnedRevision?.rejection ?? (message.transportState == .failed ? message.rejection : nil))
                                    .map { RejectionCopy.reason($0, isGroup: isGroup) },
                                returned: message.returnedRevision,
-                               reply: reply.map { TimelineReply(author: quoteAuthor(original?.senderID ?? $0.senderID),
+                               reply: reply.map { TimelineReply(author: quoteAuthor(original?.senderID ?? $0.senderID, names: names),
                                                                 body: quotedRemoval ?? $0.body,
                                                                 thumbnail: quotedRemoval != nil ? nil : quoteStill(of: $0, original: original),
                                                                 messageID: original?.id ?? ($0.messageID.isEmpty ? nil : $0.messageID)) },
@@ -233,7 +237,7 @@ struct ConversationPresenter {
                                reactions: message.isRetracted ? [] : emoji.map { TimelineReaction(emoji: $0, count: counts[$0]!, isSelected: selected.contains($0)) },
                                canReact: !message.isRetracted && source.canReact(to: message),
                                reactionUnavailableReason: message.isRetracted ? nil : reactionUnavailableReason(message),
-                               author: isGroup && !message.isOutgoing ? message.senderID : nil,
+                               author: isGroup && !message.isOutgoing ? message.senderID : nil, authorName: names[message.senderID],
                                isRetracted: message.isRetracted, isModerated: message.isModerated, isEdited: message.isEdited,
                                canEdit: canRevise && !message.body.isEmpty,
                                canUnsend: canRevise && message.returnedRevision.map { $0.body != nil } ?? true,
@@ -255,9 +259,9 @@ struct ConversationPresenter {
     }
 
     var typing: TimelineTyping? {
-        guard !showingSearch, !starredOnly, let names = source.openChatTyping, let first = names.first else { return nil }
-        return TimelineTyping(author: isGroup ? names.map { ContactName.display(for: $0, title: nil) }.joined(separator: ", ") : nil, colorKey: first,
-                              accessibilityLabel: TypingTracker.description(isGroup ? names : [title]))
+        guard !showingSearch, !starredOnly, let people = source.openChatTyping, let first = people.first else { return nil }
+        let known = names(people), shown = isGroup ? people.map { known[$0] ?? $0 } : [title]
+        return TimelineTyping(author: isGroup ? shown.joined(separator: ", ") : nil, colorKey: first, accessibilityLabel: TypingTracker.description(shown))
     }
 
     // Own messages from the archive or a carbon have no outbox row: the server already holds them, so they start at

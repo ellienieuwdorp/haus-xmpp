@@ -453,7 +453,7 @@ enum MacBubbleTextBuilder {
         let message = row.message
         return MacRowInput(id: message.id, revision: revision, text: attributed(message, accent: accent, body: body), header: row.dateHeader,
                            showsUnreadDivider: row.showsUnreadDivider,
-                           author: isGroup ? message.author.map { ContactName.display(for: $0, title: nil) } : nil,
+                           author: isGroup ? message.authorLine : nil,
                            isOutgoing: message.isOutgoing, footer: message.showsFooterText ? message.footerText : nil,
                            hasStatus: message.statusGlyph != nil,
                            reactions: message.reactions.map { ($0.emoji, $0.count > 1 ? "\($0.count)" : nil) }, startsRun: row.startsRun,

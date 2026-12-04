@@ -143,7 +143,9 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var reactions: [TimelineReaction] = []
     var canReact: Bool = false
     var reactionUnavailableReason: String? = nil
+    // The address a run and its colour follow.
     var author: String? = nil
+    var authorName: String? = nil
     // Who VoiceOver names for a received message without an author line.
     var contactName: String? = nil
     var isRetracted = false
@@ -155,6 +157,8 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var unreadable: UnreadableReason? = nil
     // Listed by search or the starred filter, out of its place in the chat.
     var isResult = false
+
+    var authorLine: String? { author.map { authorName ?? ContactName.display(for: $0, title: nil) } }
 
     var showsPlaceholder: Bool { isRetracted || unreadable != nil }
     var placeholder: String {
@@ -180,7 +184,7 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     // `videoDuration` is the attached video's length once read from its file.
     func accessibilityDescription(sender: String?, videoDuration: TimeInterval? = nil) -> String {
         let shown = displayedText
-        let speaker = isOutgoing ? "You" : (sender ?? author ?? contactName ?? "Contact")
+        let speaker = isOutgoing ? "You" : (sender ?? authorLine ?? contactName ?? "Contact")
         var descriptions = [shown.isEmpty ? speaker : "\(speaker): \(shown)"]
         if unreadable != nil { descriptions.append("not readable on this device") }
         if isEdited { descriptions.append("edited") }

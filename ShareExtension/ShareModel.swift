@@ -44,6 +44,7 @@ import AppKit
     private var filesAccepted: Bool?
     private var roomMembers: [String: [String]] = [:]
     private var contactLinks: [String: ContactLink] = [:]
+    private var names = PeerNames()
     private var preparedFiles: [UUID: PreparedAttachment] = [:]
     private let preparation = AttachmentQueue()
     private var sendTask: Task<Void, Never>?
@@ -133,9 +134,13 @@ import AppKit
             let stored = try await store.chats(accountID: accountID).filter { $0.id != accountID && $0.request == nil }
             let links = (try? await store.contactLinks(accountID: accountID)) ?? []
             contactLinks = Dictionary(links.map { ($0.jid, $0) }, uniquingKeysWith: { first, _ in first })
+            names = try await store.peerNames(accountID: accountID)
             chats = stored.map { chat in
-                ShareRules.chat(id: chat.id, storedTitle: chat.title, isGroup: roomMembers[chat.id] != nil, isPinned: chat.isPinned,
-                                verifiedAvatarHash: chat.avatarHash, lastActivity: chat.lastMessage?.sentAt, link: contactLinks[chat.id])
+                let isGroup = roomMembers[chat.id] != nil
+                // Rooms are never linked to a contact.
+                let avatar = ContactLink.avatarHash(verified: chat.avatarHash, link: isGroup ? nil : contactLinks[chat.id])
+                return ShareRules.Chat(id: chat.id, title: names.name(of: chat.id) ?? chat.title, isGroup: isGroup, isPinned: chat.isPinned,
+                                       avatarHash: avatar, lastActivity: chat.lastMessage?.sentAt, encryption: .pending)
             }
         } catch {
             Self.log.error("share could not open storage: \(String(describing: type(of: error)), privacy: .public)")
@@ -360,10 +365,9 @@ import AppKit
         guard let root, let store else { return }
         let account = accountID, groupRoot = root.deletingLastPathComponent(), load = sources.account
         // The donation reads each link again (`OutgoingDonation`).
-        let titles = Dictionary(chats.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }), links = contactLinks
+        let suggestion = SuggestedConversation(accountID: account, names: names, links: contactLinks)
         let conversations = recipients.map { chat in
-            SuggestedConversation.outgoing(accountID: account, chatID: chat.id, title: chat.title, avatarHash: chat.avatarHash,
-                                           roomMembers: chat.isGroup ? roomMembers[chat.id] ?? [] : nil, titles: titles, links: links)
+            suggestion.outgoing(chatID: chat.id, avatarHash: chat.avatarHash, roomMembers: chat.isGroup ? roomMembers[chat.id] ?? [] : nil)
         }
         donation = Task.detached {
             await OutgoingDonation.donate(conversations, store: store,

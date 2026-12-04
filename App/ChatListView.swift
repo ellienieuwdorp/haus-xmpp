@@ -23,7 +23,7 @@ struct ChatListView: View {
 
     private var visibleChats: [ChatSummary] {
         guard !searchTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.title.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
+        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
     }
 
     private var accountInitial: String? {
@@ -51,6 +51,11 @@ struct ChatListView: View {
         #endif
     }
 
+    private func row(_ chat: ChatSummary) -> some View {
+        ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typingNames(in: chat.id),
+                isBlocked: model.isBlocked(chat.id))
+    }
+
     var body: some View {
         // The empty states are overlays: swapping the content view would crossfade the title bar and toolbar when the
         // first rows arrive.
@@ -73,7 +78,7 @@ struct ChatListView: View {
             // Identity includes the pin state, so List animates a pin as delete + insert (a fade in place); a real move
             // slides the row from below the last cell under its siblings (iOS 26.5, 27).
             ForEach(chats, id: \.listIdentity) { chat in
-                Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }
+                Button { path.append(.chat(chat.id)) } label: { row(chat) }
                     .buttonStyle(.plain)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
                     .onAppear { model.chatRowAppeared(chat.id) }
@@ -221,7 +226,7 @@ struct ChatListView: View {
 
     private var suggestedChats: [ChatSummary] {
         guard !recipientTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.title.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
+        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
     }
 
     private var offersNewAddress: Bool {

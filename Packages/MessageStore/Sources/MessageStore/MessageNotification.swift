@@ -88,7 +88,7 @@ public struct NotificationCandidate: Sendable, Equatable, CustomStringConvertibl
     public let key: NotificationCandidateKey
     public let accountID: String
     public let chatID: String
-    /// The chat's title as shown: a direct chat's linked contact name first (`ContactLink.title`).
+    /// The chat's title as shown: a person's as `PeerNames` ranks them.
     public let chatTitle: String?
     /// The chat's avatar hash (verified, or a linked contact's photo), for the extension to find the cached file.
     public let chatAvatarHash: String?

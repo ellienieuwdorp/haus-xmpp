@@ -3,7 +3,7 @@ import MessageStore
 
 struct ChatSummary: Identifiable {
     let id: String
-    let title: String
+    var title: String
     var preview: String
     let isPinned: Bool
     var avatarHash: String? = nil
@@ -16,8 +16,7 @@ struct ChatSummary: Identifiable {
     var isRequest = false
     var heldCount = 0
     var firstUnreadID: String? = nil
-    var contactName: String? = nil
-    var displayTitle: String { AppModel.displayName(for: id, title: contactName ?? title) }
+    var displayTitle: String { AppModel.displayName(for: id, title: title) }
 
     // A stranger's held messages count until the user decides: nothing can read them before.
     var newCount: Int { unreadCount == 0 && isRequest ? heldCount : unreadCount }
@@ -35,13 +34,19 @@ struct ChatSummary: Identifiable {
 }
 
 extension ChatSummary {
-    @MainActor init(_ chat: StoredChat, accountID: String, isGroup: Bool, contactName: String?) {
+    @MainActor init(_ chat: StoredChat, accountID: String, isGroup: Bool, names: PeerNames) {
         let last = chat.lastMessage
-        self.init(id: chat.id, title: chat.title, preview: last.map { Self.preview($0, accountID: accountID, isGroup: isGroup) } ?? "",
-                  isPinned: chat.isPinned, avatarHash: chat.avatarHash, lastMessageAt: last?.sentAt, lastMessageIsOutgoing: last?.isOutgoing ?? false,
+        self.init(id: chat.id, title: names.name(of: chat.id) ?? chat.title,
+                  preview: last.map { Self.preview($0, accountID: accountID, isGroup: isGroup) } ?? "", isPinned: chat.isPinned,
+                  avatarHash: chat.avatarHash, lastMessageAt: last?.sentAt, lastMessageIsOutgoing: last?.isOutgoing ?? false,
                   lastMessageState: last?.transportState, lastMessageReceipt: chat.lastMessageReceipt, notification: chat.notification,
-                  unreadCount: chat.unreadCount, badgeCount: chat.badgeCount, isRequest: chat.request != nil, firstUnreadID: chat.firstUnreadMessageID,
-                  contactName: contactName)
+                  unreadCount: chat.unreadCount, badgeCount: chat.badgeCount, isRequest: chat.request != nil, firstUnreadID: chat.firstUnreadMessageID)
+    }
+
+    func named(by names: PeerNames) -> ChatSummary {
+        var chat = self
+        chat.title = names.name(of: id) ?? id
+        return chat
     }
 
     @MainActor private static func preview(_ message: StoredMessage, accountID: String, isGroup: Bool) -> String {

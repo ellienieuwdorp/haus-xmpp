@@ -31,8 +31,10 @@ public struct XMPPRosterItem: Sendable, Equatable {
     public let jid: String
     public let subscription: Subscription
     public let askPending: Bool
-    public init(jid: String, subscription: Subscription, askPending: Bool = false) {
-        self.jid = jid; self.subscription = subscription; self.askPending = askPending
+    /// What the account calls this contact.
+    public let name: String?
+    public init(jid: String, subscription: Subscription, askPending: Bool = false, name: String? = nil) {
+        self.jid = jid; self.subscription = subscription; self.askPending = askPending; self.name = name
     }
 }
 
@@ -77,7 +79,8 @@ enum PresenceWire {
         return items.compactMap { item in
             guard let raw = item.attributes["jid"], !raw.contains("/"), let jid = OMEMOWire.bareJID(raw),
                   let subscription = XMPPRosterItem.Subscription(rawValue: item.attributes["subscription"] ?? "none") else { return nil }
-            return XMPPRosterItem(jid: jid, subscription: subscription, askPending: item.attributes["ask"] == "subscribe")
+            return XMPPRosterItem(jid: jid, subscription: subscription, askPending: item.attributes["ask"] == "subscribe",
+                                  name: item.attributes["name"].flatMap(ProfileWire.name))
         }
     }
 

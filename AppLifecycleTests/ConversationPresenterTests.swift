@@ -28,6 +28,8 @@ final class ConversationPresenterTests: XCTestCase {
         var groups: Set<String> = []
         var reactable = false
         func isGroup(_ chatID: String) -> Bool { groups.contains(chatID) }
+        var peerNames = PeerNames()
+        func names(in room: String, including people: [String]) -> [String: String] { peerNames.names(in: room, including: people) }
         func canSend(to chatID: String) -> Bool { true }
         func canReact(to message: StoredMessage) -> Bool { reactable }
         var revisable: Set<String> = []
@@ -363,7 +365,9 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(openings(presenter()), ["Alex", "Alex", "You"])
         source.groups = [Self.room]
         source.messages = [message("group", from: "maya@example.org", chat: Self.room)]
-        XCTAssertEqual(openings(presenter(chatID: Self.room)), ["maya@example.org"])
+        XCTAssertEqual(openings(presenter(chatID: Self.room)), ["maya"])
+        source.peerNames.contacts = ["maya@example.org": "Maya Berg"]
+        XCTAssertEqual(openings(presenter(chatID: Self.room)), ["Maya Berg"])
     }
 
     func testTypingShowsAtTheEndOfTheWholeChatOnly() {
@@ -391,7 +395,9 @@ final class ConversationPresenterTests: XCTestCase {
             XCTAssertFalse(filtered.showsWholeChat)
         }
     }
+}
 
+extension ConversationPresenterTests {
     // Skips a file with no caption and a message that can no longer be revised.
     func testUpArrowEditsTheNewestMessageThatOffersEdit() {
         source.messages = [message("older", from: Self.account, body: "First"), message("photo", from: Self.account, body: ""),
@@ -402,9 +408,7 @@ final class ConversationPresenterTests: XCTestCase {
         source.revisable.insert("locked")
         XCTAssertEqual(presenter().newestEditable?.id, "locked")
     }
-}
 
-extension ConversationPresenterTests {
     func testOnlyALoadedEmptyChatSaysSo() {
         func notice(isEmpty: Bool = true, loadedFor: String?, search: String = "", starred: Bool = false) -> String? {
             ConversationPresenter.emptyNotice(isEmpty: isEmpty, loadedFor: loadedFor, chatID: "alex", searchTerm: search, starredOnly: starred)?.title

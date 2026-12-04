@@ -15,7 +15,7 @@ public actor MessageStore {
     public internal(set) var sawReturn = false
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 34
+    public static let currentSchemaVersion = 35
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -431,9 +431,9 @@ public actor MessageStore {
             }
             // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
             // v30: which messages mention the account, and an index of the retractions. v31: when a returned message is sent again.
-            // v32: what a room says about itself. v33: rooms on the account's bookmark list. v34: where a message's time comes from.
+            // v32: what a room says about itself. v33: the bookmarked rooms. v34: where a message's time comes from. v35: people's names.
             try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate, SendRetry.migrate,
-                 RoomDetails.migrate, RoomBookmarks.migrate, MessageTimeSource.migrate].forEach { try $0(connection) }
+                 RoomDetails.migrate, RoomBookmarks.migrate, MessageTimeSource.migrate, PeerNames.createTable].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -1472,11 +1472,12 @@ public actor MessageStore {
             // Newest first: the first `perChat` shown rows of a chat are its window; a chat's unselected rows are older than its selected ones.
             var selected: [(row: Row, candidate: NotificationCandidate)] = [], selectedPerChat: [String: Int] = [:]
             var unselected: [Row] = [], silent: [NotificationCandidateKey] = []
+            let names = try peerNames(accountID: accountID)
             for row in candidates {
                 let count = selectedPerChat[row.chatID, default: 0]
                 guard count < perChat, selected.count < total else { unselected.append(row); continue }
-                guard let candidate = try notificationCandidate(accountID: accountID, key: row.key, chatID: row.chatID,
-                                                                sentAt: Date(timeIntervalSince1970: row.sentAt), earlierCount: 0),
+                guard let candidate = try notificationCandidate(accountID: accountID, names: names, key: row.key, chatID: row.chatID,
+                                                                sentAt: Date(timeIntervalSince1970: row.sentAt)),
                       !candidate.isRetracted else { silent.append(row.key); continue }
                 selected.append((row, candidate)); selectedPerChat[row.chatID] = count + 1
             }
@@ -1488,15 +1489,15 @@ public actor MessageStore {
             let result = selected.reversed().map { entry in
                 oldestSelected[entry.row.chatID] == entry.row.key ? entry.candidate.withEarlierCount(earlier[entry.row.chatID] ?? 0) : entry.candidate
             }
-            let (reactions, reactionClaims) = try pendingReactionNotifications(accountID: accountID)
+            let (reactions, reactionClaims) = try pendingReactionNotifications(accountID: accountID, names: names)
             return MessageNotification(candidates: result, claimed: selected.map(\.row.key) + silent + summarized.map(\.key) + reactionClaims,
                                        deferredCount: deferred.count, deferredChatCount: Set(deferred.map(\.chatID)).count,
                                        previewsEnabled: try notificationPreviewsEnabled(accountID: accountID), reactions: reactions)
         }
     }
 
-    private func notificationCandidate(accountID: String, key: NotificationCandidateKey, chatID: String, sentAt: Date,
-                                       earlierCount: Int) throws -> NotificationCandidate? {
+    private func notificationCandidate(accountID: String, names: PeerNames, key: NotificationCandidateKey, chatID: String,
+                                       sentAt: Date) throws -> NotificationCandidate? {
         let senderID: String, content: NotificationCandidate.Content, when: Date
         switch key {
         case let .message(id):
@@ -1512,33 +1513,16 @@ public actor MessageStore {
         case .reaction:
             return nil
         }
-        let chat = try participant(accountID: accountID, id: chatID)
+        let chat = try participant(accountID: accountID, id: chatID, name: names.name(of: chatID))
         let isGroup = chatID != senderID
-        let sender = isGroup ? try participant(accountID: accountID, id: senderID) : nil
+        let members = isGroup ? try groupMembers(accountID: accountID, room: chatID, names: names, author: senderID) : []
+        let sender = members.first
         return NotificationCandidate(key: key, accountID: accountID, chatID: chatID, chatTitle: chat.title, chatAvatarHash: chat.avatarHash,
                                      senderID: senderID, senderTitle: sender?.title, senderAvatarHash: sender?.avatarHash,
                                      senderContactIdentifier: isGroup ? sender?.contactIdentifier : chat.contactIdentifier, isGroup: isGroup,
-                                     sentAt: when, content: content, earlierCount: earlierCount,
+                                     sentAt: when, content: content, earlierCount: 0,
                                      isRequest: try messageRequests(accountID: accountID)[chatID] != nil,
-                                     groupMembers: isGroup ? try groupMembers(accountID: accountID, room: chatID, excluding: senderID) : [])
-    }
-
-    // A linked contact's name and photo go ahead of the chat's title and avatar; the contact only while the app can read it.
-    private func participant(accountID: String, id: String) throws -> NotificationParticipant {
-        let row = try connection.query("SELECT title,avatar_hash FROM chats WHERE account_id=? AND id=?", [.text(accountID), .text(id)]).first
-        let link = try contactLink(accountID: accountID, jid: id)
-        return NotificationParticipant(id: id, title: ContactLink.title(row?[0].string, link: link),
-                                       avatarHash: ContactLink.avatarHash(verified: row?[1].optionalString, link: link),
-                                       contactIdentifier: link?.usableContactIdentifier)
-    }
-
-    // Newest speakers first, never the account itself, at most eight; local knowledge only.
-    private func groupMembers(accountID: String, room: String, excluding author: String) throws -> [NotificationParticipant] {
-        try connection.query("""
-            SELECT sender_id FROM (SELECT sender_id,MAX(sent_at) AS newest FROM (
-                SELECT sender_id,sent_at FROM messages WHERE account_id=?1 AND chat_id=?2 ORDER BY sent_at DESC,id DESC LIMIT 200)
-            WHERE sender_id<>?1 AND sender_id<>?3 AND sender_id<>?2 GROUP BY sender_id) ORDER BY newest DESC,sender_id LIMIT 8
-            """, [.text(accountID), .text(room), .text(author)]).map { try participant(accountID: accountID, id: $0[0].string) }
+                                     groupMembers: Array(members.dropFirst()))
     }
 
     private func latestReaction(accountID: String, reaction: AuthenticatedReaction) throws -> (id: String, reactions: [String])? {
@@ -1593,7 +1577,7 @@ public actor MessageStore {
 
     // Inside `pendingNotifications`' transaction: the newest reaction rows with a current target, oldest first, and
     // every row considered, which the run deletes after posting.
-    private func pendingReactionNotifications(accountID: String) throws -> ([ReactionNotificationCandidate], [NotificationCandidateKey]) {
+    private func pendingReactionNotifications(accountID: String, names: PeerNames) throws -> ([ReactionNotificationCandidate], [NotificationCandidateKey]) {
         let rows = try connection.query("""
             SELECT sequence,chat_id,actor_id,target_message_id,reactions_json,reacted_at FROM reaction_notification_candidates
             WHERE account_id=? ORDER BY reacted_at DESC,sequence DESC LIMIT 200
@@ -1606,13 +1590,14 @@ public actor MessageStore {
                   let reactions = try? JSONDecoder().decode([String].self, from: Data(row[4].string.utf8)), !reactions.isEmpty else { continue }
             let target = stored.applying(try events(accountID: accountID, chatID: chatID, messageID: stored.id))
             guard !target.isRetracted else { continue }
-            let chat = try participant(accountID: accountID, id: chatID)
+            let chat = try participant(accountID: accountID, id: chatID, name: names.name(of: chatID))
             let isGroup = chatID != actorID
+            let members = isGroup ? try groupMembers(accountID: accountID, room: chatID, names: names, author: actorID) : []
             result.append(ReactionNotificationCandidate(key: .reaction(sequence: row[0].integer), accountID: accountID, chatID: chatID,
                 chatTitle: chat.title, chatAvatarHash: chat.avatarHash,
-                actor: isGroup ? try participant(accountID: accountID, id: actorID) : chat,
+                actor: members.first ?? chat,
                 isGroup: isGroup, target: target, reactions: reactions, reactedAt: Date(timeIntervalSince1970: row[5].double),
-                groupMembers: isGroup ? try groupMembers(accountID: accountID, room: chatID, excluding: actorID) : []))
+                groupMembers: Array(members.dropFirst())))
         }
         return (result.reversed(), rows.map { .reaction(sequence: $0[0].integer) })
     }

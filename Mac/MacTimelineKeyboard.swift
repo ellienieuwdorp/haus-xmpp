@@ -69,6 +69,6 @@ extension TimelineMessage {
     }
 
     func senderName(contactName: String?) -> String? {
-        author.map { ContactName.display(for: $0, title: nil) } ?? contactName
+        authorLine ?? contactName
     }
 }

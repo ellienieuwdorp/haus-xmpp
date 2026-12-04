@@ -30,4 +30,5 @@ INSERT INTO reaction_notification_candidates(account_id,chat_id,actor_id,target_
 INSERT INTO reaction_notifications_posted(account_id,chat_id,actor_id,target_message_id,reactions_json) VALUES('{account}','peer@example.org','peer@example.org','m1','[]');
 INSERT INTO link_preview_cache(account_id,url,fetched_at,status) VALUES('{account}','https://example.org',1790000000,'failed');
 INSERT INTO contact_links(account_id,jid,contact_identifier,source,linked_at) VALUES('{account}','peer@example.org','contact-1','picker',1790000000);
+INSERT INTO peer_names(account_id,source,jid,name) VALUES('{account}','published','peer@example.org','Peer');
 COMMIT;

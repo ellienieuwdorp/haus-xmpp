@@ -197,11 +197,7 @@ struct ContactLinkTests {
         #expect(try MessageStore.removeDeviceLocalRows(fromSnapshotAt: url).isEmpty)
     }
 
-    @Test func namePrecedenceAndAvatarPrecedence() {
-        #expect(ContactLink.title("Bob", link: nil) == "Bob")
-        #expect(ContactLink.title("bob@x", link: link()) == "Bob Example")
-        // A contact without a name (only a company, say, or blanked) falls back to the stored title.
-        #expect(ContactLink.title("bob@x", link: link(name: "  ")) == "bob@x")
+    @Test func avatarPrecedence() {
         #expect(ContactLink.avatarHash(verified: verified, link: nil) == verified)
         #expect(ContactLink.avatarHash(verified: nil, link: link()) == nil)
         #expect(ContactLink.avatarHash(verified: verified, link: link(imageHash: photo)) == verified)
