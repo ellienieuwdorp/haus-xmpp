@@ -2,17 +2,16 @@ import AVFoundation
 import Foundation
 import ImageIO
 import MessagingCore
-import Photos
 import UniformTypeIdentifiers
 
-// A tray item's original photo or video, kept while the item is in the tray so an edit starts from it rather than from
-// the encoded copy. A file of its own sits in the sources folder under complete protection and is deleted when the
-// tray drops the item or the last holder lets go, whichever comes first. A library pick is fetched again instead.
+// A picked original, kept so an edit starts from it rather than from the encoded copy. A file of its own sits in the
+// sources folder under complete protection and is deleted when the tray drops the item or the last holder lets go,
+// whichever comes first. A library pick is fetched again instead.
 final class MediaSource: @unchecked Sendable {
-    enum Kind: Sendable { case image, video }
+    enum Kind: Sendable { case image, video, file }
     enum Origin {
         case file(URL)
-        case library(PHAsset)
+        case library(any LibraryOriginal)
     }
 
     let kind: Kind
@@ -29,7 +28,7 @@ final class MediaSource: @unchecked Sendable {
 
     func discard() {
         guard let fileURL else { return }
-        // Already gone after an earlier discard; the temporary folder is emptied by the system anyway.
+        // Gone after an earlier discard.
         try? FileManager.default.removeItem(at: fileURL)
     }
 
@@ -38,12 +37,11 @@ final class MediaSource: @unchecked Sendable {
         return type.conforms(to: .image) ? .image : type.conforms(to: .movie) ? .video : nil
     }
 
-    // Read only while it is prepared or edited.
     func imageData() async throws -> Data {
         switch origin {
         // A file of our own, so it never shrinks while mapped.
         case .file(let url): try Data(contentsOf: url, options: .alwaysMapped)
-        case .library(let asset): try await PhotoLibrary.imageData(for: asset)
+        case .library(let asset): try await asset.imageData()
         }
     }
 
@@ -57,9 +55,16 @@ final class MediaSource: @unchecked Sendable {
     func videoAsset() async throws -> AVAsset {
         switch origin {
         case .file(let url): AVURLAsset(url: url)
-        case .library(let asset): try await PhotoLibrary.video(for: asset)
+        case .library(let asset): try await asset.video()
         }
     }
+}
+
+// A photo or video that stays where it is and is fetched when it is needed. The photo library is behind this, so an
+// extension without access to it does not link against it.
+protocol LibraryOriginal: Sendable {
+    func imageData() async throws -> Data
+    func video() async throws -> AVAsset
 }
 
 // The folder that holds tray originals. Whatever a previous run left behind is deleted the first time it is used.
@@ -79,7 +84,6 @@ struct MediaSourceStore: Sendable {
         return MediaSource(kind: kind, origin: .file(url), name: name)
     }
 
-    // A copy, so a file someone else keeps can change or go without touching the tray.
     func keep(copyOf file: URL, kind: MediaSource.Kind, name: String) throws -> MediaSource {
         let scoped = file.startAccessingSecurityScopedResource()
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
@@ -89,12 +93,17 @@ struct MediaSourceStore: Sendable {
         return MediaSource(kind: kind, origin: .file(url), name: name)
     }
 
-    // Takes over a temporary file of the app's own, such as a camera recording.
     func adopt(_ file: URL, kind: MediaSource.Kind, name: String) throws -> MediaSource {
         let url = try newURL(file.pathExtension)
         try FileManager.default.moveItem(at: file, to: url)
         protect(url)
         return MediaSource(kind: kind, origin: .file(url), name: name)
+    }
+
+    // A photo or video a picker hands over, as a file, so a large clip never sits in memory.
+    func keep(photo provider: NSItemProvider) async throws -> MediaSource {
+        guard let item = await SharedItemIntake.load([provider]).items.first, let file = item.file else { throw AttachmentPreparer.Failure.unreadable }
+        return try adopt(file, kind: item.kind == .video ? .video : .image, name: item.kind == .video ? "video" : "photo")
     }
 
     private func newURL(_ fileExtension: String) throws -> URL {
@@ -110,38 +119,6 @@ struct MediaSourceStore: Sendable {
     }
 }
 
-// Originals kept only in iCloud download on demand.
-enum PhotoLibrary {
-    static func imageData(for asset: PHAsset) async throws -> Data {
-        let options = PHImageRequestOptions()
-        options.isNetworkAccessAllowed = true
-        options.deliveryMode = .highQualityFormat
-        options.version = .current
-        return try await withCheckedThrowingContinuation { continuation in
-            PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, _, _, _ in
-                if let data { continuation.resume(returning: data) } else { continuation.resume(throwing: AttachmentPreparer.Failure.unreadable) }
-            }
-        }
-    }
-
-    static func video(for asset: PHAsset) async throws -> AVAsset {
-        let options = PHVideoRequestOptions()
-        options.isNetworkAccessAllowed = true
-        options.deliveryMode = .highQualityFormat
-        options.version = .current
-        let video: LibraryVideo = try await withCheckedThrowingContinuation { continuation in
-            PHImageManager.default().requestAVAsset(forVideo: asset, options: options) { video, _, _ in
-                if let video { return continuation.resume(returning: LibraryVideo(asset: video)) }
-                continuation.resume(throwing: AttachmentPreparer.Failure.unreadable)
-            }
-        }
-        return video.asset
-    }
-}
-
-// Photos hands the asset over on its own queue; nothing mutates it, and the transcoder only reads it.
-private struct LibraryVideo: @unchecked Sendable { let asset: AVAsset }
-
 extension AttachmentPreparer {
     // From the original each time, so an edit is encoded once. Slow-motion library videos arrive as compositions,
     // which the transcoder takes as they are.
@@ -156,6 +133,9 @@ extension AttachmentPreparer {
             return try prepareImage(rendered, name: source.name, limit: limit)
         case .video:
             return try await prepareVideo(try await source.videoAsset(), name: source.name, limit: limit, range: edit?.trim?.range)
+        case .file:
+            guard let url = source.fileURL else { throw Failure.unreadable }
+            return try await prepare(fileURL: url, name: source.name, type: UTType(filenameExtension: url.pathExtension), limit: limit)
         }
     }
 }

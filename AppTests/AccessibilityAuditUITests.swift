@@ -44,9 +44,16 @@ final class AccessibilityAuditUITests: XCTestCase {
         app.allowPhotoAccessIfAsked()
         let photo = app.descendants(matching: .any).matching(identifier: "recentPhoto-0").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 60))
+        try audit(app, "Attachment panel", except: .elementDetection)
         photo.tap()
-        XCTAssertTrue(app.buttons["removeAttachment"].firstMatch.waitForExistence(timeout: 60))
-        try audit(app, "Attachment panel and tray", except: .elementDetection)
+        XCTAssertTrue(app.buttons["editorCropTool"].waitForExistence(timeout: 60))
+        try audit(app, "Photo to approve", except: .elementDetection)
+        app.buttons["editorCropTool"].tap()
+        XCTAssertTrue(app.buttons["editorRotate"].waitForExistence(timeout: 60))
+        try audit(app, "Crop", except: .elementDetection)
+        app.buttons["editorCancel"].tap()
+        app.buttons["approvalCancel"].tap()
+        XCTAssertTrue(app.buttons["chatDetails"].waitForExistence(timeout: 60))
 
         app.buttons["chatDetails"].tap()
         XCTAssertTrue(app.buttons["encryptionDetails"].waitForExistence(timeout: 60))

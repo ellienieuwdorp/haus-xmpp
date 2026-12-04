@@ -345,7 +345,7 @@
   "file_length": [
    [
     "",
-    555
+    515
    ]
   ],
   "implicitly_unwrapped_optional": [
@@ -665,7 +665,7 @@
   "file_length": [
    [
     "",
-    643
+    563
    ]
   ],
   "line_length": [
@@ -2159,10 +2159,6 @@
  },
  "AppTests/AttachmentPanelUITests.swift": {
   "function_body_length": [
-   [
-    "@MainActor func testRailPickerAndPanelLifecycle() throws {",
-    70
-   ],
    [
     "@MainActor func testSelectMoreGivesThePanelBackUnlessItWasClosed() throws {",
     65

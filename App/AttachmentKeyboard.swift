@@ -2,20 +2,14 @@ import AVFoundation
 import Photos
 import PhotosUI
 import UIKit
-import UniformTypeIdentifiers
-
-enum CameraCapture {
-    case image(Data)
-    case movie(URL)
-}
 
 // Built by the composer on every open, so it always targets the chat on screen.
 struct AttachmentPanelActions {
     // Looked up on each use: SwiftUI rebuilds the text view.
     var field: () -> UITextView?
-    var select: (PHAsset) async -> Void
-    var deselect: (String) -> Void
-    var capture: (CameraCapture) -> Void
+    // A recent photo or video, with what its tile shows of it.
+    var select: (PHAsset, UIImage?) -> Void
+    var camera: () -> Void
     var photos: () -> Void
     var files: () -> Void
     var refuse: (String) -> Void
@@ -75,7 +69,6 @@ enum KeyboardHeightCache {
     private weak var settingsDialog: UIAlertController?
     private var restoresAfterMenu = false
     private var rotation: (any UITraitChangeRegistration)?
-    private let camera = CameraDelegate()
 
     var isPresented: Bool {
         guard let field, let panel else { return false }
@@ -134,14 +127,13 @@ enum KeyboardHeightCache {
         return panel
     }
 
-    func open(actions: AttachmentPanelActions, selection: [String], trayCount: Int) {
+    func open(actions: AttachmentPanelActions) {
         self.actions = actions
         movingToNewField = false
-        guard !isPresented else { update(selection: selection, trayCount: trayCount); return }
+        guard !isPresented else { return }
         guard let field = actions.field(), let window = field.window else { actions.dismissed(); return }
         // Sized before it becomes the input view, so it is presented at the last keyboard's height.
         _ = makePanel(in: window)
-        update(selection: selection, trayCount: trayCount)
         present(in: field)
     }
 
@@ -234,10 +226,6 @@ enum KeyboardHeightCache {
         UIView.performWithoutAnimation { present(in: next) }
     }
 
-    func update(selection: [String], trayCount: Int) {
-        panel?.update(selection: selection, trayCount: trayCount)
-    }
-
     func menuWillPresent() { restoresAfterMenu = isPresented }
 
     // Returns true when the panel comes back, which it does unless the action takes the composer's place.
@@ -248,8 +236,12 @@ enum KeyboardHeightCache {
         return true
     }
 
-    func select(_ asset: PHAsset) async { await actions?.select(asset) }
-    func deselect(_ id: String) { actions?.deselect(id) }
+    // The panel goes first, as for the pickers below.
+    func select(_ asset: PHAsset, showing image: UIImage?) {
+        close()
+        actions?.select(asset, image)
+    }
+
     func refuse(_ reason: String) { actions?.refuse(reason) }
 
     // The panel and focus go first, then the picker comes up: the panel is no longer the input view when the
@@ -267,28 +259,15 @@ enum KeyboardHeightCache {
     func takePhoto() {
         close()
         switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .authorized: presentCamera()
+        case .authorized: actions?.camera()
         case .notDetermined:
             AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
                 Task { @MainActor [weak self] in
-                    if granted { self?.presentCamera() } else { self?.refuse("Allow camera access in Settings to take a photo.") }
+                    if granted { self?.actions?.camera() } else { self?.refuse("Allow camera access in Settings to take a photo.") }
                 }
             }
         default: refuse("Allow camera access in Settings to take a photo.")
         }
-    }
-
-    // Holds the capture action itself: the chat can uninstall the panel while the camera is up and the photo must
-    // still land. Released when the camera closes so the composer is not retained.
-    private func presentCamera() {
-        guard let host, let actions, host.presentedViewController == nil, UIImagePickerController.isSourceTypeAvailable(.camera) else { return }
-        let picker = UIImagePickerController()
-        picker.sourceType = .camera
-        picker.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
-        picker.videoQuality = .typeHigh
-        picker.delegate = camera
-        camera.onCapture = actions.capture
-        host.present(picker, animated: true)
     }
 
     // The panel stays up behind Select More; the completion covers a dismissal where UIKit does not refocus the field.
@@ -341,28 +320,6 @@ enum KeyboardHeightCache {
 
 extension AttachmentKeyboard: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-}
-
-private final class CameraDelegate: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-    var onCapture: ((CameraCapture) -> Void)?
-
-    func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-        defer { picker.dismiss(animated: true) }
-        guard let onCapture else { return }
-        self.onCapture = nil
-        if let url = info[.mediaURL] as? URL {
-            // The picker deletes its file once it closes; keep a copy for the export.
-            let copy = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + "." + (url.pathExtension.isEmpty ? "mov" : url.pathExtension))
-            if (try? FileManager.default.copyItem(at: url, to: copy)) != nil { onCapture(.movie(copy)) }
-        } else if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) {
-            onCapture(.image(data))
-        }
-    }
-
-    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-        onCapture = nil
-        picker.dismiss(animated: true)
-    }
 }
 
 final class AttachmentKeyboardView: UIInputView {
@@ -433,10 +390,6 @@ final class AttachmentKeyboardView: UIInputView {
             invalidateIntrinsicContentSize()
             setNeedsLayout()
         }
-    }
-
-    func update(selection: [String], trayCount: Int) {
-        rail.update(selection: selection, trayCount: trayCount)
     }
 
     override func safeAreaInsetsDidChange() {

@@ -18,7 +18,7 @@ import XCTest
             ("hello world", "Hello world.", nil),
         ]
         for (typed, current, sent) in cases {
-            XCTAssertEqual(ComposerState.uncorrected(typed: typed, current: current), sent, "\(typed) → \(current)")
+            XCTAssertEqual(TypedText.uncorrected(typed: typed, current: current), sent, "\(typed) → \(current)")
         }
     }
 

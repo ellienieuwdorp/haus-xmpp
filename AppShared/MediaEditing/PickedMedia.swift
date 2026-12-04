@@ -1,7 +1,6 @@
 import Foundation
 import MessagingCore
 
-// What a prepared pick brings to the tray: its file and, for a photo or video, the original it came from.
 struct PickedMedia: Sendable {
     let prepared: PreparedAttachment
     var source: MediaSource?
@@ -11,26 +10,6 @@ struct PickedMedia: Sendable {
     init(_ prepared: PreparedAttachment, source: MediaSource? = nil, edit: MediaEdit? = nil) {
         self.prepared = prepared; self.source = source; self.edit = edit
     }
-}
-
-// What a tray item keeps to be edited again. The file it had before any edit stays, so Revert needs no new encode.
-struct EditableMedia {
-    let source: MediaSource
-    let baseline: MediaEdit?
-    var edit: MediaEdit?
-    let original: PreparedAttachment
-    let originalPreview: PlatformImage?
-
-    init?(_ picked: PickedMedia, preview: PlatformImage?) {
-        guard let source = picked.source else { return nil }
-        self.source = source
-        baseline = picked.edit
-        edit = picked.edit
-        original = picked.prepared
-        originalPreview = preview
-    }
-
-    var isEdited: Bool { edit != baseline }
 }
 
 // Loads a pick's original once, so a start offered after a too-long first try comes from the same file.
@@ -56,6 +35,6 @@ actor PickedOriginal {
         let still = seconds == AttachmentPreparer.firstFrame
         let edit = still ? nil : seconds.map { MediaEdit.video(.first($0)) }
         let prepared = try await AttachmentPreparer.prepare(source, edit: edit, limit: limit, still: still)
-        return PickedMedia(prepared, source: prepared.isAnimation ? nil : source, edit: edit)
+        return PickedMedia(prepared, source: prepared.isAnimation || source.kind == .file ? nil : source, edit: edit)
     }
 }

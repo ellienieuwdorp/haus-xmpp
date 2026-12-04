@@ -239,34 +239,20 @@ final class AttachmentPanelUITests: XCTestCase {
         let app = openAlex()
         let attach = app.buttons["attachFile"]
         let timeline = app.collectionViews["conversation.timeline"]
-        let removes = app.buttons.matching(identifier: "removeAttachment")
         let reset = NSPredicate { _, _ in attach.label == "Add attachment" }
-        func tray(holds count: Int) {
-            wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in removes.count == count }, object: nil)], timeout: 60)
-        }
+        let send = app.buttons["approvalSend"], cancel = app.buttons["approvalCancel"]
 
-        XCTContext.runActivity(named: "Rail picks land in the tray in tap order") { _ in
+        XCTContext.runActivity(named: "A recent photo opens by itself and closing it gives the panel back") { _ in
             openPanel(in: app)
-            let first = photo(0, in: app), second = photo(1, in: app)
-            XCTAssertTrue(first.waitForExistence(timeout: 60))
-            first.tap()
-            second.tap()
-            tray(holds: 2)
-            XCTAssertEqual(first.value as? String, "Selected, 1 of 2")
-            XCTAssertEqual(second.value as? String, "Selected, 2 of 2")
-            XCTAssertEqual(removes.element(boundBy: 1).label, "Remove Photo, 2 of 2", "VoiceOver can tell the removes apart")
-            XCTAssertTrue(app.buttons["sendMessage"].isEnabled, "Photos alone can be sent")
-
-            // A second tap takes the photo back out and the other one becomes the first.
-            first.tap()
-            tray(holds: 1)
-            XCTAssertEqual(first.value as? String ?? "", "", "No badge once taken back out")
-            XCTAssertEqual(second.value as? String, "Selected, 1 of 1")
-
-            // Removing from the tray clears the rail's badge too.
-            removes.firstMatch.tap()
-            tray(holds: 0)
-            XCTAssertEqual(second.value as? String ?? "", "")
+            XCTAssertTrue(photo(0, in: app).waitForExistence(timeout: 60))
+            photo(0, in: app).tap()
+            XCTAssertTrue(send.waitForExistence(timeout: 60))
+            XCTAssertFalse(app.buttons["approvalRemove"].exists, "One photo alone has nothing to switch to or take out")
+            cancel.tap()
+            XCTAssertTrue(send.waitForNonExistence(timeout: 60))
+            XCTAssertTrue(app.buttons["attachPhotos"].waitForExistence(timeout: 60))
+            XCTAssertFalse(app.buttons["removeAttachment"].exists, "Nothing stays in the composer")
+            _ = restingTop(of: attach)
         }
 
         XCTContext.runActivity(named: "An interactive drag puts the panel away like a keyboard") { _ in
@@ -288,10 +274,8 @@ final class AttachmentPanelUITests: XCTestCase {
             wait(for: [XCTNSPredicateExpectation(predicate: reset, object: nil)], timeout: 60)
         }
 
-        XCTContext.runActivity(named: "Leaving takes the panel and the picks; a second chat's panel still shows the photos") { _ in
+        XCTContext.runActivity(named: "Leaving takes the panel; a second chat's panel still shows the photos") { _ in
             openPanel(in: app)
-            photo(0, in: app).tap()
-            XCTAssertTrue(removes.firstMatch.waitForExistence(timeout: 60))
             app.buttons["BackButton"].tap()
             XCTAssertTrue(app.staticTexts["Maya"].waitForExistence(timeout: 60))
             XCTAssertFalse(app.buttons["attachPhotos"].exists)
@@ -309,14 +293,15 @@ final class AttachmentPanelUITests: XCTestCase {
             XCTAssertTrue(attach.waitForExistence(timeout: 60))
             XCTAssertEqual(attach.label, "Add attachment")
             XCTAssertFalse(app.buttons["attachPhotos"].exists)
-            XCTAssertFalse(removes.firstMatch.exists, "Alex's pick left with the panel")
         }
 
-        XCTContext.runActivity(named: "The system photo picker fills the tray") { _ in
+        XCTContext.runActivity(named: "Several picked photos open together, to look through and take out") { _ in
             app.pickPhotos(2)
-            removes.firstMatch.tap()
-            removes.firstMatch.tap()
-            tray(holds: 0)
+            app.buttons["approvalRemove"].tap()
+            XCTAssertTrue(app.buttons["approvalRemove"].waitForNonExistence(timeout: 60))
+            XCTAssertTrue(send.exists)
+            cancel.tap()
+            XCTAssertTrue(send.waitForNonExistence(timeout: 60))
         }
     }
 

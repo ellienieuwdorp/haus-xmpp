@@ -55,7 +55,7 @@ final class GroupUITests: XCTestCase {
         let incoming = bubbles.matching(NSPredicate(format: "label BEGINSWITH %@", lab["XMPP_OMEMO_PEER"] ?? "omemo-")).firstMatch
         XCTAssertTrue(incoming.exists, "Group bubble identifies its authenticated real sender")
         app.pickPhotos(1)
-        send.tap()
+        app.buttons["approvalSend"].tap()
         // The peer decrypts the photo and shares an altered copy, which the app has to download.
         let photo = app.descendants(matching: .any)
             .matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@ AND NOT label CONTAINS[c] %@",
