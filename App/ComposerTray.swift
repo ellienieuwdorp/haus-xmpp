@@ -50,20 +50,17 @@ struct AttachmentTray: View {
     let onEdit: (UUID) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if items.count > 1 {
-                Text("\(items.count) attachments").font(.caption).foregroundStyle(.secondary).padding(.leading, 14)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
-                }
-                .padding(.horizontal, 10)
-                // Room above the tiles for the remove buttons' hit areas, which reach past the top edge.
-                .padding(.top, 14)
-            }
-            .scrollIndicators(.hidden)
+            .padding(.horizontal, 10)
+            // Room above the tiles for the remove buttons' hit areas, which reach past the top edge.
+            .padding(.top, 14)
         }
+        .scrollIndicators(.hidden)
+        // Leaves the tiles as far from the composer's top edge as from its sides; the rest of that room is above it.
+        .padding(.top, -4)
         .accessibilityIdentifier("attachmentTray")
     }
 

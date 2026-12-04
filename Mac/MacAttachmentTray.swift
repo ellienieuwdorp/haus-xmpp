@@ -43,18 +43,13 @@ struct MacAttachmentTray: View {
     @State private var hovered: UUID?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if items.count > 1 {
-                Text("\(items.count) attachments").font(.caption).foregroundStyle(.secondary).padding(.leading, 14)
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
             }
-            ScrollView(.horizontal) {
-                HStack(spacing: 8) {
-                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in tile(item, index: index) }
-                }
-                .padding(.horizontal, 10)
-            }
-            .scrollIndicators(.never)
+            .padding(.horizontal, 10)
         }
+        .scrollIndicators(.never)
         .padding(.top, 10)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Attachments")
