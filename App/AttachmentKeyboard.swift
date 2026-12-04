@@ -17,33 +17,6 @@ struct AttachmentPanelActions {
     var restore: () -> Void
 }
 
-// Floating and hardware keyboards report small heights and are not cached.
-enum KeyboardHeightCache {
-    private static let prefix = "attachmentKeyboard.height."
-
-    @MainActor private static func key(for window: UIWindow) -> String {
-        let size = window.bounds.size
-        return prefix + "\(Int(size.width))x\(Int(size.height))|" + (window.traitCollection.verticalSizeClass == .compact ? "compact" : "regular")
-    }
-
-    @MainActor static func record(_ height: CGFloat, in window: UIWindow) {
-        guard height > 170 else { return }
-        UserDefaults.standard.set(Double(height), forKey: key(for: window))
-    }
-
-    @MainActor static func height(in window: UIWindow) -> CGFloat {
-        let stored = UserDefaults.standard.double(forKey: key(for: window))
-        if stored > 170 { return stored }
-        let size = window.bounds.size
-        let landscape = size.width > size.height
-        if window.traitCollection.userInterfaceIdiom == .pad { return landscape ? 422 : 337 }
-        if landscape || window.traitCollection.verticalSizeClass == .compact { return 208 }
-        if size.height >= 926 { return 345 }
-        if size.height <= 667 { return 260 }
-        return 335
-    }
-}
-
 // The panel is the field's `inputView`, swapped with the letters by `reloadInputViews()` while the field stays
 // first responder, so UIKit animates, tracks and dismisses it as the keyboard with one responder to restore.
 @MainActor final class AttachmentKeyboard: NSObject {
@@ -80,12 +53,20 @@ enum KeyboardHeightCache {
         NotificationCenter.default.addObserver(self, selector: #selector(fieldDidEndEditing(_:)), name: UITextView.textDidEndEditingNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardDidChangeFrame(_:)), name: UIResponder.keyboardDidChangeFrameNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(keyboardWillHide(_:)), name: UIResponder.keyboardWillHideNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(appDidBecomeActive), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    // A field that lost focus while the app was inactive was not dismissed, so the panel comes back on the current one.
+    @objc private func appDidBecomeActive() {
+        guard movingToNewField else { return }
+        movingToNewField = false
+        moveToNewField()
     }
 
     // A drag-hide that leaves the field first responder with nothing on screen resigns it here. Only a hide ending
     // below the window counts: a panel/letters swap ends on screen.
     @objc private func keyboardWillHide(_ note: Notification) {
-        guard isPresented, let field, let window = field.window,
+        guard UIApplication.shared.applicationState == .active, isPresented, let field, let window = field.window,
               let frame = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? NSValue)?.cgRectValue,
               window.convert(frame, from: window.screen.coordinateSpace).minY >= window.bounds.maxY - 1 else { return }
         _ = field.resignFirstResponder()
@@ -213,7 +194,7 @@ enum KeyboardHeightCache {
         // resolves the keyboard backdrop, which a live input view keeps from its presentation.
         movingToNewField = true
         DispatchQueue.main.async { [weak self, weak field] in
-            guard let self, movingToNewField else { return }
+            guard let self, movingToNewField, UIApplication.shared.applicationState == .active else { return }
             movingToNewField = false
             if field?.window == nil { moveToNewField() } else { actions?.dismissed() }
         }

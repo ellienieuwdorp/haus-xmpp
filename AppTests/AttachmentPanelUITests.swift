@@ -231,6 +231,16 @@ final class AttachmentPanelUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
         _ = restingTop(of: attach)
         openPanel(in: app)
+
+        // A panel that was up comes back with the app, as the keyboard it stands in for does.
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 60))
+        app.activate()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 60))
+        XCTAssertTrue(app.buttons["attachPhotos"].waitForExistence(timeout: 60), "The panel came back")
+        XCTAssertEqual(restingTop(of: attach), keyboardTop, accuracy: 1)
+        XCTAssertEqual(attach.label, "Close attachments")
+        XCTAssertFalse(lettersUp(in: app))
     }
 
     // Sending the tray is covered by AttachmentDispatchTests.

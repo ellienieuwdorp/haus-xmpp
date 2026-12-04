@@ -40,3 +40,30 @@ extension ComposerState {
         return TypedText.uncorrected(typed: touch.typed, current: typed) ?? typed
     }
 }
+
+// Floating and hardware keyboards report small heights and are not cached.
+enum KeyboardHeightCache {
+    private static let prefix = "attachmentKeyboard.height."
+
+    @MainActor private static func key(for window: UIWindow) -> String {
+        let size = window.bounds.size
+        return prefix + "\(Int(size.width))x\(Int(size.height))|" + (window.traitCollection.verticalSizeClass == .compact ? "compact" : "regular")
+    }
+
+    @MainActor static func record(_ height: CGFloat, in window: UIWindow) {
+        guard height > 170 else { return }
+        UserDefaults.standard.set(Double(height), forKey: key(for: window))
+    }
+
+    @MainActor static func height(in window: UIWindow) -> CGFloat {
+        let stored = UserDefaults.standard.double(forKey: key(for: window))
+        if stored > 170 { return stored }
+        let size = window.bounds.size
+        let landscape = size.width > size.height
+        if window.traitCollection.userInterfaceIdiom == .pad { return landscape ? 422 : 337 }
+        if landscape || window.traitCollection.verticalSizeClass == .compact { return 208 }
+        if size.height >= 926 { return 345 }
+        if size.height <= 667 { return 260 }
+        return 335
+    }
+}
