@@ -83,4 +83,43 @@ import XMPPProtocol
         let shown = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
         XCTAssertTrue(shown.isEmpty)
     }
+
+    // A message refused before anything was written is sealed again for the new members. One that may have been written
+    // keeps its ciphertext, so it can never arrive twice.
+    func testOnlyAMessageThatWasNeverWrittenIsSealedForNewMembers() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let room = RoomFixture(), at = GroupTransport(base: f.aTransport, room: room), carol = "carol@localhost"
+        let id = try await queue("For whoever is here", from: f.alice, in: f.aStore)
+        func prepare() async throws { try await f.a.prepareGroupMessage(account: f.alice, messageID: id, room: roomID, transport: at) }
+        func recipients() async throws -> Set<String> {
+            let prepared = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: id, room: roomID, transport: at)
+            return Set(prepared.envelope.keys.compactMap(\.recipientJID))
+        }
+        try await prepare()
+        let before = try await recipients()
+        XCTAssertEqual(before, [f.bob])
+        let claimed = try await f.aStore.claimNextOutgoing(accountID: f.alice)
+        let refused = try XCTUnwrap(claimed)
+        try await f.aStore.releaseUnsentSubmission(refused)
+        await room.setMembers([f.alice, f.bob, carol])
+        _ = try await member(carol, f, room: room)
+        try await acceptEveryone(f.a, account: f.alice, transport: at)
+        try await prepare()
+        let after = try await recipients()
+        XCTAssertEqual(after, [f.bob, carol])
+
+        let sent = try await f.aStore.claimNextOutgoing(accountID: f.alice)
+        try await f.aStore.finishOutgoingSubmission(try XCTUnwrap(sent))
+        try await f.aStore.retryOutgoing(accountID: f.alice, messageID: id)
+        // A retry refused in turn is still a retry.
+        let retried = try await f.aStore.claimNextOutgoing(accountID: f.alice)
+        try await f.aStore.releaseUnsentSubmission(try XCTUnwrap(retried))
+        let written = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: id)
+        await room.setMembers([f.alice, f.bob])
+        do { try await prepare(); XCTFail("The members changed after a possible send") }
+        catch { XCTAssertEqual(error as? OMEMOError, .recipientSetChanged) }
+        let kept = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: id)
+        XCTAssertEqual(kept, written)
+    }
 }

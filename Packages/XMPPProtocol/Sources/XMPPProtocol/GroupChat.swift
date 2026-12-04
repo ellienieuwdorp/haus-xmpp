@@ -124,9 +124,9 @@ struct GroupRoomState: Equatable {
         return validatedRevision == revision ? .cached : .readOnceExpecting(members)
     }
 
-    // Granting or revoking membership for a user not in the room sends no presence (XEP-0045 §9.3, §9.4). Only archive
-    // paging may reuse the validation; sends and key distribution read at least once so an added member gets the key
-    // and a removed one stops getting it.
+    // Granting or revoking membership for a user not in the room sends no presence (XEP-0045 §9.3, §9.4). Archive paging
+    // and the checks between sealing a message and writing it may reuse the validation; sealing and key distribution
+    // read at least once so an added member gets the key and a removed one stops getting it.
     func refreshDecision(reusingValidation: Bool) -> GroupRoomRefreshDecision {
         let decision = refreshDecision
         guard !reusingValidation, decision == .cached else { return decision }
@@ -386,9 +386,9 @@ extension XMPPClient {
         try await refreshGroupRoom(room, reusingValidation: false)
     }
 
-    /// `reusingValidation: true` returns the last validated list without a read while no occupant presence or nickname
-    /// change arrived. Only for archive paging after the walk validated the room: affiliation changes for absent users
-    /// send no presence, so this may be stale for the rest of the walk.
+    /// `reusingValidation: true` returns the last validated list without a read while no presence changed the room's
+    /// membership. Only for archive paging after the walk validated the room, and between sealing a message and writing
+    /// it: affiliation changes for absent users send no presence, so this may be stale until the next read.
     public func refreshGroupRoom(_ room: String, reusingValidation: Bool) async throws -> XMPPGroupRoomSnapshot {
         let account = try groupAccount()
         guard OMEMOWire.bareJID(room) == room else { throw XMPPGroupError.unsupportedRoom }
@@ -475,13 +475,5 @@ extension XMPPClient {
         guard let nickname = groupRooms[room]?.nickname else { return }
         groupRooms[room] = nil
         try await groupWrite("<presence to='\(xmlEscaped(room + "/" + nickname))' type='unavailable'/>")
-    }
-    public func sendEncryptedGroupMessage(room: String, envelope: XMPPOMEMOEnvelope, id: String,
-                                           expectedMembers: [String]) async throws -> String {
-        let snapshot = try await refreshGroupRoom(room)
-        guard snapshot.joined else { throw XMPPGroupError.notJoined }
-        guard snapshot.members == expectedMembers.sorted() else { throw XMPPGroupError.membershipChanged }
-        try await groupWrite(GroupChatWire.outgoing(room: room, envelope: envelope, id: id), snapshot: snapshot)
-        return id
     }
 }

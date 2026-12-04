@@ -1354,12 +1354,12 @@ public actor XMPPClient {
         await writeGate.enter()
         do {
             guard token == generation else { throw XMPPClientError.connectionClosed }
+            // Once journaled, a stanza counts as sent: the server's count covers it and a resume may send it.
             try validateGroupWrite(groupSnapshot)
             if xml.hasPrefix("<message") || xml.hasPrefix("<iq") || xml.hasPrefix("<presence") {
                 try await streamManagement?.record(xml)
             }
             guard generation == token else { throw XMPPClientError.connectionClosed }
-            try validateGroupWrite(groupSnapshot)
             try await rawWrite(xml, expectedGeneration: token)
             await writeGate.leave()
         } catch { await writeGate.leave(); throw error }

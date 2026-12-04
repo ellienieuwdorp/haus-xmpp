@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import MessageStore
+import XMPPProtocol
 @testable import MessagingCore
 
 private actor Recorder {
@@ -46,6 +47,26 @@ struct OutboxSenderTests {
             try await sender.drain(accountID: "alice", messageIDs: ["wire-1"]) { _ in throw OutboxSendFailure.notAttempted }
         }
         #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .queued)
+    }
+
+    // The client checks a room before it journals or writes anything, so its refusal is never an uncertain send.
+    @Test func aRefusedGroupSendIsPreparedAgainAndSentOnce() async throws {
+        let (store, _) = try await fixture()
+        let sender = OutboxSender(store: store), prepared = Recorder(), written = Recorder()
+        try await OutboxDrain.preparingAgainAfterRefusal {
+            let state = try await store.messages(accountID: "alice", chatID: "bob").first?.transportState
+            #expect(state == .queued)
+            await prepared.record("pass")
+            return ["wire-1"]
+        } send: { ids in
+            try await sender.drain(accountID: "alice", messageIDs: ids) { message in
+                if await prepared.ids.count == 1 { throw XMPPGroupError.membershipChanged }
+                await written.record(message.id)
+            }
+        }
+        #expect(await prepared.ids.count == 2)
+        #expect(await written.ids == ["wire-1"])
+        #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .unconfirmed)
     }
 
     @Test func socketFailureRemainsUnconfirmed() async throws {

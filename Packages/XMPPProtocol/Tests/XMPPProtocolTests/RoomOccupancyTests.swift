@@ -8,12 +8,21 @@ import Testing
 struct RoomOccupancyTests {
     private actor Persistence: XMPPStreamManagementPersistence {
         var value: XMPPStreamManagementSnapshot?
+        private var heldMessage: String?, saving: CheckedContinuation<Void, Never>?, reached: CheckedContinuation<Void, Never>?
         init(_ value: XMPPStreamManagementSnapshot?) { self.value = value }
         func load() -> XMPPStreamManagementSnapshot? { value }
-        func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) throws {
+        func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) async throws {
+            if let held = heldMessage, snapshot.journal.contains(where: { $0.messageID == held }) {
+                heldMessage = nil
+                await withCheckedContinuation { saving = $0; reached?.resume(); reached = nil }
+            }
             guard value?.revision == expectedRevision else { throw XMPPStreamManagementError.invalidState }
             value = snapshot
         }
+        // The save that journals this message waits for `release`.
+        func hold(_ messageID: String) { heldMessage = messageID }
+        func untilHeld() async { if saving == nil { await withCheckedContinuation { reached = $0 } } }
+        func release() { saving?.resume(); saving = nil }
     }
 
     private static let bindNamespace = "urn:ietf:params:xml:ns:xmpp-bind"
@@ -145,6 +154,45 @@ struct RoomOccupancyTests {
         _ = try await joining
         await presence(in: silent)
         #expect(await client.groupRoomJoinFailure(silent) == .unanswered)
+        await client.disconnect()
+        await server.stop()
+    }
+
+    // A refusal leaves no journal entry, which the server would never acknowledge and a resume could send. A journaled
+    // message counts as sent, so it is written whatever changed meanwhile.
+    @Test func aGroupSendIsRefusedBeforeItIsJournaledAndNeverAfter() async throws {
+        let persistence = Persistence(nil)
+        let server = try await LoopbackServer.start(), client = server.client()
+        try await client.configureStreamManagement(persistence: persistence)
+        var events = client.events.makeAsyncIterator()
+        func presence() async { while let event = await events.next() { if case .groupPresence = event { return } } }
+        try await bindFresh(client, on: server)
+        async let joining = client.joinGroupRoom(Self.room, nickname: "alice")
+        for _ in 0..<2 { try await answerMembershipRead(server) }
+        #expect(try await server.next().name == "presence")
+        _ = try await joining
+        try await server.send(Self.occupantPresence(Self.room, nickname: "bob", jid: Self.bob)
+            + Self.occupantPresence(Self.room, nickname: "alice", jid: Self.alice, own: true))
+        await presence(); await presence()
+
+        // Entering changed the room, so the first send reads it again.
+        let refused = Task {
+            try await client.sendEncryptedGroupMessage(room: Self.room, envelope: Self.envelope, id: "refused", expectedMembers: [Self.alice])
+        }
+        try await answerMembershipRead(server)
+        await #expect(throws: XMPPGroupError.membershipChanged) { _ = try await refused.value }
+        #expect(await persistence.value?.journal.contains { $0.messageID == "refused" } == false)
+
+        await persistence.hold("journaled")
+        async let written = client.sendEncryptedGroupMessage(room: Self.room, envelope: Self.envelope, id: "journaled",
+                                                             expectedMembers: [Self.alice, Self.bob])
+        await persistence.untilHeld()
+        try await server.send(Self.occupantPresence(Self.room, nickname: "carol", jid: "carol@localhost"))
+        await presence()
+        await persistence.release()
+        _ = try await written
+        // No membership read in between: nothing changed the room since the last one.
+        #expect(try await server.next().attributes["id"] == "journaled")
         await client.disconnect()
         await server.stop()
     }

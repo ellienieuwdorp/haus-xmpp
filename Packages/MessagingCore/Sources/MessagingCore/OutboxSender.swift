@@ -1,5 +1,6 @@
 import Foundation
 import MessageStore
+import XMPPProtocol
 
 /// One in-process sender. The database owns messages and attempt identity. A completed transport write implies
 /// neither an SM acknowledgement nor recipient delivery.
@@ -29,8 +30,8 @@ public actor OutboxSender {
             }
             do {
                 try await send(attempt.message)
-            } catch OutboxSendFailure.notAttempted {
-                // Only an explicit pre-transport rejection can safely return this claim to queue.
+            } catch where error is OutboxSendFailure || error is XMPPGroupError {
+                // Only a refusal before the stanza was journaled or written can safely return this claim to the queue.
                 try await store.releaseUnsentSubmission(attempt)
                 await didChange()
                 throw OutboxSendFailure.notAttempted
@@ -46,6 +47,6 @@ public actor OutboxSender {
     }
 }
 
-/// A caller may use this only if it has not invoked the transport at all (for example, a final
-/// device-trust check failed). Socket failures must never be translated into this error.
+/// A caller may use this only if nothing of the message was journaled or written (for example, a final device-trust
+/// check failed). Socket failures must never be translated into this error.
 public enum OutboxSendFailure: Error, Sendable { case notAttempted }

@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3547
+    3544
    ]
   ],
   "function_body_length": [
@@ -325,7 +325,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3077
+    3074
    ]
   ]
  },
@@ -3179,7 +3179,7 @@
   "file_length": [
    [
     "",
-    2382
+    2374
    ]
   ],
   "force_unwrapping": [
@@ -3319,10 +3319,6 @@
    ],
    [
     "guard let row = try connection.query(\"SELECT id,wire FROM outgoing_updates WHERE account_id=? AND state='queued' AND wire IS NOT NULL\" + selection + \" ORDER BY sequence LIMIT 1\", [.text(accountID)] + ordered.map(Value.text)).first,",
-    0
-   ],
-   [
-    "guard let row = try connection.query(\"SELECT message_id FROM outbox WHERE account_id=? AND state='queued'\" + selection + Self.uploadedOnly + \" ORDER BY sequence LIMIT 1\", parameters).first else { return nil }",
     0
    ],
    [
@@ -3621,7 +3617,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2107
+    2099
    ]
   ]
  },
@@ -4899,7 +4895,7 @@
   "cyclomatic_complexity": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    34
+    33
    ]
   ],
   "force_unwrapping": [
@@ -4911,7 +4907,7 @@
   "function_body_length": [
    [
     "func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,",
-    153
+    148
    ]
   ],
   "line_length": [
@@ -6163,7 +6159,7 @@
   "file_length": [
    [
     "",
-    1165
+    1164
    ]
   ],
   "force_unwrapping": [
@@ -6235,7 +6231,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1051
+    1050
    ]
   ]
  },
