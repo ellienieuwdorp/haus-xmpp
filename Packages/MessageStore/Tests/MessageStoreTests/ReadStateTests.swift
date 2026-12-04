@@ -158,6 +158,8 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
         try await retract("m2", by: account)
         #expect(try await counts(peer) == UnreadMessages(count: 2, firstMessageID: "m2", badgeCount: 2))
         #expect(try await store.newestRetraction(accountID: account) != none)
+        let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: "m1") { _ in 10 }
+        #expect(page.oldest == MessagePosition(messageID: "m2", newerCount: 1))
         for (index, id) in ["g1", "g2", "g3"].enumerated() {
             let sent = StoredMessage(id: id, accountID: account, chatID: room, senderID: "member@x", body: "Synthetic group",
                                      sentAt: Date(timeIntervalSince1970: 1_800_000_010 + Double(index)), encryptionProfile: "modern", wireID: "origin-" + id)

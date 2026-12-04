@@ -18,7 +18,7 @@ public struct MessagePosition: Sendable, Equatable {
 /// A chat's newest messages and what is unread, as of one moment.
 public struct OpenChatPage: Sendable {
     public let unread: UnreadMessages?
-    /// The older of the boundary asked for and the first unread message.
+    /// The older of the boundary asked for and the first unread message; what follows it when it was taken back.
     public let oldest: MessagePosition?
     public let messages: [StoredMessage]
 }
@@ -57,8 +57,10 @@ extension MessageStore {
         guard !messageIDs.isEmpty else { return nil }
         let marks = messageIDs.map { _ in "?" }.joined(separator: ",")
         return try connection.query("""
-            SELECT o.id,(SELECT COUNT(*) FROM messages n WHERE n.account_id=o.account_id AND n.chat_id=o.chat_id AND (n.sent_at,n.id) > (o.sent_at,o.id))
-            FROM messages o WHERE o.account_id=? AND o.chat_id=? AND o.id IN (\(marks)) ORDER BY o.sent_at,o.id LIMIT 1
+            WITH o AS (SELECT id,sent_at FROM messages WHERE account_id=?1 AND chat_id=?2 AND id IN (\(marks)) ORDER BY sent_at,id LIMIT 1)
+            SELECT m.id,(SELECT COUNT(*) FROM messages n WHERE n.account_id=?1 AND n.chat_id=?2 AND (n.sent_at,n.id) > (m.sent_at,m.id))
+            FROM o JOIN messages m ON m.account_id=?1 AND m.chat_id=?2 AND (m.sent_at,m.id) >= (o.sent_at,o.id)
+            WHERE (m.id=o.id OR m.outgoing=0) AND NOT \(Self.retractedCondition) ORDER BY m.sent_at,m.id LIMIT 1
             """, [.text(accountID), .text(chatID)] + messageIDs.map(Value.text))
             .first.map { MessagePosition(messageID: $0[0].string, newerCount: $0[1].integer) }
     }
