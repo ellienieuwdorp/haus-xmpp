@@ -108,6 +108,7 @@ struct GroupRoomState {
     var restored = false
     // The room's last discovery advertised `muc#self-ping-optimization`: it answers a self-ping itself.
     var answersSelfPing = false
+    var details = XMPPRoomDetails()
 
     var sendable: Bool { joined && !restored }
 
@@ -451,8 +452,9 @@ extension XMPPClient {
         async let members = requestIQ(type: "get", to: room, payload: affiliationQuery("member"))
         async let admins = requestIQ(type: "get", to: room, payload: affiliationQuery("admin"))
         async let owners = requestIQ(type: "get", to: room, payload: affiliationQuery("owner"))
-        let answersSelfPing = try GroupChatWire.checkFeatures(try await disco, room: room)
-        groupRooms[room]?.answersSelfPing = answersSelfPing
+        let about = try await disco
+        groupRooms[room]?.answersSelfPing = try GroupChatWire.checkFeatures(about, room: room)
+        try noteRoomDetails(room, name: XMPPRoomDetails.name(about))
         var all = try GroupChatWire.members(try await members, room: room, affiliation: "member")
         all += try GroupChatWire.members(try await admins, room: room, affiliation: "admin")
         all += try GroupChatWire.members(try await owners, room: room, affiliation: "owner")

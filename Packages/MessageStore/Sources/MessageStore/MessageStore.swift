@@ -12,7 +12,7 @@ public actor MessageStore {
     var schemaVersion: Int
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 29
+    public static let currentSchemaVersion = 32
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -426,12 +426,9 @@ public actor MessageStore {
                     """)
                 try connection.execute("CREATE INDEX IF NOT EXISTS link_preview_cache_age ON link_preview_cache(account_id,fetched_at)")
             }
-            // v27: device-local contact links.
-            try ContactLink.createTable(connection)
-            // v28: unsent texts.
-            try Drafts.migrate(connection)
-            // v29: chats someone else started, until the user accepts.
-            try MessageRequest.migrate(connection)
+            // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
+            // v32: what a room says about itself.
+            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, RoomDetails.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }

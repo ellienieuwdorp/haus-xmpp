@@ -287,6 +287,21 @@ struct RoomOccupancyTests {
         #expect(await persistence.value?.retainedRooms == nil)
     }
 
+    @Test func onlyAMessageWithoutABodyChangesTheSubjectAndAnUnchangedOneIsNoNews() async throws {
+        let (server, client) = try await resume(Persistence(Self.retained([Self.room], handled: 4)))
+        var events = client.events.makeAsyncIterator()
+        for content in ["<subject>Title</subject><body>Hi</body>", "<subject>Ridge walk</subject>", "<subject>Ridge walk</subject>", "<subject/>"] {
+            try await server.send("<message from='\(Self.room)/bob' to='\(Self.alice)/r' type='groupchat'>\(content)</message>")
+        }
+        var subjects: [String?] = []
+        while subjects.count < 2, let event = await events.next() {
+            if case .roomDetails(Self.room, let details) = event { subjects.append(details.subject) }
+        }
+        #expect(subjects == ["Ridge walk", ""])
+        await client.disconnect()
+        await server.stop()
+    }
+
     // Saved state is held to the wire's rules; one bad room drops the whole set.
     @Test func restoredOccupancyIsValidatedLikeTheStanzasItCameFrom() async {
         func restored(_ rooms: [RetainedGroupRoom]) async -> [String: String] {

@@ -280,7 +280,7 @@ struct ChatListView: View {
                                 HStack(spacing: 12) {
                                     ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 40)
                                     VStack(alignment: .leading) {
-                                        Text(chat.displayTitle).foregroundStyle(.primary)
+                                        Text(chat.displayTitle).foregroundStyle(.primary).lineLimit(1)
                                         Text(chat.id).font(.footnote).foregroundStyle(.secondary)
                                     }
                                 }

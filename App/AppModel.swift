@@ -1939,7 +1939,7 @@ final class AppModel {
         let account = accountID
         switch event {
         case .state, .streamError, .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier,
-             .displayedSync, .messageError:
+             .displayedSync, .messageError, .roomDetails:
             break
         case .chatState(let update):
             // A chat state never creates a chat, and never shows for a blocked one.
@@ -2119,8 +2119,7 @@ final class AppModel {
             guard generation == token, transportWanted, !quiescing else { return nil }
             saveNickname(nickname, in: room, account: account)
             groupChats[room]?.joined = confirmed?.joined == true
-            try await store.upsertChat(accountID: account, chatID: room, title: String(room.prefix { $0 != "@" }))
-            try await store.setGroupNickname(accountID: account, room: room, nickname: self.nickname(in: room, account: account))
+            try await saveJoinedRoom(room, account: account, client: client, store: store)
             guard generation == token else { return nil }
             await refresh()
             return room
@@ -3586,6 +3585,7 @@ final class AppModel {
             own = (try? await encryption.ownDevices(account: account)) ?? []
         } else { rooms = [:] }
         let storedChats = try await chatsAcceptingContacts(store: store, account: account, retained: Set(pending.keys), rooms: Set(rooms.keys))
+        let subjects = try await store.roomSubjects(accountID: account)
         guard accountID == account else { return }
         accountPreferences = try await store.accountPreferences(accountID: account)
         notificationPreviewsEnabled = accountPreferences.notificationPreviews
@@ -3597,7 +3597,7 @@ final class AppModel {
         if !isDemo, own != ownDevices { ownDevices = own }
         for (room, members) in rooms {
             var value = groupChats[room] ?? GroupChatState()
-            value.members = members
+            (value.members, value.subject) = (members, subjects[room])
             groupChats[room] = value
         }
         loadStoredAvatars(storedChats)

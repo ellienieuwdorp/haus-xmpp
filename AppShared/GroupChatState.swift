@@ -4,6 +4,8 @@ import XMPPProtocol
 
 struct GroupChatState {
     var members: [String] = []
+    // The room's, unencrypted.
+    var subject: String?
     var devices: [EncryptionDevice] = []
     var devicesLoaded = false
     var localDeviceID: UInt32?

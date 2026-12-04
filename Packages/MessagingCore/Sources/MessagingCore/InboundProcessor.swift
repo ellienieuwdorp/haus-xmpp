@@ -82,6 +82,9 @@ public actor InboundProcessor {
             // The client verified it came from our bare JID.
             do { _ = try await encryption.receiveDisplayedSync(account: account, items: items); return .stored }
             catch { mayAcknowledge = false; throw error }
+        case .roomDetails(let room, let details):
+            // The room says it all again at the next join, so a failed write loses nothing.
+            return await encryption.receiveRoomDetails(account: account, room: room, details: details) ? .stored : .ignored
         case .streamManagementBarrier(let token):
             defer { mayAcknowledge = true }
             guard mayAcknowledge else { await client.disconnect(); throw Failure.unsavedInbound }

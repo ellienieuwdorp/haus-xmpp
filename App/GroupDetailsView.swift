@@ -13,7 +13,7 @@ struct GroupDetailsView: View {
             Section {
                 VStack(spacing: 6) {
                     ChatAvatar(key: room, name: room, isGroup: true, size: DetailsHeroMetrics.avatar)
-                    Text(String(room.prefix { $0 != "@" })).font(.title2.bold()).padding(.top, 6).accessibilityAddTraits(.isHeader)
+                    Text(model.chatName(for: room)).font(.title2.bold()).padding(.top, 6).accessibilityAddTraits(.isHeader)
                     Text(room).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
                     let needsReview = state.needsReview(account: model.accountID)
                     TrustPill(text: needsReview ? "Devices need review" : "Encrypted",
@@ -27,11 +27,10 @@ struct GroupDetailsView: View {
                     }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 8)
-                #if os(macOS)
-                // A long room address wraps in the narrow inspector; its lines stay centred under the avatar.
+                // A long name or address wraps; its lines stay centred under the avatar.
                 .multilineTextAlignment(.center)
-                #endif
             }
+            topic
             Section { ChatNotificationRow(model: model, chatID: room) }
             ForEach(state.members, id: \.self) { member in
                 Section {
@@ -84,6 +83,12 @@ struct GroupDetailsView: View {
             }
         }
         .task { await model.loadGroupDetails(room: room) }
+    }
+
+    @ViewBuilder private var topic: some View {
+        if let subject = state.subject {
+            Section("Topic") { Text(subject).textSelection(.enabled).accessibilityIdentifier("groupDetails.topic") }
+        }
     }
 
     // A removal stands alone: the refresh failure it caused would only repeat it.

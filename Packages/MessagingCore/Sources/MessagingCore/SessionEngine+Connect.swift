@@ -80,7 +80,7 @@ extension SessionEngine {
         switch event {
         case .state(let state):
             await connectionChanged(state, token: token)
-        case .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier, .displayedSync, .messageError:
+        case .reaction, .retraction, .receipt, .encryptedMessage, .encryptedGroupMessage, .streamManagementBarrier, .displayedSync, .messageError, .roomDetails:
             await processInbound(event, token: token)
         case .streamError(let error):
             delegate?.streamRefused(error)

@@ -12,6 +12,14 @@ extension AppModel {
         isBlocked(chatID) || isMessageRequest(chatID) || isRemovedFromGroup(chatID) || groupChats[chatID]?.joinFailure != nil
     }
 
+    // A chat the user had keeps its title. What the room said before the chat was there has not been stored.
+    func saveJoinedRoom(_ room: String, account: String, client: XMPPClient, store: MessageStore) async throws {
+        try await store.createChatIfMissing(accountID: account, chatID: room, title: String(room.prefix { $0 != "@" }))
+        try await store.setGroupNickname(accountID: account, room: room, nickname: nickname(in: room, account: account))
+        let details = await client.groupRoomDetails(room)
+        try await store.setRoomDetails(accountID: account, room: room, name: details.name, subject: details.subject)
+    }
+
     func saveNickname(_ nickname: String, in room: String, account: String) {
         preferences.set(nickname, forKey: "groupNickname.\(account).\(room)")
     }

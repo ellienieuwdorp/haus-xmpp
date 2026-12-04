@@ -35,6 +35,7 @@ enum DemoSamples {
     // `-demo-group-refused` after a join the room refused.
     static func removalApplied(to group: GroupChatState) -> GroupChatState {
         var group = group
+        group.subject = "Ridge walk on Saturday. Meet at the north car park at nine and bring water."
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-demo-group-removed") { group.noteRemoval(.kicked) }
         if arguments.contains("-demo-group-banned") { group.noteRemoval(.banned) }
