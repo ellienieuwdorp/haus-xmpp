@@ -400,7 +400,9 @@ final class ConversationPresenterTests: XCTestCase {
         source.revisable.insert("locked")
         XCTAssertEqual(presenter().newestEditable?.id, "locked")
     }
+}
 
+extension ConversationPresenterTests {
     func testOnlyALoadedEmptyChatSaysSo() {
         func notice(isEmpty: Bool = true, loadedFor: String?, search: String = "", starred: Bool = false) -> String? {
             ConversationPresenter.emptyNotice(isEmpty: isEmpty, loadedFor: loadedFor, chatID: "alex", searchTerm: search, starredOnly: starred)?.title
@@ -420,9 +422,15 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(presenter(search: "eleven").emptyNotice?.title, "No matching messages")
         XCTAssertNil(presenter(search: "ten").emptyNotice, "search ignores case")
     }
-}
 
-extension ConversationPresenterTests {
+    func testAMessageStillWaitingToBeSentIsNotCalledUnencrypted() throws {
+        source.messages = [("pending", "waiting"), (nil, "plain")].map { profile, id in
+            StoredMessage(id: id, accountID: Self.account, chatID: Self.peer, senderID: Self.account, body: "Hi", isOutgoing: true, encryptionProfile: profile)
+        }
+        XCTAssertEqual(try shown("waiting").reactionUnavailableReason, "This message hasn’t been sent yet")
+        XCTAssertEqual(try shown("plain").reactionUnavailableReason, "This message isn't encrypted")
+    }
+
     // The message was delivered; only its unsend was not.
     func testAReturnedUnsendFailsOnADeliveredMessage() throws {
         var own = message("own", from: Self.account, transport: .serverAccepted)

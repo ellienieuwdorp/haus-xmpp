@@ -277,6 +277,7 @@ struct ConversationPresenter {
         guard let overview = source.encryptionOverview else { return "Checking \(title)'s encryption version…" }
         if overview.profile == .modern, !message.wireIDAuthenticated { return "This message has no authenticated identity" }
         return message.wireID == nil ? "This message has no identity to react to" : "Reactions aren't available for this message"
+        if message.encryptionProfile == "pending" { return "This message hasn’t been sent yet" }
     }
 
     // Search and the starred filter leave messages out, so a message they show proves nothing read up to it, and the
