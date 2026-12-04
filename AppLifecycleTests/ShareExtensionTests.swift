@@ -201,6 +201,7 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(ShareRules.outcome(["a@x": [.sending]], unsaved: []).deliveries, ["a@x": .queued])
         XCTAssertEqual(ShareRules.outcome(["a@x": [.sending]], unsaved: []).note, promise)
         XCTAssertNil(ShareRules.outcome(["a@x": [.sent]], unsaved: []).note)
+        XCTAssertNotEqual(ShareRules.outcome(["a@x": [.queued]], unsaved: [], signedOut: true).note, promise, "nothing sends for a signed-out account")
     }
 
     // MARK: Authorization

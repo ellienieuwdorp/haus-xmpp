@@ -9,6 +9,10 @@ extension ShareModel {
         var directory: @Sendable () async throws -> URL = { try await SharedStorage.directory(migrate: false) }
         var account: @Sendable () throws -> NotificationAccount? = { try NotificationAccount.load() }
         var encryptionKey: @Sendable () throws -> Data = { try EncryptionKeychain.load(storageID: "primary", allowCreation: false) }
+
+        func authorization(root: URL, accountID: String) -> Result<NotificationAccount, ShareAuthorization.Refusal> {
+            ShareAuthorization.check(groupRoot: root.deletingLastPathComponent(), accountID: accountID, load: account)
+        }
     }
 }
 

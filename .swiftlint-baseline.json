@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3538
+    3540
    ]
   ],
   "function_body_length": [
@@ -137,7 +137,7 @@
    ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
-    76
+    75
    ],
    [
     "func loadDemo() async {",
@@ -317,7 +317,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3069
+    3071
    ]
   ]
  },
@@ -3159,7 +3159,7 @@
   "file_length": [
    [
     "",
-    2340
+    2322
    ]
   ],
   "force_unwrapping": [
@@ -3577,7 +3577,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2065
+    2047
    ]
   ]
  },

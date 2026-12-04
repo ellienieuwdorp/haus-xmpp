@@ -86,6 +86,25 @@ private func outgoing(_ id: String, account: String = "a", time: Double = 100, b
     #expect(try await store.claimNextOutgoing(accountID: "a")?.message.id == "1")
 }
 
+// Sign-out in another process relies on it: its own write waits for this transaction, or the check sees the sign-out.
+@Test func enqueueAuthorizesUnderTheWriteLockAndSavesNothingWhenRefused() async throws {
+    let url = try fixture()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let store = try MessageStore(url: url)
+    try await store.upsertChat(accountID: "a", chatID: "peer", title: "Peer")
+    await #expect(throws: CancellationError.self) {
+        try await store.enqueueOutgoing(outgoing("1")) {
+            var other: OpaquePointer?
+            #expect(sqlite3_open(url.path, &other) == SQLITE_OK)
+            defer { sqlite3_close(other) }
+            #expect(sqlite3_exec(other, "BEGIN IMMEDIATE", nil, nil, nil) == SQLITE_BUSY)
+            throw CancellationError()
+        }
+    }
+    #expect(try await store.message(accountID: "a", messageID: "1") == nil)
+    try await store.finishWrites()
+}
+
 // A process suspended holding the transport lock is killed, so a release whose bookkeeping fails must still free it.
 @Test func failedReleaseStillFreesTheTransportLockForTheNextOwner() async throws {
     let url = try fixture()
