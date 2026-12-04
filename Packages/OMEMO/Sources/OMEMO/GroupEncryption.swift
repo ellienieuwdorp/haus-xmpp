@@ -179,7 +179,7 @@ extension OMEMOService {
         let digest = try groupDigest(message, key: keys[0])
         if try await store.hasEncryptedIncoming(accountID: account, sender: message.sender, digest: digest) {
             if let stanzaID = message.roomStanzaID {
-                try await store.bindArchivedGroupReference(accountID: account, sender: message.sender, digest: digest, room: message.room, stanzaID: stanzaID)
+                try await settleStoredCopy(message, account: account, digest: digest, stanzaID: stanzaID, sentAt: sentAt)
             }
             return false
         }

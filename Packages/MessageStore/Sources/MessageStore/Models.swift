@@ -15,6 +15,7 @@ public struct StoredMessage: Identifiable, Equatable, Sendable {
     public let wireID: String?
     public let wireIDAuthenticated: Bool
     public let sentAt: Date
+    public var timeSource: MessageTimeSource?
     public let isOutgoing: Bool
     public var isStarred: Bool
     public var transportState: OutgoingTransportState?

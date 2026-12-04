@@ -6,7 +6,16 @@ import XMPPProtocol
 extension OMEMOService {
     struct IncomingContext {
         let sender: String, peer: String, digest: String
-        let sentAt: Date?, replaces: String?
+        let sentAt: Date?, timeSource: MessageTimeSource?, replaces: String?
+    }
+
+    // Ciphertext already stored arrived again. Only the archive's copy may correct the time.
+    func settleStoredCopy(_ message: XMPPEncryptedMessage, account: String, digest: String, stanzaID: String, sentAt: Date?) async throws {
+        let sender = bare(message.from)
+        // XEP-0490 refers to the message by this ID.
+        try await store.bindArchivedDirectStanzaID(accountID: account, sender: sender, digest: digest, stanzaID: stanzaID)
+        guard let sentAt, message.timeSource(sentAt) == .archive else { return }
+        try await store.correctTime(accountID: account, sender: sender, digest: digest, stanzaID: stanzaID, archivedAt: sentAt)
     }
 
     struct DecryptedIncoming {
@@ -53,6 +62,7 @@ extension OMEMOService {
                                        wireID: content.originID ?? message.originID ?? message.id, wireIDAuthenticated: content.originID != nil,
                                        attachment: try content.fileSharing.map { try storedAttachment($0, account: account) },
                                        linkPreview: content.linkMetadata.map { StoredLinkPreview($0, source: .sender) })
+                stored?.timeSource = context.timeSource
             }
             if let update = content.reaction, event == nil {
                 guard profile == .modern, sender == account || sender == peer else { throw OMEMOError.invalidContent }
@@ -104,4 +114,15 @@ extension OMEMOService {
         guard let snapshot else { return }
         liveEngines[account, default: [:]][profile] = (snapshot, engine)
     }
+}
+
+extension OMEMOService.IncomingContext {
+    init(sender: String, peer: String, digest: String, retained: RetainedEnvelope) {
+        self.init(sender: sender, peer: peer, digest: digest, sentAt: retained.sentAt, timeSource: retained.timeSource, replaces: retained.replaces)
+    }
+}
+
+extension XMPPEncryptedMessage {
+    // `sentAt` as `receive` takes it: without one the message is live, and a live one's is our server's stamp.
+    func timeSource(_ sentAt: Date?) -> MessageTimeSource { sentAt == nil || serverStamp != nil ? .delivery : .archive }
 }

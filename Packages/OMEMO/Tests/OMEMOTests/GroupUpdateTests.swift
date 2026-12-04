@@ -21,6 +21,25 @@ import XMPPProtocol
         return try reflected(update, prepared, from: f.alice)
     }
 
+    func testTheRoomsArchiveCorrectsTheTimeOfALateDelivery() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let room = RoomFixture(), at = GroupTransport(base: f.aTransport, room: room), bt = GroupTransport(base: f.bTransport, room: room)
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
+        _ = try await f.aStore.enqueueOutgoing(StoredMessage(id: "late", accountID: f.alice, chatID: roomID, senderID: f.alice, body: "Late", isOutgoing: true))
+        try await f.a.prepareGroupMessage(account: f.alice, messageID: "late", room: roomID, transport: at)
+        let prepared = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: "late", room: roomID, transport: at)
+        let live = try XMPPEncryptedGroupMessage(id: "late", room: roomID, occupant: roomID + "/nickname", sender: f.alice, envelope: prepared.envelope,
+                                                 roomStanzaID: "stanza-late", hasFallbackBody: true)
+        _ = try await f.b.receiveGroup(account: f.bob, message: live, transport: bt)
+        let sentAt = Date(timeIntervalSince1970: 1_790_000_000)
+        let archived = try reflected("late", prepared, from: f.alice, stanzaID: "stanza-late")
+        _ = try await f.b.receiveGroup(account: f.bob, message: archived, transport: bt, sentAt: sentAt)
+        let stored = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
+        XCTAssertEqual(stored.map(\.sentAt), [sentAt])
+        XCTAssertEqual(stored.map(\.timeSource), [.archive])
+    }
+
     func testEditsAndRetractionsChangeTheOriginalEvenWhenTheyArriveFirst() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)

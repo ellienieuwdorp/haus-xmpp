@@ -12,7 +12,7 @@ public actor MessageStore {
     var schemaVersion: Int
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 29
+    public static let currentSchemaVersion = 34
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -430,8 +430,8 @@ public actor MessageStore {
             try ContactLink.createTable(connection)
             // v28: unsent texts.
             try Drafts.migrate(connection)
-            // v29: chats someone else started, until the user accepts.
-            try MessageRequest.migrate(connection)
+            // v29: chats someone else started, until the user accepts. v34: where a message's time comes from.
+            try [MessageRequest.migrate, MessageTimeSource.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -489,12 +489,12 @@ public actor MessageStore {
         }
         try message.linkPreview?.validate()
         try connection.execute("""
-            INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,reply_json,encryption_profile,wire_id,wire_id_authenticated)
-            VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+            INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,reply_json,encryption_profile,
+            wire_id,wire_id_authenticated,time_source) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
             """, [.text(message.accountID), .text(message.id), .text(message.chatID), .text(message.senderID),
-                  .text(message.body), .real(message.sentAt.timeIntervalSince1970),
-                  .integer(message.isOutgoing ? 1 : 0), .integer(message.isStarred ? 1 : 0), replyJSON, message.encryptionProfile.map(Value.text) ?? .null,
-                  message.wireID.map(Value.text) ?? .null, .integer(message.wireIDAuthenticated ? 1 : 0)])
+                  .text(message.body), .real(message.sentAt.timeIntervalSince1970), .integer(message.isOutgoing ? 1 : 0), .integer(message.isStarred ? 1 : 0),
+                  replyJSON, message.encryptionProfile.map(Value.text) ?? .null, message.wireID.map(Value.text) ?? .null,
+                  .integer(message.wireIDAuthenticated ? 1 : 0), message.timeSource.map { .text($0.rawValue) } ?? .null])
         if message.isOutgoing { try acceptRequest(accountID: message.accountID, chatID: message.chatID) }
         if let attachment = message.attachment {
             try connection.execute("""
@@ -2152,7 +2152,7 @@ public actor MessageStore {
 
     // Joins for message `m`: its chat's pointer `r` and the history baselines of the chat's own archive (`bc`, a room)
     // and of the account's archive (`ba`).
-    private static let readJoins = """
+    static let readJoins = """
         LEFT JOIN chat_read_state r ON r.account_id=m.account_id AND r.chat_id=m.chat_id
         LEFT JOIN read_baselines bc ON bc.account_id=m.account_id AND bc.archive_id=m.chat_id
         LEFT JOIN read_baselines ba ON ba.account_id=m.account_id AND ba.archive_id=m.account_id
@@ -2524,7 +2524,7 @@ public actor MessageStore {
         account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,
         (SELECT state FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id),reply_json,encryption_profile,wire_id,wire_id_authenticated,
         unreadable_reason,
-        (SELECT rejection FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id)
+        (SELECT rejection FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id),time_source
         """
     private static func validateReply(_ reply: MessageReply) throws {
         guard !reply.messageID.isEmpty, reply.messageID.utf8.count <= 1_024,
@@ -2576,7 +2576,7 @@ public actor MessageStore {
                       encryptionProfile: row[10].string.isEmpty ? nil : row[10].string,
                       wireID: row[11].string.isEmpty ? nil : row[11].string, wireIDAuthenticated: row[12].integer != 0,
                       unreadableReason: row[13].optionalString.flatMap(UnreadableReason.init(rawValue:)))
-        message.rejection = row[14].optionalString
+        (message.rejection, message.timeSource) = (row[14].optionalString, row[15].optionalString.flatMap(MessageTimeSource.init))
         return message
     }
 }

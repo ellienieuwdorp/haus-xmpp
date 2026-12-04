@@ -102,6 +102,22 @@ final class ArchivedReceiveTests: XCTestCase {
         isTrue(stored.allSatisfy { UUID(uuidString: $0.id)?.uuidString == $0.id })
     }
 
+    func testTheArchiveCopyCorrectsTheTimeOfALateDelivery() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let message = try await send(f, 1)[0], sent = Date(timeIntervalSince1970: 1_790_000_000)
+        isTrue(try await f.b.receive(account: f.bob, message: message, transport: f.bTransport))
+        equal(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.timeSource), [.delivery])
+        // A second live copy never corrects, whatever our server stamped on it.
+        var held = message
+        held.serverStamp = sent.addingTimeInterval(-3_600)
+        isFalse(try await f.b.receive(account: f.bob, message: held, transport: f.bTransport, sentAt: held.serverStamp))
+        try await f.b.receiveArchived(account: f.bob, messages: [ArchivedEncryptedMessage(message: message, sentAt: sent)], transport: f.bTransport)
+        let stored = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
+        equal(stored.map(\.sentAt), [sent])
+        equal(stored.map(\.timeSource), [.archive])
+    }
+
     // A tampered copy between two valid messages becomes a placeholder; the engine reverts its step, so the original
     // decrypts right after it in the same run.
     func testTamperedMessageRevertsOnlyItsOwnStep() async throws {
