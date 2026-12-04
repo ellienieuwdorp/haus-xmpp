@@ -478,7 +478,7 @@ struct ConversationComposer: View {
     private var showsTray: Bool { editing == nil && !state.tray.isEmpty }
 
     private var placeholder: String {
-        if !model.isDemo, model.encryptionNeedsReview { return "Sending paused until you review" }
+        if !model.isDemo, model.encryptionNeedsReview { return "Review to send" }
         guard showsTray else { return "Message" }
         return ComposerPlan.trayPlaceholder(reply: replyingTo) { model.canReplyWithFilesAlone(to: $0, in: chatID) }
     }
