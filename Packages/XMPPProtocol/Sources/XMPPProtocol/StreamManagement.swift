@@ -4,8 +4,8 @@ import os
 /// One outbound stanza slot. Every journaled stanza consumes a sequence number because the server
 /// counts it in `h`, but only messages and presence keep bytes: an IQ is never replayed on resume.
 public struct XMPPStreamJournalEntry: Codable, Sendable, Equatable {
-    /// Slots that are never replayed: IQs and hint-only `no-store` messages (chat states). The raw value stays `iq` so
-    /// journals written before hint slots still decode.
+    /// Slots that are never replayed: IQs, hint-only `no-store` messages (chat states) and messages withheld from a resume.
+    /// The raw value stays `iq` so journals written before hint slots still decode.
     public enum Kind: String, Codable, Sendable { case message, presence, iq }
     public let sequence: UInt64
     public let kind: Kind
@@ -297,9 +297,9 @@ actor StreamManagement {
         } catch { await gate.leave(); throw error }
     }
 
-    // On resume, unacknowledged slots (IQs, hints, withheld messages) are dropped, as the server never received them and
-    // they are not sent again, and the replayable rest is renumbered from the server's count with `outboundSent` reset, in one commit before any replayed byte is written,
-    // so later `<a h>` values keep trimming the right entries.
+    // On resume, unacknowledged slots (IQs, hints, withheld messages) are dropped: the server never received them and they
+    // are not sent again. The replayable rest is renumbered from the server's count with `outboundSent` reset, in one commit
+    // before any replayed byte is written, so later `<a h>` values keep trimming the right entries.
     func acknowledge(_ h: UInt32, resumed: Bool = false) async throws -> [XMPPStreamJournalEntry] {
         await gate.enter()
         do {

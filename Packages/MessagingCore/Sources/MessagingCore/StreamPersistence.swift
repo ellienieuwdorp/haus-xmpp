@@ -16,8 +16,8 @@ public struct StreamPersistence: XMPPStreamManagementPersistence {
         self.encryption = encryption
     }
 
-    /// Every journaled message a resume may write again must be exactly one durable outgoing row of ours; otherwise the stream starts fresh and
-    /// the archive reconciles what the server kept.
+    /// Every journaled message a resume may write again must be exactly one durable outgoing row of ours; otherwise the
+    /// stream starts fresh and the archive reconciles what the server kept.
     public func permitsResumption(_ snapshot: XMPPStreamManagementSnapshot) async throws -> Bool {
         guard owns(snapshot) else { return false }
         for entry in snapshot.journal where entry.kind == .message && entry.messageID != nil {

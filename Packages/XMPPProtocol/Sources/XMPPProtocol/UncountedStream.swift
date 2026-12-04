@@ -3,32 +3,28 @@ import Foundation
 // Messages written on a stream without XEP-0198. The server processes a client's stanzas in order (RFC 6120 §10.1), so a
 // ping's result proves that it accepted every message written before that ping.
 struct UncountedMessages {
-    private var ids: [String] = []
-    private var settledCount = 0
-    private var writtenBefore: [String: Int] = [:]
+    private var written: [(id: String, isPing: Bool)] = []
 
-    var isEmpty: Bool { ids.isEmpty }
+    var isEmpty: Bool { written.allSatisfy(\.isPing) }
 
     // Past the limit a message stays unconfirmed, for the archive to settle.
     mutating func record(_ xml: String) {
-        guard ids.count < StreamManagement.maxReplayableEntries, xml.hasPrefix("<message"), let node = try? StreamManagement.stanza(xml),
+        guard written.count < StreamManagement.maxReplayableEntries, xml.hasPrefix("<message"), let node = try? StreamManagement.stanza(xml),
               !StreamManagement.isHintOnly(node), let id = node.attributes["id"] else { return }
-        ids.append(id)
+        written.append((id, false))
     }
 
     mutating func ping() -> String? {
-        guard !ids.isEmpty else { return nil }
+        guard !isEmpty else { return nil }
         let id = UUID().uuidString
-        writtenBefore[id] = settledCount + ids.count
+        written.append((id, true))
         return id
     }
 
     mutating func settle(_ ping: String) -> [String]? {
-        guard let written = writtenBefore.removeValue(forKey: ping) else { return nil }
-        let answered = Array(ids.prefix(max(0, written - settledCount)))
-        ids.removeFirst(answered.count)
-        settledCount += answered.count
-        return answered
+        guard let index = written.firstIndex(where: { $0.isPing && $0.id == ping }) else { return nil }
+        defer { written.removeFirst(index + 1) }
+        return written[..<index].filter { !$0.isPing }.map(\.id)
     }
 }
 
@@ -58,7 +54,7 @@ extension XMPPClient {
 
     // Ends the saved session: resuming it later could repeat messages sent again meanwhile.
     func becomeOnlineUncounted(token: UUID) async throws {
-        smOffered = false
+        smOffered = false; pipelined = false
         try await streamManagement?.enable(accountID: username + "@" + domain, fullJID: boundJID, streamID: nil, counted: false)
         try await becomeOnline(token: token)
     }
