@@ -3580,7 +3580,7 @@ final class AppModel {
         let rooms: [String: [String]]
         var own: [EncryptionDevice] = []
         if let encryption, !isDemo, !account.isEmpty, try await store.encryptionState(accountID: account) != nil {
-            rooms = try await encryption.knownGroupRooms(account: account)
+            rooms = try await everyGroupRoom(account: account, encryption: encryption, store: store)
             // Unreadable own devices only hide the account-level review; sealing still refuses undecided devices.
             own = (try? await encryption.ownDevices(account: account)) ?? []
         } else { rooms = [:] }
