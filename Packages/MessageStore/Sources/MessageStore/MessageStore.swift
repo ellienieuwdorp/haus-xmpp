@@ -2027,8 +2027,8 @@ public actor MessageStore {
     /// An XEP-0490 item for `chatID`, fetched after bind or pushed by our own PEP service (the caller verified the
     /// publisher). The id resolves only through the archive that assigned it: ours for a direct chat (`by` = account),
     /// the room's for a group (`by` = chat). Unknown ids are ignored and older state never moves the pointer back
-    /// (XEP-0490 business rules). True when the pointer moved.
-    @discardableResult public func applyDisplayedSync(accountID: String, chatID: String, stanzaID: String, by: String) throws -> Bool {
+    /// (XEP-0490 business rules). True when the pointer moved. `pulled`: fetched, not pushed to us.
+    @discardableResult public func applyDisplayedSync(accountID: String, chatID: String, stanzaID: String, by: String, pulled: Bool = false) throws -> Bool {
         guard !accountID.isEmpty, !chatID.isEmpty, chatID != accountID, Self.validStanzaID(stanzaID) else { return false }
         return try connection.transaction {
             let matches: [[Value]]
@@ -2043,14 +2043,14 @@ public actor MessageStore {
             } else { return false }
             guard matches.count == 1, let target = try message(accountID: accountID, messageID: matches[0][0].string) else { return false }
             let moved = try advanceReadPointer(accountID: accountID, target: target, publish: false)
-            // The server holds this id now. Publishing it again would be a no-op; a newer local read stays pending. An
-            // item older than our pointer (another device overwrote the node with older state) means the server is
-            // behind: publish our newer state again, or every device that pulls later inherits the older one.
+            // The server holds this id now; a newer local read stays pending. A pulled item older than our pointer is
+            // replaced, or every device that pulls later inherits it. A pushed one is not: two devices that order messages
+            // differently would answer each other forever.
             try connection.execute("""
                 UPDATE chat_read_state SET published_stanza_id=?1,
                     publish_pending=CASE WHEN read_message_id=?2 THEN 0 WHEN ?5 THEN 1 ELSE publish_pending END
                 WHERE account_id=?3 AND chat_id=?4
-                """, [.text(stanzaID), .text(target.id), .text(accountID), .text(chatID), .integer(moved ? 0 : 1)])
+                """, [.text(stanzaID), .text(target.id), .text(accountID), .text(chatID), .integer(pulled && !moved ? 1 : 0)])
             return moved
         }
     }

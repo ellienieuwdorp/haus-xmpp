@@ -128,7 +128,9 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
         #expect(try await store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s2", by: account))
         #expect(try await !store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s1", by: account))
         #expect(try await store.readPointer(accountID: account, chatID: peer)?.messageID == "m2")
-        // That older item means another device overwrote the node: publish our newer state again until the server holds it.
+        // Only a pull shows that the node is behind: publish our newer state again until the server holds it.
+        #expect(try await store.pendingDisplayedSyncPublications(accountID: account).isEmpty)
+        #expect(try await !store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s1", by: account, pulled: true))
         #expect(try await store.pendingDisplayedSyncPublications(accountID: account).map(\.stanzaID) == ["s2"])
         #expect(try await !store.applyDisplayedSync(accountID: account, chatID: peer, stanzaID: "s2", by: account))
         #expect(try await store.pendingDisplayedSyncPublications(accountID: account).isEmpty)

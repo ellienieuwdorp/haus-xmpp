@@ -1894,11 +1894,6 @@ final class AppModel {
         if case .messageError(let bounce) = event { rejoinAfterBounce(bounce, token: token) }
     }
 
-    func inboundProcessed(_ event: XMPPEvent, token: UUID) {
-        // An XEP-0490 item older than our pointer leaves our newer state pending: answer it.
-        if case .displayedSync = event { publishReadState() }
-    }
-
     func inboundSettled(_ event: XMPPEvent, outcome: InboundProcessor.Outcome, token: UUID) async {
         switch outcome {
         case .stored:

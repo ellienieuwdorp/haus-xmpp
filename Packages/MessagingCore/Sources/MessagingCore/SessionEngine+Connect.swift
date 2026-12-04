@@ -183,7 +183,6 @@ extension SessionEngine {
         do {
             let outcome = try await inbound.process(event)
             guard generation == token else { return }
-            delegate?.inboundProcessed(event, token: token)
             if outcome == .stored {
                 await flushEncryptionControls(account: account, client: client)
                 guard generation == token else { return }

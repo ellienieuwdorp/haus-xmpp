@@ -27,7 +27,7 @@ public struct ReadSync: Sendable {
         do { items = try await fetch() }
         catch is CancellationError { throw CancellationError() }
         catch { try Task.checkCancellation(); return { false } }
-        return { try await encryption.receiveDisplayedSync(account: account, items: items) }
+        return { try await encryption.receiveDisplayedSync(account: account, items: items, pulled: true) }
     }
 
     /// Stops at the first failure; the rest stays pending. Returns the number published.

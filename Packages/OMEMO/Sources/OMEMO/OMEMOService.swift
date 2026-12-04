@@ -722,12 +722,12 @@ public actor OMEMOService {
     }
 
     /// XEP-0490 items from our own PEP node, already verified as from our bare JID. Unknown ids are ignored. True when
-    /// any read pointer moved.
+    /// any read pointer moved. Only a pull may leave our newer state to publish again (`MessageStore.applyDisplayedSync`).
     @discardableResult
-    public func receiveDisplayedSync(account: String, items: [XMPPDisplayedItem]) async throws -> Bool {
+    public func receiveDisplayedSync(account: String, items: [XMPPDisplayedItem], pulled: Bool = false) async throws -> Bool {
         var moved = false
         for item in items where item.chat != account {
-            if try await store.applyDisplayedSync(accountID: account, chatID: item.chat, stanzaID: item.stanzaID, by: item.by) { moved = true }
+            if try await store.applyDisplayedSync(accountID: account, chatID: item.chat, stanzaID: item.stanzaID, by: item.by, pulled: pulled) { moved = true }
         }
         return moved
     }
