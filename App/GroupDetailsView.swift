@@ -92,7 +92,7 @@ struct GroupDetailsView: View {
     private func memberHeader(_ member: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if let name = member == model.accountID ? "You" : name(of: member) { Text(name).font(.headline).foregroundStyle(.primary) }
-            Text(member)
+            Text(member).font(.subheadline)
         }
         .textCase(nil)
         .accessibilityElement(children: .combine)
