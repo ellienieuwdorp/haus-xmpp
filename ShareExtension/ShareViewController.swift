@@ -36,6 +36,7 @@ final class ShareViewController: UIViewController {
         let providers = SharedItemIntake.providers(of: extensionContext?.inputItems as? [NSExtensionItem] ?? [])
         // Set only when the user picked one of the share sheet's suggested chats.
         let suggested = (extensionContext?.intent as? INSendMessageIntent)?.conversationIdentifier
+        model.expect(providers, suggestedConversation: suggested)
         Task { await model.load(providers: providers, suggestedConversation: suggested) }
     }
 
@@ -57,9 +58,11 @@ final class ShareViewController: UIViewController {
     private func finish() {
         guard !closing else { return }
         closing = true
+        let cancelled = !model.isSubmitted
         Task {
             await model.close()
-            extensionContext?.completeRequest(returningItems: nil)
+            if cancelled { extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) }
+            else { extensionContext?.completeRequest(returningItems: nil) }
         }
     }
 }
@@ -90,9 +93,11 @@ final class ShareViewController: NSViewController {
     private func finish() {
         guard !closing else { return }
         closing = true
+        let cancelled = !model.isSubmitted
         Task {
             await model.close()
-            extensionContext?.completeRequest(returningItems: nil)
+            if cancelled { extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) }
+            else { extensionContext?.completeRequest(returningItems: nil) }
         }
     }
 }

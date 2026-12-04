@@ -57,14 +57,12 @@ final class ShareExtensionLabUITests: XCTestCase {
         sheet.next.tap()
         XCTAssertTrue(sheet.text.waitForExistence(timeout: 5))
         XCTAssertTrue((sheet.text.value as? String)?.contains("example.org/haus-share-test") == true, "the link is the message")
-        capture(XCUIScreen.main, "Safari share: review")
+        capture(XCUIScreen.main, "Safari share: message")
         sheet.send.tap()
-        sheet.waitForResult(peers[0], "Sent")
-        capture(XCUIScreen.main, "Safari share: sent")
-        sheet.done.tap()
+        sheet.waitUntilSent()
     }
 
-    // The files are prepared while the chats are picked; each chat gets three files and the caption as its own message.
+    // Each chat gets three files and the caption as its own message.
     @MainActor func test3SharePhotosAndVideoToTwoChats() throws {
         let (_, peers) = try lab()
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
@@ -87,16 +85,12 @@ final class ShareExtensionLabUITests: XCTestCase {
         for peer in peers { sheet.chat(peer).tap() }
         capture(XCUIScreen.main, "Photos share: two chats picked")
         sheet.next.tap()
-        XCTAssertTrue(sheet.text.waitForExistence(timeout: 5))
-        sheet.text.tap()
-        sheet.text.typeText("Three from the lab")
-        capture(XCUIScreen.main, "Photos share: review with caption")
-        let send = sheet.send
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true AND label == 'Send'"), object: send)], timeout: 60)
-        send.tap()
-        for peer in peers { sheet.waitForResult(peer, "Sent", timeout: 60) }
-        capture(XCUIScreen.main, "Photos share: sent to both")
-        sheet.done.tap()
+        XCTAssertTrue(sheet.caption.waitForExistence(timeout: 10))
+        sheet.caption.tap()
+        sheet.caption.typeText("Three from the lab")
+        capture(XCUIScreen.main, "Photos share: approval with caption")
+        sheet.sendMedia.tap()
+        sheet.waitUntilSent(timeout: 60)
     }
 
     // Shared by reference, read through a file coordinator and sent as it is.
@@ -122,13 +116,10 @@ final class ShareExtensionLabUITests: XCTestCase {
         let sheet = chooseHaus(in: files)
         sheet.chat(peers[1]).tap()
         sheet.next.tap()
-        let send = sheet.send
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "isEnabled == true AND label == 'Send'"), object: send)], timeout: 30)
-        capture(XCUIScreen.main, "Files share: review")
-        send.tap()
-        sheet.waitForResult(peers[1], "Sent", timeout: 60)
-        capture(XCUIScreen.main, "Files share: sent")
-        sheet.done.tap()
+        XCTAssertTrue(sheet.send.waitForExistence(timeout: 10))
+        capture(XCUIScreen.main, "Files share: approval")
+        sheet.send.tap()
+        sheet.waitUntilSent(timeout: 60)
     }
 
     // `-haus-share-queue-only` stands in for a busy lease.
@@ -168,8 +159,8 @@ final class ShareExtensionLabUITests: XCTestCase {
         XCTAssertTrue(app.waitForBackground())
     }
 
-    // Picking the suggestion opens the extension on that chat's review card, with the picker one step back.
-    @MainActor func test6SuggestedChatIsPreselected() throws {
+    // Picking the suggestion opens the extension on the approval for that chat, with no picker before or behind it.
+    @MainActor func test6SuggestedChatOpensTheApproval() throws {
         let (_, peers) = try lab()
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.terminate()
@@ -186,17 +177,17 @@ final class ShareExtensionLabUITests: XCTestCase {
         }
         suggestion.tap()
         let sheet = ShareSheet(host: safari)
-        XCTAssertTrue(sheet.send.waitForExistence(timeout: 15), "the suggestion opens the review card")
-        XCTAssertTrue(safari.navigationBars[name].exists || safari.staticTexts[name].exists, "for the suggested chat")
-        capture(XCUIScreen.main, "Suggested chat preselected")
+        XCTAssertTrue(sheet.send.waitForExistence(timeout: 15), "the suggestion opens the approval")
+        XCTAssertTrue(safari.staticTexts["Sending to \(name)"].exists, "for the suggested chat")
+        XCTAssertTrue(safari.buttons["Cancel"].exists, "with no chats to go back to")
+        capture(XCUIScreen.main, "Suggested chat")
         sheet.send.tap()
-        sheet.waitForResult(peers[0], "Sent")
-        sheet.done.tap()
+        sheet.waitUntilSent()
     }
 
     // Nothing is sent. Rerun after `simctl ui <udid> appearance dark` and `content_size accessibility-extra-large` for
-    // the review screenshots.
-    @MainActor func test7PickerAndReviewAccessibility() throws {
+    // the screenshots.
+    @MainActor func test7PickerAndApprovalAccessibility() throws {
         let (_, peers) = try lab()
         let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
         photos.terminate()
@@ -220,14 +211,12 @@ final class ShareExtensionLabUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(min(sheet.next.frame.width, sheet.next.frame.height), 44)
         capture(XCUIScreen.main, "Picker with a chat chosen")
         sheet.next.tap()
-        XCTAssertTrue(sheet.send.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(min(sheet.send.frame.width, sheet.send.frame.height), 44)
-        let remove = photos.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Remove '")).firstMatch
-        XCTAssertTrue(remove.exists)
-        XCTAssertGreaterThanOrEqual(min(remove.frame.width, remove.frame.height), 44)
-        wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == 'Send'"), object: sheet.send)], timeout: 30)
-        capture(XCUIScreen.main, "Review")
-        photos.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(sheet.sendMedia.waitForExistence(timeout: 10))
+        XCTAssertGreaterThanOrEqual(min(sheet.sendMedia.frame.width, sheet.sendMedia.frame.height), 44)
+        capture(XCUIScreen.main, "Approval")
+        photos.buttons["approvalCancel"].tap()
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.isSelected, "going back keeps the chats picked")
         let cancel = photos.buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
@@ -297,10 +286,18 @@ final class ShareExtensionLabUITests: XCTestCase {
         var anyChat: XCUIElement { host.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'shareChat.'")).firstMatch }
         var next: XCUIElement { host.buttons["shareNext"] }
         var send: XCUIElement { host.buttons["shareSend"] }
+        var sendMedia: XCUIElement { host.buttons["approvalSend"] }
+        var caption: XCUIElement { host.descendants(matching: .any)["approvalCaption"] }
         var done: XCUIElement { host.buttons["shareDone"] }
         var text: XCUIElement {
             let field = host.textFields["shareText"]
             return field.exists ? field : host.textViews["shareText"]
+        }
+        // The sheet closes by itself only once the server has everything; any other outcome stays with a Done button.
+        func waitUntilSent(timeout: TimeInterval = 40) {
+            let screen = host.buttons.matching(NSPredicate(format: "identifier IN {'shareSend', 'approvalSend', 'shareStop', 'shareDone'}"))
+            let closed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 0"), object: screen)
+            XCTAssertEqual(XCTWaiter().wait(for: [closed], timeout: timeout), .completed, "the sheet did not close")
         }
         func result(_ id: String) -> XCUIElement { host.descendants(matching: .any)["shareResult.\(id)"] }
         func waitForResult(_ id: String, _ value: String, timeout: TimeInterval = 40) {

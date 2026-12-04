@@ -6681,18 +6681,6 @@
    ]
   ]
  },
- "ShareExtension/ShareModel.swift": {
-  "line_length": [
-   [
-    "if SharedSession.groupDefaults?.bool(forKey: ShareModel.queueOnlyKey) == true { return await ShareStateReader(store: store, accountID: accountID).states(ids) }",
-    0
-   ],
-   [
-    "knowledge = devices.map { .stored(DeviceTrustFacts(GroupChatState(members: roomMembers[chat.id] ?? [], devices: $0), account: account)) } ?? .pending",
-    0
-   ]
-  ]
- },
  "Shared/DeliveredNotificationCleaner.swift": {
   "line_length": [
    [

@@ -31,7 +31,7 @@ import UniformTypeIdentifiers
         await share.load(providers: providers, suggestedConversation: target.map { NotificationIdentity.thread(accountID: app.accountID, chatID: $0) })
         MacDebugHooks.log("share sheet: \(share.phase), \(share.chats.count) chats, \(share.items.count) items, selection \(share.selection)")
         await settle()
-        capture(window, "share-1-\(target == nil ? "picker" : "review")")
+        capture(window, "share-1-\(target == nil ? "picker" : "approval")")
         guard MacDebugHooks.has("-haus-share-send") else { return }
         await waitUntil(seconds: 20) { share.canSend }
         share.send()

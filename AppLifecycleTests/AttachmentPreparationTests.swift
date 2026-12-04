@@ -41,12 +41,7 @@ import XCTest
         XCTAssertNotNil(still.source, "a still can be edited")
     }
 
-    func testShareCardStatesFollowTheFailure() {
-        XCTAssertEqual(ShareRules.Preparation(.failure(AttachmentPreparer.Failure.tooLong(seconds: 75))).offer?.length, "1:15")
-        XCTAssertEqual(ShareRules.Preparation(.failure(AttachmentPreparer.Failure.tooLarge(limit: 10))), .failed("Too large to send"))
-        XCTAssertEqual(ShareRules.Preparation(.failure(AttachmentPreparer.Failure.unreadable)), .failed("Can't be read"))
-        let ready = PreparedAttachment(data: Data(count: 12), name: "a.jpg", mediaType: "image/jpeg", width: 1, height: 1)
-        XCTAssertEqual(ShareRules.Preparation(.success(ready)), .ready(size: 12))
+    func testTheOfferToShortenSaysHowMuchIsSent() {
         XCTAssertFalse(AttachmentPreparer.Failure.tooLarge(limit: 10 << 20).localizedDescription.contains("server"))
         let shortening = AttachmentPreparer.Shortening(seconds: 220)
         XCTAssertEqual(shortening.message, "This video is too long to send at an acceptable quality. Send the first 3:40?")

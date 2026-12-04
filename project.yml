@@ -38,6 +38,7 @@ targets:
       - AppShared
       # The Share extension's model, which the lifecycle tests run against a store and an account of their own.
       - ShareExtension/ShareModel.swift
+      - ShareExtension/ShareSending.swift
       - ShareExtension/ShareSupport.swift
       # The icon artwork as a plain image too, for the About screen: iOS does not load an app icon set by name.
       - path: App/Assets.xcassets/AppIcon.appiconset/AppIcon.png
@@ -196,9 +197,8 @@ targets:
       - Mac
       # The Share extension's model and screen, which the Debug-only `-haus-share-sheet` hook (Mac/MacShareDebug.swift)
       # hosts in a window of the signed app.
-      - ShareExtension/ShareModel.swift
-      - ShareExtension/ShareSupport.swift
-      - ShareExtension/ShareViews.swift
+      - path: ShareExtension
+        excludes: [ShareViewController.swift, ShareMediaView.swift, ShareExtension.entitlements, Info.plist, PrivacyInfo.xcprivacy]
       # Debug-only: the app arms and reads the extension's storage probe.
       - NotificationServiceMac/MacExtensionProbe.swift
       # The licence and notice files, bundled as they are in the repository for Settings > About > Licences.
@@ -354,6 +354,8 @@ targets:
         excludes:
           - ShareExtension.entitlements
           - Info.plist
+          # The iPhone's screen for photos and videos, as in AppShared/MediaApproval.
+          - ShareMediaView.swift
       - Shared
       - path: AppShared
         excludes: [MediaApproval/**]

@@ -5,7 +5,7 @@ import MessagingCore
 enum ShareRules {
     // More than five is a broadcast, not a share (WhatsApp forwards to five at most).
     static let maximumRecipients = 5
-    static let recentChats = 30
+    static let recentChats = 25
 
     struct Chat: Identifiable, Equatable, Sendable {
         let id: String
@@ -29,18 +29,33 @@ enum ShareRules {
         }
     }
 
-    // Without a search only pinned and the most recent chats show; a search lists every chat.
-    static func listed(_ chats: [Chat], search: String) -> [Chat] {
-        let ordered = chats.sorted {
-            if $0.isPinned != $1.isPinned { return $0.isPinned }
-            return ($0.lastActivity ?? .distantPast, $1.id) > ($1.lastActivity ?? .distantPast, $0.id)
-        }
+    struct Section: Identifiable, Equatable, Sendable {
+        enum Kind: Sendable { case recent, contacts, groups }
+        let kind: Kind
+        let chats: [Chat]
+        var id: Kind { kind }
+    }
+
+    // Pinned chats lead the recent ones; every other chat is listed by name below them. A search lists all it finds by name.
+    static func sections(_ chats: [Chat], search: String) -> [Section] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard query.isEmpty else {
-            return ordered.filter { $0.displayTitle.localizedStandardContains(query) || $0.id.localizedStandardContains(query) }
+        var recent: [Chat] = [], rest = chats
+        if query.isEmpty {
+            let ordered = chats.sorted {
+                if $0.isPinned != $1.isPinned { return $0.isPinned }
+                return ($0.lastActivity ?? .distantPast, $1.id) > ($1.lastActivity ?? .distantPast, $0.id)
+            }
+            recent = Array(ordered.prefix(recentChats))
+            rest = Array(ordered.dropFirst(recentChats))
+        } else {
+            rest = chats.filter { $0.displayTitle.localizedStandardContains(query) || $0.id.localizedStandardContains(query) }
         }
-        let pinned = ordered.filter(\.isPinned)
-        return pinned + ordered.filter { !$0.isPinned }.prefix(recentChats)
+        rest.sort {
+            let order = $0.displayTitle.localizedStandardCompare($1.displayTitle)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+        return [Section(kind: .recent, chats: recent), Section(kind: .contacts, chats: rest.filter { !$0.isGroup }),
+                Section(kind: .groups, chats: rest.filter(\.isGroup))].filter { !$0.chats.isEmpty }
     }
 
     // The identifier is account-scoped, so another account's suggestion matches nothing and shows the picker.
@@ -59,30 +74,14 @@ enum ShareRules {
         return parts.joined(separator: "\n")
     }
 
-    // A file that could not be prepared blocks Send until the user removes it, so nothing they still see is left out.
-    static func canSend(files: Int, unsendableFiles: Int, text: String, recipients: Int) -> Bool {
+    static func canSend(files: Int, text: String, recipients: Int) -> Bool {
         let hasText = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return recipients > 0 && recipients <= maximumRecipients && unsendableFiles == 0 && (files > 0 || hasText)
-            && text.utf8.count <= OutgoingEnqueue.maximumTextBytes
+        return recipients > 0 && recipients <= maximumRecipients && (files > 0 || hasText) && text.utf8.count <= OutgoingEnqueue.maximumTextBytes
     }
 
-    // A file's state on the review card. A video too long to send whole waits for the user to take its start or not.
-    enum Preparation: Equatable, Sendable {
-        case preparing
-        case ready(size: Int)
-        case failed(String)
-        case tooLong(AttachmentPreparer.Shortening)
-
-        init(_ result: Result<PreparedAttachment, any Error>) {
-            self = switch result {
-            case .success(let ready): .ready(size: ready.data.count)
-            case .failure(AttachmentPreparer.Failure.tooLong(let seconds)): .tooLong(.init(seconds: seconds))
-            case .failure(AttachmentPreparer.Failure.tooLarge): .failed("Too large to send")
-            case .failure: .failed("Can't be read")
-            }
-        }
-
-        var offer: AttachmentPreparer.Shortening? { if case .tooLong(let offer) = self { offer } else { nil } }
+    // Preparing a file counts as much as getting one message to the server.
+    static func progress(prepared: Int, of files: Int, sent: Int, of messages: Int) -> Double {
+        files + messages == 0 ? 0 : Double(prepared + sent) / Double(files + messages)
     }
 
     enum Delivery: Equatable, Sendable { case queued, sending, sent, failed, incomplete }

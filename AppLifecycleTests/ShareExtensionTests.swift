@@ -100,15 +100,18 @@ final class ShareExtensionTests: XCTestCase {
                         lastActivity: seconds.map { Date(timeIntervalSince1970: $0) }, encryption: encryption)
     }
 
-    func testPickerListsPinnedThenRecentAndSearchesEverything() {
-        var chats = (0..<40).map { chat("c\($0)@x", at: TimeInterval($0)) }
-        chats.append(chat("old-pinned@x", pinned: true, at: 0))
-        let listed = ShareRules.listed(chats, search: "")
-        XCTAssertEqual(listed.first?.id, "old-pinned@x")
-        XCTAssertEqual(listed[1].id, "c39@x")
-        XCTAssertEqual(listed.count, 1 + ShareRules.recentChats)
-        XCTAssertEqual(ShareRules.listed(chats, search: "c3").map(\.id).sorted(), (["c3@x"] + (30..<40).map { "c\($0)@x" }).sorted(),
-                       "a search reaches chats beyond the recent ones")
+    func testPickerListsPinnedAndRecentChatsThenEveryOtherByName() {
+        var chats = (10..<40).map { chat("c\($0)@x", at: TimeInterval($0)) }
+        chats += [chat("old-pinned@x", pinned: true, at: 0), chat("room@muc.x", group: true, at: 1)]
+        let sections = ShareRules.sections(chats, search: "")
+        XCTAssertEqual(sections.map(\.kind), [.recent, .contacts, .groups])
+        XCTAssertEqual(sections[0].chats.prefix(2).map(\.id), ["old-pinned@x", "c39@x"])
+        XCTAssertEqual(sections[0].chats.count, ShareRules.recentChats, "pinned ones included")
+        XCTAssertEqual(sections[1].chats.map(\.id), (10..<16).map { "c\($0)@x" })
+        XCTAssertEqual(sections[2].chats.map(\.id), ["room@muc.x"])
+        let found = ShareRules.sections(chats, search: "m")
+        XCTAssertEqual(found.map(\.kind), [.groups], "a search leaves out sections with nothing in them")
+        XCTAssertEqual(ShareRules.sections(chats, search: "c1").map { $0.chats.count }, [10], "and reaches chats beyond the recent ones")
     }
 
     func testChatsThatCannotTakeTheShareSayWhy() {
@@ -137,19 +140,12 @@ final class ShareExtensionTests: XCTestCase {
     }
 
     func testSendNeedsContentAChatAndAtMostFiveChats() {
-        XCTAssertTrue(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "", recipients: 1))
-        XCTAssertTrue(ShareRules.canSend(files: 0, unsendableFiles: 0, text: "Hi", recipients: ShareRules.maximumRecipients))
-        XCTAssertFalse(ShareRules.canSend(files: 0, unsendableFiles: 0, text: " \n", recipients: 1))
-        XCTAssertFalse(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "", recipients: 0))
-        XCTAssertFalse(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "", recipients: ShareRules.maximumRecipients + 1))
-        XCTAssertFalse(ShareRules.canSend(files: 0, unsendableFiles: 0, text: String(repeating: "a", count: OutgoingEnqueue.maximumTextBytes + 1),
-                                          recipients: 1))
-    }
-
-    func testAFileThatCouldNotBePreparedHoldsSendUntilRemoved() {
-        XCTAssertFalse(ShareRules.canSend(files: 1, unsendableFiles: 1, text: "", recipients: 1), "a readable PDF beside an oversized one")
-        XCTAssertFalse(ShareRules.canSend(files: 0, unsendableFiles: 1, text: "Caption", recipients: 1), "a caption beside a file that can't go")
-        XCTAssertTrue(ShareRules.canSend(files: 1, unsendableFiles: 0, text: "Caption", recipients: 1), "once it is removed")
+        XCTAssertTrue(ShareRules.canSend(files: 1, text: "", recipients: 1))
+        XCTAssertTrue(ShareRules.canSend(files: 0, text: "Hi", recipients: ShareRules.maximumRecipients))
+        XCTAssertFalse(ShareRules.canSend(files: 0, text: " \n", recipients: 1))
+        XCTAssertFalse(ShareRules.canSend(files: 1, text: "", recipients: 0))
+        XCTAssertFalse(ShareRules.canSend(files: 1, text: "", recipients: ShareRules.maximumRecipients + 1))
+        XCTAssertFalse(ShareRules.canSend(files: 0, text: String(repeating: "a", count: OutgoingEnqueue.maximumTextBytes + 1), recipients: 1))
     }
 
     func testOneChatsResultIsSentOnlyWhenTheServerAcknowledgedAllOfIt() {
