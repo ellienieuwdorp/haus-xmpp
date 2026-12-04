@@ -145,6 +145,7 @@ actor StreamManagement {
     // A saved session `load` could not decode; the next `enable` replaces it.
     private var unreadableRevision: Int?
     private(set) var active = false
+    var uncounted = UncountedMessages()
     private var received: UInt64 = 0
     // Always >= the persisted `snapshot.inboundHandled`; every member of `completed` is above it.
     private var handledContiguous: UInt64 = 0
@@ -253,8 +254,8 @@ actor StreamManagement {
     }
 
     // Every later commit measures `expiresAt` from its own time, so it tracks the last contact rather than the last
-    // server acknowledgement.
-    func enable(accountID: String, fullJID: String, streamID: String?, resumeTimeoutSeconds: UInt32? = nil) async throws {
+    // server acknowledgement. `counted` is false on a stream without XEP-0198, which still replaces the saved session.
+    func enable(accountID: String, fullJID: String, streamID: String?, resumeTimeoutSeconds: UInt32? = nil, counted: Bool = true) async throws {
         await gate.enter()
         do {
             let current = snapshot?.revision ?? unreadableRevision
@@ -266,7 +267,7 @@ actor StreamManagement {
             next.revision = (current ?? 0) + 1
             try await persistence.save(next, expectedRevision: current, acknowledgedMessageIDs: [])
             snapshot = next; unreadableRevision = nil; received = 0; handledContiguous = 0; sessionStart = 0; completed = []
-            active = true; session = UUID()
+            active = counted; session = UUID(); uncounted = UncountedMessages()
             await gate.leave()
         } catch { await gate.leave(); throw error }
     }
@@ -275,7 +276,7 @@ actor StreamManagement {
     func record(_ xml: String) async throws {
         await gate.enter()
         do {
-            guard active, var next = snapshot else { await gate.leave(); return }
+            guard active, var next = snapshot else { uncounted.record(xml); await gate.leave(); return }
             let node = try Self.stanza(xml)
             guard node.namespace == "jabber:client", var kind = XMPPStreamJournalEntry.Kind(rawValue: node.name) else { throw XMPPStreamManagementError.invalidState }
             if Self.isHintOnly(node) { kind = .iq }
@@ -387,7 +388,7 @@ actor StreamManagement {
     }
 
     func awaitsMessageAcknowledgement() -> Bool {
-        active && (snapshot?.journal.contains { $0.kind == .message } ?? false)
+        active ? snapshot?.journal.contains { $0.kind == .message } ?? false : !uncounted.isEmpty
     }
 
     // The only source for an advertised h. Never commits when SM is inactive or nothing moved.

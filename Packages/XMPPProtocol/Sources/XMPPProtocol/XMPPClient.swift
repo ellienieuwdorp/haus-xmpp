@@ -444,6 +444,9 @@ public actor XMPPClient {
             try? await withFarewellDeadline { try await self.write("<r xmlns='urn:xmpp:sm:3'/>") }
             _ = try? await requestIQ(type: "get", to: nil, payload: "<ping xmlns='urn:xmpp:ping'/>", timeout: Self.farewellRoundTripLimit)
             try? await withFarewellDeadline { try await self.writeAcknowledgement(detaching: true) }
+        } else if await awaitsAcknowledgement() {
+            // Answered after the ping still under way, whose result accepts the messages before it.
+            _ = try? await requestIQ(type: "get", to: nil, payload: "<ping xmlns='urn:xmpp:ping'/>", timeout: Self.farewellRoundTripLimit)
         }
         await close(joining: previousReader)
     }
@@ -770,11 +773,6 @@ public actor XMPPClient {
     /// Acknowledges a page's tokens together after every result and its cursor are durable.
     public func acknowledgeInbound(_ tokens: [XMPPInboundToken]) async throws {
         try await streamManagement?.handled(tokens)
-    }
-
-    public func requestAcknowledgement() async throws {
-        guard phase == .online, streamManagement != nil, smOffered else { throw XMPPClientError.notConnected }
-        try await write("<r xmlns='urn:xmpp:sm:3'/>")
     }
 
     /// After a lost connection every pending query fails with `timedOut`; a query that timed out while this is still

@@ -7,11 +7,12 @@ import Testing
 struct SessionLifecycleTests {
     private actor Persistence: XMPPStreamManagementPersistence {
         var value: XMPPStreamManagementSnapshot?
+        var acknowledged: [String] = []
         init(_ value: XMPPStreamManagementSnapshot?) { self.value = value }
         func load() -> XMPPStreamManagementSnapshot? { value }
         func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) throws {
             guard value?.revision == expectedRevision else { throw XMPPStreamManagementError.invalidState }
-            value = snapshot
+            value = snapshot; acknowledged += acknowledgedMessageIDs
         }
     }
 
@@ -257,6 +258,59 @@ struct SessionLifecycleTests {
         #expect(await !client.awaitsAcknowledgement())
         await client.disconnect()
         #expect(await !client.awaitsAcknowledgement())
+        await server.stop()
+    }
+
+    // A server that refuses stream management, or offers none, still gets an online client. Only the result of a ping written
+    // after a message accepts it, and the old session is never resumed.
+    @Test(arguments: [true, false]) func withoutStreamManagementOnlyAPingResultAcceptsMessages(refused: Bool) async throws {
+        let server = try await LoopbackServer.start()
+        let persistence = Persistence(Self.saved(availability: .active))
+        let client = server.client()
+        try await client.configureStreamManagement(persistence: persistence)
+        async let online: Void = server.connect(client)
+        try await server.authenticate(features: refused ? "<sm xmlns='urn:xmpp:sm:3'/>" : "")
+        if refused {
+            #expect(try await server.next().name == "resume")
+            try await server.send("<failed xmlns='urn:xmpp:sm:3'/>")
+        }
+        let bind = try await server.next()
+        try await server.send("<iq type='result' id='\(bind.attributes["id"] ?? "")'>"
+            + "<bind xmlns='\(Self.bindNamespace)'><jid>alice@localhost/r</jid></bind></iq>")
+        // The `<enable/>` behind the bind, then the one in order.
+        for _ in 0..<(refused ? 2 : 0) {
+            #expect(try await server.next().name == "enable")
+            try await server.send("<failed xmlns='urn:xmpp:sm:3'/>")
+        }
+        #expect(try await server.next().name == "presence")
+        try await online
+        #expect(await persistence.value?.streamID == nil)
+
+        // Sends `id` and the ping that covers it; returns the ping's ID.
+        func send(_ id: String) async throws -> String {
+            _ = try await client.sendMessage(to: "bob@localhost", body: "hi", id: id)
+            try await client.requestAcknowledgement()
+            #expect(try await server.next().attributes["id"] == id)
+            let ping = try await server.next()
+            #expect(ping.child("ping", namespace: "urn:xmpp:ping") != nil)
+            return ping.attributes["id"] ?? ""
+        }
+        // Answers, then asks something itself: the client's reply means it handled the answer.
+        func answer(_ xml: String) async throws {
+            try await server.send(xml + "<iq type='get' id='sync' from='localhost'><ping xmlns='urn:xmpp:ping'/></iq>")
+            #expect(try await server.next().attributes["id"] == "sync")
+        }
+        let first = try await send("m1"), second = try await send("m2")
+        try await answer("")
+        #expect(await persistence.acknowledged.isEmpty)
+        try await answer("<iq type='result' id='\(first)'/>")
+        #expect(await persistence.acknowledged == ["m1"])
+        #expect(await client.awaitsAcknowledgement())
+        try await answer("<iq type='error' id='\(second)'/>")
+        #expect(await !client.awaitsAcknowledgement())
+        _ = try await send("m3")
+        await client.disconnect()
+        #expect(await persistence.acknowledged == ["m1"])
         await server.stop()
     }
 
