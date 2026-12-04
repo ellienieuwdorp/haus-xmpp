@@ -200,7 +200,7 @@ struct ConversationPresenter {
             let right = ReactionEmojiMemory.quickDefaults.firstIndex(of: $1) ?? Int.max
             return left == right ? $0 < $1 : left < right
         }
-        let reply = message.reply ?? quotation?.reply
+        let reply = message.isRetracted ? nil : message.reply ?? quotation?.reply
         // A quote keeps its snapshot text unless the quoted message has since been removed.
         let original = reply.flatMap(originals.original)
         let quotedRemoval = original.flatMap { $0.isRetracted ? TimelineMessage.removal(isModerated: $0.isModerated) : nil }

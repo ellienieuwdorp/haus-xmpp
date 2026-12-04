@@ -431,6 +431,11 @@ extension ConversationPresenterTests {
         XCTAssertEqual(try shown("plain").reactionUnavailableReason, "This message isn't encrypted")
     }
 
+    func testAnUnsentReplyQuotesNothing() throws {
+        source.messages = [message("text", body: "", reply: MessageReply(messageID: "first", senderID: Self.peer, body: "See you at ten"), retracted: true)]
+        XCTAssertNil(try shown("text").reply)
+    }
+
     // The message was delivered; only its unsend was not.
     func testAReturnedUnsendFailsOnADeliveredMessage() throws {
         var own = message("own", from: Self.account, transport: .serverAccepted)
