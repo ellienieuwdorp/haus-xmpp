@@ -443,7 +443,7 @@ struct ConversationView: View {
             }
             HStack(spacing: 8) {
                 Button { showDetails(encryptionRoute) } label: { Text("Review device").frame(maxWidth: .infinity).padding(.vertical, 4) }
-                    .buttonStyle(.borderedProminent)
+                    .filledActionStyle()
                 Button { reviewDismissed = true } label: { Text("Later").frame(maxWidth: .infinity).padding(.vertical, 4) }
                     .buttonStyle(.bordered)
             }

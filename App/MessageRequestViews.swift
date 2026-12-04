@@ -11,7 +11,7 @@ struct MessageRequestBar: View {
     var body: some View {
         let buttons = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 8)) : AnyLayout(HStackLayout(spacing: 8))
         VStack(spacing: 10) {
-            Text("\(name) wants to message you.").font(.subheadline).foregroundStyle(.secondary)
+            Text("\(name) wants to message you.").font(.subheadline)
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
             buttons {
@@ -22,7 +22,7 @@ struct MessageRequestBar: View {
                 button("Decline") { Task { await model.declineRequest(chatID) } }
                     .accessibilityIdentifier("declineRequest")
                 button("Accept") { Task { await model.acceptRequest(chatID) } }
-                    .buttonStyle(.borderedProminent)
+                    .filledActionStyle()
                     .accessibilityIdentifier("acceptRequest")
             }
             .buttonStyle(.bordered)

@@ -32,7 +32,7 @@ struct ConversationHeaderPill: View {
             ViewThatFits(in: .vertical) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
-                    Text(lastSeen).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(lastSeen).font(.caption).foregroundStyle(Color.secondaryLabel).lineLimit(1)
                         .contentTransition(.opacity)
                 }
                 name

@@ -282,7 +282,7 @@ final class TypingIndicatorCell: UICollectionViewCell {
 
     func configure(_ typing: TimelineTyping) {
         author.text = typing.author
-        author.textColor = AvatarPalette.color(for: typing.colorKey)
+        author.textColor = AvatarPalette.textColor(for: typing.colorKey)
         author.isHidden = typing.author == nil
         authorHeight.isActive = typing.author == nil
         bubbleTop.constant = typing.author == nil ? 0 : 3

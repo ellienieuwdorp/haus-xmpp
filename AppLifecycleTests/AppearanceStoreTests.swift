@@ -60,6 +60,35 @@ final class AppearanceStoreTests: XCTestCase {
         shared.accent = .graphite
         XCTAssertTrue(changed.value, "UIKit and SwiftUI call sites of AccentTheme.current are observed")
     }
+
+    func testOwnColoursKeepTheirContrast() {
+        // Enough names to reach every avatar hue.
+        let names = (0..<100).map { "contact\($0)@example.org" }
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            for theme in AccentTheme.allCases {
+                XCTAssertGreaterThanOrEqual(contrast(theme.bubbleText, theme.bubble, style), 4.5, "\(theme) bubble text, style \(style.rawValue)")
+                XCTAssertGreaterThanOrEqual(contrast(theme.buttonText, theme.buttonFill, style), 4.5, "\(theme) button, style \(style.rawValue)")
+            }
+            let initials = names.map { contrast(.white, AvatarPalette.color(for: $0), style) }
+            XCTAssertGreaterThanOrEqual(initials.min() ?? 0, 3, "Initials on avatars")
+            // The Mac's dark timeline, lighter than the iPhone's black.
+            let timeline = style == .light ? UIColor.white : UIColor(white: 0.118, alpha: 1)
+            let authors = names.map { contrast(AvatarPalette.textColor(for: $0), timeline, style) }
+            XCTAssertGreaterThanOrEqual(authors.min() ?? 0, 4.5, "Sender names, style \(style.rawValue)")
+        }
+    }
+
+    // WCAG 2 contrast ratio.
+    private func contrast(_ first: UIColor, _ second: UIColor, _ style: UIUserInterfaceStyle) -> CGFloat {
+        func luminance(_ color: UIColor) -> CGFloat {
+            var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0
+            color.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&red, green: &green, blue: &blue, alpha: nil)
+            let linear = [red, green, blue].map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+        }
+        let pair = [luminance(first), luminance(second)].sorted()
+        return (pair[1] + 0.05) / (pair[0] + 0.05)
+    }
 }
 
 // `withObservationTracking` calls back synchronously on the mutating thread (main, here).

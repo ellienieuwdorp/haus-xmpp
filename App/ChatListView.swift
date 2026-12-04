@@ -122,12 +122,15 @@ struct ChatListView: View {
                     } actions: {
                         if model.accountID.isEmpty {
                             Button("Sign In") { model.signInRequested = true }
-                                .buttonStyle(.borderedProminent)
+                                .filledActionStyle()
+                                .controlSize(.large)
                                 .accessibilityIdentifier("emptySignIn")
-                            Button("Explore sample conversations") { Task { await model.loadDemo() } }
-                            if model.canRestoreTransfer {
-                                Button("Restore from a transfer…") { showingRestore = true }
-                                    .accessibilityIdentifier("emptyRestoreTransfer")
+                            VStack(spacing: 0) {
+                                Button { Task { await model.loadDemo() } } label: { Text("Explore sample conversations").textButtonTarget() }
+                                if model.canRestoreTransfer {
+                                    Button { showingRestore = true } label: { Text("Restore from a transfer…").textButtonTarget() }
+                                        .accessibilityIdentifier("emptyRestoreTransfer")
+                                }
                             }
                         }
                     }

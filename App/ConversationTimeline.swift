@@ -1650,7 +1650,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         author.text = showsAuthor ? message.author : nil
         author.isHidden = !showsAuthor
         authorHeight.isActive = !showsAuthor
-        author.textColor = message.author.map(AvatarPalette.color(for:)) ?? theme.tint
+        author.textColor = message.author.map(AvatarPalette.textColor(for:)) ?? theme.tint
         bubbleTop.constant = showsAuthor ? 3 : 0
         // The cell reserves the part of the pill below the bubble, plus 6pt, so it never meets the next message.
         bubbleBottom.constant = message.reactions.isEmpty ? 0 : -(Self.pillHeight - Self.pillHang + 6)

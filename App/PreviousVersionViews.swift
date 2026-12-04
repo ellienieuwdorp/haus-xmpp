@@ -46,7 +46,7 @@ struct UpgradeBlockingView: View {
         blocking(symbol: "exclamationmark.triangle.fill", tint: .orange, title: "Backup before update failed",
                  body: reason + "\n\nNothing has been changed yet: your data is still in the previous version’s format.") {
             Button { run { await model.retryUpgrade() } } label: { Text("Try again").frame(maxWidth: .infinity) }
-                .buttonStyle(.borderedProminent)
+                .filledActionStyle()
                 .accessibilityIdentifier("upgradeTryAgain")
             Button { confirmingWithoutBackup = true } label: { Text("Continue without a backup").frame(maxWidth: .infinity, minHeight: 44) }
                 .accessibilityIdentifier("upgradeWithoutBackup")
@@ -158,7 +158,7 @@ struct UpgradeChoiceView: View {
                 if state.thisVersion != nil {
                     option(caption: returnCaption) {
                         Button { confirmingReturn = true } label: { Text("Return to This Version’s Data").frame(maxWidth: .infinity) }
-                            .buttonStyle(.borderedProminent)
+                            .filledActionStyle()
                             .accessibilityIdentifier("returnToThisVersion")
                             .confirmationDialog("Return to this version’s data?", isPresented: $confirmingReturn, titleVisibility: .visible) {
                                 Button("Return to This Version’s Data") { run { await model.returnToThisVersion() } }

@@ -132,7 +132,7 @@ struct OwnDeviceReviewCard: View {
             }
             HStack(spacing: 8) {
                 Button(action: review) { Text("Review").frame(maxWidth: .infinity).padding(.vertical, Self.buttonPadding) }
-                    .buttonStyle(.borderedProminent)
+                    .filledActionStyle()
                     .accessibilityIdentifier("ownDeviceReview.open")
                 Button(action: later) { Text("Later").frame(maxWidth: .infinity).padding(.vertical, Self.buttonPadding) }
                     .buttonStyle(.bordered)
