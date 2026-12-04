@@ -32,14 +32,15 @@ struct GroupChatState {
         devicesLoaded = devices != nil
     }
 
-    // True when who is in the group changed, our own place included, since the last call.
+    // True when who is in the group changed, our own place included, since the last call, or a failure may be over.
     mutating func noteMembership(_ snapshot: XMPPGroupRoomSnapshot?, connection: UUID) -> Bool {
         joined = snapshot?.joined == true
         guard let snapshot else { seenMembership = nil; return false }
+        let failed = issue != nil
         members = snapshot.members
         issue = nil
         defer { seenMembership = (connection, snapshot.revision) }
-        return seenMembership.map { $0 != (connection, snapshot.revision) } ?? true
+        return failed || seenMembership.map { $0 != (connection, snapshot.revision) } ?? true
     }
 
     mutating func noteRemoval(_ removal: XMPPGroupRemoval) {

@@ -112,7 +112,7 @@ struct GroupRoomState: Equatable {
     var restored = false
     // The room's last discovery advertised `muc#self-ping-optimization`: it answers a self-ping itself.
     var answersSelfPing = false
-    // Empty for restored occupancy, so each occupant's first presence counts as a change.
+    // By real address, kept while a member is away so that coming back changes nothing. Empty for restored occupancy.
     var standings: [String: GroupOccupantStanding] = [:]
 
     var sendable: Bool { joined && !restored }
@@ -291,9 +291,10 @@ enum GroupChatWire {
                 if occupant == room + "/" + (state.nickname ?? "") { refuse(node, room: room, account: account, state: &state) }
                 return
             }
-            changed = ownOccupant || !staysMember(node, items: items, standing: state.standings[occupant])
+            let gone = state.occupants[occupant]
+            changed = ownOccupant || !staysMember(node, items: items, standing: gone.flatMap { state.standings[$0] })
+            if changed, let gone { state.standings[gone] = nil }
             state.occupants[occupant] = nil
-            state.standings[occupant] = nil
             if ownOccupant {
                 state.joined = false; state.restored = false
                 state.removal = removal(node)
@@ -302,9 +303,9 @@ enum GroupChatWire {
         }
         // A complete membership refresh is still required before this mapping can authorize message routing.
         let standing = GroupOccupantStanding(affiliation: affiliation, role: items[0].attributes["role"])
-        changed = state.occupants[occupant] != jid || state.standings[occupant] != standing
+        changed = state.standings[jid] != standing || state.occupants[occupant].map { $0 != jid } ?? false
         state.occupants[occupant] = jid
-        state.standings[occupant] = standing
+        state.standings[jid] = standing
         let admitsUs = jid == account && xs[0].children.contains {
             $0.name == "status" && $0.namespace == user && $0.attributes["code"] == "110"
         }

@@ -158,6 +158,9 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
         GroupChatWire.applyPresence(node, room: groupRoom, account: groupAlice, state: &after)
         #expect((after.revision != state.revision) == changes, "\(node)")
     }
+    let revision = state.revision
+    for node in [cases[2].0, try presence(here + bob)] { GroupChatWire.applyPresence(node, room: groupRoom, account: groupAlice, state: &state) }
+    #expect(state.revision == revision && state.occupants[groupRoom + "/bob"] == groupBob, "away and back")
 }
 
 @Test func groupPresenceAcceptsConsistentMultipleResourcesAndRejectsMixedIdentities() throws {
