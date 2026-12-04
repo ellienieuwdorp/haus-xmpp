@@ -541,7 +541,7 @@ struct ConversationComposer: View {
         .id(colorScheme)
         .padding(.top, 8)
         .onChange(of: colorScheme) { if focused, !state.attachmentsOpen { Task { focused = true } } }
-        .onChange(of: state.focused) { _, wanted in focused = wanted }
+        .onChange(of: state.focused) { _, wanted in if focused != wanted { focused = wanted } }
         // Opening focuses the field itself, with the panel already its input view, so it comes up in one animation.
         .onChange(of: state.attachmentsOpen) { _, open in
             if open { state.attachmentKeyboard.open(actions: panelActions) }
