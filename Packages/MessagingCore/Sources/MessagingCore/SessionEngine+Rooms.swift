@@ -1,4 +1,6 @@
 import Foundation
+import MessageStore
+import OMEMO
 import os
 import XMPPProtocol
 
@@ -9,6 +11,25 @@ extension SessionEngine {
               generation == token else { return }
         admittedRooms.formUnion(admitted)
         startRoomCatchUp()
+    }
+
+    // The member list cannot be read while people keep joining, and a message that needs it is held meanwhile.
+    func retryHeldMessages(in room: String, token: UUID) async {
+        guard generation == token, archiveWalkFinished, let client, let encryption, let store else { return }
+        let account = account
+        func held() async throws -> [String] {
+            try await store.pendingEncryptedIncomingSummaries(accountID: account).filter { $0.room == room }.map(\.sender)
+        }
+        do {
+            let waiting = try await held()
+            for sender in Set(waiting) { try await encryption.retryPendingIncoming(account: account, transport: client, sender: sender) }
+            guard generation == token, try await held().count < waiting.count else { return }
+            await flushEncryptionControls(account: account, client: client)
+            guard generation == token else { return }
+            await delegate?.readyRefresh()
+        } catch {
+            Self.syncLog.notice("held group messages still wait: \(ConnectionSetup.detail(error), privacy: .public)")
+        }
     }
 
     func retryUnfinished(_ rooms: [String]) {

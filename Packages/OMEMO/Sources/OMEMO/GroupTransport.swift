@@ -18,12 +18,14 @@ public struct PreparedGroupMessage: Sendable {
 }
 
 extension OMEMOService {
-    func readGroupMembersLocked(account: String, room: String, transport: any OMEMOGroupTransport) async throws -> [String] {
-        let snapshot = try await transport.refreshGroupRoom(room)
-        guard snapshot.room == room, snapshot.members.contains(account) else { throw XMPPGroupError.incompleteMembership }
+    // A list read since the message arrived already answers for its sender; one that does not name them is read again.
+    func readGroupMembersLocked(account: String, for message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport) async throws -> [String] {
+        var snapshot = try await transport.refreshGroupRoom(message.room, reusingValidation: true)
+        if !snapshot.members.contains(message.sender) { snapshot = try await transport.refreshGroupRoom(message.room) }
+        guard snapshot.room == message.room, snapshot.members.contains(account) else { throw XMPPGroupError.incompleteMembership }
         let (revision, old) = try await load(account)
         var state = old
-        state.groupRooms[room] = snapshot.members
+        state.groupRooms[message.room] = snapshot.members
         try await save(state, revision: revision, account: account)
         return snapshot.members
     }

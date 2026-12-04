@@ -226,7 +226,7 @@ extension OMEMOService {
             return true
         }
         var members = storedMembers
-        if membershipStale { members = try await readGroupMembersLocked(account: account, room: message.room, transport: transport) }
+        if membershipStale { members = try await readGroupMembersLocked(account: account, for: message, transport: transport) }
         // One device list and one bundle, which also covers historical senders who have left the room. Another member's
         // missing keys never hold this message.
         if known == nil, message.provenance != .liveOccupant || members?.contains(message.sender) == true {
