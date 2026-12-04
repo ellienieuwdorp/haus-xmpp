@@ -126,6 +126,9 @@ final class EncryptedContentTests: XCTestCase {
             XCTAssertEqual(result.body, "Quote and answer")
             XCTAssertNil(result.reply)
         }
+        // A reference without a fallback stands alone, unless the body quotes by itself.
+        XCTAssertEqual(try decode(envelope(body + reference)).reply, MessageReply(messageID: "target", senderID: "bob@localhost", body: "", wireID: "target"))
+        XCTAssertNil(try decode(envelope("<body xmlns='jabber:client'>&gt; Hi\nAnswer</body>" + reference)).reply)
         let result = try decode(envelope(body + reference + reference))
         XCTAssertEqual(result.body, "Quote and answer")
         XCTAssertNil(result.reply)

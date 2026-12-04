@@ -15,6 +15,17 @@ extension MessageStore {
         return result
     }
 
+    /// The originals of replies that quote no words, by the reference each reply names.
+    public func originals(ofWordlessReplies messages: [StoredMessage]) throws -> [String: StoredMessage] {
+        var result: [String: StoredMessage] = [:]
+        for message in messages {
+            guard let reply = message.reply, reply.body.isEmpty, let reference = reply.wireID, result[reference] == nil,
+                  let original = try reactionTarget(accountID: message.accountID, chatID: message.chatID, wireID: reference) else { continue }
+            result[reference] = original.applying(try events(accountID: message.accountID, chatID: message.chatID, messageID: original.id))
+        }
+        return result
+    }
+
     /// Each actor's latest event per kind for one message, sorted by actor.
     public func events(accountID: String, chatID: String, messageID: String) throws -> [MessageEvent] {
         try eventsForChat(accountID: accountID, chatID: chatID, messageIDs: [messageID])[messageID] ?? []
@@ -143,9 +154,11 @@ extension MessageEvent {
 }
 
 extension StoredMessage {
-    /// Links the reply to its original among `originals`, by room-assigned ID, and quotes the author and words from there.
-    public func quoting(from originals: [String: StoredMessage]) -> StoredMessage {
-        guard let reply, let wireID = reply.wireID, let original = originals[wireID] else { return self }
+    /// Links the reply to its original among `originals`, by the ID the reply names, and quotes the author and words from there.
+    /// `wordless` holds originals for replies without words only: in a direct chat a quote keeps the words it was sent with.
+    public func quoting(from originals: [String: StoredMessage], wordless: [String: StoredMessage] = [:]) -> StoredMessage {
+        guard let reply, let wireID = reply.wireID,
+              let original = originals[wireID] ?? (reply.body.isEmpty ? wordless[wireID] : nil) else { return self }
         var result = self
         result.reply = MessageReply(messageID: original.id, senderID: original.senderID,
                                     body: original.isRetracted ? reply.body : original.quoteText, wireID: wireID, mediaType: original.attachment?.mediaType)

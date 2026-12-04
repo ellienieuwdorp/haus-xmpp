@@ -204,9 +204,11 @@ struct ConversationPresenter {
             let right = ReactionEmojiMemory.quickDefaults.firstIndex(of: $1) ?? Int.max
             return left == right ? $0 < $1 : left < right
         }
-        let reply = message.reply ?? quotation?.reply
+        let quoted = message.reply ?? quotation?.reply
         // A quote keeps its snapshot text unless the quoted message has since been removed.
-        let quotedRemoval = reply.flatMap { removed[$0.messageID] }
+        let quotedRemoval = quoted.flatMap { removed[$0.messageID] }
+        // A reference alone has no words to show until its original is stored.
+        let reply = quoted.flatMap { (quotedRemoval ?? $0.body).isEmpty ? nil : $0 }
         if let unreadable = message.unreadableReason {
             // An own send from another device keeps its server-held check (receipts cannot project onto it); an
             // incoming one shows no status.

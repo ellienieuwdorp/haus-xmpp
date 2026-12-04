@@ -36,3 +36,34 @@ private func replyMessage(_ reply: MessageReply?) -> StoredMessage {
     #expect(retry.message.id == first.message.id)
     #expect(try await reopened.search(accountID: "b", query: "answer").isEmpty)
 }
+
+// A reply that is only a file names its original without quoting it, whichever side sent either.
+@Test func aWordlessReplyQuotesItsStoredOriginal() async throws {
+    let url = try replyFixture()
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let store = try MessageStore(url: url)
+    try await store.upsertChat(accountID: "a", chatID: "peer", title: "Peer")
+    func insert(_ id: String, from sender: String, body: String = "", reply: String? = nil, quote: String = "") async throws {
+        try await store.insertMessage(StoredMessage(
+            id: id, accountID: "a", chatID: "peer", senderID: sender, body: body, isOutgoing: sender == "a",
+            reply: reply.map { MessageReply(messageID: $0, senderID: "someone", body: quote, wireID: $0) }, encryptionProfile: "modern", wireID: "wire-" + id))
+    }
+    try await insert("ours", from: "a", body: "Where is it?")
+    try await insert("theirs", from: "peer", body: "Show me")
+    try await insert("their-file", from: "peer", reply: "wire-ours")
+    try await insert("our-file", from: "a", reply: "wire-theirs")
+    try await insert("unknown", from: "peer", reply: "wire-missing")
+    try await insert("worded", from: "a", body: "OK", reply: "wire-theirs", quote: "Show me now")
+    let messages = try await store.messages(accountID: "a", chatID: "peer")
+    let originals = try await store.originals(ofWordlessReplies: messages)
+    func quote(_ id: String) -> MessageReply? { messages.first { $0.id == id }?.quoting(from: [:], wordless: originals).reply }
+    #expect(quote("their-file") == MessageReply(messageID: "ours", senderID: "a", body: "Where is it?", wireID: "wire-ours"))
+    #expect(quote("our-file") == MessageReply(messageID: "theirs", senderID: "peer", body: "Show me", wireID: "wire-theirs"))
+    #expect(quote("unknown")?.body == "")
+    // An unsent original is quoted from no page, loaded or not.
+    try await store.recordEvent(accountID: "a", event: MessageEvent(id: "unsend", chatID: "peer", actorID: "peer", targetWireID: "wire-theirs",
+                                                                    kind: .retraction, payload: "{}", updatedAt: .init(timeIntervalSince1970: 300)))
+    let after = try await store.originals(ofWordlessReplies: messages)
+    #expect(messages.first { $0.id == "our-file" }?.quoting(from: [:], wordless: after).reply?.body == "")
+    #expect(quote("worded")?.body == "Show me now", "a file naming the same message leaves other replies' quotes alone")
+}

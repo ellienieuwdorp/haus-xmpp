@@ -181,24 +181,7 @@ public struct MessageContent: Sendable, Equatable {
         let requestsReceipt = !node.children("request", namespace: "urn:xmpp:receipts").isEmpty
         let markable = !node.children("markable", namespace: "urn:xmpp:chat-markers:0").isEmpty
 
-        var reply: Reply?
-        let references = node.children("reply", namespace: "urn:xmpp:reply:0")
-        let fallbacks = node.children("fallback", namespace: "urn:xmpp:fallback:0").filter { $0.attributes["for"] == "urn:xmpp:reply:0" }
-        // A malformed fallback never discards message text: the body stays verbatim without a reply.
-        if references.count == 1, fallbacks.count == 1,
-           let id = references[0].attributes["id"], validIdentifier(id),
-           let author = references[0].attributes["to"].map({ JID.normalized($0) ?? $0 }), validAddress(author),
-           fallbacks[0].children("body", namespace: "urn:xmpp:fallback:0").count == 1 {
-            let range = fallbacks[0].children("body", namespace: "urn:xmpp:fallback:0")[0]
-            let scalars = Array(body.unicodeScalars)
-            if range.attributes["start"] == "0", let endText = range.attributes["end"], let end = Int(endText), end > 0, end < scalars.count {
-                let quote = String(String.UnicodeScalarView(scalars[..<end]))
-                if quote.utf8.count <= 16_384 {
-                    reply = Reply(id: id, to: author, quote: quote)
-                    body = String(String.UnicodeScalarView(scalars[end...]))
-                }
-            }
-        }
+        var reply = decodeReply(in: node, body: &body, hasFile: fileSharing != nil)
         // A retraction is the whole message: its fallback body is never shown, and other content beside it is a
         // contradiction.
         let retracts = node.children("retract", namespace: "urn:xmpp:message-retract:1")
@@ -227,6 +210,23 @@ public struct MessageContent: Sendable, Equatable {
                                      fileSharing: retraction == nil ? fileSharing : nil, linkMetadata: linkMetadata)
         content.ignoresReaction = ignoresReaction
         return content
+    }
+
+    // A malformed fallback never discards message text: the body stays verbatim without a reply. A reference may also
+    // come alone, but not with a body that opens with its own quotation, which then shows as the quote.
+    private static func decodeReply(in node: XMLNode, body: inout String, hasFile: Bool) -> Reply? {
+        let references = node.children("reply", namespace: "urn:xmpp:reply:0")
+        let fallbacks = node.children("fallback", namespace: "urn:xmpp:fallback:0").filter { $0.attributes["for"] == "urn:xmpp:reply:0" }
+        guard references.count == 1, let id = references[0].attributes["id"], validIdentifier(id),
+              let author = references[0].attributes["to"].map({ JID.normalized($0) ?? $0 }), validAddress(author) else { return nil }
+        guard let fallback = fallbacks.first else { return body.hasPrefix(">") ? nil : Reply(id: id, to: author, quote: "") }
+        let ranges = fallback.children("body", namespace: "urn:xmpp:fallback:0"), scalars = Array(body.unicodeScalars)
+        guard fallbacks.count == 1, ranges.count == 1, ranges[0].attributes["start"] == "0", let end = ranges[0].attributes["end"].flatMap(Int.init),
+              end > 0, end < scalars.count || (hasFile && end == scalars.count) else { return nil }
+        let quote = String(String.UnicodeScalarView(scalars[..<end]))
+        guard quote.utf8.count <= 16_384 else { return nil }
+        body = String(String.UnicodeScalarView(scalars[end...]))
+        return Reply(id: id, to: author, quote: quote)
     }
 
     // XEP-0444 sends the complete set; an empty set withdraws. Duplicate, non-emoji and surplus values are ignored, as the
