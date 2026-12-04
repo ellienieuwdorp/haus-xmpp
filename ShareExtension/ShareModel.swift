@@ -39,6 +39,7 @@ import AppKit
     private(set) var suggested: String?
     private(set) var deliveries: [String: Delivery] = [:]
     private(set) var outcomeNote: String?
+    private(set) var failureReasons: [String: String] = [:]
     private(set) var avatars: [String: PlatformImage] = [:]
 
     private var root: URL?
@@ -319,7 +320,7 @@ import AppKit
         guard let session = store.map({ ShareStateReader(store: $0, accountID: accountID) }) else { return [:] }
         let end = ContinuousClock.now + Self.macWatch
         var states = await session.states(ids)
-        while states.values.contains(where: { $0 != .sent && $0 != .failed }), ContinuousClock.now < end, !closing {
+        while states.values.contains(where: { $0 != .sent && !$0.isFailed }), ContinuousClock.now < end, !closing {
             show(states, of: queued)
             guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { break }
             states = await session.states(ids)
@@ -340,6 +341,7 @@ import AppKit
                                uniquingKeysWith: { first, _ in first })
         (deliveries, outcomeNote) = ShareRules.outcome(saved, unsaved: unsaved)
         phase = .finished
+        for chat in recipients { failureReasons[chat.id] = ShareRules.reason(saved[chat.id] ?? [], isGroup: chat.isGroup) }
     }
 
     // Ends the connection and gives the lease back; the rows stay queued for the app.

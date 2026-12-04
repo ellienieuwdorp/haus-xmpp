@@ -216,7 +216,8 @@ struct ShareReviewView: View {
     private var results: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(model.selectedChats) { chat in
-                ShareResultRow(chat: chat, delivery: model.deliveries[chat.id] ?? .sending, finished: model.phase == .finished)
+                ShareResultRow(chat: chat, delivery: model.deliveries[chat.id] ?? .sending,
+                               reason: model.failureReasons[chat.id], finished: model.phase == .finished)
                 if chat.id != model.selectedChats.last?.id { Divider().padding(.leading, 44) }
             }
             if let note = model.outcomeNote, model.phase == .finished {
@@ -324,7 +325,10 @@ struct ShareEncryptionCard: View {
 struct ShareResultRow: View {
     let chat: ShareRules.Chat
     let delivery: ShareModel.Delivery
+    let reason: String?
     let finished: Bool
+
+    private var status: String { [ShareCopy.delivery(delivery), reason].compactMap(\.self).joined(separator: ". ") }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -340,7 +344,7 @@ struct ShareResultRow: View {
             .frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(chat.displayTitle).lineLimit(1)
-                Text(ShareCopy.delivery(delivery)).font(.footnote).foregroundStyle(.secondary)
+                Text(status).font(.footnote).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -348,7 +352,7 @@ struct ShareResultRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("shareResult.\(chat.id)")
         .accessibilityLabel(chat.displayTitle)
-        .accessibilityValue(ShareCopy.delivery(delivery))
+        .accessibilityValue(status)
     }
 }
 

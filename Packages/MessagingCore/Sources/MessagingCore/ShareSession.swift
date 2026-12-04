@@ -10,13 +10,15 @@ public enum ShareItemState: Sendable, Equatable {
     /// Written to the stream, waiting for the server's acknowledgement.
     case sending
     case sent
-    /// Refused by the server, or its file could not be uploaded.
-    case failed
+    /// Its file could not be uploaded, or it was refused for a reason (an RFC 6120 condition).
+    case failed(rejection: String?)
+
+    public var isFailed: Bool { if case .failed = self { true } else { false } }
 
     public init(_ message: StoredMessage?) {
         switch message?.transportState {
         case .serverAccepted?: self = .sent
-        case .failed?: self = .failed
+        case .failed?: self = .failed(rejection: message?.rejection)
         case .submitting?, .unconfirmed?: self = .sending
         case .queued?, nil: self = .queued
         }

@@ -175,7 +175,9 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(ShareRules.delivery([.sent, .sent], finished: true), .sent)
         XCTAssertEqual(ShareRules.delivery([.sent, .sending], finished: true), .queued, "unacknowledged at the end stays with the app")
         XCTAssertEqual(ShareRules.delivery([.sent, .queued], finished: false), .sending)
-        XCTAssertEqual(ShareRules.delivery([.sent, .failed], finished: true), .failed)
+        XCTAssertEqual(ShareRules.delivery([.sent, .failed(rejection: nil)], finished: true), .failed)
+        XCTAssertNil(ShareRules.reason([.sent, .failed(rejection: nil)], isGroup: false), "a failed upload has none")
+        XCTAssertEqual(ShareRules.reason([.sent, .failed(rejection: "remote-server-not-found")], isGroup: false), "Their server couldn't be found.")
     }
 
     func testAnItemThatCouldNotBeSavedIsReportedWhateverBecameOfTheRest() {
@@ -196,7 +198,7 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(nothing.deliveries, ["a@x": .failed, "b@x": .failed])
         XCTAssertEqual(nothing.note, "Nothing could be saved. Share it again.")
         // Everything saved: a refused row has Retry in the chat, an unacknowledged one is the app's to finish.
-        XCTAssertEqual(ShareRules.outcome(["a@x": [.sent, .failed]], unsaved: []).note, "Some of this wasn't sent. Open Haus XMPP to retry it.")
+        XCTAssertEqual(ShareRules.outcome(["a@x": [.sent, .failed(rejection: nil)]], unsaved: []).note, "Some of this wasn't sent. Open Haus XMPP to retry it.")
         XCTAssertEqual(ShareRules.outcome(["a@x": [.sending]], unsaved: []).deliveries, ["a@x": .queued])
         XCTAssertEqual(ShareRules.outcome(["a@x": [.sending]], unsaved: []).note, promise)
         XCTAssertNil(ShareRules.outcome(["a@x": [.sent]], unsaved: []).note)
