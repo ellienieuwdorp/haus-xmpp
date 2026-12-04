@@ -77,6 +77,13 @@ extension XMPPClient {
         try emit(.groupPresence(room: room))
     }
 
+    // The members are read again, never taken from the notice.
+    func receiveAffiliationNotice(_ node: XMLNode, room: String) throws {
+        guard groupRooms[room]?.joined == true, GroupChatWire.isAffiliationNotice(node) else { return }
+        groupRooms[room]?.revision &+= 1
+        try emit(.groupPresence(room: room))
+    }
+
     public func groupRoomJoinFailure(_ room: String) -> XMPPGroupJoinFailure? { groupRooms[room]?.joinFailure }
 
     /// The nickname a joined room knows us by: the one asked for, the one it assigned, or our address after a conflict.

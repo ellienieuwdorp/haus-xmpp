@@ -127,9 +127,9 @@ struct GroupRoomState: Equatable {
         return validatedRevision == revision ? .cached : .readOnceExpecting(members)
     }
 
-    // Granting or revoking membership for a user not in the room sends no presence (XEP-0045 §9.3, §9.4). Archive paging
-    // and the checks between sealing a message and writing it may reuse the validation; sealing and key distribution
-    // read at least once so an added member gets the key and a removed one stops getting it.
+    // Granting or revoking membership for a user not in the room sends no presence, at most a message (XEP-0045 §9.3,
+    // §9.4). Archive paging and the checks between sealing a message and writing it may reuse the validation; sealing and
+    // key distribution read at least once so an added member gets the key and a removed one stops getting it.
     func refreshDecision(reusingValidation: Bool) -> GroupRoomRefreshDecision {
         let decision = refreshDecision
         guard !reusingValidation, decision == .cached else { return decision }
@@ -306,6 +306,15 @@ enum GroupChatWire {
         state.joinFailure = nil
         state.joinAttempt = nil
         if entered { state.admitted = true }
+    }
+    static func isFromRoom(_ node: XMLNode) -> Bool { node.attributes["type"] == "groupchat" || isAffiliationNotice(node) }
+    // XEP-0045 §9.4: how a room tells of a member who is not in it. Only the room itself writes from its bare address.
+    static func isAffiliationNotice(_ node: XMLNode) -> Bool {
+        guard node.attributes["type"] ?? "normal" == "normal", let from = node.attributes["from"], OMEMOWire.bareJID(from) == from,
+              !OMEMOWire.hasEncryptedContent(node) else { return false }
+        return node.children("x", namespace: user).contains { x in
+            x.children("item", namespace: user).contains { $0.attributes["affiliation"] != nil && $0.attributes["jid"] != nil }
+        }
     }
     // Going offline or leaving keeps the affiliation, and an absent member is still a recipient.
     private static func staysMember(_ node: XMLNode, items: [XMLNode], standing: GroupOccupantStanding?) -> Bool {

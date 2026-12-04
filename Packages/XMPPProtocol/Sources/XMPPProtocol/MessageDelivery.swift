@@ -130,6 +130,7 @@ extension XMPPClient {
         guard OMEMOWire.hasEncryptedContent(node) else {
             if state.joined, let moderation = GroupChatWire.moderation(node, room: room) { try emit(.retraction(moderation.stamped(serverStamp))) }
             else if state.joined, let subject = XMPPRoomDetails.subject(node) { try noteRoomDetails(room, subject: subject) }
+            else { try receiveAffiliationNotice(node, room: room) }
             return
         }
         do {

@@ -913,7 +913,7 @@ public actor XMPPClient {
         if let account = OMEMOWire.bareJID(boundJID), RoomPrivateMessages.contains(node, account: account, rooms: knownRooms) { return }
         if provenance == .direct, let account = OMEMOWire.bareJID(boundJID),
            let state = Self.parsedChatState(node, account: account, rooms: groupRooms) { try emit(.chatState(state)) }
-        if node.attributes["type"] == "groupchat" {
+        if GroupChatWire.isFromRoom(node) {
             if provenance == .direct { try emitGroupMessage(node, serverStamp: serverStamp) }
             return
         }
