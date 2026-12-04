@@ -1999,6 +1999,7 @@ final class AppModel {
             guard generation == token else { return }
             refreshSoon()
         }
+        engine.retryHeldMessages()
         if let openChatID, owner == openChatID || owner == accountID || groupChats[openChatID]?.members.contains(owner) == true {
             await loadEncryptionDetails(for: openChatID, force: true)
         }
