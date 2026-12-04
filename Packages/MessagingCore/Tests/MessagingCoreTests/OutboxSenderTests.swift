@@ -39,6 +39,23 @@ struct OutboxSenderTests {
         #expect(await recorder.ids == ["wire-1", "wire-1"])
     }
 
+    @Test func aMessageReturnedDuringARunWaitsForALaterOne() async throws {
+        let (store, _) = try await fixture()
+        try await store.saveEncryptionState(accountID: "alice", expectedRevision: nil, data: Data([0]))
+        try await store.sealQueuedOutgoing(accountID: "alice", messageID: "wire-1", profile: "modern", expectedRevision: 1, state: Data([1]),
+                                           wire: Data([1]), authenticateWireID: true)
+        try await store.enqueueOutgoing(StoredMessage(id: "wire-2", accountID: "alice", chatID: "bob", senderID: "alice", body: "Again", isOutgoing: true))
+        let recorder = Recorder()
+        try await OutboxSender(store: store).drain(accountID: "alice", messageIDs: ["wire-1", "wire-2"]) { message in
+            await recorder.record(message.id)
+            guard message.id == "wire-2" else { return }
+            let returned = try await store.rejectOutgoing(accountID: "alice", chatID: "bob", wireID: "wire-1", rejection: "resource-constraint",
+                                                             temporary: true)
+            #expect(returned?.isRetried == true)
+        }
+        #expect(await recorder.ids == ["wire-1", "wire-2"])
+    }
+
     @Test func finalTrustRejectionWithoutTransportKeepsQueued() async throws {
         let (store, _) = try await fixture()
         let sender = OutboxSender(store: store)

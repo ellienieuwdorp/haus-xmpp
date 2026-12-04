@@ -151,10 +151,9 @@ private enum ExtensionRun {
             let accountID = account.accountID
             // The suggestion setting is read as each notification posts, under the lease the app changes it under.
             let donates: @Sendable () -> Bool = { ShareSuggestionSetting.isEnabled(accountID: accountID) }
-            var presenter = NotificationPresenter(posting: UserNotificationPoster(donates: donates, avatarData: { hash in
+            let presenter = NotificationPresenter(posting: UserNotificationPoster(donates: donates, avatarData: { hash in
                 AvatarStore.notificationImageData(root: root, account: accountID, hash: hash)
-            }))
-            presenter.noticesReturns = true
+            }), noticesReturns: true)
             // An app that needs the lease asks this run to give way; it then presents what the run left.
             let giveWay = GiveWaySwitch(channel: ExtensionGiveWay.Channel(files: ExtensionGiveWay.Files(groupRoot: root.deletingLastPathComponent())))
             let listener = ExtensionGiveWay.Listener(giveWay)
@@ -172,7 +171,7 @@ private enum ExtensionRun {
                 liveness: AppLiveness.isOffered
                     ? AppLiveness.ExtensionChannel(files: AppLiveness.Files(groupRoot: root.deletingLastPathComponent())) : nil,
                 giveWay: listening ? giveWay : nil,
-                progress: progress, presentation: { [presenter] store, stage in
+                progress: progress, presentation: { store, stage in
                     // The lease spans presentation, so preferences hold; logout authorization is reread before each.
                     try await presenter.present(store: store, accountID: accountID, progress: progress, stage: stage,
                                                 blocklist: BlockedAddresses.load(accountID: accountID), authorize: {

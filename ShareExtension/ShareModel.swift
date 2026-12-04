@@ -412,7 +412,7 @@ extension ShareModel {
         return { store in
             let presenter = NotificationPresenter(posting: UserNotificationPoster(donates: donates, avatarData: { hash in
                 AvatarStore.notificationImageData(root: root, account: accountID, hash: hash)
-            }), addTimeout: .seconds(2), cleanupTimeout: .seconds(1))
+            }), addTimeout: .seconds(2), cleanupTimeout: .seconds(1), noticesReturns: true)
             let run = Task {
                 try await presenter.present(store: store, accountID: accountID, progress: NotificationRunProgress(), blocklist: blocklist,
                                             authorize: { guard try NotificationAccount.load() == account else { throw CancellationError() } })

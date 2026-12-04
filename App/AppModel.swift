@@ -3786,7 +3786,7 @@ extension AppModel: NotificationActionEnvironment {
             session.consumer = Task {
                 for await event in client.events {
                     if case .state(.disconnected) = event { break }
-                    _ = try? await processor.process(event)
+                    returnedToAction(try? await processor.process(event))
                 }
             }
             try await NotificationActionConnection.signIn(client, with: credentials, rejectedPasswords: rejectedPasswords)
@@ -3932,7 +3932,7 @@ extension AppModel: NotificationActionEnvironment {
         _ = try? await ReadSync(store: store).push(account: session.account, client: client)
         let drain = OutboxDrain(account: session.account, client: client, encryption: encryption, store: store,
                                 sender: outboxSender, joinedGroups: session.joinedRooms)
-        do { _ = try await drain.run() }
+        do { _ = try await drain.run(OutboxDrain.Hooks(failed: { [weak self] in $0.first.map { self?.showFailure($0) } })) }
         catch { Self.syncLog.notice("notification action outbox: \(ConnectionSetup.detail(error), privacy: .public)") }
     }
 

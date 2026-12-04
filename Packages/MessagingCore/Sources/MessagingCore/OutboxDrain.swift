@@ -31,7 +31,7 @@ public struct OutboxDrain: Sendable {
         public var groupFailed: @MainActor @Sendable (_ room: String, _ error: any Error) -> Set<String> = { room, _ in [room] }
         /// Files queued as replies that went without the reply because their chat fell back to legacy OMEMO.
         public var repliesDropped: @MainActor @Sendable (_ messageIDs: Set<String>) -> Void = { _ in }
-        /// Messages that failed before anything was sent.
+        /// Messages that won't be sent, if any, for their reasons.
         public var failed: @MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void = { _ in }
         public var didChange: @Sendable () async -> Void = {}
 
@@ -49,8 +49,9 @@ public struct OutboxDrain: Sendable {
     /// Returns the chats held for a fingerprint decision or a group problem.
     public func run(_ hooks: Hooks = Hooks()) async throws -> Set<String> {
         let account = account, client = client, encryption = encryption, joinedGroups = joinedGroups
+        let start = Date()
         let preparation = try await encryption.prepareAvailableMessages(account: account, transport: client)
-        if !preparation.failed.isEmpty { await hooks.failed(preparation.failed) }
+        await hooks.failed(preparation.failed)
         var heldForTrust = await hooks.hold(preparation.blockedChats)
         if !preparation.droppedReplies.isEmpty { await hooks.repliesDropped(preparation.droppedReplies) }
         var preparedIDs = preparation.messageIDs
@@ -88,6 +89,7 @@ public struct OutboxDrain: Sendable {
                 }
             }, didChange: hooks.didChange)
         }
+        await hooks.failed(try await store.postponeRetries(accountID: account, chatIDs: joinedGroups.union(preparation.blockedChats.keys), dueBy: start))
         // Preparation seals; the flush re-validates and sends.
         let updates = try await encryption.prepareAvailableUpdates(account: account, transport: client, deferringReceipts: defersReceipts)
         heldForTrust.formUnion(await hooks.hold(updates.blockedChats))

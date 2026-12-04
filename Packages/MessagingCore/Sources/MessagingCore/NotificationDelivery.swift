@@ -317,13 +317,13 @@ public struct NotificationPresenter: Sendable {
     /// Times the add and cleanup limits.
     public var clock: any Clock<Duration>
     /// Whether to notice what a server returned during the run: for a process whose user sees no chat.
-    public var noticesReturns = false
+    public let noticesReturns: Bool
     /// What a run's late messages are stamped against; nil leaves bodies unstamped.
     public var sentTime: @Sendable () -> NotificationSentTime? = { NotificationSentTime(now: Date()) }
 
     public init(posting: any NotificationPosting, addTimeout: Duration = .seconds(4), cleanupTimeout: Duration = .seconds(3),
-                clock: any Clock<Duration> = ContinuousClock()) {
-        self.posting = posting; self.addTimeout = addTimeout; self.cleanupTimeout = cleanupTimeout; self.clock = clock
+                noticesReturns: Bool = false, clock: any Clock<Duration> = ContinuousClock()) {
+        self.posting = posting; self.addTimeout = addTimeout; self.cleanupTimeout = cleanupTimeout; self.noticesReturns = noticesReturns; self.clock = clock
     }
 
     // Re-reads contact links so a plan made before an unlink or relink never donates the old contact; a link that
@@ -356,7 +356,7 @@ public struct NotificationPresenter: Sendable {
         try Task.checkCancellation()
         try authorize()
         // Not counted as posted: it never stands for what the push was about.
-        if stage.isFinal, noticesReturns, await store.sawReturn {
+        if noticesReturns, await store.sawReturn {
             try await withTimeout(addTimeout, clock: clock) { try await posting.add(.returned(accountID: accountID)) }
         }
         let batch = try await store.pendingNotifications(accountID: accountID).excludingBlocked(blocklist)

@@ -77,7 +77,8 @@ import XMPPProtocol
         try await store.sealQueuedOutgoing(accountID: account, messageID: "m", profile: "modern", expectedRevision: 1, state: Data([1]),
                                            wire: Data([1]), authenticateWireID: true)
         try await store.finishOutgoingSubmission(#require(await store.claimNextOutgoing(accountID: account, messageIDs: ["m"])))
-        _ = try await store.rejectOutgoing(accountID: account, chatID: peer, wireID: "m", rejection: "resource-constraint", temporary: true, now: clock.date)
+        let refusal = XMPPMessageError(id: "m", from: peer, condition: "resource-constraint", type: "wait")
+        #expect(try await connection.encryption.rejectOutgoing(account: account, error: refusal, now: clock.date)?.isRetried == true)
         await engine.scheduleRetry()
         try await clock.sleeper(until: .seconds(15))
         #expect(!engine.outboxRequested)

@@ -649,7 +649,7 @@ public actor MessageStore {
         try requireTransportOwnership()
         return try connection.transaction {
             try connection.execute("""
-                UPDATE outbox SET state='unconfirmed',attempt_id=NULL
+                UPDATE outbox SET state='unconfirmed',attempt_id=NULL,rejection=NULL
                 WHERE account_id=? AND message_id=? AND state='submitting' AND attempt_id=?
                 """, [.text(submission.message.accountID), .text(submission.message.id), .text(submission.attemptID)])
             return try connection.query("SELECT changes()").first?[0].integer == 1
@@ -660,23 +660,9 @@ public actor MessageStore {
     public func recoverInterruptedSubmissions(accountID: String) throws {
         try requireTransportOwnership()
         try connection.transaction {
-            try connection.execute("UPDATE outbox SET state='unconfirmed',attempt_id=NULL WHERE account_id=? AND state='submitting'", [.text(accountID)])
+            try connection.execute("UPDATE outbox SET state='unconfirmed',attempt_id=NULL,rejection=NULL WHERE account_id=? AND state='submitting'",
+                                   [.text(accountID)])
             try connection.execute("UPDATE outgoing_updates SET state='unconfirmed',attempt_id=NULL WHERE account_id=? AND state='submitting'", [.text(accountID)])
-        }
-    }
-
-    /// Caller must explicitly warn that retry can duplicate a message already accepted remotely. A file failed by
-    /// `resetEncryption` is refused: it would stay queued for good, since its key material can never be opened.
-    public func retryOutgoing(accountID: String, messageID: String) throws {
-        try requireTransportOwnership()
-        return try connection.transaction {
-            try connection.execute("""
-                UPDATE outbox SET state='queued',attempt_id=NULL,rejection=NULL,returned_at=NULL,retry_at=NULL WHERE account_id=? AND message_id=?
-                AND state IN ('unconfirmed','failed') AND rejection IS NOT ?
-                """, [.text(accountID), .text(messageID), .text(Self.encryptionResetRejection)])
-            guard try connection.query("SELECT changes()").first?[0].integer == 1 else {
-                throw MessageStoreError.invalidTransition
-            }
         }
     }
 
@@ -2286,9 +2272,8 @@ public actor MessageStore {
         switch kind { case .retraction: eventKind = .retraction; case .correction: eventKind = .correction; default: throw MessageStoreError.invalidValue }
         guard let target = try message(accountID: accountID, messageID: targetMessageID), target.chatID == chatID,
               target.isOutgoing, target.senderID == accountID,
-              let wireID = try updateReference(to: target, kind: eventKind),
+              let wireID = try updateReference(to: target, kind: eventKind), linkPreview == nil || eventKind == .correction,
               try reactionTarget(accountID: accountID, chatID: chatID, wireID: wireID)?.id == targetMessageID else { throw MessageStoreError.invalidValue }
-        guard linkPreview == nil || eventKind == .correction else { throw MessageStoreError.invalidValue }
         let payload = eventKind == .correction ? try MessageEvent.correctionPayload(body, linkPreview: linkPreview) : "{}"
         let event = MessageEvent(id: id, chatID: chatID, actorID: accountID, targetWireID: wireID, kind: eventKind, payload: payload, updatedAt: createdAt)
         try Self.validateEvent(accountID: accountID, event: event)
@@ -2299,6 +2284,7 @@ public actor MessageStore {
             }
             try insertUpdate(accountID: accountID, id: id, kind: kind, chatID: chatID, createdAt: event.updatedAt,
                              targetMessageID: targetMessageID, targetWireID: wireID, reactionsJSON: payload, wire: nil)
+            try endRetries(accountID: accountID, messageID: targetMessageID)
             try insertEvent(accountID: accountID, event: event)
             return true
         }

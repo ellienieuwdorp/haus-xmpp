@@ -49,7 +49,7 @@ extension MessageStore {
                     AND NOT EXISTS (SELECT 1 FROM message_events e WHERE e.account_id=?2 AND e.chat_id=?4 AND e.actor_id<>?2
                         AND e.kind IN ('delivered','displayed') AND e.target_wire_id IN (m.id, m.wire_id)))
                 """
-            if temporary, try queueReturnedAgain(row, Array(parameters.dropFirst()), now: now) {
+            if temporary, try queueReturnedAgain(row, parameters, now: now) {
                 return RejectedOutgoing(chatID: chatID, messageID: wireID, rejection: rejection, isRetried: true)
             }
             try connection.execute("UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?1,returned=1 WHERE " + row

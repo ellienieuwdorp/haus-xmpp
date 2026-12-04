@@ -19,8 +19,11 @@ public actor OutboxSender {
         guard !running else { return }
         running = true
         defer { running = false }
+        // A message returned meanwhile waits for its time.
+        var remaining = messageIDs
         while !Task.isCancelled {
-            guard let attempt = try await store.claimNextOutgoing(accountID: accountID, messageIDs: messageIDs) else { return }
+            guard let attempt = try await store.claimNextOutgoing(accountID: accountID, messageIDs: remaining) else { return }
+            remaining?.remove(attempt.message.id)
             await didChange()
             if Task.isCancelled {
                 try await store.releaseUnsentSubmission(attempt)

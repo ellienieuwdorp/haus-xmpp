@@ -275,9 +275,7 @@ struct NotificationPresenterTests {
 
     @Test func aReturnedMessageLeavesOneQuietNoticeThatNamesNothingAndOutlivesLaterRuns() async throws {
         try await withStore { store in
-            let posting = FakePosting()
-            var presenter = NotificationPresenter(posting: posting)
-            presenter.noticesReturns = true
+            let posting = FakePosting(), presenter = NotificationPresenter(posting: posting, noticesReturns: true)
             try await presenter.present(store: store, accountID: account, progress: NotificationRunProgress())
             #expect(await posting.added.isEmpty)
             try await store.upsertChat(accountID: account, chatID: "bob@example.org", title: "Bob")
