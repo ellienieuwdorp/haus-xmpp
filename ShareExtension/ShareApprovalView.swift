@@ -18,7 +18,7 @@ struct ShareApprovalView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaBar(edge: .bottom) { bars }
-        .navigationTitle(model.files.isEmpty ? "Message" : model.files.count == 1 ? "File" : "\(model.files.count) Files")
+        .navigationTitle(title)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
@@ -36,12 +36,24 @@ struct ShareApprovalView: View {
         }
     }
 
+    private var title: String {
+        guard model.files.count < 2 else { return "\(model.files.count) Files" }
+        return switch model.files.first?.kind {
+        case .image: "Photo"
+        case .video: "Video"
+        case .file: "File"
+        case .link, .text, nil: "Message"
+        }
+    }
+
     private var message: some View {
         TextEditor(text: $model.text)
             .font(.body)
             .scrollContentBackground(.hidden)
             .focused($typing)
-            .padding(.horizontal, 16)
+            .padding(12)
+            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .padding(.horizontal, 12).padding(.top, 12)
             .accessibilityLabel("Message")
             .accessibilityIdentifier("shareText")
     }

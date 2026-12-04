@@ -5,6 +5,7 @@ import SwiftUI
 struct ShareRootView: View {
     @Bindable var model: ShareModel
     let close: () -> Void
+    var hold: (Bool) -> Void = { _ in }
     @State private var path: [ShareRoute] = []
     #if os(iOS)
     @State private var media = ShareMedia()
@@ -18,11 +19,23 @@ struct ShareRootView: View {
             .overlay { if showsCard { card.transition(.opacity) } }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsCard)
             .shorteningDialog(model.offer) { model.answer($0, accepted: $1) }
+            #if os(iOS)
+            .task(id: model.hasItems) { if model.hasItems, model.hasMedia { await media.prepare(for: model) } }
+            #endif
+            .onChange(of: holdsSheet, initial: true) { _, holds in hold(holds) }
             .onChange(of: model.isSent) { _, sent in
                 guard sent else { return }
                 AccessibilityNotification.Announcement("Sent").post()
                 close()
             }
+    }
+
+    private var holdsSheet: Bool {
+        switch model.phase {
+        case .sending: true
+        case .finished, .unavailable: false
+        default: model.opensSuggestion || !path.isEmpty
+        }
     }
 
     private var showsCard: Bool { model.phase == .sending || model.phase == .finished }

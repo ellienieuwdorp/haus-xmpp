@@ -26,7 +26,8 @@ final class ShareExtensionLabUITests: XCTestCase {
         app.connectToLab()
         app.returnToChats()
         for peer in peers {
-            app.startChat(with: peer)
+            let known = app.buttons["chat.\(peer)"]
+            if known.exists { known.tap() } else { app.startChat(with: peer) }
             let first = "Share setup \(UUID().uuidString.prefix(6))"
             send(first, in: app)
             app.openEncryptionDetails()
@@ -151,6 +152,8 @@ final class ShareExtensionLabUITests: XCTestCase {
         let chat = app.buttons["chat.\(peers[1])"]
         for _ in 0..<4 where !chat.waitForExistence(timeout: 3) { app.returnToChats() }
         chat.tap()
+        let newest = app.buttons["jumpToNewest"]
+        if newest.waitForExistence(timeout: 2) { newest.tap() }
         let bubbles = app.textViews.containing(NSPredicate(format: "value CONTAINS %@", marker))
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: bubbles)], timeout: 40)
         capture(XCUIScreen.main, "Queued share sent by the app")
@@ -217,7 +220,7 @@ final class ShareExtensionLabUITests: XCTestCase {
         photos.buttons["approvalCancel"].tap()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         XCTAssertTrue(row.isSelected, "going back keeps the chats picked")
-        let cancel = photos.buttons["Cancel"]
+        let cancel = photos.navigationBars["Send to"].buttons["Cancel"]
         XCTAssertTrue(cancel.waitForExistence(timeout: 5))
         cancel.tap()
     }
@@ -276,7 +279,8 @@ final class ShareExtensionLabUITests: XCTestCase {
         XCTAssertTrue(haus.waitForExistence(timeout: 10), "the share sheet offers Haus Dev")
         haus.tap()
         let sheet = ShareSheet(host: host)
-        XCTAssertTrue(sheet.anyChat.waitForExistence(timeout: 15), "the extension lists chats")
+        // Photos exports a video before it opens the extension.
+        XCTAssertTrue(sheet.anyChat.waitForExistence(timeout: 60), "the extension lists chats")
         return sheet
     }
 

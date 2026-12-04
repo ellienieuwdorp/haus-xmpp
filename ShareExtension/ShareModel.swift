@@ -94,7 +94,10 @@ import AppKit
     }
 
     // The approval dropped the others, files included.
-    func keep(_ kept: Set<UUID>) { items.removeAll { $0.isFile && !kept.contains($0.id) } }
+    func keep(_ kept: Set<UUID>) {
+        guard files.contains(where: { !kept.contains($0.id) }) else { return }
+        items.removeAll { $0.isFile && !kept.contains($0.id) }
+    }
 
     func remove(_ item: SharedItem) {
         items.removeAll { $0.id == item.id }
@@ -150,7 +153,7 @@ import AppKit
             let encryption = OMEMOService(store: store, protection: try StateProtection(key: try sources.encryptionKey()))
             self.root = root; self.store = store; self.encryption = encryption
             blocklist = BlockedAddresses.load(accountID: accountID)
-            let uploads = UploadServiceMemory(defaults: SharedSession.groupDefaults ?? .standard)
+            let uploads = UploadServiceMemory(defaults: sources.defaults())
             uploadService = uploads.load(account: accountID)
             filesAccepted = uploads.hasAnswer(account: accountID) ? uploadService != nil : nil
             roomMembers = (try? await encryption.knownGroupRooms(account: accountID)) ?? [:]

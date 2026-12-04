@@ -1,5 +1,6 @@
 import MessagingCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 // The app's approval screen inside the share sheet.
 struct ShareMediaView: View {
@@ -10,6 +11,7 @@ struct ShareMediaView: View {
 
     var body: some View {
         MediaApprovalView(media.request(for: model, returns: returns), actions: media.actions(for: model, cancel: cancel))
+            .safeAreaPadding(.top, 8)
             .environment(\.colorScheme, .dark)
             .toolbarVisibility(.hidden, for: .navigationBar)
             .navigationBarBackButtonHidden()
@@ -24,8 +26,17 @@ struct ShareMediaView: View {
     private var made: [UUID: PickedMedia] = [:]
     private var told = false
 
+    // The first page has its picture by the time it slides in.
+    func prepare(for model: ShareModel) async {
+        guard let first = model.files.first, let file = first.file, let type = first.type?.preferredMIMEType else { return }
+        let preview = await AttachmentThumbnails.image(for: file, mediaType: type)
+        guard items == nil else { return }
+        items = Self.items(of: model)
+        if items?.isEmpty == false { items?[0].placeholder = preview }
+    }
+
     func request(for model: ShareModel, returns: Bool) -> MediaApprovalRequest {
-        let items = items ?? model.files.compactMap(Self.item)
+        let items = items ?? Self.items(of: model)
         self.items = items
         var request = MediaApprovalRequest(items: items, caption: caption ?? model.text, recipients: model.selectedChats.map(\.displayTitle),
                                            limit: model.attachmentLimit, focus: items.first?.id)
@@ -67,6 +78,8 @@ struct ShareMediaView: View {
         case nil: return .done
         }
     }
+
+    private static func items(of model: ShareModel) -> [MediaApprovalItem] { model.files.compactMap(item) }
 
     private static func item(_ shared: SharedItem) -> MediaApprovalItem? {
         guard let file = shared.file else { return nil }

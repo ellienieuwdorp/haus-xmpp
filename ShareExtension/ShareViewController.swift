@@ -17,7 +17,9 @@ final class ShareViewController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        let root = ShareRootView(model: model, close: { [weak self] in self?.finish() })
+        // A drag down the page would otherwise close the sheet with its edits and caption.
+        let root = ShareRootView(model: model, close: { [weak self] in self?.finish() },
+                                 hold: { [weak self] in self?.isModalInPresentation = $0 })
             .environment(\.appearance, appearance)
             .tint(Color(platform: appearance.accent.tint))
         let host = UIHostingController(rootView: root)
