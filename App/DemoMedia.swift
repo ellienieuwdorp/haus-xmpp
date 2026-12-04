@@ -51,14 +51,14 @@ extension DemoSamples {
     // member below it, so a group's sender name shows above a photo bubble.
     static func writeGroupMessages(to store: MessageStore, files: AttachmentFiles?, room: String, morning: Date) async throws {
         #if DEBUG
-        try await store.insertMessage(StoredMessage(id: "sample-group-1", accountID: account, chatID: room, senderID: room + "/Alex",
+        try await store.insertMessage(StoredMessage(id: "sample-group-1", accountID: account, chatID: room, senderID: alex,
                                                     body: "Who’s bringing the map?", sentAt: morning.addingTimeInterval(-600), isOutgoing: false))
         guard ProcessInfo.processInfo.arguments.contains("-demo-group-media"), let files, let data = DemoArt.lakePhotoJPEG() else { return }
         let id = "sample-group-photo"
         let file = StoredAttachment(name: "lake.jpg", mediaType: "image/jpeg", size: data.count, width: 1200, height: 600,
                                     hash: Data.sha256(data).hexString, secret: Data([0]))
         try files.write(data, to: files.cacheURL(file, messageID: id))
-        try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: room, senderID: room + "/Maya", body: "",
+        try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: room, senderID: maya, body: "",
                                                     sentAt: morning.addingTimeInterval(-540), isOutgoing: false, wireID: id, attachment: file))
         #endif
     }
