@@ -76,6 +76,8 @@ struct ChatListView: View {
                 Button { path.append(.chat(chat.id)) } label: { ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], isBlocked: model.isBlocked(chat.id)) }
                     .buttonStyle(.plain)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
+                    .onAppear { model.chatRowAppeared(chat.id) }
+                    .onDisappear { model.chatRowDisappeared(chat.id) }
                     .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
                     .listRowSeparator(chat.id == chats.last?.id ? .hidden : .automatic, edges: .bottom)
                     .accessibilityValue([chat.isPinned ? "Pinned" : nil, chat.notification.isMuted() ? "Muted" : nil].compactMap { $0 }.joined(separator: ", "))

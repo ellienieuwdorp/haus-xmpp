@@ -48,6 +48,8 @@ struct MacChatList: View {
                     .listRowSeparator(.hidden)
                     .tag(chat.id)
                     .task(id: "\(chat.id)|\(model.session.isReady)") { await model.loadAvatar(for: chat.id) }
+                    .onAppear { model.chatRowAppeared(chat.id) }
+                    .onDisappear { model.chatRowDisappeared(chat.id) }
                     .accessibilityValue([chat.isPinned ? "Pinned" : nil, chat.notification.isMuted() ? "Muted" : nil].compactMap { $0 }.joined(separator: ", "))
                     .accessibilityIdentifier("chat.\(chat.id)")
                     .contextMenu {

@@ -8,6 +8,7 @@ import os
 public actor MessageStore {
     var state: State
     let transportOwnership: TransportOwnership
+    nonisolated let revisions = ChatRevisions()
     // `user_version` while open: a reopen finds the same schema or refuses.
     var schemaVersion: Int
 
@@ -472,8 +473,8 @@ public actor MessageStore {
         } else {
             replyJSON = .null
         }
-        if let existing = try connection.query("SELECT \(Self.columns) FROM messages WHERE account_id=? AND id=?",
-                                               [.text(message.accountID), .text(message.id)]).first.map(decodeRow) {
+        if let existing = try connection.query(Self.selectMessages + " WHERE messages.account_id=? AND id=?",
+                                               [.text(message.accountID), .text(message.id)]).first.map(Self.decodeRow) {
             var comparison = message
             comparison.isStarred = existing.isStarred
             comparison.transportState = existing.transportState
@@ -603,8 +604,7 @@ public actor MessageStore {
             let attemptID = UUID().uuidString
             try connection.execute("UPDATE outbox SET state='submitting',attempt_id=? WHERE account_id=? AND message_id=? AND state='queued'",
                                    [.text(attemptID), .text(accountID), .text(row[0].string)])
-            let message = try connection.query("SELECT \(Self.columns) FROM messages WHERE account_id=? AND id=?",
-                                               [.text(accountID), .text(row[0].string)]).first.map(decodeRow)!
+            guard let message = try message(accountID: accountID, messageID: row[0].string) else { throw MessageStoreError.invalidTransition }
             return OutboxSubmission(message: message, attemptID: attemptID, isFirstAttempt: row[1].string == Self.neverWritten)
         }
     }
@@ -662,32 +662,26 @@ public actor MessageStore {
     /// state and the sender's retraction/correction, plus the strongest peer receipt. Same result
     /// as `messages(limit: 1)` + `events` per chat (see `ChatListQueryTests`).
     public func chats(accountID: String) throws -> [StoredChat] {
+        try noteOtherWriters()
         let notifications = try chatNotificationSettings(accountID: accountID)
         let unread = try unreadMessages(accountID: accountID)
         let requests = try messageRequests(accountID: accountID)
         return try connection.query(Self.chatListSQL, [.text(accountID)]).map { row in
             var last: StoredMessage? = nil
-            let message = Array(row[Self.chatListPrefix...])           // Self.columns order
+            let message = Array(row[Self.chatListPrefix...])
             if case .text = message[1] {                               // id present: the chat has a message
-                var decoded = try Self.decode(message)
-                if case .text = row[4] {                               // a.name present: attachment
-                    decoded.attachment = StoredAttachment(name: row[4].string, mediaType: row[5].string, size: row[6].integer,
-                        width: Self.optionalInteger(row[7]), height: Self.optionalInteger(row[8]), hash: row[9].string,
-                        cipherHash: row[10].optionalString, secret: row[11].data ?? Data(), url: row[12].optionalString,
-                        uploadState: row[13].optionalString.flatMap(StoredAttachment.UploadState.init(rawValue:)), uploadTaskID: Self.optionalInteger(row[14]))
-                }
-                decoded.linkPreview = Self.decodeLinkPreview(row[19..<26])
+                var decoded = try Self.decodeRow(message)
                 // Same precedence as `applying`: the sender's retraction wins over any correction.
-                if row[15].integer != 0 {
-                    decoded.isModerated = row[15].integer == 2
+                if row[4].integer != 0 {
+                    decoded.isModerated = row[4].integer == 2
                     decoded.isRetracted = true; decoded.isEdited = false; decoded.body = ""; decoded.attachment = nil; decoded.linkPreview = nil
-                } else if let payload = row[16].optionalString, let body = MessageEvent.correctionBody(payload) {
+                } else if let payload = row[5].optionalString, let body = MessageEvent.correctionBody(payload) {
                     decoded.body = body; decoded.isEdited = true; decoded.linkPreview = MessageEvent.correctionLinkPreview(payload)
                 }
                 last = decoded
             }
             let receipt: MessageEventKind? = last?.isOutgoing == true
-                ? (row[18].integer != 0 ? .displayed : row[17].integer != 0 ? .delivered : nil) : nil
+                ? (row[7].integer != 0 ? .displayed : row[6].integer != 0 ? .delivered : nil) : nil
             return StoredChat(id: row[0].string, accountID: accountID, title: row[1].string, isPinned: row[2].integer != 0,
                               lastMessage: last, avatarHash: row[3].optionalString, lastMessageReceipt: receipt,
                               notification: notifications[row[0].string] ?? ChatNotificationSetting(),
@@ -696,11 +690,11 @@ public actor MessageStore {
         }
     }
 
-    // 4 chat + 11 attachment + 4 summary + 7 link preview columns precede `l.*` (`Self.columns` order).
-    private static let chatListPrefix = 26
+    // 4 chat + 4 summary columns precede `decodeRow`'s.
+    private static let chatListPrefix = 8
     // `?1` is the account. Each step is an index seek per chat; a ROW_NUMBER() window over the account's messages
     // nested-loops once per chat without statistics (59 s at 100 chats × 1,000). `last` must not alias `messages`
-    // (`Self.columns` names it); message columns come last so added columns never shift the prefix.
+    // (`Self.columns` names it).
     private static let chatListSQL = """
         WITH last AS (
             SELECT \(columns) FROM messages WHERE account_id=?1
@@ -747,10 +741,8 @@ public actor MessageStore {
             FROM latest WHERE position=1 GROUP BY chat_id
         )
         SELECT c.id,c.title,c.pinned,c.avatar_hash,
-               a.name,a.media_type,a.size,a.width,a.height,a.hash,a.cipher_hash,a.secret,a.url,a.upload_state,a.task_id,
                s.retracted,s.correction,s.delivered,s.displayed,
-               p.url,p.title,p.summary,p.image_data,p.image_type,p.image_alt,p.source,
-               l.*
+               l.*,\(attachmentColumns),\(linkPreviewColumns)
         FROM chats c
         LEFT JOIN last l ON l.id=(SELECT m.id FROM messages m WHERE m.account_id=?1 AND m.chat_id=c.id ORDER BY m.sent_at DESC,m.id DESC LIMIT 1)
         LEFT JOIN attachments a ON a.account_id=?1 AND a.message_id=l.id
@@ -759,7 +751,7 @@ public actor MessageStore {
         WHERE c.account_id=?1
         ORDER BY c.pinned DESC,l.sent_at DESC,c.id
         """
-    private static func optionalInteger(_ value: Value) -> Int? { if case .integer(let number) = value { return number }; return nil }
+    static func optionalInteger(_ value: Value) -> Int? { if case .integer(let number) = value { return number }; return nil }
 
     /// Records which verified avatar a chat shows; nil when the contact removed theirs.
     public func setAvatarHash(accountID: String, chatID: String, hash: String?) throws {
@@ -797,7 +789,7 @@ public actor MessageStore {
     /// Returns the latest page in chronological order. Cursor uses both timestamp and ID for ties.
     public func messages(accountID: String, chatID: String, limit: Int = 100,
                          before: StoredMessage? = nil) throws -> [StoredMessage] {
-        var sql = "SELECT \(Self.columns) FROM messages WHERE account_id=? AND chat_id=?"
+        var sql = Self.selectMessages + " WHERE messages.account_id=? AND chat_id=?"
         var values: [Value] = [.text(accountID), .text(chatID)]
         if let before {
             guard before.accountID == accountID, before.chatID == chatID else { throw MessageStoreError.invalidValue }
@@ -806,18 +798,18 @@ public actor MessageStore {
         }
         sql += " ORDER BY sent_at DESC, id DESC LIMIT ?"
         values.append(.integer(max(0, min(limit, 1000))))
-        return try connection.query(sql, values).map(decodeRow).reversed()
+        return try connection.query(sql, values).map(Self.decodeRow).reversed()
     }
 
     /// Literal substring search with SQLite's ASCII case folding; wildcards are literal.
     public func search(accountID: String, query: String, chatID: String? = nil, limit: Int = 100) throws -> [StoredMessage] {
         guard !query.isEmpty else { return [] }
-        var sql = "SELECT \(Self.columns) FROM messages WHERE account_id=? AND instr(lower(body), lower(?)) > 0"
+        var sql = Self.selectMessages + " WHERE messages.account_id=? AND instr(lower(body), lower(?)) > 0"
         var values: [Value] = [.text(accountID), .text(query)]
         if let chatID { sql += " AND chat_id=?"; values.append(.text(chatID)) }
         sql += " ORDER BY sent_at DESC, id DESC LIMIT ?"
         values.append(.integer(max(0, min(limit, 1000))))
-        return try connection.query(sql, values).map(decodeRow)
+        return try connection.query(sql, values).map(Self.decodeRow)
     }
 
     public func setStarred(accountID: String, messageID: String, starred: Bool) throws {
@@ -1234,20 +1226,20 @@ public actor MessageStore {
 
     public func queuedOutgoing(accountID: String) throws -> [StoredMessage] {
         try connection.query("""
-            SELECT \(Self.columns) FROM messages WHERE account_id=? AND id IN
+            \(Self.selectMessages) WHERE messages.account_id=? AND id IN
             (SELECT message_id FROM outbox WHERE account_id=? AND state='queued'\(Self.uploadedOnly))
             ORDER BY (SELECT sequence FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id) LIMIT 1000
-            """, [.text(accountID), .text(accountID)]).map(decodeRow)
+            """, [.text(accountID), .text(accountID)]).map(Self.decodeRow)
     }
 
     /// Queued messages whose file still needs a PUT, oldest first.
     public func attachmentsAwaitingUpload(accountID: String) throws -> [StoredMessage] {
         try connection.query("""
-            SELECT \(Self.columns) FROM messages WHERE account_id=? AND id IN
+            \(Self.selectMessages) WHERE messages.account_id=? AND id IN
             (SELECT message_id FROM outbox WHERE account_id=? AND state='queued')
             AND EXISTS (SELECT 1 FROM attachments a WHERE a.account_id=messages.account_id AND a.message_id=messages.id AND a.upload_state='pending')
             ORDER BY (SELECT sequence FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id) LIMIT 100
-            """, [.text(accountID), .text(accountID)]).map(decodeRow)
+            """, [.text(accountID), .text(accountID)]).map(Self.decodeRow)
     }
 
     /// Records the background task carrying this file and the slot's GET URL, so a relaunch can
@@ -1729,8 +1721,8 @@ public actor MessageStore {
     }
 
     public func message(accountID: String, messageID: String) throws -> StoredMessage? {
-        try connection.query("SELECT \(Self.columns) FROM messages WHERE account_id=? AND id=?",
-                             [.text(accountID), .text(messageID)]).first.map(decodeRow)
+        try connection.query(Self.selectMessages + " WHERE messages.account_id=? AND id=?",
+                             [.text(accountID), .text(messageID)]).first.map(Self.decodeRow)
     }
 
     /// Caller first verifies authenticated self-archive/carbon provenance, recipient and complete
@@ -2201,8 +2193,12 @@ public actor MessageStore {
     /// unique, so a forged ID cannot hijack or disable an authenticated target. Sending still
     /// requires `reactionReference`.
     public func reactionTarget(accountID: String, chatID: String, wireID: String) throws -> StoredMessage? {
-        let rows = try connection.query("SELECT \(Self.columns) FROM messages WHERE account_id=? AND chat_id=? AND (wire_id=? OR id IN (SELECT message_id FROM group_message_references WHERE account_id=? AND room=? AND stanza_id=?)) ORDER BY wire_id_authenticated DESC LIMIT 2", [.text(accountID), .text(chatID), .text(wireID), .text(accountID), .text(chatID), .text(wireID)])
-        let matches = try rows.map(decodeRow)
+        let rows = try connection.query("""
+            \(Self.selectMessages) WHERE messages.account_id=? AND chat_id=?
+            AND (wire_id=? OR id IN (SELECT message_id FROM group_message_references WHERE account_id=? AND room=? AND stanza_id=?))
+            ORDER BY wire_id_authenticated DESC LIMIT 2
+            """, [.text(accountID), .text(chatID), .text(wireID), .text(accountID), .text(chatID), .text(wireID)])
+        let matches = try rows.map(Self.decodeRow)
         guard let first = matches.first, matches.count == 1 || (first.wireIDAuthenticated && !matches[1].wireIDAuthenticated) else { return nil }
         return first
     }
@@ -2487,7 +2483,7 @@ public actor MessageStore {
     }
 
     static let columns = """
-        account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,
+        messages.account_id,id,chat_id,sender_id,body,sent_at,outgoing,starred,
         (SELECT state FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id),reply_json,encryption_profile,wire_id,wire_id_authenticated,
         unreadable_reason,
         (SELECT rejection FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id)
@@ -2499,33 +2495,7 @@ public actor MessageStore {
               reply.wireID.map({ !$0.isEmpty && $0.utf8.count <= 1_024 }) ?? true else { throw MessageStoreError.invalidValue }
     }
 
-    func decodeRow(_ row: [Value]) throws -> StoredMessage {
-        var message = try Self.decode(row)
-        if let attachment = try connection.query("SELECT name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id,sealed_account FROM attachments WHERE account_id=? AND message_id=?",
-                                                 [.text(message.accountID), .text(message.id)]).first {
-            func integer(_ value: Value) -> Int? { if case .integer(let number) = value { return number }; return nil }
-            func text(_ value: Value) -> String? { if case .text(let string) = value { return string }; return nil }
-            message.attachment = StoredAttachment(name: attachment[0].string, mediaType: attachment[1].string, size: attachment[2].integer,
-                                                  width: integer(attachment[3]), height: integer(attachment[4]), hash: attachment[5].string,
-                                                  cipherHash: text(attachment[6]), secret: attachment[7].data ?? Data(), url: text(attachment[8]),
-                                                  uploadState: text(attachment[9]).flatMap(StoredAttachment.UploadState.init(rawValue:)), uploadTaskID: integer(attachment[10]))
-            message.attachment?.sealedAccount = text(attachment[11])
-        }
-        message.linkPreview = try connection.query("SELECT \(Self.linkPreviewColumns) FROM message_link_previews WHERE account_id=? AND message_id=?",
-                                                   [.text(message.accountID), .text(message.id)]).first.flatMap { Self.decodeLinkPreview($0[...]) }
-        return message
-    }
-
-    private static let linkPreviewColumns = "url,title,summary,image_data,image_type,image_alt,source"
-    // `linkPreviewColumns` in order; nil when the row has no preview (a NULL url from an outer join).
-    private static func decodeLinkPreview(_ row: ArraySlice<Value>) -> StoredLinkPreview? {
-        let values = Array(row)
-        guard values.count == 7, let url = values[0].optionalString, let source = values[6].optionalString.flatMap(StoredLinkPreview.Source.init) else { return nil }
-        return StoredLinkPreview(url: url, title: values[1].optionalString, summary: values[2].optionalString, imageData: values[3].data,
-                                 imageType: values[4].optionalString, imageAlt: values[5].optionalString, source: source)
-    }
-
-    private static func decode(_ row: [Value]) throws -> StoredMessage {
+    static func decode(_ row: [Value]) throws -> StoredMessage {
         let reply: MessageReply?
         if case .null = row[9] {
             reply = nil
@@ -2553,6 +2523,8 @@ final class Connection: @unchecked Sendable {
     // never reads lower than the truth.
     static let open = OSAllocatedUnfairLock(initialState: 0)
     private(set) var handle: OpaquePointer?
+    var tracksChatChanges = false
+    var otherWrites: Int?
     var isOpen: Bool { handle != nil }
     // SQLite is out of autocommit mode.
     var inTransaction: Bool { handle.map { sqlite3_get_autocommit($0) == 0 } ?? false }

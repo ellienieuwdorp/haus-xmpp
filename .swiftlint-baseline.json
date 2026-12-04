@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3537
+    3473
    ]
   ],
   "function_body_length": [
@@ -201,10 +201,6 @@
    ],
    [
     "case .quoteUnsupportedCharacters: \"The message you're replying to contains characters that can't be quoted. Remove the reply to send your text, which is still in the composer.\"",
-    0
-   ],
-   [
-    "guard page.messages.last?.sentAt == chat.lastMessageAt, (page.messages.last?.isOutgoing ?? false) == chat.lastMessageIsOutgoing else { remove(chat.id); return }",
     0
    ],
    [
@@ -317,7 +313,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3068
+    3004
    ]
   ]
  },
@@ -1355,10 +1351,6 @@
    ]
   ],
   "line_length": [
-   [
-    "ChatSummary(id: chat, title: chat, preview: preview, isPinned: false, lastMessageAt: Date(timeIntervalSince1970: newestAt), lastMessageIsOutgoing: outgoing)",
-    0
-   ],
    [
     "max(-collectionView.adjustedContentInset.top, collectionView.contentSize.height - collectionView.bounds.height + collectionView.adjustedContentInset.bottom)",
     0
@@ -3159,14 +3151,10 @@
   "file_length": [
    [
     "",
-    2314
+    2289
    ]
   ],
   "force_unwrapping": [
-   [
-    "[.text(accountID), .text(row[0].string)]).first.map(decodeRow)!",
-    0
-   ],
    [
     "let bytes = sqlite3_column_text(statement, column)!",
     0
@@ -3318,15 +3306,7 @@
     0
    ],
    [
-    "guard values.count == 7, let url = values[0].optionalString, let source = values[6].optionalString.flatMap(StoredLinkPreview.Source.init) else { return nil }",
-    0
-   ],
-   [
     "if clearLinkPreview { try connection.execute(\"DELETE FROM message_link_previews WHERE account_id=? AND message_id=?\", [.text(accountID), .text(messageID)]) }",
-    0
-   ],
-   [
-    "if let attachment = try connection.query(\"SELECT name,media_type,size,width,height,hash,cipher_hash,secret,url,upload_state,task_id,sealed_account FROM attachments WHERE account_id=? AND message_id=?\",",
     0
    ],
    [
@@ -3367,10 +3347,6 @@
    ],
    [
     "let posted = try connection.query(\"SELECT actor_id,reactions_json FROM reaction_notifications_posted WHERE account_id=? AND chat_id=? AND target_message_id=?\",",
-    0
-   ],
-   [
-    "let rows = try connection.query(\"SELECT \\(Self.columns) FROM messages WHERE account_id=? AND chat_id=? AND (wire_id=? OR id IN (SELECT message_id FROM group_message_references WHERE account_id=? AND room=? AND stanza_id=?)) ORDER BY wire_id_authenticated DESC LIMIT 2\", [.text(accountID), .text(chatID), .text(wireID), .text(accountID), .text(chatID), .text(wireID)])",
     0
    ],
    [
@@ -3564,16 +3540,12 @@
    [
     "try connection.query(\"SELECT state FROM outbox WHERE account_id=? AND message_id=?\", [.text(accountID), .text(messageID)]).first?[0].string == \"queued\" else { throw MessageStoreError.invalidTransition }",
     0
-   ],
-   [
-    "uploadState: text(attachment[9]).flatMap(StoredAttachment.UploadState.init(rawValue:)), uploadTaskID: integer(attachment[10]))",
-    0
    ]
   ],
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2039
+    2012
    ]
   ]
  },

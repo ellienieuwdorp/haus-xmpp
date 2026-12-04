@@ -49,6 +49,8 @@ struct MacConversationView: View {
         }
         .onAppear {
             linkAction.perform = { open($0) }
+            // Before the timeline is made, so it starts with the cached page.
+            model.prepareChat(chatID)
             guard timeline == nil else { return }
             let model = model, chatID = chatID
             let timeline = MacTimelineController(model: model, chatID: chatID) {

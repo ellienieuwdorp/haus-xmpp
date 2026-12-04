@@ -20,6 +20,8 @@ public struct OpenChatPage: Sendable {
     /// The older of the boundary asked for and the first unread message.
     public let oldest: MessagePosition?
     public let messages: [StoredMessage]
+    /// Compared with `MessageStore.chatRevision` later.
+    public let revision: Int
 }
 
 extension MessageStore {
@@ -27,10 +29,14 @@ extension MessageStore {
     /// page from where the oldest boundary is.
     public func openChatPage(accountID: String, chatID: String, boundary: String?,
                              limit: @Sendable (MessagePosition?) -> Int) throws -> OpenChatPage {
-        try connection.transaction(begin: "BEGIN") {
+        try trackChatChanges()
+        try noteOtherWriters()
+        return try connection.transaction(begin: "BEGIN") {
+            let revision = chatRevision(accountID: accountID, chatID: chatID)
             let unread = try unreadMessages(accountID: accountID, chatID: chatID)
             let oldest = try oldestMessage(accountID: accountID, chatID: chatID, among: [boundary, unread?.firstMessageID].compactMap(\.self))
-            return OpenChatPage(unread: unread, oldest: oldest, messages: try messages(accountID: accountID, chatID: chatID, limit: limit(oldest)))
+            return OpenChatPage(unread: unread, oldest: oldest, messages: try messages(accountID: accountID, chatID: chatID, limit: limit(oldest)),
+                                revision: revision)
         }
     }
 

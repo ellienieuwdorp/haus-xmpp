@@ -130,7 +130,7 @@ import XCTest
     }
 }
 
-private extension AppModel {
+extension AppModel {
     // Signed in as far as the store is concerned; the host app's saved account is put back at once.
     static func synthetic(account: String) -> AppModel {
         let preferences = AppModel().preferences, saved = preferences.string(forKey: "lastAccount")
