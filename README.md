@@ -36,7 +36,7 @@ The XMPP protocol stack is written in Swift for this app; it doesn't wrap or for
 
 ## Building
 
-Haus XMPP is built with Xcode 27. The app targets iOS 26 and macOS 26, and the Swift packages need Swift 6.0 or later. Other Xcode versions are untested.
+Haus XMPP is built with Xcode 27. The app targets iOS 26 and macOS 26, and the Swift packages need Swift 6.4 or later. Other Xcode versions are untested.
 
 ```sh
 git clone https://github.com/ellienieuwdorp/haus-xmpp.git

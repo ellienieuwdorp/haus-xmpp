@@ -5,9 +5,10 @@ import Security
 /// Synchronous, deliberately non-Sendable, single-owner ratchet. Persist `snapshot()` with its
 /// resulting ciphertext/plaintext in one transaction. If any operation or transaction fails,
 /// discard this instance, or revert the change that wrapped it; never persist partial state.
-public final class OMEMOEngine {
+@safe public final class OMEMOEngine {
   public let profile: CryptoProfile
   public let deviceID: UInt32
+  // Created in `init` and freed only in `deinit`; never leaves this class.
   private let engine: OpaquePointer
   private var nextPreKeyID: UInt32
   private var signedPreKeyID: UInt32
@@ -30,9 +31,7 @@ public final class OMEMOEngine {
     guard identityKey.count == (profile == .legacy ? 33 : 32) else {
       throw OMEMOCryptoError.invalidInput
     }
-    return try withDataPointers([identityKey]) { p in
-      try output { om_fingerprint(profile.version, p[0], identityKey.count, $0) }
-    }
+    return try unsafe output { unsafe om_fingerprint(profile.version, identityKey.span, $0) }
   }
   /// Verifies a signed public bundle (or a modern signed device label) without advancing
   /// a ratchet or granting trust. The profile determines the upstream identity encoding.
@@ -42,18 +41,15 @@ public final class OMEMOEngine {
           identityKey.count == (profile == .legacy ? 33 : 32) else {
       throw OMEMOCryptoError.invalidInput
     }
-    return try withDataPointers([identityKey, data, signature]) { p in
-      let result = om_verify(profile.version, p[0], identityKey.count,
-                             p[1], data.count, p[2], signature.count)
-      try checked(result)
-      return result == 1
-    }
+    let result = om_verify(profile.version, identityKey.span, data.span, signature.span)
+    try checked(result)
+    return result == 1
   }
   public static func randomDeviceID() throws -> UInt32 {
     var value: UInt32 = 0
     repeat {
       guard
-        SecRandomCopyBytes(kSecRandomDefault, MemoryLayout<UInt32>.size, &value) == errSecSuccess
+        unsafe SecRandomCopyBytes(kSecRandomDefault, MemoryLayout<UInt32>.size, &value) == errSecSuccess
       else { throw OMEMOCryptoError.authenticationFailed }
       value &= 0x7fff_ffff
     } while value == 0
@@ -72,10 +68,10 @@ public final class OMEMOEngine {
     self.signedPreKeyCreatedAt = now
     self.retiredSignedPreKeys = [:]
     var handle: OpaquePointer?
-    try checked(om_engine_create(&handle, profile.version, deviceID))
-    guard let handle else { throw OMEMOCryptoError.invalidInput }
-    engine = handle
-    try checked(om_generate(engine, preKeyCount))
+    try checked(unsafe om_engine_create(&handle, profile.version, deviceID))
+    guard let handle = unsafe handle else { throw OMEMOCryptoError.invalidInput }
+    unsafe engine = handle
+    try checked(unsafe om_generate(engine, preKeyCount))
   }
   /// New profile for the same physical device: share only its identity keypair. Signed
   /// prekeys, one-time prekeys and sessions are generated independently. Never use this
@@ -94,10 +90,12 @@ public final class OMEMOEngine {
     self.signedPreKeyCreatedAt = now
     self.retiredSignedPreKeys = [:]
     var handle: OpaquePointer?
-    try checked(om_engine_create(&handle, profile.version, deviceID))
-    guard let handle else { throw OMEMOCryptoError.invalidInput }
-    engine = handle
-    try checked(om_generate_shared_identity(engine, source.engine, preKeyCount))
+    try checked(unsafe om_engine_create(&handle, profile.version, deviceID))
+    guard let handle = unsafe handle else { throw OMEMOCryptoError.invalidInput }
+    unsafe engine = handle
+    try withExtendedLifetime(source) {
+      try checked(unsafe om_generate_shared_identity(engine, source.engine, preKeyCount))
+    }
   }
   public init(snapshot: Data) throws {
     guard snapshot.count <= 64 * 1024 * 1024 else { throw OMEMOCryptoError.invalidSnapshot }
@@ -120,17 +118,15 @@ public final class OMEMOEngine {
     signedPreKeyCreatedAt = value.signedPreKeyCreatedAt ?? Date()
     retiredSignedPreKeys = value.retiredSignedPreKeys ?? [:]
     var handle: OpaquePointer?
-    try checked(om_engine_create(&handle, profile.version, deviceID))
-    guard let handle else { throw OMEMOCryptoError.invalidSnapshot }
-    engine = handle
+    try checked(unsafe om_engine_create(&handle, profile.version, deviceID))
+    guard let handle = unsafe handle else { throw OMEMOCryptoError.invalidSnapshot }
+    unsafe engine = handle
     for (name, data) in value.records {
-      try withDataPointers([data]) { p in
-        try checked(om_record_write(engine, name, p[0], data.count))
-      }
+      try checked(unsafe om_record_write(engine, name, data.span))
     }
     _ = try identityKey
   }
-  deinit { om_engine_free(engine) }
+  deinit { unsafe om_engine_free(engine) }
   public var identityKey: Data { get throws { try publicKey(kind: 0, id: 0) } }
   public func snapshot() throws -> Data {
     var records: [String: Data] = [:]
@@ -163,7 +159,7 @@ public final class OMEMOEngine {
     if due {
       guard signedPreKeyID < Int32.max else { throw OMEMOCryptoError.invalidInput }
       let next = signedPreKeyID + 1
-      try checked(om_rotate_signed_key(engine, next, UInt64(now.timeIntervalSince1970 * 1000)))
+      try checked(unsafe om_rotate_signed_key(engine, next, UInt64(now.timeIntervalSince1970 * 1000)))
       retiredSignedPreKeys[signedPreKeyID] = now
       signedPreKeyID = next
       signedPreKeyCreatedAt = now
@@ -171,7 +167,7 @@ public final class OMEMOEngine {
     var changed = due
     for (id, retiredAt) in retiredSignedPreKeys
     where now.timeIntervalSince(retiredAt) >= 30 * 24 * 60 * 60 {
-      om_delete_signed_key(engine, id)
+      unsafe om_delete_signed_key(engine, id)
       retiredSignedPreKeys.removeValue(forKey: id)
       changed = true
     }
@@ -179,11 +175,11 @@ public final class OMEMOEngine {
   }
   public func replenishPreKeys(targetCount: UInt32 = 100) throws {
     guard targetCount > 0, targetCount <= 1000 else { throw OMEMOCryptoError.invalidInput }
-    let current = UInt32(clamping: om_prekey_count(engine))
+    let current = UInt32(clamping: unsafe om_prekey_count(engine))
     guard current < targetCount else { return }
     let count = targetCount - current
     guard nextPreKeyID < 0xFFFFFF - count else { throw OMEMOCryptoError.invalidInput }
-    try checked(om_replenish(engine, nextPreKeyID, count))
+    try checked(unsafe om_replenish(engine, nextPreKeyID, count))
     nextPreKeyID += count
   }
   private var pendingChange:
@@ -192,11 +188,11 @@ public final class OMEMOEngine {
   /// write since. A kept-alive engine wraps each message in a change, so a failure never leaves partial state.
   public func beginChange() throws {
     guard pendingChange == nil else { throw OMEMOCryptoError.invalidInput }
-    try checked(om_change_begin(engine))
+    try checked(unsafe om_change_begin(engine))
     pendingChange = (nextPreKeyID, signedPreKeyID, signedPreKeyCreatedAt, retiredSignedPreKeys)
   }
   public func keepChange() {
-    om_change_keep(engine)
+    unsafe om_change_keep(engine)
     pendingChange = nil
   }
   /// Throws when the engine could not be restored; it must then be discarded.
@@ -207,11 +203,11 @@ public final class OMEMOEngine {
     signedPreKeyID = saved.signedPreKeyID
     signedPreKeyCreatedAt = saved.signedPreKeyCreatedAt
     retiredSignedPreKeys = saved.retired
-    try checked(om_change_revert(engine))
+    try checked(unsafe om_change_revert(engine))
   }
   public func hasSession(with address: DeviceAddress) -> Bool {
     guard valid(address) else { return false }
-    return om_has_session(engine, address.jid, address.deviceID) == 1
+    return unsafe om_has_session(engine, address.jid, address.deviceID) == 1
   }
   public func establishSession(
     with address: DeviceAddress, bundle: DeviceBundle, preKeyID: UInt32? = nil
@@ -224,25 +220,18 @@ public final class OMEMOEngine {
       let id = preKeyID ?? bundle.preKeys.keys.randomElement(), let prekey = bundle.preKeys[id],
       id > 0, id <= Int32.max, prekey.count == (profile == .legacy ? 33 : 32)
     else { throw OMEMOCryptoError.invalidInput }
-    try withDataPointers([
-      bundle.identityKey, bundle.signedPreKey, bundle.signedPreKeySignature, prekey,
-    ]) { p in
-      try checked(
-        om_establish(
-          engine, address.jid, address.deviceID, p[0], bundle.identityKey.count,
-          p[1], bundle.signedPreKey.count, bundle.signedPreKeyID, p[2],
-          bundle.signedPreKeySignature.count, p[3], prekey.count, id))
-    }
+    try checked(
+      unsafe om_establish(
+        engine, address.jid, address.deviceID, bundle.identityKey.span, bundle.signedPreKey.span,
+        bundle.signedPreKeyID, bundle.signedPreKeySignature.span, prekey.span, id))
   }
   public func encrypt(_ data: Data, to address: DeviceAddress) throws -> RatchetCiphertext {
     guard valid(address), !data.isEmpty, data.count <= 1_048_576 else {
       throw OMEMOCryptoError.invalidInput
     }
     var prekey: Int32 = 0
-    let bytes = try withDataPointers([data]) { p in
-      try output {
-        om_encrypt(engine, address.jid, address.deviceID, p[0], data.count, $0, &prekey)
-      }
+    let bytes = try unsafe output {
+      unsafe om_encrypt(engine, address.jid, address.deviceID, data.span, $0, &prekey)
     }
     return RatchetCiphertext(data: bytes, isPreKey: prekey != 0)
   }
@@ -253,12 +242,10 @@ public final class OMEMOEngine {
       throw OMEMOCryptoError.invalidInput
     }
     do {
-      return try withDataPointers([ciphertext.data]) { p in
-        try output {
-          om_decrypt(
-            engine, address.jid, address.deviceID, p[0], ciphertext.data.count,
-            ciphertext.isPreKey ? 1 : 0, $0)
-        }
+      return try unsafe output {
+        unsafe om_decrypt(
+          engine, address.jid, address.deviceID, ciphertext.data.span,
+          ciphertext.isPreKey ? 1 : 0, $0)
       }
     } catch OMEMOCryptoError.upstream(let code) where code == untrustedIdentityCode {
       throw OMEMOCryptoError.untrustedIdentity
@@ -271,19 +258,15 @@ public final class OMEMOEngine {
     guard valid(address), identityKey.count == (profile == .legacy ? 33 : 32) else {
       throw OMEMOCryptoError.invalidInput
     }
-    try withDataPointers([identityKey]) { p in
-      try checked(
-        om_trust(
-          engine, address.jid, address.deviceID, p[0], identityKey.count, resetSession ? 1 : 0))
-    }
+    try checked(
+      unsafe om_trust(engine, address.jid, address.deviceID, identityKey.span, resetSession ? 1 : 0))
   }
   public func sign(_ data: Data) throws -> Data {
     guard data.count <= 1_048_576 else { throw OMEMOCryptoError.invalidInput }
-    return try withDataPointers([data]) { p in try output { om_sign(engine, p[0], data.count, $0) }
-    }
+    return try unsafe output { unsafe om_sign(engine, data.span, $0) }
   }
   private func publicKey(kind: Int32, id: UInt32) throws -> Data {
-    try output { om_public(engine, kind, id, $0) }
+    try unsafe output { unsafe om_public(engine, kind, id, $0) }
   }
   private func preKeyIDs() throws -> [UInt32] {
     var ids: [UInt32] = []
@@ -293,18 +276,18 @@ public final class OMEMOEngine {
     return ids.sorted()
   }
   private func forEachRecord(_ body: (String, Data) throws -> Void) throws {
-    let count = om_record_count(engine)
-    var names = [UnsafePointer<CChar>?](repeating: nil, count: count)
-    var values = [UnsafePointer<UInt8>?](repeating: nil, count: count)
+    let count = unsafe om_record_count(engine)
+    var names = unsafe [UnsafePointer<CChar>?](repeating: nil, count: count)
+    var values = unsafe [UnsafePointer<UInt8>?](repeating: nil, count: count)
     var lengths = [Int](repeating: 0, count: count)
-    guard om_record_list(engine, &names, &values, &lengths, count) == count else {
+    guard unsafe om_record_list(engine, &names, &values, &lengths, count) == count else {
       throw OMEMOCryptoError.invalidSnapshot
     }
     for index in 0..<count {
-      guard let name = names[index], let value = values[index] else {
+      guard let name = unsafe names[index], let value = unsafe values[index] else {
         throw OMEMOCryptoError.invalidSnapshot
       }
-      try body(String(cString: name), Data(bytes: value, count: lengths[index]))
+      try unsafe body(String(cString: name), Data(bytes: value, count: lengths[index]))
     }
   }
   private func valid(_ address: DeviceAddress) -> Bool {
@@ -316,15 +299,9 @@ func checked(_ code: Int32) throws { if code < 0 { throw OMEMOCryptoError.upstre
 // SG_ERR_UNTRUSTED_IDENTITY in the vendored signal_protocol.h, which the bridge header does not export.
 private let untrustedIdentityCode: Int32 = -1010
 func output(_ body: (UnsafeMutablePointer<om_bytes>) -> Int32) throws -> Data {
-  var buffer = om_bytes(data: nil, length: 0)
-  defer { om_bytes_free(&buffer) }
-  try checked(body(&buffer))
-  guard let pointer = buffer.data else { throw OMEMOCryptoError.invalidInput }
-  return Data(bytes: pointer, count: buffer.length)
-}
-func withDataPointers<T>(_ data: [Data], body: ([UnsafePointer<UInt8>]) throws -> T) rethrows -> T {
-  let retained = data.map { $0 as NSData }
-  return try withExtendedLifetime(retained) {
-    try body(retained.map { $0.bytes.assumingMemoryBound(to: UInt8.self) })
-  }
+  var buffer = unsafe om_bytes(data: nil, length: 0)
+  defer { unsafe om_bytes_free(&buffer) }
+  try checked(unsafe body(&buffer))
+  guard let pointer = unsafe buffer.data else { throw OMEMOCryptoError.invalidInput }
+  return unsafe Data(bytes: pointer, count: buffer.length)
 }
