@@ -5,7 +5,8 @@ import Foundation
 public struct UnreadMessages: Sendable, Equatable {
     public let count: Int
     public let firstMessageID: String
-    public init(count: Int, firstMessageID: String) { self.count = count; self.firstMessageID = firstMessageID }
+    /// What the app badge counts: in a mentions-only chat the mentions, elsewhere all of them.
+    public let badgeCount: Int
 }
 
 /// A message and how many stored messages of any kind follow it in its chat.
@@ -37,7 +38,7 @@ extension MessageStore {
     /// Incoming messages after each chat's read pointer and newer than its archive's history baseline, by chat; chats
     /// with none are absent. A chat never read counts every incoming message since this device joined. One index range
     /// per chat. Placeholders whose reason never `alerts` (a blocked device, a retention limit) are left out, so neither
-    /// can raise the chat's count or the app badge.
+    /// can raise the chat's count or the app badge. So are messages since unsent or removed.
     public func unreadMessages(accountID: String) throws -> [String: UnreadMessages] {
         try unreadMessages(accountID: accountID, chat: nil)
     }
@@ -67,7 +68,7 @@ extension MessageStore {
         let quiet = UnreadableReason.allCases.filter { !$0.alerts }.map { "'\($0.rawValue)'" }.joined(separator: ",")
         let unread = """
             messages m WHERE m.account_id=?1 AND m.chat_id=c.id AND m.outgoing=0 AND m.sender_id<>?1
-            AND COALESCE(m.unreadable_reason,'') NOT IN (\(quiet)) AND \(Self.unreadCondition)
+            AND COALESCE(m.unreadable_reason,'') NOT IN (\(quiet)) AND \(Self.unreadCondition) AND NOT \(Self.retractedCondition)
             """
         let pointers = """
             LEFT JOIN chat_read_state r ON r.account_id=?1 AND r.chat_id=c.id
@@ -76,12 +77,15 @@ extension MessageStore {
             """
         let rows = try connection.query("""
             WITH counted AS MATERIALIZED (
-                SELECT c.id,(SELECT COUNT(*) FROM \(unread)) AS unread FROM chats c \(pointers)
+                SELECT c.id,c.notification_level AS level,(SELECT COUNT(*) FROM \(unread)) AS unread FROM chats c \(pointers)
                 WHERE c.account_id=?1\(chat == nil ? "" : " AND c.id=?2")
             )
-            SELECT c.id,c.unread,(SELECT m.id FROM \(unread) ORDER BY m.sent_at,m.id LIMIT 1)
+            SELECT c.id,c.unread,(SELECT m.id FROM \(unread) ORDER BY m.sent_at,m.id LIMIT 1),
+                CASE c.level WHEN 'mentions' THEN (SELECT COUNT(*) FROM \(unread) AND m.mentions_account=1) ELSE c.unread END
             FROM counted c \(pointers) WHERE c.unread>0
             """, [.text(accountID)] + (chat.map { [.text($0)] } ?? []))
-        return Dictionary(uniqueKeysWithValues: rows.map { ($0[0].string, UnreadMessages(count: $0[1].integer, firstMessageID: $0[2].string)) })
+        return Dictionary(uniqueKeysWithValues: rows.map {
+            ($0[0].string, UnreadMessages(count: $0[1].integer, firstMessageID: $0[2].string, badgeCount: $0[3].integer))
+        })
     }
 }

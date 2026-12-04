@@ -361,11 +361,6 @@
       "7"
     ]
   },
-  "Packages/MessageStore/Tests/MessageStoreTests/MigrationTests.swift" : {
-    "comment.density" : [
-      "25"
-    ]
-  },
   "Packages/MessageStore/Tests/MessageStoreTests/PendingLimitTests.swift" : {
     "comment.density" : [
       "16"

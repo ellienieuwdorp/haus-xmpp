@@ -283,14 +283,13 @@ private func reaction(_ emoji: [String], chat: String = "peer@example.org", acto
 
 @Test func badgeCountsUnreadOutsideMutedChats() {
     let now = Date(timeIntervalSince1970: 1_000)
-    let unread = ["a": 3, "b": 2, "c": 4, "d": 1]
+    let unread = ["a": 3, "b": 2, "c": 4]
     let settings: [String: ChatNotificationSetting] = [
         "b": ChatNotificationSetting(mutedUntil: now.addingTimeInterval(60)),       // muted: excluded
-        "c": ChatNotificationSetting(mutedUntil: now.addingTimeInterval(-60)),      // expired: counts
-        "d": ChatNotificationSetting(level: .mentions)                              // mentions only: counts
+        "c": ChatNotificationSetting(mutedUntil: now.addingTimeInterval(-60))       // expired: counts
     ]
-    #expect(NotificationBadge.count(unread: unread, settings: settings, now: now) == 8)
-    #expect(NotificationBadge.count(unread: unread, settings: settings, requests: ["a"], now: now) == 5)
+    #expect(NotificationBadge.count(unread: unread, settings: settings, now: now) == 7)
+    #expect(NotificationBadge.count(unread: unread, settings: settings, requests: ["a"], now: now) == 4)
     #expect(NotificationBadge.count(unread: [:], settings: settings, now: now) == 0)
     #expect(NotificationBadge.count(unread: ["b": 5], settings: ["b": ChatNotificationSetting(mutedUntil: ChatNotificationSetting.always)], now: now) == 0)
 }

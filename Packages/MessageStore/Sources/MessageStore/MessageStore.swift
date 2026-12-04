@@ -12,7 +12,7 @@ public actor MessageStore {
     var schemaVersion: Int
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 29
+    public static let currentSchemaVersion = 30
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -426,12 +426,9 @@ public actor MessageStore {
                     """)
                 try connection.execute("CREATE INDEX IF NOT EXISTS link_preview_cache_age ON link_preview_cache(account_id,fetched_at)")
             }
-            // v27: device-local contact links.
-            try ContactLink.createTable(connection)
-            // v28: unsent texts.
-            try Drafts.migrate(connection)
-            // v29: chats someone else started, until the user accepts.
-            try MessageRequest.migrate(connection)
+            // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
+            // v30: which messages mention the account, and an index of the retractions.
+            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -727,7 +724,7 @@ public actor MessageStore {
                               lastMessage: last, avatarHash: row[3].optionalString, lastMessageReceipt: receipt,
                               notification: notifications[row[0].string] ?? ChatNotificationSetting(),
                               unreadCount: unread[row[0].string]?.count ?? 0, firstUnreadMessageID: unread[row[0].string]?.firstMessageID,
-                              request: requests[row[0].string])
+                              badgeCount: unread[row[0].string]?.badgeCount ?? 0, request: requests[row[0].string])
         }
     }
 
@@ -1364,22 +1361,22 @@ public actor MessageStore {
         }
     }
 
-    // Runs inside the commit transaction. `groupMembers` (bare JIDs at decryption) feed the mass-mention rule.
-    func queuesNotification(accountID: String, message: StoredMessage, groupMembers: [String] = []) throws -> Bool {
+    // Runs inside the commit transaction.
+    func queuesNotification(accountID: String, message: StoredMessage) throws -> Bool {
         guard !message.isOutgoing, message.senderID != accountID else { return false }
         guard try isAfterReadPointer(accountID: accountID, message: message) else { return false }
-        return try chatNotificationAllows(accountID: accountID, message: message, groupMembers: groupMembers)
+        return try chatNotificationAllows(accountID: accountID, message: message)
     }
 
     // A muted chat or a declined request queues nothing; a mentions-only chat queues a message whose decrypted body mentions this account.
-    private func chatNotificationAllows(accountID: String, message: StoredMessage, groupMembers: [String], now: Date = Date()) throws -> Bool {
-        guard let row = try connection.query("SELECT notification_level,muted_until,room_nickname,request FROM chats WHERE account_id=? AND id=?",
+    private func chatNotificationAllows(accountID: String, message: StoredMessage, now: Date = Date()) throws -> Bool {
+        guard let row = try connection.query("SELECT notification_level,muted_until,request FROM chats WHERE account_id=? AND id=?",
                                              [.text(accountID), .text(message.chatID)]).first else { return true }
         let setting = Self.notificationSetting(level: row[0], mutedUntil: row[1])
-        if setting.isMuted(at: now) || row[3].double > 0 { return false }
+        if setting.isMuted(at: now) || row[2].double > 0 { return false }
         switch setting.level {
         case .all: return true
-        case .mentions: return Mention.mentions(message.body, account: accountID, nickname: row[2].optionalString, members: groupMembers)
+        case .mentions: return try mentionsAccount(message)
         }
     }
 
@@ -2152,7 +2149,7 @@ public actor MessageStore {
 
     // Joins for message `m`: its chat's pointer `r` and the history baselines of the chat's own archive (`bc`, a room)
     // and of the account's archive (`ba`).
-    private static let readJoins = """
+    static let readJoins = """
         LEFT JOIN chat_read_state r ON r.account_id=m.account_id AND r.chat_id=m.chat_id
         LEFT JOIN read_baselines bc ON bc.account_id=m.account_id AND bc.archive_id=m.chat_id
         LEFT JOIN read_baselines ba ON ba.account_id=m.account_id AND ba.archive_id=m.account_id

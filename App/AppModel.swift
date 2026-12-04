@@ -23,7 +23,7 @@ struct ChatSummary: Identifiable {
     var lastMessageState: OutgoingTransportState? = nil
     var lastMessageReceipt: MessageEventKind? = nil
     var notification = ChatNotificationSetting()
-    var unreadCount = 0
+    var unreadCount = 0, badgeCount = 0
     var isRequest = false
     var firstUnreadID: String? = nil
     var contactName: String? = nil
@@ -1678,6 +1678,8 @@ final class AppModel {
     private func selectAccount(_ account: String) {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
         guard account != accountID else { preferences.set(account, forKey: "lastAccount"); return }
+        // A load of the previous account may have set its badge again while that account was signing out.
+        if !accountID.isEmpty { appBadge = nil; setAppBadge(0) }
         accountID = account
         groupChats = [:]
         reactableGroupMessages = []
@@ -3569,7 +3571,7 @@ final class AppModel {
 
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
-        let fromOwnDevices = try await store.newestFromOwnDevices(accountID: account)
+        let fromOwnDevices = try await store.newestFromOwnDevices(accountID: account), retraction = try await store.newestRetraction(accountID: account)
         guard accountID == account else { return }
         try await drafts.load(from: store, account: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
@@ -3607,11 +3609,11 @@ final class AppModel {
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            isRequest: $0.request != nil, firstUnreadID: $0.firstUnreadMessageID, contactName: contactLinks.links[$0.id]?.name) }
-        // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat or retained ciphertext
-        // was resolved: its chat's notifications, or its review notification, may go.
+            badgeCount: $0.badgeCount, isRequest: $0.request != nil, firstUnreadID: $0.firstUnreadMessageID, contactName: contactLinks.links[$0.id]?.name) }
+        // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat, a message was unsent or
+        // retained ciphertext was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)
-        let changed = notificationCleanup.fires(reviews: pending, fromOwnDevices: fromOwnDevices)
+        let changed = notificationCleanup.fires(reviews: pending, fromOwnDevices: fromOwnDevices, retraction: retraction)
         if !hasLoadedChats || changed || summaries.contains(where: { $0.unreadCount < (previousUnread[$0.id] ?? 0) }) {
             removeReadNotifications(account: account, store: store)
         }
@@ -3626,7 +3628,7 @@ final class AppModel {
     // reloads the chat list.
     private func updateAppBadge(_ summaries: [ChatSummary]) {
         guard !accountID.isEmpty else { return }
-        setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max),
+        setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.badgeCount) }, uniquingKeysWith: max),
                                             settings: Dictionary(summaries.map { ($0.id, $0.notification) }, uniquingKeysWith: { first, _ in first }),
                                             blocklist: blocklist, requests: Set(summaries.filter(\.isRequest).map(\.id))))
     }
@@ -3690,6 +3692,7 @@ extension AppModel: NotificationActionEnvironment {
     // `NotificationActionCenter` measured `budget` from the delegate callback, so `prepare()` counts against it.
     func performNotificationAction(_ request: NotificationActionRequest, budget: NotificationActionBudget) async -> NotificationActionOutcome {
         await prepare()
+        appBadge = nil // The extension may have set another since.
         let outcome: NotificationActionOutcome
         if case let .reply(text) = request.kind, await saveReplyForUpgrade(text, to: request.destination) { outcome = .replySavedForUpgrade }
         else { outcome = await NotificationActionHandler.perform(request, budget: budget, in: self) }

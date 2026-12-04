@@ -52,7 +52,7 @@ import XMPPProtocol
             XCTAssertEqual(shown.map(\.isRetracted), [false, true], account)
         }
         let unread = try await f.bStore.unreadCounts(accountID: f.bob)
-        XCTAssertEqual(unread[roomID], 2)
+        XCTAssertEqual(unread[roomID], 1)
         let alerts = try await f.bStore.pendingNotifications(accountID: f.bob).candidates
         XCTAssertEqual(alerts.compactMap { if case .message(let message) = $0.content { message.body } else { nil } }, ["Typo"])
         let pending = try await f.b.pendingConversations(account: f.bob)
