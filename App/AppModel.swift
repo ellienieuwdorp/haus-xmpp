@@ -63,7 +63,7 @@ final class AppModel {
     @ObservationIgnored private var ownTypingSend: Task<Void, Never>?
     private(set) var reactableGroupMessages: Set<String> = []
     private(set) var avatars: [String: PlatformImage] = [:]
-    @ObservationIgnored private var avatarChecked: Set<String> = []
+    @ObservationIgnored var avatarChecked: Set<String> = []
     @ObservationIgnored private var storageRoot: URL?
     // Anything but `.none` replaces the app with a blocking screen and keeps storage closed.
     private(set) var upgradeState: UpgradeState = .none
@@ -178,7 +178,7 @@ final class AppModel {
         guard let chat = encryptionOverviewChatID, !isGroup(chat) else { return false }
         return encryptionOverview(for: chat)?.needsIncomingReview ?? false
     }
-    private(set) var ownDevices: [EncryptionDevice] = []
+    var ownDevices: [EncryptionDevice] = []
     @ObservationIgnored private lazy var ownDevicePasses = RerunningPass { [weak self] in self?.ownDevicePass() }
     private var encryption: OMEMOService? { get { engine.encryption } set { engine.encryption = newValue } }
     var isDemo: Bool { accountID == "preview.local" }
@@ -261,7 +261,6 @@ final class AppModel {
         UploadServiceMemory(defaults: preferences, mirror: testSessionID == nil ? SharedSession.groupDefaults : nil)
     }
     @ObservationIgnored private var uploadReconciliation = UploadReconciliation()
-    private var serverProfiles: ServerProfileMemory { ServerProfileMemory(defaults: preferences, streamProfiles: sessionDefaults) }
     let linkPreviewCenter = LinkPreviewCenter()
     let contactLinks = ContactLinkCenter()
     let drafts = ChatDrafts()
@@ -296,6 +295,7 @@ final class AppModel {
         guard let testSessionID else { return .standard }
         return UserDefaults(suiteName: "haus.xmpp.uitest." + testSessionID) ?? .standard
     }()
+    @ObservationIgnored private(set) lazy var archiveConsent = ArchiveConsent(defaults: preferences)
     @ObservationIgnored lazy var sessionDefaults: UserDefaults? = testSessionID == nil ? SharedSession.groupDefaults : preferences
 
     init() {
@@ -542,7 +542,7 @@ final class AppModel {
             #endif
             guard generation == token else { return }
             #if DEBUG
-            if ProcessInfo.processInfo.arguments.contains("-demo-own-device") { ownDevices = OwnDeviceReview.sampleDevices(account: account) }
+            await showSampleReviews(account: account)
             if ProcessInfo.processInfo.arguments.contains("-demo-group") {
                 let room = OwnDeviceReview.sampleRoom
                 try await store.upsertChat(accountID: account, chatID: room, title: "Trail crew")
@@ -2166,8 +2166,7 @@ final class AppModel {
         if let openChatID { await loadEncryptionDetails(for: openChatID) }
         // Another client may have signed in while this one was away.
         ownDevicePasses.request()
-        avatarChecked = []
-        await loadAvatar(for: account)
+        await refreshOwnAccount(account, client: client)
     }
 
     func catchUpChanged(_ progress: CatchUpProgress?) { catchUp = progress }
@@ -3301,6 +3300,7 @@ final class AppModel {
     }
 
     private func loadBlocklist() {
+        archiveConsent.select(account: accountID)
         blocklist = isDemo ? XMPPBlocklist() : BlockedAddresses.load(accountID: accountID, defaults: sessionDefaults)
         blockingSupport = BlockingSupport(features: isDemo ? nil : serverProfiles.memory(account: accountID, stream: nil, uploadsFresh: false).features)
     }

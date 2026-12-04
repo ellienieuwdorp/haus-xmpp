@@ -7,7 +7,7 @@ import MessagingCore
 enum AccountResource: CaseIterable {
     case lastAccount, signOutRowsOwed, pushOff, ownAvatar, groupNickname, serverFeatures, carbonsStream, streamProfile, uploadService
     case uploadServiceCheckedAt
-    case blocklist, blockDates, shareSuggestions, rejectedPassword, xmppResource, xmppClientID
+    case blocklist, blockDates, shareSuggestions, rejectedPassword, xmppResource, xmppClientID, archiveConsent
     case accountRecord, fastToken, pushRegistration, wrappingKey
     case attachmentFolder, avatarFolder
     case deliveredNotifications, appBadge, donations
@@ -69,6 +69,9 @@ enum AccountResource: CaseIterable {
             Policy(location: .preference([.group], key: { "xmppClientID." + $0 }),
                    signOut: .keep(reason: "a Bind 2 server derives the resource from it, as from xmppResource"),
                    transfer: .omit(reason: "each install is its own client"))
+        case .archiveConsent:
+            Policy(location: .preference([.app], key: { "archiveConsent." + $0 }), signOut: .keep(reason: "the user's choice for the account"),
+                   transfer: .copy)
         case .accountRecord: Policy(location: .keychain(service: NotificationAccount.service), signOut: .delete, transfer: .copy)
         case .fastToken:
             Policy(location: .keychain(service: FastTokenKeychain.service), signOut: .delete,

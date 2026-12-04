@@ -35,10 +35,9 @@ struct MacChatList: View {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,
                                     review: { window.reviewingOwnDevices = true },
                                     later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
-                    .selectionDisabled()
-                    .listRowSeparator(.hidden)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 8)
+                    .modifier(ReviewCardRow())
+            } else if searchTerm.isEmpty, model.asksAboutArchive {
+                ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }
             ForEach(visibleChats) { chat in
                 ChatRow(chat: chat, isGroup: model.isGroup(chat.id), avatar: model.avatar(for: chat.id), typing: model.typing[chat.id], avatarSize: 40,

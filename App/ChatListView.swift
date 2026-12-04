@@ -65,9 +65,9 @@ struct ChatListView: View {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,
                                     review: { reviewingOwnDevices = true },
                                     later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 8, trailing: 12))
+                    .modifier(ReviewCardRow())
+            } else if searchTerm.isEmpty, model.asksAboutArchive {
+                ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }
             let chats = visibleChats
             // Identity includes the pin state, so List animates a pin as delete + insert (a fade in place); a real move
