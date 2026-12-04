@@ -88,6 +88,7 @@ struct AccountView: View {
     private var page: some View {
         GroupedList {
             Section { AccountSummary(model: model) }
+            AccountNoticesSection(model: model)
             if showsDevices {
                 Section {
                     NavigationLink(value: SettingsPage.devices) {

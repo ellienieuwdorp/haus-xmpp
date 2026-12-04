@@ -107,42 +107,12 @@ struct OwnDeviceReviewCard: View {
     let review: () -> Void
     let later: () -> Void
 
-    #if os(iOS)
-    private static let buttonPadding: CGFloat = 4, padding: CGFloat = 14, cornerRadius: CGFloat = 26
-    #else
-    private static let buttonPadding: CGFloat = 0, padding: CGFloat = 12, cornerRadius: CGFloat = 16
-    #endif
-
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 10) {
-                Image(systemName: "exclamationmark.shield")
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.orange)
-                    .frame(width: 36, height: 36).background(.orange.opacity(0.15), in: Circle())
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(OwnDeviceReview.headline(candidates)).font(.subheadline.weight(.semibold))
-                    Text("Encrypted messages wait until you decide. Nothing is trusted automatically.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                #if os(macOS)
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-                #endif
-            }
-            HStack(spacing: 8) {
-                Button(action: review) { Text("Review").frame(maxWidth: .infinity).padding(.vertical, Self.buttonPadding) }
-                    .buttonStyle(.borderedProminent)
-                    .accessibilityIdentifier("ownDeviceReview.open")
-                Button(action: later) { Text("Later").frame(maxWidth: .infinity).padding(.vertical, Self.buttonPadding) }
-                    .buttonStyle(.bordered)
-            }
-            .buttonBorderShape(.capsule)
-        }
-        .padding(Self.padding)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("ownDeviceReview.card")
+        ReviewCard(symbol: "exclamationmark.shield", title: OwnDeviceReview.headline(candidates),
+                   message: "Encrypted messages wait until you decide. Nothing is trusted automatically.",
+                   primary: .init(title: "Review", identifier: "ownDeviceReview.open", perform: review),
+                   secondary: .init(title: "Later", identifier: "ownDeviceReview.later", perform: later))
+            .accessibilityIdentifier("ownDeviceReview.card")
     }
 }
 

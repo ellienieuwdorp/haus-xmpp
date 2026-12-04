@@ -109,7 +109,7 @@
    ],
    [
     "func loadDemo() async {",
-    15
+    14
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
