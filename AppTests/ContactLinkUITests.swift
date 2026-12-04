@@ -31,7 +31,7 @@ final class ContactLinkUITests: XCTestCase {
 
         // The system asks here, and only here.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let decline = springboard.buttons["Don’t Allow"]
+        let decline = springboard.buttons["Don’t Allow"].firstMatch
         XCTAssertTrue(decline.waitForExistence(timeout: 5), "Linking asks for Contacts")
         decline.tap()
         XCTAssertTrue(app.staticTexts["Link Without Contacts Access?"].waitForExistence(timeout: 5))
