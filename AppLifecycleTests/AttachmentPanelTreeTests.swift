@@ -1,3 +1,4 @@
+import Photos
 import UIKit
 import XCTest
 @testable import HausXMPP
@@ -86,8 +87,61 @@ import XCTest
         XCTAssertNil(tablet.item(at: CGPoint(x: 5, y: 10), count: 5), "The leading inset")
     }
 
+    // VoiceOver focuses photos that are off screen, and a scroll gesture pages the rail.
+    func testRailFollowsVoiceOver() throws {
+        let library = RecentPhotosLibrary.shared, manager = library.imageManager
+        library.imageManager = NoImages()
+        defer { library.imageManager = manager }
+        let keyboard = AttachmentKeyboard()
+        let rail = RecentPhotosRail(keyboard: keyboard)
+        // Outside a window the rail has no place on screen.
+        let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene))
+        window.isHidden = false
+        defer { window.isHidden = true }
+        window.addSubview(rail)
+        rail.frame = CGRect(x: 0, y: 100, width: 390, height: 177)
+        rail.show(SamplePhotos(), limited: false)
+        rail.layoutIfNeeded()
+        let photos = try XCTUnwrap(rail.accessibilityElements as? [UIAccessibilityElement])
+        XCTAssertEqual(photos.count, SamplePhotos.size)
+        let visible = UIAccessibility.convertToScreenCoordinates(rail.bounds, in: rail)
+        XCTAssertFalse(visible.intersects(photos[8].accessibilityFrame), "Starts off screen")
+
+        photos[8].accessibilityElementDidBecomeFocused()
+        XCTAssertTrue(visible.contains(photos[8].accessibilityFrame), "Focus brings it fully on screen")
+        photos[0].accessibilityElementDidBecomeFocused()
+        XCTAssertTrue(visible.contains(photos[0].accessibilityFrame), "And back")
+
+        XCTAssertFalse(rail.accessibilityScroll(.right), "Nothing before the first page")
+        let start = photos[0].accessibilityFrame.minX
+        XCTAssertTrue(rail.accessibilityScroll(.left))
+        XCTAssertEqual(photos[0].accessibilityFrame.minX, start - visible.width, accuracy: 1, "One page on")
+        for _ in photos { _ = rail.accessibilityScroll(.left) }
+        XCTAssertTrue(visible.contains(photos[SamplePhotos.size - 1].accessibilityFrame), "Pages end at the last photo")
+    }
+
     private func descendant(of view: UIView, identifier: String) -> UIView? {
         if view.accessibilityIdentifier == identifier { return view }
         return view.subviews.lazy.compactMap { self.descendant(of: $0, identifier: identifier) }.first
     }
+}
+
+private final class SamplePhoto: PHAsset, @unchecked Sendable {
+    override var localIdentifier: String { "sample" }
+    override var mediaType: PHAssetMediaType { .image }
+    override var creationDate: Date? { nil }
+    override var duration: TimeInterval { 0 }
+}
+
+private final class SamplePhotos: PHFetchResult<PHAsset>, @unchecked Sendable {
+    static let size = 12
+    private let photo = SamplePhoto()
+    override var count: Int { Self.size }
+    override func object(at index: Int) -> PHAsset { photo }
+}
+
+// PhotoKit raises for an asset that is in no library.
+private final class NoImages: PHCachingImageManager, @unchecked Sendable {
+    override func requestImage(for asset: PHAsset, targetSize: CGSize, contentMode: PHImageContentMode, options: PHImageRequestOptions?,
+                               resultHandler: @escaping (UIImage?, [AnyHashable: Any]?) -> Void) -> PHImageRequestID { PHInvalidImageRequestID }
 }
