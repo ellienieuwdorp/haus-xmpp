@@ -1,5 +1,6 @@
 import Foundation
 import MessageStore
+import XMPPProtocol
 
 /// One in-process sender. The database owns messages and attempt identity. A completed transport write implies
 /// neither an SM acknowledgement nor recipient delivery.
@@ -29,8 +30,9 @@ public actor OutboxSender {
             }
             do {
                 try await send(attempt.message)
-            } catch OutboxSendFailure.notAttempted {
-                // Only an explicit pre-transport rejection can safely return this claim to queue.
+            } catch OutboxSendFailure.notAttempted, XMPPClientError.notConnected {
+                // Only an explicit pre-transport rejection can safely return this claim to queue. A client that is not
+                // online refuses a message before it journals or writes anything.
                 try await store.releaseUnsentSubmission(attempt)
                 await didChange()
                 throw OutboxSendFailure.notAttempted
