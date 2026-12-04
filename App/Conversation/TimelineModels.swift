@@ -153,6 +153,8 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var canUnsend = false
     var canReport = false
     var unreadable: UnreadableReason? = nil
+    // Listed by search or the starred filter, out of its place in the chat.
+    var isResult = false
 
     var showsPlaceholder: Bool { isRetracted || unreadable != nil }
     var placeholder: String {

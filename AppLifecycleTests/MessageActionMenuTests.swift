@@ -27,6 +27,9 @@ final class MessageActionMenuTests: XCTestCase {
         ]
         for (message, expected, line) in cases {
             XCTAssertEqual(MessageActionMenu.items(for: message).map(\.title), expected, message.id, line: line)
+            var result = message
+            result.isResult = true
+            XCTAssertEqual(MessageActionMenu.items(for: result).map(\.title), ["Show in Conversation"] + expected, message.id, line: line)
         }
     }
 

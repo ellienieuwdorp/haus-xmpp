@@ -199,6 +199,11 @@ struct ChatListView: View {
                             request.anchors.view(for: $0)
                         }
                     })
+                    // The chat under these pages shows the message once it is on top again.
+                    .environment(\.showInChat, ShowInChatAction { [model, path = $path] item in
+                        model.conversationIntent = .message(chatID: chatID, id: item.id)
+                        path.wrappedValue = ChatRoute.withoutPages(path.wrappedValue)
+                    })
             }
         }
         .sheet(isPresented: $showingNewChat) { newChatSheet }

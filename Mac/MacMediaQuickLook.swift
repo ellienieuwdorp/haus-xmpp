@@ -153,6 +153,9 @@ struct MacChatMediaPage: View {
         .environment(\.openChatMedia, ChatMediaOpenAction { request in
             quickLook = .media(chatID: request.library.chatID, messageID: request.item.id)
         })
+        .environment(\.showInChat, ShowInChatAction { [model, chatID] item in
+            model.conversationIntent = .message(chatID: chatID, id: item.id)
+        })
         .macQuickLook(model: model, request: $quickLook)
     }
 }

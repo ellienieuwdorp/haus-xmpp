@@ -548,14 +548,16 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         toolbar.frame = CGRect(origin: CGPoint(x: round(origin.x), y: round(origin.y)), size: size)
     }
 
+    private var listed: TimelineMessage? { message.map { $0.listed(asResult: context.isFiltered) } }
+
     private func menuContent(_ link: URL?) -> MacMessageMenuContent? {
-        guard let message else { return nil }
+        guard let message = listed else { return nil }
         return MacMessageMenuContent(menu: MacMessageMenu(message: message, link: link), perform: { [weak self] kind, link in self?.perform(kind, link: link) },
                                      react: { [weak self] in self?.react($0) }, moreReactions: { [weak self] in self?.pickEmoji() })
     }
 
     func textMenu(_ link: URL?) -> NSMenu {
-        guard let message else { return NSMenu() }
+        guard let message = listed else { return NSMenu() }
         return MacMessageNSMenu.make(MacMessageMenu(message: message, link: link), perform: { [weak self] kind, link in self?.perform(kind, link: link) },
                                      react: { [weak self] in self?.react($0) }, moreReactions: { [weak self] in self?.pickEmoji() })
     }
@@ -575,6 +577,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
 
     func perform(_ kind: MessageAction.Kind, link: URL?) {
         guard let message else { return }
+        if kind == .showInChat { return context.showResult(message.id) }
         if kind == .selectText {
             window?.makeFirstResponder(textView)
             textView.selectAll(nil)
@@ -622,7 +625,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     }
 
     private func updateToolTip() {
-        let tip = context.isFiltered && hovering ? "Show in Conversation" : nil
+        let tip = context.isFiltered && hovering ? MessageActionMenu.showInChatTitle : nil
         if toolTip != tip { toolTip = tip }
     }
 
@@ -644,13 +647,11 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
 
     // In the bubble menu's order, as on the iPhone.
     func accessibilityActions() -> [NSAccessibilityCustomAction] {
-        guard let message else { return [] }
+        guard let message = listed else { return [] }
         var actions: [NSAccessibilityCustomAction] = []
         func add(_ name: String, _ handler: @escaping () -> Void) {
             actions.append(NSAccessibilityCustomAction(name: name) { handler(); return true })
         }
-        let id = message.id
-        if context.isFiltered { add("Show in Conversation") { [context] in context.showResult(id) } }
         let menu = MacMessageMenu(message: message)
         for item in menu.items { add(MacMessageMenu.title(for: item)) { [weak self] in self?.perform(item.kind, link: nil) } }
         if let attachment = MessageActionMenu.attachmentAction(for: message) {

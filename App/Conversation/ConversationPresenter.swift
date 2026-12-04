@@ -99,10 +99,11 @@ struct ConversationPresenter {
 
     // Reads the title, so a view built on it observes the chat list and a rename updates its rows.
     var timelineMessagesNamingContact: [TimelineMessage] {
-        guard !isGroup else { return timelineMessages }
-        let name = title
+        let name = isGroup ? nil : title, isResult = !showsWholeChat
+        guard name != nil || isResult else { return timelineMessages }
         return timelineMessages.map { message in
             var message = message
+            message.isResult = isResult
             if !message.isOutgoing { message.contactName = name }
             return message
         }

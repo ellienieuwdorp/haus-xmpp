@@ -78,6 +78,12 @@ extension ChatMediaAnchor: NSViewRepresentable {
 }
 #endif
 
+private extension View {
+    @ViewBuilder func showInChatAction(_ show: ShowInChatAction?, _ item: ChatLibraryItem) -> some View {
+        if let show { accessibilityAction(named: "Show in Chat") { show(item) } } else { self }
+    }
+}
+
 struct ChatMediaCell: View {
     let item: ChatLibraryItem
     let file: URL?
@@ -104,6 +110,7 @@ struct ChatMediaCell: View {
             .accessibilityAction(named: action == .download ? "Download" : "Open", perform)
             .accessibilityAction(.default, perform)
             .accessibilityIdentifier("chatMedia.item." + item.id)
+            .showInChatAction(showInChat, item)
             .contextMenu { menu }
             .task(id: file) { await load(file) }
     }
@@ -185,6 +192,7 @@ struct ChatLinkRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isLink)
         .accessibilityIdentifier("chatMedia.link." + url.absoluteString)
+        .showInChatAction(showInChat, item)
         .contextMenu {
             Button("Copy Link", systemImage: "doc.on.doc") { PlatformPasteboard.copy(LinkOpening.copyText(for: url)) }
             ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
@@ -291,6 +299,7 @@ struct ChatDocumentRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAction(named: action == .download ? "Download" : "Open", perform)
         .accessibilityIdentifier("chatMedia.doc." + item.id)
+        .showInChatAction(showInChat, item)
         .contextMenu {
             if let file { ShareLink(item: file) { Label("Share", systemImage: "square.and.arrow.up") } }
             if let showInChat { Button("Show in Chat", systemImage: "text.bubble") { showInChat(item) } }

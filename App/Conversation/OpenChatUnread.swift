@@ -38,12 +38,14 @@ import Observation
     @ObservationIgnored private var sent = false
     @ObservationIgnored private var seenID: String?
     @ObservationIgnored private var isLoaded = false
+    @ObservationIgnored private var nextUnread: String?
+    @ObservationIgnored private var jumped = false
 
     // Before the first frame, from the chat list, which may be behind the store.
     func opened(firstUnread: String?, count: Int) {
         capture(firstUnread, holds: firstUnread != nil)
-        counted(count)
-        (catchingUp, catchUpEnds, left, sent, seenID, isLoaded) = (true, nil, nil, false, nil, false)
+        counted(count, from: firstUnread)
+        (catchingUp, catchUpEnds, left, sent, seenID, isLoaded, jumped) = (true, nil, nil, false, nil, false, false)
     }
 
     func closed() {
@@ -72,10 +74,24 @@ import Observation
     func forgetSeen() { seenID = nil }
 
     // The divider goes in the update that shows the message.
-    func messageSent() { sent = true }
+    func messageSent() { (sent, jumped) = (true, false) }
 
-    func counted(_ unread: Int) {
+    func counted(_ unread: Int, from first: String?) {
+        nextUnread = first
         if unread != count { count = unread }
+    }
+
+    func counted(_ chat: ChatSummary?) { counted(chat?.unreadCount ?? 0, from: chat?.firstUnreadID) }
+
+    // Nothing counts as read while unread messages the jump passed over are above the screen.
+    func jump() { jumped = true }
+
+    func wentToNewest() { jumped = false }
+
+    func reads(unlessAbove isAbove: (String) -> Bool) -> Bool {
+        if jumped, let nextUnread, isAbove(nextUnread) { return false }
+        jumped = false
+        return true
     }
 
     func loaded(_ load: Load) {

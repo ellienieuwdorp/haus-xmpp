@@ -11,8 +11,8 @@ import os
 final class ConversationTimelineController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Int, String>!
-    private var rows: [TimelineRow] = []
-    private var rowsByID: [String: TimelineRow] = [:]
+    var rows: [TimelineRow] = []
+    var rowsByID: [String: TimelineRow] = [:]
     private var typing: TimelineTyping?
     private var loadingEarlier = false
     private var typingArrived = false
@@ -71,7 +71,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var dateChipWaitsForLift = false
     private var dateChipMovingY: CGFloat = 0
     private var coveredHeaderID: String?
-    private var jump = TimelineQuoteJump()
+    var jump = TimelineQuoteJump()
 
     override func loadView() {
         let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(64)))
@@ -154,7 +154,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
                            }, openAttachment: { [weak self] url in self?.open(url, of: row.message) },
                            download: { [weak self] in self?.onDownloadAttachment(id) },
                            handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) },
-                           showQuote: row.message.reply?.messageID.map { reference in { [weak self] in self?.showQuotedMessage(reference) } })
+                           show: { [weak self] in self?.show($0) })
             cell.showHighlight(jump.highlightedID == id, animated: false)
             return cell
         }
@@ -253,9 +253,9 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         attachmentKeyboard?.warmUp()
-        appeared = true
-        heldRow = nil
+        (appeared, heldRow) = (true, nil)
         reportSeen()
+        showRequestedMessage()
     }
 
     override func viewWillDisappear(_ animated: Bool) {
@@ -709,6 +709,7 @@ extension ConversationTimelineController {
         heldRow = nil
         let target = TimelineScrollPolicy.jumpTarget(unreadTop: unreadTop, visibleHeight: viewport.visibleHeight)
         let divider = target == .unread ? unreadRow : nil
+        if divider == nil { unread?.wentToNewest() }
         place {
             if let divider { scroll(to: divider) } else { scrollToBottom() }
             followsBottom = divider == nil || viewport.distanceFromBottom < 1
@@ -727,7 +728,8 @@ extension ConversationTimelineController {
         guard appeared, !placing, !sliding, !covered, !galleryCovers, collectionView.bounds.size == previousSize else { return }
         let port = viewport
         let seen = collectionView.indexPathsForVisibleItems.filter { collectionView.layoutAttributesForItem(at: $0).map { port.reads($0.frame) } == true }
-        guard let last = seen.max() else { return }
+        guard let first = seen.min(), let last = seen.max(),
+              unread?.reads(unlessAbove: { id in dataSource.indexPath(for: id).map { $0 < first } ?? true }) ?? true else { return }
         for item in stride(from: last.item, through: 0, by: -1) {
             guard let id = dataSource.itemIdentifier(for: IndexPath(item: item, section: 0)),
                   rowsByID[id]?.message.isOutgoing == false else { continue }
@@ -781,42 +783,27 @@ extension ConversationTimelineController {
     func placeDialogs(_ dialogs: MessageDialogs? = nil) { dialogAnchor.place(dialogs, in: self, viewport: viewport) { messageCell(for: $0)?.bubble } }
 }
 
-// A tap on a quote shows the quoted message: paged in when it is older than the loaded window, centred, and lit for a
-// moment.
+// Where a jump lands: the message centred and lit for a moment.
 extension ConversationTimelineController {
-    func setChat(_ chatID: String, history: (any TimelineHistory)?, onShowQuote: @escaping () -> Void) {
-        jump.onStart = onShowQuote
-        guard chatID != jump.chatID || history?.accountID != jump.accountID || history !== jump.history else { return }
-        jump.search?.cancel()
-        jump = TimelineQuoteJump(history: history, chatID: chatID, accountID: history?.accountID, onStart: onShowQuote)
+    func collectionView(_ collectionView: UICollectionView, shouldSelectItemAt indexPath: IndexPath) -> Bool { listsResults }
+
+    // The bubble's own taps (a file, a link, a quote) come first.
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        collectionView.deselectItem(at: indexPath, animated: false)
+        if let id = dataSource.itemIdentifier(for: indexPath) { show(.listed(id)) }
     }
 
-    private func showQuotedMessage(_ reference: String) {
-        guard let history = jump.history else { return }
-        let chatID = jump.chatID, account = jump.accountID
-        jump.onStart()
-        jump.search?.cancel()
-        jump.search = Task { [weak self] in
-            let search = TimelineMessageSearch(history: history, chatID: chatID, clock: ContinuousClock())
-            let found = await search.find(resolve: { await history.quotedMessageID(reference, in: chatID) },
-                                          isShown: { self?.rowsByID[$0] != nil }, settle: { await self?.settle(showing: $0) })
-            guard let self, let found, !Task.isCancelled, jump.chatID == chatID, history.accountID == account else { return }
-            reveal(found)
-        }
-    }
-
-    // SwiftUI hands the timeline the model's rows in a later turn of the main queue.
-    private func settle(showing target: String?) async {
-        for _ in 0..<50 {
-            if let target, rowsByID[target] != nil { return }
-            if target == nil, rows.first?.message.id == jump.history?.oldestLoadedMessageID { return }
-            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
-        }
+    // A listed result stays where it is while the chat comes back around it.
+    func keepPlace(of id: String) {
+        guard let row = visibleAnchor(where: { shown, _ in shown == id }), row.id == id else { return }
+        let distance = row.distanceFromTop - collectionView.adjustedContentInset.top
+        filterPlace.returns(to: .row(TimelineAnchor(id: id, distanceFromTop: distance), bottomInset))
     }
 
     // From far off the slide covers only the last screen, so it never lays out every cell on the way.
-    private func reveal(_ id: String) {
+    func reveal(_ id: String) {
         guard let path = dataSource.indexPath(for: id) else { return }
+        unread?.jump()
         let start = collectionView.contentOffset.y
         center(path)
         let end = collectionView.contentOffset.y
@@ -959,7 +946,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let quoteBody = UILabel()
     private let quoteThumbnail = UIImageView()
     private let quoteTap = UITapGestureRecognizer()
-    private var showQuote: (() -> Void)?
+    private var show: (TimelineJumpTarget) -> Void = { _ in }
     private let highlightBand = TimelineHighlightView()
     private var quoteLabelsTrailing: NSLayoutConstraint!
     private var quoteLabelsBeforeThumbnail: NSLayoutConstraint!
@@ -1395,10 +1382,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
                   let start = textView.position(from: textView.beginningOfDocument, offset: link.range.location),
                   let end = textView.position(from: start, offset: link.range.length),
                   let range = textView.textRange(from: start, to: end) else { return nil }
-            textView.rotorLink = { [weak self] in
-                guard let self else { return }
-                handleLink(link.url, .open, bubble, bubble.bounds)
-            }
+            textView.rotorLink = { [weak self] in guard let self else { return }; handleLink(link.url, .open, bubble, bubble.bounds) }
             return UIAccessibilityCustomRotorItemResult(targetElement: textView, targetRange: range)
         }
     }
@@ -1412,6 +1396,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
             case .copyLink: { if let link { UIPasteboard.general.string = LinkOpening.copyText(for: link) } }
             case .shareLink: { [weak self] in guard let self, let link else { return }; handleLink(link, .share, bubble, bubble.bounds) }
             case .encryptionDetails: openEncryptionAction
+            case .showInChat: { [weak self] in self?.show(.listed(message.id)) }
             case .star: toggleStar
             case .reply: replyAction
             case .copy: { UIPasteboard.general.string = message.body }
@@ -1613,10 +1598,11 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     func configure(row: TimelineRow, toggleStar: @escaping () -> Void, retry: @escaping () -> Void, reply: @escaping () -> Void, reaction: @escaping (String) -> Void,
                    edit: @escaping () -> Void = {}, unsend: @escaping () -> Void = {}, report: @escaping () -> Void = {}, openEncryption: @escaping () -> Void = {},
                    presentActions: @escaping (MessageActionsContext) -> Bool, openAttachment: @escaping (URL) -> Void = { _ in }, download: @escaping () -> Void = {},
-                   handleLink: @escaping (URL, LinkCommand, UIView, CGRect) -> Void = { _, _, _, _ in }, showQuote: (() -> Void)? = nil) {
+                   handleLink: @escaping (URL, LinkCommand, UIView, CGRect) -> Void = { _, _, _, _ in },
+                   show: @escaping (TimelineJumpTarget) -> Void = { _ in }) {
         let message = row.message
         self.row = row
-        self.showQuote = showQuote
+        self.show = show
         self.toggleStar = toggleStar
         self.retry = retry
         self.replyAction = reply
@@ -1781,14 +1767,14 @@ extension MessageBubbleCell {
 
     // At least 44 pt tall, reaching into the bubble's padding but never over the attachment below.
     private var quoteTapArea: CGRect {
-        guard showQuote != nil, !quote.isHidden else { return .null }
+        guard row?.message.reply?.messageID != nil, !quote.isHidden else { return .null }
         let frame = quote.frame
         var area = frame.insetBy(dx: 0, dy: -max(0, (44 - frame.height) / 2)).intersection(bubble.bounds)
         if !attachmentArea.isHidden { area.size.height = max(0, min(area.maxY, attachmentArea.frame.minY) - area.minY) }
         return area
     }
 
-    @objc private func handleQuoteTap() { showQuote?() }
+    @objc private func handleQuoteTap() { if let quoted = row?.message.reply?.messageID { show(.quoted(quoted)) } }
 
     // Behind the author line, the bubble and any pills (whose foot is 6 pt above the cell's), never the day header; it
     // reaches into the gaps between cells, so its padding is the same above and below. The bubble's swipe leaves it.
@@ -1833,8 +1819,8 @@ extension MessageBubbleCell {
                 return true
             })
         }
-        if let showQuote {
-            customActions.append(UIAccessibilityCustomAction(name: MessageActionMenu.showQuoteTitle) { _ in showQuote(); return true })
+        if let quoted = message.reply?.messageID {
+            customActions.append(UIAccessibilityCustomAction(name: MessageActionMenu.showQuoteTitle) { [show] _ in show(.quoted(quoted)); return true })
         }
         for (emoji, title) in MessageActionMenu.reactionToggles(for: message) {
             customActions.append(UIAccessibilityCustomAction(name: title) { [weak self] _ in self?.reactionAction(emoji); return true })

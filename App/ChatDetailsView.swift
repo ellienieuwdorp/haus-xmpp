@@ -16,7 +16,7 @@ extension AppModel {
 }
 
 enum ConversationIntent: Equatable {
-    case search(chatID: String), starred(chatID: String)
+    case search(chatID: String), starred(chatID: String), message(chatID: String, id: String)
 }
 
 enum DetailsHeroMetrics {

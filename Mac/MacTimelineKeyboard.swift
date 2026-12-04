@@ -38,7 +38,36 @@ enum MacTimelineKey: Equatable {
     #endif
 }
 
+extension MacTimelineTableView {
+    // The focused message speaks for the table, as its ring shows.
+    override var accessibilityFocusedUIElement: Any? { timeline?.focusedElement ?? super.accessibilityFocusedUIElement }
+}
+
+extension MacTimelineTableController {
+    fileprivate var focusedElement: MacTimelineMessageElement? {
+        var found: MacTimelineMessageElement?
+        table.enumerateAvailableRowViews { rowView, _ in
+            guard let cell = rowView.view(atColumn: 0) as? MacTimelineMessageCell, cell.showsFocusRing else { return }
+            found = cell.element
+        }
+        return found
+    }
+
+    // VoiceOver follows the keyboard's focus.
+    func focusVoiceOver(on id: String) {
+        guard NSWorkspace.shared.isVoiceOverEnabled, let element = element(for: id) else { return }
+        takeKeyboardFocus()
+        NSAccessibility.post(element: element, notification: .focusedUIElementChanged)
+    }
+}
+
 extension TimelineMessage {
+    func listed(asResult isResult: Bool) -> TimelineMessage {
+        var message = self
+        message.isResult = isResult
+        return message
+    }
+
     func senderName(contactName: String?) -> String? {
         author.map { ContactName.display(for: $0, title: nil) } ?? contactName
     }

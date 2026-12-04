@@ -3623,7 +3623,7 @@ final class AppModel {
         // List animates a reorder only inside an explicit transaction.
         withAnimation(summaries.map(\.id) == chats.map(\.id) ? nil : .default) { chats = summaries }
         hasLoadedChats = true
-        if let openChatID { openUnread.counted(summaries.first { $0.id == openChatID }?.unreadCount ?? 0) }
+        if openChatID != nil { openUnread.counted(summaries.first { $0.id == openChatID }) }
         updateAppBadge(summaries)
     }
 

@@ -127,6 +127,9 @@ struct MacConversationView: View {
             case .starred(let id) where id == chatID:
                 model.conversationIntent = nil
                 DispatchQueue.main.async { timeline?.setStarredOnly(true) }
+            case .message(chatID, let id):
+                model.conversationIntent = nil
+                DispatchQueue.main.async { timeline?.scrollTo(messageID: id) }
             default: break
             }
         }
@@ -236,8 +239,8 @@ struct MacConversationView: View {
             guard let link, case .phone(_, _, let message) = LinkOpening.destination(for: link, inAppBrowser: false) else { return }
             NSWorkspace.shared.open(message)
         case .copyLink: if let link { copy(LinkOpening.copyText(for: link)) }
-        // The row selects its own text; the menus share a link through the system's share menu.
-        case .selectText, .shareLink: break
+        // The row selects its own text and shows itself in the chat; the menus share a link through the system's share menu.
+        case .selectText, .shareLink, .showInChat: break
         }
     }
 

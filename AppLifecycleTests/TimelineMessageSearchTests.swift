@@ -29,6 +29,7 @@ final class TimelineMessageSearchTests: XCTestCase {
     // Pages arrive oldest last: each load prepends the next one, at once or, as an archive backfill, `backfill` later.
     private final class History: TimelineHistory {
         let clock = SkippingClock()
+        let openUnread = OpenChatUnread()
         var accountID = "me@example.org"
         var messagesLoadedFor: String? = TimelineMessageSearchTests.chat
         var loaded: [String] = ["a", "b"]
@@ -42,7 +43,14 @@ final class TimelineMessageSearchTests: XCTestCase {
         var oldestLoadedMessageID: String? { land(); return loaded.first }
         func hasLoaded(_ messageID: String) -> Bool { land(); return loaded.contains(messageID) }
         func isBackfilling(chat: String) -> Bool { land(); return landing != nil }
-        func quotedMessageID(_ reference: String, in chatID: String) -> String? { nil }
+        // Nothing until then, when a page brings the message in.
+        var resolvesOnceLoaded = false
+        var removed: Set<String> = []
+        func quotedMessageID(_ reference: String, in chatID: String) -> String? {
+            removed.contains(reference) || resolvesOnceLoaded && !loaded.contains(reference) ? nil : reference
+        }
+        var refusals: [Bool] = []
+        func couldNotShowMessage(stored: Bool) { refusals.append(stored) }
 
         func loadOlderMessages(all: Bool) -> Bool {
             loads += 1
@@ -63,22 +71,22 @@ final class TimelineMessageSearchTests: XCTestCase {
     private let history = History()
 
     // The timeline shows what the history held when it last settled.
-    private func find(_ target: String?, resolve: (() -> String?)? = nil) async -> String? {
+    private func find(_ target: TimelineJumpTarget, in history: History? = nil) async -> String? {
+        let history = history ?? self.history
         var shown = Set(history.loaded)
         let search = TimelineMessageSearch(history: history, chatID: Self.chat, clock: history.clock)
-        return await search.find(resolve: { resolve?() ?? target }, isShown: { shown.contains($0) },
-                                 settle: { [history] _ in shown = Set(history.loaded) })
+        return await search.find(target, isShown: { shown.contains($0) }, settle: { _ in shown = Set(history.loaded) })
     }
 
     func testALoadedMessageIsFoundWithoutPaging() async {
-        let found = await find("b")
+        let found = await find(.listed("b"))
         XCTAssertEqual(found, "b")
         XCTAssertEqual(history.loads, 0)
     }
 
     func testWindowRaisesPageTheMessageIn() async {
         history.pages = [["x", "y"], ["t", "u"], ["older"]]
-        let found = await find("t")
+        let found = await find(.listed("t"))
         XCTAssertEqual(found, "t")
         XCTAssertEqual(history.loads, 2, "stops at the page that holds it")
     }
@@ -86,36 +94,50 @@ final class TimelineMessageSearchTests: XCTestCase {
     func testARunningBackfillIsWaitedForPastTheRoundsDeadline() async {
         history.pages = [["t"]]
         history.backfill = .milliseconds(2500)
-        let found = await find("t")
+        let found = await find(.listed("t"))
         XCTAssertEqual(found, "t")
         XCTAssertEqual(history.loads, 1, "one round, extended while the archive pages in")
         XCTAssertGreaterThanOrEqual(history.clock.now.offset, .milliseconds(2500))
     }
 
     func testEmptyRoundsEndTheSearch() async {
-        let found = await find("never")
+        let found = await find(.listed("never"))
         XCTAssertNil(found)
         XCTAssertEqual(history.loads, 3, "three empty rounds in a row")
         XCTAssertEqual(history.clock.now.offset, .seconds(3), "each waits out its deadline")
 
         let exhausted = History()
         exhausted.mayBringMore = false
-        let search = TimelineMessageSearch(history: exhausted, chatID: Self.chat, clock: exhausted.clock)
-        let none = await search.find(resolve: { "never" }, isShown: { _ in false }, settle: { _ in })
+        let none = await find(.listed("never"), in: exhausted)
         XCTAssertNil(none)
         XCTAssertEqual(exhausted.loads, 1, "nothing more can come")
+        XCTAssertEqual(exhausted.refusals, [true], "stored, but out of the timeline's reach")
+    }
+
+    func testARemovedMessageIsNotLookedForInHistoryButAQuotedOneIs() async {
+        history.removed = ["gone"]
+        let listed = await find(.listed("gone"))
+        XCTAssertNil(listed)
+        XCTAssertEqual(history.loads, 0)
+        XCTAssertEqual(history.refusals, [false])
+        history.mayBringMore = false
+        let quoted = await find(.quoted("gone"))
+        XCTAssertNil(quoted)
+        XCTAssertEqual(history.loads, 1)
+        XCTAssertEqual(history.refusals, [false, false])
     }
 
     func testTheSearchIsBoundedByItsRounds() async {
         history.pages = (0..<100).map { ["p\($0)"] }
-        let found = await find("never")
+        let found = await find(.listed("never"))
         XCTAssertNil(found)
         XCTAssertEqual(history.loads, 40)
     }
 
     func testAQuoteNotStoredYetIsResolvedAgainAfterEachPage() async {
         history.pages = [["p"], ["t"]]
-        let found = await find(nil) { [history] in history.loaded.contains("t") ? "t" : nil }
+        history.resolvesOnceLoaded = true
+        let found = await find(.quoted("t"))
         XCTAssertEqual(found, "t")
         XCTAssertEqual(history.loads, 2)
     }
@@ -123,15 +145,15 @@ final class TimelineMessageSearchTests: XCTestCase {
     func testTheSearchEndsWhenTheChatOrAccountChanges() async {
         history.pages = [["x"], ["t"]]
         history.onLoad = { [history] in history.messagesLoadedFor = "maya@example.org" }
-        let afterChat = await find("t")
+        let afterChat = await find(.listed("t"))
         XCTAssertNil(afterChat)
         XCTAssertEqual(history.loads, 1)
 
         let switched = History()
         switched.pages = [["t"]]
         switched.onLoad = { [switched] in switched.accountID = "other@example.org" }
-        let search = TimelineMessageSearch(history: switched, chatID: Self.chat, clock: switched.clock)
-        let afterAccount = await search.find(resolve: { "t" }, isShown: { [switched] in switched.hasLoaded($0) }, settle: { _ in })
+        let afterAccount = await find(.listed("t"), in: switched)
         XCTAssertNil(afterAccount)
+        XCTAssertEqual(history.refusals + switched.refusals, [], "the reader left")
     }
 }
