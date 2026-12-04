@@ -5,6 +5,14 @@ import MessageStore
 @testable import HausXMPP
 
 final class SessionStateTests: XCTestCase {
+    @MainActor func testAnInvalidAddressIsToldOnTheSignInPageWithoutAnAlert() async {
+        let model = AppModel()
+        let connected = await model.connect(username: "name@-", password: "secret")
+        XCTAssertFalse(connected)
+        XCTAssertEqual(model.signInProblem?.text, "Enter an address such as name@example.org.")
+        XCTAssertNil(model.error)
+    }
+
     func testReconnectDelayIsImmediateThenDoublesAndCapsAtAMinute() {
         XCTAssertEqual(ReconnectPolicy.delay(attempt: 0), .zero)
         for attempt in 1...12 {

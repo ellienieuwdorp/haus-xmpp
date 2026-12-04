@@ -3,7 +3,18 @@ import MessageStore
 import MessagingCore
 import XMPPProtocol
 
+// A new attempt that fails for the same reason is a new problem, so VoiceOver reads it again.
+struct SignInProblem: Equatable {
+    let text: String
+    private let attempt = UUID()
+}
+
 extension AppModel {
+    // A retry that fails as before changes nothing.
+    func signInFailed(_ text: String, manual: Bool) {
+        if manual || signInProblem?.text != text { signInProblem = SignInProblem(text: text) }
+    }
+
     // UI test sessions never touch the Keychain, so they sign in without FAST.
     func signInConfiguration(_ account: String, carbons: Bool) -> XMPPSASL2Configuration {
         SharedSession.sasl2(accountID: account, carbons: carbons, tokens: testSessionID == nil ? FastTokenKeychain() : nil, defaults: sessionDefaults)

@@ -109,6 +109,8 @@ final class AppModel {
     var isSettlingConnection: Bool { wantsConnection && !session.isReady && !connectionNeedsAttention }
     var connectionNeedsAttention: Bool { session.needsAttention }
     var signInRequested = false
+    // Why the last attempt to connect failed, the app's own retries included. Shown on the sign-in page.
+    var signInProblem: SignInProblem?
     var conversationIntent: ConversationIntent?
     private(set) var isSending = false
     private(set) var receivedCount = 0
@@ -579,16 +581,12 @@ final class AppModel {
         // RFC 7622 normal form from here on: the bound JID, every key and every comparison.
         let username = parts.first.flatMap(JID.normalizedLocalpart) ?? ""
         let requestedDomain = savedEndpoint?.domain ?? (parts.count == 2 ? JID.normalizedDomainpart(parts[1]) ?? "" : Self.bareUsernameDomain ?? "")
-        let localPattern = parts.count == 2 ? #"^[^@/\s]{1,64}$"# : #"^[a-z0-9][a-z0-9._-]{0,63}$"#
+        let localPattern = parts.count == 2 || savedEndpoint != nil ? #"^[^@/\s]{1,64}$"# : #"^[a-z0-9][a-z0-9._-]{0,63}$"#
         let domainPattern = #"^(localhost|[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+)$"#
         guard transportWanted, !quiescing, !session.isConnecting else { return false }
-        guard savedEndpoint != nil || parts.count == 2 || Self.bareUsernameDomain != nil else {
-            error = "Enter your full address, including the server, such as name@example.org."
-            return false
-        }
         guard username.range(of: localPattern, options: .regularExpression) != nil,
               requestedDomain.range(of: domainPattern, options: .regularExpression) != nil else {
-            error = "Enter an address such as name@example.org."
+            signInFailed("Enter an address such as name@example.org.", manual: true)
             return false
         }
         let manual = savedEndpoint == nil
@@ -629,6 +627,7 @@ final class AppModel {
             guard generation == token, accountID == endpoint.accountID, let current = sessionAccount,
                   current.accountID == endpoint.accountID else { await connection.disconnect(); return false }
             // Only after authentication succeeds may a manually entered password replace saved credentials.
+            signInProblem = nil
             let connected = current.connected(connectedSession)
             sessionAccount = connected
             do { try connected.save() }
@@ -655,7 +654,7 @@ final class AppModel {
                 authenticationRejected = true
                 signInRequested = true
             }
-            if manual { self.error = message }
+            signInFailed(message, manual: manual)
             reconcile()
             return false
         }
@@ -1686,7 +1685,7 @@ final class AppModel {
         accountID = account
         (groupChats, conversationIntent) = ([:], nil)
         reactableGroupMessages = []
-        avatars = [:]; avatarChecked = []
+        avatars = [:]; avatarChecked = []; signInProblem = nil
         contactLinks.reset()
         chats = []
         hasLoadedChats = account.isEmpty // sign-out shows its empty state at once
