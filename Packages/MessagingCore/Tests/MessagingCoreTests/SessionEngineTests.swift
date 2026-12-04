@@ -88,6 +88,25 @@ import XMPPProtocol
         try await close(connection)
     }
 
+    @Test func aMessageWaitingForKeysIsTriedAgainAndOneWaitingForADecisionIsNot() async throws {
+        let recorder = Recorder(), clock = TestClock()
+        let engine = try engine(recorder), connection = try connection(engine)
+        engine.clock = EngineClock(clock)
+        engine.store = connection.store
+        func passHolds(forTrust: Set<String>) { _ = engine.notingHolds(.init(hold: { _ in forTrust }), token: engine.generation).hold(["bob@localhost": ""]) }
+        passHolds(forTrust: ["bob@localhost"])
+        await engine.scheduleRetry()
+        engine.retryHeldMessages()
+        #expect(engine.retryTimer == nil && !engine.outboxRequested)
+        passHolds(forTrust: [])
+        await engine.scheduleRetry()
+        try await clock.sleeper(until: SessionEngine.holdRetryDelay)
+        clock.advance(by: SessionEngine.holdRetryDelay)
+        await engine.retryTimer?.value
+        #expect(engine.outboxRequested)
+        try await close(connection)
+    }
+
     @Test func anAdmittedRoomIsCaughtUpOnceTheArchiveQueryIsFree() async throws {
         let recorder = Recorder()
         let engine = try engine(recorder)

@@ -7,6 +7,7 @@ import XMPPProtocol
 public struct GroupEncryptionOverview: Sendable {
     public let room: XMPPGroupRoomSnapshot
     public let devices: [EncryptionDevice]
+    public let membersWithoutKeys: [String]
     let account: String
     /// As in group sends, a rejected own device is left out and does not hold the group.
     public var needsTrust: Bool { devices.contains { !$0.trust.permitsEncryption && !$0.isLeftOutOfGroups(account: account) } }
@@ -73,7 +74,8 @@ extension OMEMOService {
         state.groupRooms[room] = snapshot.members
         try await save(state, revision: revision, account: account)
         let devices = state.devices.filter { snapshot.members.contains($0.jid) && $0.profile == .modern && $0.active }
-        return GroupEncryptionOverview(room: confirmed, devices: devices, account: account)
+        return GroupEncryptionOverview(room: confirmed, devices: devices,
+                                       membersWithoutKeys: state.membersWithoutKeys(snapshot.members, account: account), account: account)
     }
 
     /// Seals an already durable message intention. Membership and recipient fingerprints are stored with the
@@ -137,11 +139,10 @@ extension OMEMOService {
         // still need review.
         let recipients = state.devices.filter { members.contains($0.jid) && $0.profile == .modern && $0.active
                                                 && !$0.isLeftOutOfGroups(account: account) }
+        let missing = state.membersWithoutKeys(members, account: account)
+        guard missing.isEmpty else { throw OMEMOError.membersWithoutKeys(missing) }
         guard recipients.allSatisfy({ $0.trust.permitsEncryption }) else { throw OMEMOError.trustRequired }
         try state.requireDevices(of: members, .modern)
-        for member in members where member != account {
-            guard recipients.contains(where: { $0.jid == member }) else { throw OMEMOError.noDevices }
-        }
         guard !recipients.isEmpty, recipients.count <= 1024 else { throw OMEMOError.noDevices }
         return recipients
     }

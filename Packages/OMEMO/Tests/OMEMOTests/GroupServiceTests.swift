@@ -227,7 +227,7 @@ struct GroupTransport: OMEMOGroupTransport {
         _ = try await f.aStore.enqueueOutgoing(message)
         await room.setMembers([f.alice, f.bob, "offline@localhost"])
         do { try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() }
-        catch { XCTAssertEqual(error as? OMEMOError, .noDevices) }
+        catch { XCTAssertEqual(error as? OMEMOError, .membersWithoutKeys(["offline@localhost"])) }
         let absent = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: message.id)
         XCTAssertNil(absent)
         await room.setMembers([f.alice, f.bob])

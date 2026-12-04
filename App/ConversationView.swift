@@ -229,7 +229,7 @@ struct ConversationView: View {
             // Banners float over the timeline as a bar, so messages scroll under them and blur like under the navigation
             // bar. SwiftUI keeps that inset to itself (the timeline ignores the top safe area), so its height is passed on.
             .safeAreaBar(edge: .top, spacing: 0) {
-                banners
+                SendingHoldBar(model: model, chatID: chatID, banners: banners)
                     .animation(reduceMotion ? .easeOut(duration: 0.2) : .easeOut(duration: 0.25), value: bannerState)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { bannerHeight = $0 }
             }

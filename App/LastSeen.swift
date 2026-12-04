@@ -37,8 +37,6 @@ struct ContactPresenceState: Equatable {
     // From a XEP-0012 answer with seconds > 0.
     var lastActivityAt: Date?
     var lastQueriedAt: Date?
-    // Restored when the next stream resumes this session (no probe answers then), dropped when a new session starts.
-    var heldAvailable: [String: Date?] = [:]
 }
 
 struct LastSeenTracker {
@@ -49,8 +47,12 @@ struct LastSeenTracker {
     // A missing roster item means "not in the roster" only once the roster was fetched on this connection.
     private(set) var rosterLoaded = false
     private var asked: Set<String> = []
+    // Our server probes every contact as a session starts and answers with who is available. It repeats nothing on a
+    // resumed stream, and the notification extension may have taken the changes meanwhile, so there each is probed once.
+    private var probesContacts = false
+    private var probed: Set<String> = []
 
-    enum AskStep: Equatable { case nothing, subscribe, queryLastActivity }
+    enum AskStep: Equatable { case nothing, subscribe, probe, queryLastActivity }
     enum SubscribeAnswer: Equatable {
         case approve(alsoSubscribe: Bool)
         case deny
@@ -58,24 +60,14 @@ struct LastSeenTracker {
     }
 
     mutating func resetConnection() {
-        roster = [:]; rosterLoaded = false; asked = []
+        roster = [:]; rosterLoaded = false; asked = []; probed = []
         for key in contacts.keys {
-            guard var state = contacts[key] else { continue }
-            if !state.available.isEmpty { state.heldAvailable = state.available }
-            state.available = [:]; state.lastQueriedAt = nil
-            contacts[key] = state
+            contacts[key]?.available = [:]
+            contacts[key]?.lastQueriedAt = nil
         }
     }
 
-    // A resumed session gets no probe answers, so held availability is still true; a new session drops it.
-    mutating func beginConnection(resumed: Bool) {
-        for key in contacts.keys {
-            guard var state = contacts[key] else { continue }
-            if resumed, state.available.isEmpty { state.available = state.heldAvailable }
-            state.heldAvailable = [:]
-            contacts[key] = state
-        }
-    }
+    mutating func beginConnection(resumed: Bool) { probesContacts = resumed }
 
     // Contacts without a listed chat are kept: probe answers arrive once at login, and a chat started later would
     // otherwise stay unknown until the contact's presence changes.
@@ -123,6 +115,7 @@ struct LastSeenTracker {
             asked.insert(contact)
             return .subscribe
         }
+        if probesContacts, probed.insert(contact).inserted { return .probe }
         var state = contacts[contact] ?? ContactPresenceState()
         guard state.available.isEmpty else { return .nothing }
         if let queried = state.lastQueriedAt, now.timeIntervalSince(queried) < Self.queryInterval { return .nothing }

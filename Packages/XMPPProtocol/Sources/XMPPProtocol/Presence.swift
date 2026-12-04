@@ -71,6 +71,11 @@ enum PresenceWire {
         return "<presence to='\(xmlEscaped(bare))' type='\(kind.rawValue)'" + (nick.map { ">\($0)</presence>" } ?? "/>")
     }
 
+    static func probeXML(to bare: String) throws -> String {
+        guard OMEMOWire.bareJID(bare) == bare, MessageContent.validXMLText(bare) else { throw XMPPClientError.invalidConfiguration }
+        return "<presence to='\(xmlEscaped(bare))' type='probe'/>"
+    }
+
     // Items that are not bare user addresses or carry an unknown subscription are skipped, not fatal.
     static func rosterItems(_ query: XMLNode) throws -> [XMPPRosterItem] {
         guard query.name == "query", query.namespace == rosterNamespace else { throw XMPPIQError.malformedResponse }
@@ -126,5 +131,13 @@ enum PresenceWire {
             return "<iq type='result' id='\(xmlEscaped(id))'\(to)><query xmlns='\(lastActivityNamespace)' seconds='0'/></iq>"
         }
         return "<iq type='error' id='\(xmlEscaped(id))'\(to)><error type='cancel'><service-unavailable xmlns='urn:ietf:params:xml:ns:xmpp-stanzas'/></error></iq>"
+    }
+}
+
+extension XMPPClient {
+    /// RFC 6121 §4.3: the contact's server answers with every available resource, as presence.
+    public func probePresence(of bare: String) async throws {
+        guard phase == .online else { throw XMPPClientError.notConnected }
+        try await write(PresenceWire.probeXML(to: bare))
     }
 }

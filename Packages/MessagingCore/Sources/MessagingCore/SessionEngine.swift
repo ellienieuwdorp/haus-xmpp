@@ -84,6 +84,8 @@ import XMPPProtocol
     public internal(set) var streamOnline = false
     // Chats the last outbox pass held for a trust decision or a group problem: their queued messages wait for the user.
     var heldChats: Set<String> = []
+    // The last pass held a chat for something that can end without the user, such as a recipient's missing keys.
+    var holdMayEnd = false
     public internal(set) var outboxRequested = false
     /// Counts finished outbox passes, so a waiter can tell that a pass ran after its message was queued.
     public internal(set) var drainPasses = 0
@@ -135,6 +137,7 @@ import XMPPProtocol
         isReady = false
         streamOnline = false
         heldChats = []
+        holdMayEnd = false
         eventTask?.cancel()
         eventTask = nil
         let previous = client

@@ -29,7 +29,10 @@ extension AppModel {
         preferences.string(forKey: "groupNickname.\(account).\(room)") ?? String(account.prefix { $0 != "@" })
     }
 
-    func groupFailure(_ error: any Error) -> String { GroupChatState.failure(error) }
+    func groupFailure(_ error: any Error) -> String {
+        if case .membersWithoutKeys(let members)? = error as? OMEMOError { return missingKeys(of: members) }
+        return GroupChatState.failure(error)
+    }
 
     func saveNickname(_ nickname: String, in room: String, account: String) {
         preferences.set(nickname, forKey: "groupNickname.\(account).\(room)")

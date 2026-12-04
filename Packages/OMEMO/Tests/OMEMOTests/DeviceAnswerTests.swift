@@ -68,6 +68,20 @@ private struct AnsweringTransport: OMEMOGroupTransport {
         return try await f.a.outgoingEnvelope(account: f.alice, messageID: message.id).keys.map(\.deviceID)
     }
 
+    // Some servers answer alike for an account without keys and for no account at all.
+    func testAFirstMessageToAnAddressWithoutKeysWaitsForThem() async throws {
+        let (f, transport) = try await fixture(.modern)
+        let carol = "carol@localhost"
+        for profile in XMPPOMEMOProfile.allCases { await transport.answers.setListMissing(true, of: carol, profile) }
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: carol, title: "Carol")
+        _ = try await f.aStore.enqueueOutgoing(StoredMessage(id: "first", accountID: f.alice, chatID: carol, senderID: f.alice, body: "Hi", isOutgoing: true))
+        let pass = try await f.a.prepareAvailableMessages(account: f.alice, transport: transport)
+        XCTAssertEqual(pass.blockedChats, [carol: OMEMOError.noDevices.errorDescription])
+        XCTAssertTrue(pass.failed.isEmpty)
+        let waiting = try await f.aStore.queuedOutgoing(accountID: f.alice)
+        XCTAssertEqual(waiting.map(\.id), ["first"])
+    }
+
     func testAMissingListHoldsMessagesAndOnlyASecondConnectionRetiresTheDevices() async throws {
         for profile in XMPPOMEMOProfile.allCases {
             let (f, transport) = try await fixture(profile)
@@ -162,7 +176,7 @@ private struct AnsweringTransport: OMEMOGroupTransport {
         await transport.answers.setListMissing(true, of: f.alice)
         await transport.answers.setListMissing(true, of: f.bob)
         do { try await f.a.prepareGroupMessage(account: f.alice, messageID: "group", room: room, transport: transport); XCTFail("Sealed without a list") }
-        catch { XCTAssertEqual(error as? OMEMOError, .noDevices) }
+        catch { XCTAssertEqual(error as? OMEMOError, .membersWithoutKeys([f.bob])) }
         await transport.answers.setListMissing(false, of: f.bob)
         try await f.a.prepareGroupMessage(account: f.alice, messageID: "group", room: room, transport: transport)
     }

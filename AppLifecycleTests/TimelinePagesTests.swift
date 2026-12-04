@@ -38,6 +38,19 @@ final class TimelinePageCacheTests: XCTestCase {
     }
 }
 
+final class TimelineReceiptTests: XCTestCase {
+    func testADisplayedMarkerCoversEveryEarlierMessage() {
+        let messages = (1...6).map { index in
+            StoredMessage(id: "\(index)", accountID: "a", chatID: "alex", senderID: index == 3 ? "alex" : "a", body: "", isOutgoing: index != 3)
+        }
+        func event(_ kind: MessageEventKind, _ id: String) -> [MessageEvent] {
+            [MessageEvent(id: "event", chatID: "alex", actorID: "alex", targetWireID: id, kind: kind, payload: "{}", updatedAt: .distantPast)]
+        }
+        let events = ["1": event(.delivered, "1"), "4": event(.displayed, "4"), "5": event(.delivered, "5")]
+        XCTAssertEqual(TimelinePage.receipts(for: messages, events: events), ["1": .displayed, "2": .displayed, "4": .displayed, "5": .delivered])
+    }
+}
+
 // A model with its own store, whose chat list rows the test shows.
 @MainActor
 final class TimelinePrefetchTests: XCTestCase {

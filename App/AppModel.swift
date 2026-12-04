@@ -1859,7 +1859,6 @@ final class AppModel {
     func streamOnline(client: XMPPClient?, resumed: Bool) async {
         // XEP-0012: the client answers queries to our full address only while the account shares last seen.
         await client?.setSharesLastActivity(accountPreferences.lastSeen)
-        // A resumed session gets no probe answers: keep who was available on the previous stream.
         lastSeenTracker.beginConnection(resumed: resumed)
         syncOpenChatLastSeen()
         checkBookmarks(resumed: resumed)
@@ -1982,6 +1981,7 @@ final class AppModel {
             guard generation == token else { return }
             refreshSoon()
         }
+        engine.retryHeldMessages()
         if let openChatID, owner == openChatID || owner == accountID || groupChats[openChatID]?.members.contains(owner) == true {
             await loadEncryptionDetails(for: openChatID, force: true)
         }
@@ -2124,7 +2124,13 @@ final class AppModel {
 
     func setupStep(_ step: String) { if !session.isReady { session = .connected(settingUp: step) } }
 
-    func setupReady() { session = .ready; encryptionAttention.keysPublished(); joinGroupsWaitingForKeys() }
+    func setupReady() {
+        session = .ready
+        encryptionAttention.keysPublished()
+        joinGroupsWaitingForKeys()
+        // The roster may have come first, when nothing could be asked.
+        if let openChatID { requestLastSeen(for: openChatID) }
+    }
 
     func keysUnpublished(detail: String) {
         session = .receiving
@@ -2231,7 +2237,7 @@ final class AppModel {
             guard generation == token else { return }
             if let removal { groupChats[room]?.noteRemoval(removal) } else if let failure { roomRejoinFailed(room, error: failure) }
             guard groupChats[room]?.noteMembership(value, connection: token) == true else { return }
-            if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: false) }
+            if openChatID == room { await loadGroupDetails(room: room, refreshFromServer: groupChats[room]?.withoutKeys.isEmpty == false) }
             await adoptNickname(in: room, client: client, token: token)
             if value?.joined == true { startOutbox() }
         } catch {
@@ -2302,6 +2308,10 @@ final class AppModel {
             groupChats[room]?.members = current?.members ?? overview.room.members
             groupChats[room]?.joined = current?.joined == true
             groupChats[room]?.noteMembershipConfirmed()
+            if !overview.membersWithoutKeys.isEmpty {
+                let missing = OMEMOError.membersWithoutKeys(overview.membersWithoutKeys)
+                groupChats[room]?.noteFailure(missing, issue: groupFailure(missing))
+            }
             let devices = try await encryption.cachedGroupDevices(account: account, room: room)
             guard generation == token, accountID == account else { return }
             groupChats[room]?.devices = devices
@@ -2527,7 +2537,7 @@ final class AppModel {
                 return self.encryptionAttention.hold(blocked, shownChat: self.encryptionShownChatID)
             },
             groupPrepared: { [weak self] room in
-                if let self, self.generation == token { self.groupChats[room]?.issue = nil }
+                if let self, self.generation == token { self.groupChats[room]?.notePrepared() }
             },
             groupFailed: { [weak self] room, error in
                 guard let self, self.generation == token else { return [] }
@@ -3042,8 +3052,8 @@ final class AppModel {
         syncOpenChatLastSeen()
     }
 
-    // A presence subscription once per connection, or an XEP-0012 query at most once a minute while the contact shows
-    // no available resource. A refused or failed query leaves the header unknown.
+    // A presence subscription or probe once per connection, or an XEP-0012 query at most once a minute while the contact
+    // shows no available resource. A refused or failed query leaves the header unknown.
     private func requestLastSeen(for chatID: String) {
         guard !isDemo, session.isReady, transportWanted, !quiescing, let client, isDirectChat(chatID) else { return }
         let token = generation
@@ -3051,6 +3061,12 @@ final class AppModel {
         case .nothing: return
         case .subscribe:
             Task { await askForPresence(of: chatID, client: client) }
+        case .probe:
+            Task { [weak self] in
+                // A server may leave a probe for an absent contact unanswered.
+                guard (try? await client.probePresence(of: chatID)) != nil, let self, self.generation == token else { return }
+                self.requestLastSeen(for: chatID)
+            }
         case .queryLastActivity:
             Task { [weak self] in
                 guard let seconds = try? await client.lastActivity(of: chatID), let self, self.generation == token else { return }
@@ -3379,32 +3395,6 @@ final class AppModel {
     func refreshSoon(_ scope: CoalescedReload.Scope = .all) {
         activeEncryptionOperations += 1
         Task { await refresh(scope); activeEncryptionOperations -= 1 }
-    }
-
-    func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, stored: OpenChatPage) async throws -> TimelinePage {
-        let storedMessages = stored.messages
-        var reactions: [String: [AuthenticatedReaction]] = [:], receipts: [String: MessageEventKind] = [:]
-        // One bounded query: reactions, receipts, retractions and corrections together.
-        let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
-        for (id, events) in events {
-            let projected = events.compactMap(AuthenticatedReaction.init)
-            if !projected.isEmpty { reactions[id] = projected }
-            if events.contains(where: { $0.kind == .displayed }) { receipts[id] = .displayed }
-            else if events.contains(where: { $0.kind == .delivered }) { receipts[id] = .delivered }
-        }
-        var groupTargets: [String: ChatMessage] = [:]
-        if isGroup {
-            for message in storedMessages where message.encryptionProfile == "modern" {
-                if let reference = try await store.reactionReference(accountID: account, messageID: message.id),
-                   try await store.reactionTarget(accountID: account, chatID: chat, wireID: reference)?.id == message.id {
-                    groupTargets[reference] = message.applying(events[message.id] ?? [])
-                }
-            }
-        }
-        let returned = try await store.returnedRevisions(accountID: account, chatID: chat)
-        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? [], returned: returned[$0.id]).quoting(from: groupTargets) },
-                            reactions: reactions, receipts: receipts, reactableGroupMessages: Set(groupTargets.values.map(\.id)),
-                            unread: stored.unread, revision: stored.revision)
     }
 
     // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.

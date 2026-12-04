@@ -50,6 +50,16 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     state.requestNickname("self")
     #expect(state.joinFailure == nil)
 }
+// XEP-0045 §9.4: a member who is not in the room gets no presence when their membership ends.
+@Test func onlyTheRoomsOwnWordOnAMemberIsAnAffiliationNotice() throws {
+    func isNotice(_ item: String, from: String = groupRoom) throws -> Bool {
+        GroupChatWire.isAffiliationNotice(try groupNode("<message from='\(from)'><x xmlns='\(GroupChatWire.user)'>\(item)</x></message>"))
+    }
+    let revoked = "<item affiliation='none' jid='\(groupBob)'/>"
+    #expect(try isNotice(revoked))
+    #expect(try !isNotice(revoked, from: groupRoom + "/admin"))
+    #expect(try !isNotice("<invite from='\(groupBob)'/>"))
+}
 // Status 110 names our occupant, whatever nickname the room settled on; another member's presence under the nickname we
 // asked for never does.
 @Test func ownOccupantIsTheOneTheRoomConfirms() throws {

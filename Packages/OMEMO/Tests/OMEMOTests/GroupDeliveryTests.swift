@@ -68,6 +68,23 @@ import XMPPProtocol
         XCTAssertEqual(Set(bodies), ["From Carol", "From Dave"])
     }
 
+    // Asking for a review then means that nobody's keys are missing.
+    func testMissingKeysAreReportedBeforeADeviceToReview() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        let room = RoomFixture(), transport = GroupTransport(base: f.aTransport, room: room), carol = "carol@localhost"
+        try await acceptEveryone(f.a, account: f.alice, transport: transport)
+        let devices = try await f.a.cachedGroupDevices(account: f.alice, room: roomID)
+        let bob = try XCTUnwrap(devices.first { $0.jid == f.bob })
+        try await f.a.setTrust(account: f.alice, deviceID: bob.id, trust: .rejected)
+        let id = try await queue("Hi", from: f.alice, in: f.aStore)
+        for (members, expected) in [([f.alice, f.bob, carol], OMEMOError.membersWithoutKeys([carol])), ([f.alice, f.bob], .trustRequired)] {
+            await room.setMembers(members)
+            do { try await f.a.prepareGroupMessage(account: f.alice, messageID: id, room: roomID, transport: transport); XCTFail("Sealed for some members") }
+            catch { XCTAssertEqual(error as? OMEMOError, expected) }
+        }
+    }
+
     // A trusted device and an old member list that still names its owner do not stand in for the room's current one.
     func testPresenceAloneNeverDecryptsAFormerMember() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
