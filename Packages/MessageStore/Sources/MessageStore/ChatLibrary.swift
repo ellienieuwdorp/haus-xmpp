@@ -110,8 +110,9 @@ extension MessageStore {
         let older = edge.map { ChatLibraryCursor(sentAt: Date(timeIntervalSince1970: $0[0].double), id: $0[1].string) }
         var found: [LibraryPart.Found] = []
         for kind in ChatLibraryKind.allCases {
-            let sql = Self.chatLibrarySQL(kind: kind, olderFirst: true, bound: before == nil ? nil : false, stop: older != nil, columns: """
-                id,sender_id,body,(SELECT media_type FROM attachments a WHERE a.account_id=messages.account_id AND a.message_id=messages.id)
+            let sql = Self.chatLibrarySQL(kind: kind, olderFirst: true, bound: before == nil ? nil : false, stop: older != nil, select: """
+                SELECT id,sender_id,body,(SELECT media_type FROM attachments a WHERE a.account_id=messages.account_id AND a.message_id=messages.id)
+                FROM messages
                 """)
             let values = [.text(accountID), .text(chatID)] + (before.map(Self.position) ?? []) + (older.map(Self.position) ?? [])
             for row in try connection.query(sql, values + [.integer(Self.chatLibraryCountBatch)]) {
@@ -157,7 +158,7 @@ extension MessageStore {
         if let stop { values += Self.position(stop) }
         values.append(.integer(limit))
         let sql = Self.chatLibrarySQL(kind: walk.kind, olderFirst: olderFirst, bound: bound.map { $0.isInclusive }, stop: stop != nil)
-        return try connection.query(sql, values).map(decodeRow)
+        return try connection.query(sql, values).map(Self.decodeRow)
     }
 
     private static func position(_ cursor: ChatLibraryCursor) -> [Value] {
@@ -170,7 +171,7 @@ extension MessageStore {
     // `bound` is nil without a start, else whether the start row itself is included. The kind test is a correlated
     // subquery so the walk stays on the `timeline` index and its order; `links` only prefilters bodies that could hold a
     // web link (a scheme, a dotted name, or a dot before a non-ASCII name), or that a correction may have changed.
-    static func chatLibrarySQL(kind: ChatLibraryKind, olderFirst: Bool, bound: Bool?, stop: Bool, columns: String = columns) -> String {
+    static func chatLibrarySQL(kind: ChatLibraryKind, olderFirst: Bool, bound: Bool?, stop: Bool, select: String = selectMessages) -> String {
         let attachment = "SELECT 1 FROM attachments a WHERE a.account_id=messages.account_id AND a.message_id=messages.id"
         let visual = "substr(a.media_type,1,6) IN ('image/','video/')"
         let filter = switch kind {
@@ -184,7 +185,7 @@ extension MessageStore {
             """
         }
         let (forward, backward) = olderFirst ? ("<", ">") : (">", "<")
-        var sql = "SELECT \(columns) FROM messages WHERE account_id=? AND chat_id=? AND unreadable_reason IS NULL AND \(filter)"
+        var sql = select + " WHERE messages.account_id=? AND chat_id=? AND unreadable_reason IS NULL AND \(filter)"
         // Row values, so SQLite seeks to the bound in the index instead of filtering every newer row.
         if let bound { sql += " AND (sent_at, id) \(forward)\(bound ? "=" : "") (?, ?)" }
         if stop { sql += " AND (sent_at, id) \(backward)= (?, ?)" }
