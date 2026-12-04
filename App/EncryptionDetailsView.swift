@@ -160,9 +160,19 @@ struct DeviceRow: View {
             }
             Spacer(minLength: 8)
             #else
-            Text("Device \(String(device.deviceID))").foregroundStyle(.primary)
-            Spacer(minLength: 8)
-            statusLabel.layoutPriority(1)
+            // A status too long to stand beside the number goes under it, or the number breaks over several lines.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    Text("Device \(String(device.deviceID))").foregroundStyle(.primary)
+                    Spacer(minLength: 8)
+                    statusLabel
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Device \(String(device.deviceID))").foregroundStyle(.primary)
+                    statusLabel
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             #endif
             Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
         }
@@ -175,11 +185,7 @@ struct DeviceRow: View {
     private var statusLabel: some View {
         HStack(spacing: 4) {
             Image(systemName: device.active ? device.badge.symbol : EncryptionDevice.removedSymbol)
-            #if os(macOS)
             Text(status ?? device.reviewStatus)
-            #else
-            Text(status ?? device.reviewStatus).multilineTextAlignment(.trailing)
-            #endif
         }
         .font(.footnote.weight(.semibold))
         .foregroundStyle(device.active ? device.badge.color : .secondary)
