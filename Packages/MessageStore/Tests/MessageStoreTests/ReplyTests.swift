@@ -36,3 +36,25 @@ private func replyMessage(_ reply: MessageReply?) -> StoredMessage {
     #expect(retry.message.id == first.message.id)
     #expect(try await reopened.search(accountID: "b", query: "answer").isEmpty)
 }
+
+// A received reply's reference resolves as a reaction's does, and only to a message by the author it names.
+@Test func aQuoteFindsOnlyTheUnambiguousMessageOfTheAuthorItNames() {
+    func message(_ id: String, from sender: String, wire: String?, authenticated: Bool = true) -> StoredMessage {
+        StoredMessage(id: id, accountID: "a", chatID: "peer", senderID: sender, body: id, isOutgoing: sender == "a",
+                      wireID: wire, wireIDAuthenticated: authenticated)
+    }
+    func original(_ reference: String, by author: String, in messages: [StoredMessage]) -> String? {
+        let reply = MessageReply(messageID: reference, senderID: author, body: "Photo", wireID: reference)
+        return QuotedMessages(named: [reference], in: messages).original(of: reply)?.id
+    }
+    let photo = message("photo", from: "peer", wire: "w")
+    let forged = message("forged", from: "peer", wire: "w", authenticated: false)
+    #expect(original("w", by: "peer", in: [photo]) == "photo")
+    #expect(original("w", by: "a", in: [photo]) == nil, "someone else's message")
+    #expect(original("w", by: "peer", in: [forged]) == "forged")
+    #expect(original("w", by: "peer", in: [forged, photo]) == "photo", "the authenticated ID wins")
+    #expect(original("w", by: "peer", in: [forged, message("other", from: "peer", wire: "w", authenticated: false)]) == nil)
+    #expect(original("w", by: "peer", in: [photo, message("copy", from: "a", wire: "w")]) == nil, "ambiguous whoever sent the copy")
+    #expect(original("photo", by: "peer", in: [photo]) == "photo", "a reply sent from here names the local ID")
+    #expect(original("photo", by: "a", in: [photo]) == nil)
+}
