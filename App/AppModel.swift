@@ -3407,32 +3407,6 @@ final class AppModel {
         Task { await refresh(scope); activeEncryptionOperations -= 1 }
     }
 
-    func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, stored: OpenChatPage) async throws -> TimelinePage {
-        let storedMessages = stored.messages
-        var reactions: [String: [AuthenticatedReaction]] = [:], receipts: [String: MessageEventKind] = [:]
-        // One bounded query: reactions, receipts, retractions and corrections together.
-        let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
-        for (id, events) in events {
-            let projected = events.compactMap(AuthenticatedReaction.init)
-            if !projected.isEmpty { reactions[id] = projected }
-            if events.contains(where: { $0.kind == .displayed }) { receipts[id] = .displayed }
-            else if events.contains(where: { $0.kind == .delivered }) { receipts[id] = .delivered }
-        }
-        var groupTargets: [String: ChatMessage] = [:]
-        if isGroup {
-            for message in storedMessages where message.encryptionProfile == "modern" {
-                if let reference = try await store.reactionReference(accountID: account, messageID: message.id),
-                   try await store.reactionTarget(accountID: account, chatID: chat, wireID: reference)?.id == message.id {
-                    groupTargets[reference] = message.applying(events[message.id] ?? [])
-                }
-            }
-        }
-        let returned = try await store.returnedRevisions(accountID: account, chatID: chat)
-        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? [], returned: returned[$0.id]).quoting(from: groupTargets) },
-                            reactions: reactions, receipts: receipts, reactableGroupMessages: Set(groupTargets.values.map(\.id)),
-                            unread: stored.unread, revision: stored.revision)
-    }
-
     // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
     private func loadOpenChat(store: MessageStore, account: String, chat: String, unlessLoaded: Bool = false) async throws {
         let catchUp = unreadCatchUp, starts = readingStarts, asked = openUnread.boundary

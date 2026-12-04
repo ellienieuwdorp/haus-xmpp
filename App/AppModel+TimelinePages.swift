@@ -11,6 +11,19 @@ struct TimelinePage {
     var revision: Int
 
     var reachesUnread: Bool { unread.map { first in messages.contains { $0.id == first.firstMessageID } } ?? true }
+
+    // XEP-0333: a displayed marker covers every message before the one it names. `messages` are oldest first and end
+    // with the chat's newest, so no marker outside them reaches into them.
+    static func receipts(for messages: [StoredMessage], events: [String: [MessageEvent]]) -> [String: MessageEventKind] {
+        var result: [String: MessageEventKind] = [:]
+        var displayed = false
+        for message in messages.reversed() where message.isOutgoing {
+            let kinds = events[message.id]?.map(\.kind) ?? []
+            displayed = displayed || kinds.contains(.displayed)
+            result[message.id] = displayed ? .displayed : kinds.contains(.delivered) ? .delivered : nil
+        }
+        return result
+    }
 }
 
 // Pages for the first frame of a chat. One is shown only while nothing in its chat has changed since it was read and it
@@ -95,6 +108,30 @@ extension AppModel {
             ($0?.newerCount ?? 0) < Self.timelineCeiling ? OpenChatUnread.window(Self.timelinePage, reaching: $0, ceiling: Self.timelineCeiling) : 0
         }
         return try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), stored: stored)
+    }
+
+    func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, stored: OpenChatPage) async throws -> TimelinePage {
+        let storedMessages = stored.messages
+        var reactions: [String: [AuthenticatedReaction]] = [:]
+        // One bounded query: reactions, receipts, retractions and corrections together.
+        let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
+        for (id, events) in events {
+            let projected = events.compactMap(AuthenticatedReaction.init)
+            if !projected.isEmpty { reactions[id] = projected }
+        }
+        var groupTargets: [String: ChatMessage] = [:]
+        if isGroup {
+            for message in storedMessages where message.encryptionProfile == "modern" {
+                if let reference = try await store.reactionReference(accountID: account, messageID: message.id),
+                   try await store.reactionTarget(accountID: account, chatID: chat, wireID: reference)?.id == message.id {
+                    groupTargets[reference] = message.applying(events[message.id] ?? [])
+                }
+            }
+        }
+        let returned = try await store.returnedRevisions(accountID: account, chatID: chat)
+        return TimelinePage(messages: storedMessages.map { $0.applying(events[$0.id] ?? [], returned: returned[$0.id]).quoting(from: groupTargets) },
+                            reactions: reactions, receipts: TimelinePage.receipts(for: storedMessages, events: events),
+                            reactableGroupMessages: Set(groupTargets.values.map(\.id)), unread: stored.unread, revision: stored.revision)
     }
 
     // The newest photos and videos, so their bubbles are not placeholders in the first frame: at most what a screen shows.
