@@ -165,6 +165,7 @@ final class AppModel {
     private(set) var encryptionOverviewChatID: String?
     private(set) var encryptionOverview: EncryptionOverview?
     private(set) var encryptionAttention = EncryptionAttention()
+    @ObservationIgnored let bookmarks = BookmarkWork()
     var encryptionDiagnostics: String { encryptionAttention.diagnostics }
     // Opening a chat or popping back reuses the refresh; a reconnect (new generation) fetches again.
     @ObservationIgnored private var refreshFence: [String: (generation: UUID, note: String)] = [:]
@@ -1880,6 +1881,7 @@ final class AppModel {
         // A resumed session gets no probe answers: keep who was available on the previous stream.
         lastSeenTracker.beginConnection(resumed: resumed)
         syncOpenChatLastSeen()
+        checkBookmarks(resumed: resumed)
     }
 
     func inboundArrived(_ event: XMPPEvent, token: UUID) {
@@ -1948,6 +1950,8 @@ final class AppModel {
             publishTyping()
         case .groupPresence(let room):
             await updateGroupPresence(room, token: token)
+        case .bookmarks(let changed):
+            bookmarksChanged(changed)
         case .omemoDevices(let owner, let profile, _):
             await omemoDevicesChanged(owner: owner, profile: profile, token: token)
         case .avatarMetadata(let owner, _):
@@ -2088,14 +2092,9 @@ final class AppModel {
             if avatars[id] != nil { AvatarStore.saveNotificationImage(root: storageRoot, account: account, hash: hash) }
         }
     }
-    func canSend(to chatID: String) -> Bool {
-        guard isGroup(chatID) else { return true }
-        return isConnected && encryptionReady && groupChats[chatID]?.joined == true
-    }
-
-    func joinGroup(room: String, nickname: String) async -> String? {
+    func joinGroup(room: String, nickname: String, quietly: Bool = false) async -> String? {
         guard hasTransportOwnership, transportWanted, !quiescing, isConnected, encryptionReady,
-              let client, let encryption, let store else { error = "Connect before joining a group."; return nil }
+              let client, let encryption, let store else { if !quietly { error = "Connect before joining a group." }; return nil }
         let room = JID(room.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.localpart != nil && $0.resourcepart == nil ? $0.bare : nil } ?? ""
         let nickname = nickname.trimmingCharacters(in: .whitespacesAndNewlines)
         let domain = accountDomain
@@ -2107,6 +2106,7 @@ final class AppModel {
         let account = accountID, token = generation
         do {
             let overview = try await encryption.refreshGroupDevices(account: account, room: room, transport: client)
+            try await willJoinGroup(room, account: account, fromList: quietly)
             guard generation == token, transportWanted, !quiescing else { return nil }
             groupChats[room] = GroupChatState(members: overview.room.members, devices: overview.devices)
             // Before the join, so the self-presence that admits us finds it.
@@ -2123,15 +2123,12 @@ final class AppModel {
             try await store.setGroupNickname(accountID: account, room: room, nickname: self.nickname(in: room, account: account))
             guard generation == token else { return nil }
             await refresh()
+            groupAdmitted(room)
             return room
         } catch {
-            if generation == token { self.error = groupFailure(error) }
+            if generation == token, !quietly { self.error = groupFailure(error) }
             return nil
         }
-    }
-
-    func nickname(in room: String, account: String) -> String {
-        preferences.string(forKey: "groupNickname.\(account).\(room)") ?? String(account.prefix { $0 != "@" })
     }
 
     func uploadsFresh(account: String) -> Bool { uploads.isFresh(account: account) }
@@ -2157,7 +2154,7 @@ final class AppModel {
 
     func setupStep(_ step: String) { if !session.isReady { session = .connected(settingUp: step) } }
 
-    func setupReady() { session = .ready; encryptionAttention.keysPublished() }
+    func setupReady() { session = .ready; encryptionAttention.keysPublished(); joinGroupsWaitingForKeys() }
 
     func keysUnpublished(detail: String) {
         session = .receiving
@@ -2189,6 +2186,7 @@ final class AppModel {
     func setupSettled() {
         reconnection.observe(.settled)
         catchUpEnded()
+        joinBookmarkedGroups()
         // A server without an archive: nothing more to catch up on. After a walk the read-state sync releases them.
         if !archiveWalkFinished { releaseCatchUpBanners() }
     }
@@ -2209,7 +2207,7 @@ final class AppModel {
 
     func roomRejoined(_ room: String, joined: Bool) { groupChats[room]?.joined = joined }
 
-    func roomRejoinStarted(_ room: String) { groupChats[room]?.noteRejoining() }
+    func updateGroup(_ room: String, _ edit: (inout GroupChatState) -> Void) { if var group = groupChats[room] { edit(&group); groupChats[room] = group } }
     func roomRejoinFailed(_ room: String, error: any Error) { groupChats[room]?.noteJoinFailure(error) }
 
     func rejoinPassEnded(token: UUID, joined: Set<String>) {
@@ -2352,8 +2350,6 @@ final class AppModel {
             encryptionAttention.groupDevices(room, problem: "Last group refresh failed: \(groupFailure(error))")
         }
     }
-
-    private func groupFailure(_ error: any Error) -> String { GroupChatState.failure(error) }
 
     func createChat(_ recipient: String) async -> String? {
         // `Bob@Example.org` is the chat the server's `bob@example.org` replies land in.
@@ -3601,6 +3597,7 @@ final class AppModel {
             groupChats[room] = value
         }
         loadStoredAvatars(storedChats)
+        try await noteLeftGroups(store: store, account: account)
         await contactLinks.load(store: store, account: account, root: storageRoot)
         guard accountID == account else { return }
         let reviewPreview = "Encrypted message needs attention"

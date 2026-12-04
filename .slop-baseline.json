@@ -388,7 +388,6 @@
   },
   "Packages/MessagingCore/Sources/MessagingCore/BackgroundSynchronizer.swift" : {
     "unsafe.discarded-try" : [
-      "group.addTask { try? await Task.sleep(for: limit); return nil }",
       "try? await Task.sleep(for: .milliseconds(50))"
     ]
   },

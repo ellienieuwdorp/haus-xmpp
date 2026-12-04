@@ -32,12 +32,13 @@ enum DemoSamples {
     }
 
     // `-demo-group-removed` shows the sample group after a kick, `-demo-group-banned` after a ban,
-    // `-demo-group-refused` after a join the room refused.
+    // `-demo-group-refused` after a join the room refused, `-demo-group-left` after leaving on another device.
     static func removalApplied(to group: GroupChatState) -> GroupChatState {
         var group = group
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-demo-group-removed") { group.noteRemoval(.kicked) }
         if arguments.contains("-demo-group-banned") { group.noteRemoval(.banned) }
+        if arguments.contains("-demo-group-left") { group.noteRemoval(.left) }
         if arguments.contains("-demo-group-refused") { group.noteJoinFailure(XMPPGroupJoinFailure.refused(condition: "service-unavailable")) }
         return group
     }

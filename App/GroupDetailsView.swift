@@ -162,6 +162,10 @@ struct GroupRemovedBar: View {
     private static func reason(_ state: GroupChatState) -> String {
         if state.rejoining { return "Joining…" }
         if let failure = state.joinFailure { return failure }
-        return state.removal == .kicked ? "You were removed from this group." : "You’re not a member of this group."
+        return switch state.removal {
+        case .kicked: "You were removed from this group."
+        case .left: "You left this group on another device."
+        default: "You’re not a member of this group."
+        }
     }
 }

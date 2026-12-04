@@ -12,7 +12,7 @@ public enum EntityCapabilities {
     public static var features: [String] {
         ["http://jabber.org/protocol/disco#info", "http://jabber.org/protocol/caps", "urn:xmpp:ping", "urn:xmpp:receipts", "urn:xmpp:chat-markers:0", "urn:xmpp:message-retract:1", "urn:xmpp:message-correct:0", XMPPChatState.namespace, PresenceWire.lastActivityNamespace, AvatarWire.metadataNode + "+notify", DisplayedSync.node + "+notify",
          "urn:xmpp:reactions:0", "urn:xmpp:reply:0", "urn:xmpp:fallback:0", MessageContent.FileSharing.namespace, MessageContent.FileSharing.encryptedNamespace,
-         "urn:xmpp:eme:0", "urn:xmpp:sid:0", PresenceWire.idleNamespace]
+         "urn:xmpp:eme:0", "urn:xmpp:sid:0", PresenceWire.idleNamespace, Bookmarks.node + "+notify"]
             + XMPPOMEMOProfile.allCases.flatMap { [$0.namespace, $0.devicesNode + "+notify"] }
     }
 

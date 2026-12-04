@@ -98,7 +98,7 @@ public struct ArchiveSynchronizer: Sendable {
                               progress: (@Sendable (ArchiveSyncProgress) async -> Void)?) -> ArchiveSyncOperations {
         let walk = UUID()
         return ArchiveSyncOperations(
-            knownRooms: { Array(try await encryption.knownGroupRooms(account: account).keys).sorted() },
+            knownRooms: { Array(try await encryption.joinedGroupRooms(account: account).keys).sorted() },
             refreshRoom: { room in _ = try await client.refreshGroupRoom(room) },
             fetchPage: { bound, room in try await client.fetchArchivePage(bound, limit: 100, room: room, walk: walk) },
             newestEntry: { room in try await client.newestArchiveEntry(room: room) },
