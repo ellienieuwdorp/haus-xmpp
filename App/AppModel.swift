@@ -161,7 +161,7 @@ final class AppModel {
     @ObservationIgnored private var reconnectTask: Task<Void, Never>?
     @ObservationIgnored var reconnection = ReconnectPolicy()
     private(set) var userWantsOffline = false
-    @ObservationIgnored private var authenticationRejected = false
+    @ObservationIgnored var authenticationRejected = false
     @ObservationIgnored private let pathMonitor = NWPathMonitor()
     // Set as a chat opens, before its store read returns, and kept across pop-back and reconnect; only another chat or
     // account replaces it.
@@ -647,15 +647,8 @@ final class AppModel {
             return false
         } catch {
             guard generation == token else { await connection.disconnect(); return false }
-            let message = connectFailed(error)
-            session = .offline(reason: message)
-            // A server that signs in another account is not retried either: the entered address needs a look.
-            if Self.isAuthenticationFailure(error) || error is XMPPIdentityError {
-                authenticationRejected = true
-                signInRequested = true
-            }
-            signInFailed(message, manual: manual)
-            reconcile()
+            session = .offline(reason: connectFailed(error))
+            if await signInFailed(error, account: account, manual: manual, token: token) { reconcile() }
             return false
         }
     }
