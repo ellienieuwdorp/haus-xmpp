@@ -819,9 +819,10 @@ extension ConversationTimelineController {
         highlight(id)
         let travel = min(abs(end - start), collectionView.bounds.height)
         guard view.window != nil, !UIAccessibility.isReduceMotionEnabled, travel > 0.5 else { return landed(on: id) }
+        // A slide still running would end inside the scroll below, and its end would count as the landing.
+        collectionView.setContentOffset(collectionView.contentOffset, animated: false)
         // Until it lands, a layout or inset change must not take the timeline back to the newest message.
-        followsBottom = false
-        jump.scrollTarget = id
+        (followsBottom, jump.scrollTarget) = (false, id)
         collectionView.contentOffset.y = viewport.clamped(end + (start > end ? travel : -travel))
         collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: end), animated: true)
     }
