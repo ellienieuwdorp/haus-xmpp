@@ -2,6 +2,7 @@ import AVFoundation
 import Foundation
 import ImageIO
 import MessagingCore
+import os
 #if os(iOS)
 import UIKit
 #else
@@ -47,18 +48,19 @@ enum AttachmentThumbnails {
         return image
     }
 
-    // NSCache is thread-safe; the annotation only tells the compiler so.
-    nonisolated(unsafe) private static let durations = NSCache<NSString, NSNumber>()
+    // Kept under memory pressure, unlike the images: a bubble and its VoiceOver label read it only here.
+    private static let durations = OSAllocatedUnfairLock<[String: TimeInterval]>(initialState: [:])
 
-    static func cachedDuration(for url: URL) -> TimeInterval? { durations.object(forKey: url.path as NSString)?.doubleValue }
+    static func cachedDuration(for url: URL) -> TimeInterval? { durations.withLock { $0[url.path] } }
 
     // Nil for a file without a readable, finite length.
     static func duration(for url: URL, mediaType: String) async -> TimeInterval? {
         if let hit = cachedDuration(for: url) { return hit }
         guard let time = try? await AVURLAsset(url: url, mediaType: mediaType).load(.duration),
               time.isNumeric, time.seconds.isFinite, time.seconds >= 0 else { return nil }
-        durations.setObject(NSNumber(value: time.seconds), forKey: url.path as NSString)
-        return time.seconds
+        let seconds = time.seconds
+        durations.withLock { $0[url.path] = seconds }
+        return seconds
     }
 
     // The decoder reads files, so the bytes pass through a temporary one.
