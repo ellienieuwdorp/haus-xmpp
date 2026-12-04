@@ -17,6 +17,10 @@ struct MessageDeliveryTests {
             .replacingOccurrences(of: "</message>", with: extra + "</message>")
     }
 
+    private static func plainReaction(_ id: String, extra: String) -> String {
+        "<message from='bob@localhost/phone' type='chat' id='\(id)'><reactions xmlns='urn:xmpp:reactions:0' id='target'><reaction>👍</reaction></reactions>\(extra)</message>"
+    }
+
     private static func delay(_ from: String, _ stamp: String) -> String { "<delay xmlns='urn:xmpp:delay' from='\(from)' stamp='\(stamp)'/>" }
 
     // `message` as a received carbon our server wrote, with `extra` on the wrapper.
@@ -62,15 +66,21 @@ struct MessageDeliveryTests {
             + Self.encrypted("future", extra: Self.delay("alice@localhost", "2099-01-01T00:00:00Z"))
             // Prosody's mod_smacks puts its delay on the carbon wrapper it queued, not inside the forwarded copy.
             + Self.carbon(Self.encrypted("carbon", extra: Self.delay("bob@localhost", "2026-09-01T00:00:00Z")), extra: Self.delay("alice@localhost", held))
+            + Self.plainReaction("held-reaction", extra: Self.delay("alice@localhost", held))
+            + Self.plainReaction("peer-reaction", extra: Self.delay("bob@localhost", held))
             + Self.encrypted("live")
             + "<message from='bob@localhost/phone' id='end'><body>end</body></message>")
         var stamps: [String: Date?] = [:]
-        for case .encryptedMessage(let message) in await collect(until: "end", from: &events) { stamps[message.id] = message.serverStamp }
+        for event in await collect(until: "end", from: &events) {
+            if case .encryptedMessage(let message) = event { stamps[message.id] = message.serverStamp }
+            if case .reaction(let reaction) = event { stamps[reaction.id] = reaction.serverStamp }
+        }
         let heldDate = try #require(ArchiveQuery.timestamp(held)), offlineDate = try #require(ArchiveQuery.timestamp(offline))
         #expect(stamps["hibernated"] == heldDate)
         #expect(stamps["offline"] == offlineDate)
         #expect(stamps["carbon"] == heldDate)
-        for id in ["peer", "resource", "ambiguous", "live"] { #expect(stamps[id] == .some(nil), "\(id)") }
+        #expect(stamps["held-reaction"] == heldDate)
+        for id in ["peer", "resource", "ambiguous", "peer-reaction", "live"] { #expect(stamps[id] == .some(nil), "\(id)") }
         let future = try #require(stamps["future"] ?? nil)
         #expect(future <= Date())
         await client.disconnect()

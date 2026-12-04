@@ -32,23 +32,23 @@ public struct XMPPMessage: Sendable, Equatable {
 
 /// An unencrypted XEP-0444 reaction as widely deployed clients send it. The actor is only
 /// server-authenticated; the target identifier is untrusted until the store resolves it uniquely.
-public struct XMPPReaction: Sendable, Equatable {
-    public let id: String
-    public let from: String
+public struct XMPPReaction: Sendable, Equatable, XMPPHeldUpdate {
+    public let id: String, from: String
     public let to: String?
     public let targetID: String
     public let reactions: [String]
     public let provenance: XMPPMessageProvenance
+    public var serverStamp: Date?
 }
 
 /// A peer's unencrypted XEP-0184 receipt or XEP-0333 marker. The actor is server-authenticated only.
-public struct XMPPReceipt: Sendable, Equatable {
-    public let id: String
-    public let from: String
+public struct XMPPReceipt: Sendable, Equatable, XMPPHeldUpdate {
+    public let id: String, from: String
     public let to: String?
     public let targetID: String
     public let kind: MessageContent.Receipt.Kind
     public let provenance: XMPPMessageProvenance
+    public var serverStamp: Date?
     public init(id: String, from: String, to: String?, targetID: String, kind: MessageContent.Receipt.Kind, provenance: XMPPMessageProvenance = .direct) {
         self.id = id; self.from = from; self.to = to; self.targetID = targetID; self.kind = kind; self.provenance = provenance
     }
@@ -67,14 +67,14 @@ public struct XMPPReply: Sendable, Equatable {
 }
 
 /// An unencrypted XEP-0424 retraction; same trust as a plain reaction.
-public struct XMPPRetraction: Sendable, Equatable {
-    public let id: String
-    public let from: String
+public struct XMPPRetraction: Sendable, Equatable, XMPPHeldUpdate {
+    public let id: String, from: String
     public let to: String?
     public let targetID: String
     public let provenance: XMPPMessageProvenance
     /// XEP-0425: the room at `from` removed a member's message.
     public let isModeration: Bool
+    public var serverStamp: Date?
     public init(id: String, from: String, to: String?, targetID: String, provenance: XMPPMessageProvenance = .direct, isModeration: Bool = false) {
         self.id = id; self.from = from; self.to = to; self.targetID = targetID; self.provenance = provenance; self.isModeration = isModeration
     }
@@ -935,13 +935,13 @@ public actor XMPPClient {
         } else if provenance == .direct, let update = DeviceListObservation.deviceUpdate(node) {
             try emit(.omemoDevices(owner: update.owner, profile: update.profile, devices: update.devices))
         } else if let retraction = Self.parsedRetraction(node, provenance: provenance) {
-            try emit(.retraction(retraction))
+            try emit(.retraction(retraction.stamped(serverStamp)))
         } else if provenance == .direct, let update = Self.avatarUpdate(node) {
             try emit(.avatarMetadata(owner: update.owner, metadata: update.metadata))
         } else if let reaction = Self.parsedReaction(node, provenance: provenance) {
-            try emit(.reaction(reaction))
+            try emit(.reaction(reaction.stamped(serverStamp)))
         } else if let receipt = Self.parsedReceipt(node, provenance: provenance) {
-            try emit(.receipt(receipt))
+            try emit(.receipt(receipt.stamped(serverStamp)))
         } else if let message = Self.parsedMessage(node, provenance: provenance) {
             try emit(.message(message))
         }

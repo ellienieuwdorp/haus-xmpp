@@ -75,6 +75,19 @@ enum ServerStamp {
     }
 }
 
+// A plain update is dated as `XMPPEncryptedMessage.serverStamp` dates a message.
+protocol XMPPHeldUpdate {
+    var serverStamp: Date? { get set }
+}
+
+extension XMPPHeldUpdate {
+    func stamped(_ stamp: Date?) -> Self {
+        var update = self
+        update.serverStamp = stamp
+        return update
+    }
+}
+
 // Our server stamps only what it held while we were away and sends it all at once after `<resumed/>` or initial
 // presence. A stamp counts until the first undelayed message, the first answer to our own request or `catchUpLimit`,
 // and is no older than `floor`: the previous stream's last contact less `floorMargin` (skew, unacknowledged stanzas).
@@ -112,7 +125,7 @@ extension XMPPClient {
         guard let room = node.attributes["from"].flatMap(OMEMOWire.bareJID), let state = groupRooms[room],
               let account = OMEMOWire.bareJID(boundJID) else { return }
         guard OMEMOWire.hasEncryptedContent(node) else {
-            if state.joined, let moderation = GroupChatWire.moderation(node, room: room) { try emit(.retraction(moderation)) }
+            if state.joined, let moderation = GroupChatWire.moderation(node, room: room) { try emit(.retraction(moderation.stamped(serverStamp))) }
             return
         }
         do {
