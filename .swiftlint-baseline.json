@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3435
+    3429
    ]
   ],
   "function_body_length": [
@@ -154,12 +154,6 @@
    [
     "private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {",
     72
-   ]
-  ],
-  "function_parameter_count": [
-   [
-    "nonisolated static func filesAloneCanReply(to source: ChatMessage, accountID: String, chatID: String, isGroup: Bool,",
-    6
    ]
   ],
   "line_length": [
@@ -309,7 +303,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    2981
+    2975
    ]
   ]
  },
@@ -5891,13 +5885,13 @@
    ],
    [
     "public static func decode(_ node: XMLNode, strict: Bool) throws -> MessageContent {",
-    27
+    24
    ]
   ],
   "function_body_length": [
    [
     "public static func decode(_ node: XMLNode, strict: Bool) throws -> MessageContent {",
-    85
+    69
    ]
   ]
  },
@@ -6013,7 +6007,7 @@
   "file_length": [
    [
     "",
-    1103
+    1100
    ]
   ],
   "function_body_length": [
@@ -6075,7 +6069,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    988
+    985
    ]
   ]
  },
