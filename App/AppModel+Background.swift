@@ -225,10 +225,17 @@ extension AppModel {
         }
     }
 
+    // Only where it can be seen: iOS in front; a Mac with a window on screen.
+    func showFailure(_ rejected: RejectedOutgoing) {
+        guard Self.attention.showsDeliveryAlert(lifecycle) else { return }
+        let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
+        self.error = rejected.alert(name: name, isGroup: isGroup(rejected.chatID))
+    }
+
     // A notification action's drain may have sent what the notice was about.
     func withdrawUnsentNoticeIfSent() async {
         guard grace.unsentWanted, let store, !accountID.isEmpty,
-              let ready = try? await store.queuedOutgoing(accountID: accountID),
+              let ready = try? await store.queuedOutgoing(accountID: accountID, dueBy: .distantFuture),
               let uploading = try? await store.attachmentsAwaitingUpload(accountID: accountID) else { return }
         if ready.isEmpty, uploading.isEmpty { unsentNotice(false) }
     }

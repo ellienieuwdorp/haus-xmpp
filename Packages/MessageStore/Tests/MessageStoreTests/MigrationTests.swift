@@ -5,7 +5,7 @@ import Testing
 @testable import MessageStore
 
 // The schema this build writes. A schema bump changes this one literal.
-private let currentSchemaVersion: Int32 = 29
+private let currentSchemaVersion: Int32 = 30
 
 struct MigrationTests {
     @Test func openingStampsTheCurrentSchemaAndRefusesANewerOne() async throws {
@@ -38,13 +38,20 @@ struct MigrationTests {
         try await old.enqueueOutgoing(StoredMessage(id: "m", accountID: "self", chatID: "peer", senderID: "self", body: "hi", isOutgoing: true))
         try await old.finishOutgoingSubmission(#require(await old.claimNextOutgoing(accountID: "self")))
         try await old.close()
-        #expect(sqliteExecute(url: url, sql: "ALTER TABLE outbox DROP COLUMN rejection; ALTER TABLE outbox DROP COLUMN returned; ALTER TABLE outgoing_updates DROP COLUMN rejection; ALTER TABLE outgoing_updates DROP COLUMN returned; PRAGMA user_version=23"))
+        #expect(sqliteExecute(url: url, sql: """
+            ALTER TABLE outbox DROP COLUMN returned_at; ALTER TABLE outbox DROP COLUMN retry_at;
+            ALTER TABLE outbox DROP COLUMN rejection; ALTER TABLE outbox DROP COLUMN returned;
+            ALTER TABLE outgoing_updates DROP COLUMN rejection; ALTER TABLE outgoing_updates DROP COLUMN returned;
+            PRAGMA user_version=23
+            """))
 
         let store = try MessageStore(url: url)
         try await store.acquireTransportOwnership()
         #expect(try await store.message(accountID: "self", messageID: "m")?.transportState == .unconfirmed)
         #expect(try await store.rejectOutgoing(accountID: "self", chatID: "peer", wireID: "m", rejection: "item-not-found") != nil)
         #expect(try await store.message(accountID: "self", messageID: "m")?.rejection == "item-not-found")
+        try await store.retryOutgoing(accountID: "self", messageID: "m")
+        #expect(try await store.queuedOutgoing(accountID: "self").map(\.id) == ["m"])
         try await store.close()
     }
 

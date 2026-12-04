@@ -10,9 +10,11 @@ public actor MessageStore {
     let transportOwnership: TransportOwnership
     // `user_version` while open: a reopen finds the same schema or refuses.
     var schemaVersion: Int
+    /// A server returned a message, edit or unsend since this store opened.
+    public internal(set) var sawReturn = false
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 29
+    public static let currentSchemaVersion = 30
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -426,12 +428,9 @@ public actor MessageStore {
                     """)
                 try connection.execute("CREATE INDEX IF NOT EXISTS link_preview_cache_age ON link_preview_cache(account_id,fetched_at)")
             }
-            // v27: device-local contact links.
-            try ContactLink.createTable(connection)
-            // v28: unsent texts.
-            try Drafts.migrate(connection)
-            // v29: chats someone else started, until the user accepts.
-            try MessageRequest.migrate(connection)
+            // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
+            // v30: when a returned message is sent again.
+            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, SendRetry.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -672,7 +671,7 @@ public actor MessageStore {
         try requireTransportOwnership()
         return try connection.transaction {
             try connection.execute("""
-                UPDATE outbox SET state='queued',attempt_id=NULL,rejection=NULL WHERE account_id=? AND message_id=?
+                UPDATE outbox SET state='queued',attempt_id=NULL,rejection=NULL,returned_at=NULL,retry_at=NULL WHERE account_id=? AND message_id=?
                 AND state IN ('unconfirmed','failed') AND rejection IS NOT ?
                 """, [.text(accountID), .text(messageID), .text(Self.encryptionResetRejection)])
             guard try connection.query("SELECT changes()").first?[0].integer == 1 else {
@@ -1267,12 +1266,13 @@ public actor MessageStore {
          AND m.chat_id=(SELECT chat_id FROM messages WHERE account_id=outbox.account_id AND id=outbox.message_id))
         """
 
-    public func queuedOutgoing(accountID: String) throws -> [StoredMessage] {
+    /// Leaves out returned messages whose next try comes after `dueBy`.
+    public func queuedOutgoing(accountID: String, dueBy: Date = Date()) throws -> [StoredMessage] {
         try connection.query("""
-            SELECT \(Self.columns) FROM messages WHERE account_id=? AND id IN
-            (SELECT message_id FROM outbox WHERE account_id=? AND state='queued'\(Self.uploadedOnly))
+            SELECT \(Self.columns) FROM messages WHERE account_id=?1 AND id IN
+            (SELECT message_id FROM outbox WHERE account_id=?1 AND state='queued' AND (retry_at IS NULL OR retry_at<=?2 OR returned_at>?2)\(Self.uploadedOnly))
             ORDER BY (SELECT sequence FROM outbox WHERE outbox.account_id=messages.account_id AND outbox.message_id=messages.id) LIMIT 1000
-            """, [.text(accountID), .text(accountID)]).map(decodeRow)
+            """, [.text(accountID), .real(dueBy.timeIntervalSince1970)]).map(decodeRow)
     }
 
     /// Queued messages whose file still needs a PUT, oldest first.

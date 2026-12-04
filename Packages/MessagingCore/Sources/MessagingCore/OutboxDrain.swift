@@ -31,15 +31,18 @@ public struct OutboxDrain: Sendable {
         public var groupFailed: @MainActor @Sendable (_ room: String, _ error: any Error) -> Set<String> = { room, _ in [room] }
         /// Files queued as replies that went without the reply because their chat fell back to legacy OMEMO.
         public var repliesDropped: @MainActor @Sendable (_ messageIDs: Set<String>) -> Void = { _ in }
+        /// Messages that failed before anything was sent.
+        public var failed: @MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void = { _ in }
         public var didChange: @Sendable () async -> Void = {}
 
         public init(hold: @escaping @MainActor @Sendable (_ blocked: [String: String]) -> Set<String> = { Set($0.keys) },
                     groupPrepared: @escaping @MainActor @Sendable (_ room: String) -> Void = { _ in },
                     groupFailed: @escaping @MainActor @Sendable (_ room: String, _ error: any Error) -> Set<String> = { room, _ in [room] },
                     repliesDropped: @escaping @MainActor @Sendable (_ messageIDs: Set<String>) -> Void = { _ in },
+                    failed: @escaping @MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void = { _ in },
                     didChange: @escaping @Sendable () async -> Void = {}) {
             self.hold = hold; self.groupPrepared = groupPrepared; self.groupFailed = groupFailed
-            self.repliesDropped = repliesDropped; self.didChange = didChange
+            self.repliesDropped = repliesDropped; self.failed = failed; self.didChange = didChange
         }
     }
 
@@ -47,6 +50,7 @@ public struct OutboxDrain: Sendable {
     public func run(_ hooks: Hooks = Hooks()) async throws -> Set<String> {
         let account = account, client = client, encryption = encryption, joinedGroups = joinedGroups
         let preparation = try await encryption.prepareAvailableMessages(account: account, transport: client)
+        if !preparation.failed.isEmpty { await hooks.failed(preparation.failed) }
         var heldForTrust = await hooks.hold(preparation.blockedChats)
         if !preparation.droppedReplies.isEmpty { await hooks.repliesDropped(preparation.droppedReplies) }
         var preparedIDs = preparation.messageIDs

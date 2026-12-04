@@ -145,9 +145,7 @@ public struct ArchiveSynchronizer: Sendable {
     func process(account: String, archived: XMPPArchiveMessage, encryption: OMEMOService, transport: XMPPClient) async throws {
         if let error = archived.messageError {
             // The live copy may have been applied already, and a retry since must stand.
-            if let chat = error.bouncedAddress {
-                _ = try await encryption.rejectOutgoing(account: account, chatID: chat, wireID: error.id, rejection: error.rejection, firstOnly: true)
-            }
+            _ = try await encryption.rejectOutgoing(account: account, error: error, firstOnly: true)
             return
         }
         if try await persistRejectedContent(account: account, archived: archived) { return }

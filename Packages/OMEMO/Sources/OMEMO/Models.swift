@@ -1,4 +1,5 @@
 import Foundation
+import MessageStore
 import XMPPProtocol
 import OMEMOCrypto
 
@@ -178,6 +179,8 @@ public struct EncryptionPreparation: Sendable {
     /// Messages and corrections sealed without their queued link preview after a legacy fallback. The stored
     /// preview is dropped too, so the sender's bubble shows what the peer got.
     public var droppedLinkPreviews: Set<String> = []
+    /// Messages failed because their recipient's address takes none.
+    public var failed: [RejectedOutgoing] = []
 }
 
 /// What the transport must write for one claimed update, re-validated against current trust.

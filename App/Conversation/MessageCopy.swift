@@ -7,9 +7,6 @@ extension ReturnedRevision {
 }
 
 extension RejectedOutgoing {
-    // A returned reaction only disappears.
-    var showsFailure: Bool { messageID != nil || revision != nil }
-
     func alert(name: String, isGroup: Bool) -> String {
         let failure = revision.map { $0.body == nil ? "unsent" : "edited" } ?? "delivered"
         return "A message to \(name) wasn't \(failure). \(RejectionCopy.reason(rejection, isGroup: isGroup)) You can retry it from the message."
@@ -61,26 +58,6 @@ enum UnreadableCopy {
         case .rejectedDevice: "From a device you blocked"
         case .retentionLimit: "Not kept: too many messages waiting"
         case .encryptionReset: "Encrypted before encryption was set up again"
-        }
-    }
-}
-
-// The error's own text is written by whoever bounced the message and is never shown.
-enum RejectionCopy {
-    static func reason(_ rejection: String, isGroup: Bool) -> String {
-        switch rejection {
-        case "blocked": "You blocked this contact."
-        // Not a server's answer: `MessageStore.resetEncryption` failed a queued file whose key went with the old encryption.
-        case MessageStore.encryptionResetRejection: "Encryption was set up again before it was sent. Attach the file again to send it."
-        case "item-not-found", "service-unavailable", "gone", "jid-malformed", "registration-required", "subscription-required":
-            isGroup ? "The group isn't available." : "This address doesn't exist or isn't accepting messages."
-        case "remote-server-not-found": "Their server couldn't be found."
-        case "remote-server-timeout": "Their server didn't answer."
-        case "not-acceptable", "not-allowed": isGroup ? "You weren't in the group when it was sent." : "Their server refused it."
-        case "forbidden", "not-authorized": isGroup ? "You aren't allowed to send to this group." : "Their server refused it."
-        case "policy-violation": "A server refused it under its rules."
-        case "resource-constraint", "internal-server-error": "A server couldn't handle it right now."
-        default: "A server returned it."
         }
     }
 }

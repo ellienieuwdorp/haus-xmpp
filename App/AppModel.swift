@@ -1918,10 +1918,7 @@ final class AppModel {
         case .rejected(let rejected):
             guard rejected.showsFailure else { refreshSoon(); break }
             await refresh()
-            // Only where it can be seen: iOS in front; a Mac with a window on screen.
-            guard generation == token, Self.attention.showsDeliveryAlert(lifecycle) else { return }
-            let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
-            self.error = rejected.alert(name: name, isGroup: isGroup(rejected.chatID))
+            if generation == token { showFailure(rejected) }
         case .acknowledged, .ignored: break
         }
     }
@@ -2577,6 +2574,7 @@ final class AppModel {
                 guard let self, self.generation == token else { return }
                 self.error = "This chat switched to an older encryption version, so a file you sent as a reply goes without it. Reply again with a caption to quote the message."
             },
+            failed: { [weak self] messages in if let self, generation == token, let first = messages.first { showFailure(first) } },
             didChange: { [weak self] in await self?.refresh() })
     }
 

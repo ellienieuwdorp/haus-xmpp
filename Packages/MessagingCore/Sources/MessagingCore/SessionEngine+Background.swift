@@ -201,7 +201,7 @@ extension SessionEngine {
         if let client, await client.awaitsAcknowledgement() { return true }
         guard let store, !account.isEmpty else { return false }
         let account = account, held = heldChats
-        let ready = (try? await store.queuedOutgoing(accountID: account)) ?? []
+        let ready = (try? await store.queuedOutgoing(accountID: account, dueBy: .distantFuture)) ?? []
         let uploading = (try? await store.attachmentsAwaitingUpload(accountID: account)) ?? []
         return (ready + uploading).contains { !held.contains($0.chatID) }
     }
