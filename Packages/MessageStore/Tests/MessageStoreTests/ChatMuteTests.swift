@@ -84,6 +84,9 @@ private func deliver(_ store: MessageStore, _ id: String, chat: String = "peer@e
         // Five members named (the user included) still counts; six is a mass mention.
         #expect(try await deliver(store, "five", chat: room, sender: alice, body: "me alice bob carol dave: standup", group: true))
         #expect(try await !deliver(store, "six", chat: room, sender: alice, body: "me alice bob carol dave erin: standup", group: true))
+        // The badge counts what alerts; the chat itself counts everything.
+        #expect(try await store.unreadMessages(accountID: account, chatID: room)?.count == 4)
+        #expect(try await store.unreadMessages(accountID: account, chatID: room)?.badgeCount == 2)
         // Muting overrides the level; unmuting returns to mentions only.
         try await store.setChatNotificationSetting(accountID: account, chatID: room, ChatNotificationSetting(level: .mentions, mutedUntil: ChatNotificationSetting.always))
         #expect(try await !deliver(store, "muted", chat: room, sender: alice, body: "me?", group: true))

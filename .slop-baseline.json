@@ -49,7 +49,6 @@
     "unsafe.discarded-try" : [
       "Task { try? await client.sendSubscription(.subscribe, to: chatID) }",
       "Task { try? await store.dismissReactionNotifications(accountID: account, chatID: chatID) }",
-      "_ = try? await ReadSync(store: store).push(account: session.account, client: client)",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
       "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
@@ -359,11 +358,6 @@
   "Packages/MessageStore/Tests/MessageStoreTests/MessageStoreTestSupport.swift" : {
     "comment.density" : [
       "7"
-    ]
-  },
-  "Packages/MessageStore/Tests/MessageStoreTests/MigrationTests.swift" : {
-    "comment.density" : [
-      "25"
     ]
   },
   "Packages/MessageStore/Tests/MessageStoreTests/PendingLimitTests.swift" : {

@@ -6,7 +6,7 @@ import XCTest
 final class TimelinePageCacheTests: XCTestCase {
     private func page(_ id: String = "1", firstUnread: String? = nil) -> TimelinePage {
         TimelinePage(messages: [StoredMessage(id: id, accountID: "a", chatID: "alex", senderID: "alex", body: id, sentAt: .distantPast)],
-                     unread: firstUnread.map { UnreadMessages(count: 1, firstMessageID: $0) }, revision: 1)
+                     unread: firstUnread.map { UnreadMessages(count: 1, firstMessageID: $0, badgeCount: 1) }, revision: 1)
     }
 
     func testAPageIsShownOnlyWhileItIsCurrentAndReachesTheFirstUnread() {

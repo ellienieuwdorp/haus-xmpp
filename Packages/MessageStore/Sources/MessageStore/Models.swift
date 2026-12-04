@@ -139,6 +139,8 @@ public struct StoredChat: Identifiable, Equatable, Sendable {
     /// Incoming messages after the chat's read pointer (`MessageStore.unreadMessages`), and the oldest of them.
     public var unreadCount: Int = 0
     public var firstUnreadMessageID: String?
+    /// The part of `unreadCount` the app badge counts (`UnreadMessages.badgeCount`).
+    public var badgeCount: Int = 0
     public var request: MessageRequest?
 }
 

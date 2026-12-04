@@ -85,6 +85,33 @@ extension MessageStore {
                                [.text(accountID), .text(target.id)])
     }
 
+    // Same rule as reactionTarget: authenticated wins, unauthenticated must be alone.
+    private static func namesOneMessage(account: String, chat: String, wireID: String, authenticated: String) -> String {
+        """
+        ((SELECT COUNT(*) FROM messages t WHERE t.account_id=\(account) AND t.chat_id=\(chat)
+            AND t.wire_id=\(wireID) AND t.wire_id_authenticated>=\(authenticated)
+        )+(SELECT COUNT(*) FROM group_message_references g JOIN messages t
+            ON t.account_id=g.account_id AND t.id=g.message_id AND t.chat_id=g.room AND t.encryption_profile='modern'
+            WHERE g.account_id=\(account) AND g.room=\(chat) AND g.stanza_id=\(wireID) AND \(authenticated)=0
+        )=1)
+        """
+    }
+
+    // Whether its sender unsent message `m` or its room removed it, by the rules of `chatEventsSQL`.
+    static let retractedCondition = """
+        EXISTS (SELECT 1 FROM message_events e WHERE e.account_id=m.account_id AND e.chat_id=m.chat_id AND e.kind='retraction'
+            AND e.target_wire_id IN (m.wire_id,(SELECT s.stanza_id FROM group_message_references s WHERE s.account_id=m.account_id AND s.message_id=m.id))
+            AND (e.actor_id=m.sender_id OR e.payload_json='\(MessageEvent.moderation)')
+            AND \(namesOneMessage(account: "m.account_id", chat: "m.chat_id", wireID: "e.target_wire_id",
+                                   authenticated: "(CASE WHEN e.target_wire_id=m.wire_id THEN m.wire_id_authenticated ELSE 0 END)")))
+        """
+
+    /// Changes when a message of the account is unsent or removed, whichever process stored it.
+    public func newestRetraction(accountID: String) throws -> Int {
+        try connection.query("SELECT COALESCE(MAX(rowid),0) FROM message_events WHERE account_id=? AND kind='retraction'",
+                             [.text(accountID)]).first?[0].integer ?? 0
+    }
+
     // ?1 is the account, ?2 the chat, the rest message IDs. Every part seeks an index by message or wire ID (a unary `+`
     // keeps the planner off the chat-wide ones), so the cost follows the messages asked for and not the chat's length.
     static func chatEventsSQL(messages count: Int) -> String {
@@ -98,15 +125,8 @@ extension MessageStore {
                 ON m.account_id=r.account_id AND m.id=r.message_id AND m.chat_id=r.room AND m.encryption_profile='modern'
                 WHERE r.account_id=?1 AND +r.room=?2 AND r.message_id IN (\(placeholders))
             ), unique_targets AS (
-                -- Same rule as reactionTarget: authenticated wins, unauthenticated must be alone.
-                SELECT r.id,r.wire_id FROM requested r WHERE (
-                    SELECT COUNT(*) FROM messages m WHERE m.account_id=?1 AND m.chat_id=?2
-                    AND m.wire_id=r.wire_id AND m.wire_id_authenticated>=r.authenticated
-                )+(
-                    SELECT COUNT(*) FROM group_message_references g JOIN messages m
-                    ON m.account_id=g.account_id AND m.id=g.message_id AND m.chat_id=g.room AND m.encryption_profile='modern'
-                    WHERE g.account_id=?1 AND g.room=?2 AND g.stanza_id=r.wire_id AND r.authenticated=0
-                )=1
+                SELECT r.id,r.wire_id FROM requested r
+                WHERE \(namesOneMessage(account: "?1", chat: "?2", wireID: "r.wire_id", authenticated: "r.authenticated"))
             ), latest AS (
                 SELECT t.id AS message_id,e.id,e.chat_id,e.actor_id,e.target_wire_id,e.kind,e.payload_json,e.updated_at,
                 ROW_NUMBER() OVER (PARTITION BY t.id,e.actor_id,e.kind ORDER BY e.updated_at DESC,e.id DESC) AS position

@@ -23,7 +23,7 @@ struct ChatSummary: Identifiable {
     var lastMessageState: OutgoingTransportState? = nil
     var lastMessageReceipt: MessageEventKind? = nil
     var notification = ChatNotificationSetting()
-    var unreadCount = 0
+    var unreadCount = 0, badgeCount = 0
     var isRequest = false
     var firstUnreadID: String? = nil
     var contactName: String? = nil
@@ -250,7 +250,7 @@ final class AppModel {
     @ObservationIgnored private var pushTokenTask: Task<Void, Never>?
     @ObservationIgnored private var notificationTapTask: Task<Void, Never>?
     // One XEP-0490 publication at a time; a read made meanwhile asks for one more.
-    @ObservationIgnored var readPublication = (running: false, again: false)
+    @ObservationIgnored var readPublication = (running: false, again: false, fetched: UUID?.none)
     private(set) var attachmentFiles: [String: URL] = [:]
     @ObservationIgnored let chatLibraries = ChatLibraryRegistry()
     var attachmentDownloads: [String: AttachmentDownloadState] { downloads.states }
@@ -1679,6 +1679,8 @@ final class AppModel {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
         guard account != accountID else { engine.accountSelected(); preferences.set(account, forKey: "lastAccount"); return }
         stopUploads(of: accountID)
+        // A load of the previous account may have set its badge again while that account was signing out.
+        if !accountID.isEmpty { appBadge = nil; setAppBadge(0) }
         accountID = account
         groupChats = [:]
         reactableGroupMessages = []
@@ -1895,11 +1897,6 @@ final class AppModel {
             typingTracker.messageArrived(chat: message.room, participant: message.sender, now: .now); publishTyping()
         }
         if case .messageError(let bounce) = event { rejoinAfterBounce(bounce, token: token) }
-    }
-
-    func inboundProcessed(_ event: XMPPEvent, token: UUID) {
-        // An XEP-0490 item older than our pointer leaves our newer state pending: answer it.
-        if case .displayedSync = event { publishReadState() }
     }
 
     func inboundSettled(_ event: XMPPEvent, outcome: InboundProcessor.Outcome, token: UUID) async {
@@ -3225,13 +3222,12 @@ final class AppModel {
 
     // After catch-up, so other devices' XEP-0490 items name messages we hold.
     private func syncReadState(account: String, client: XMPPClient, token: UUID) {
-        guard !isDemo, let store, let encryption else { return }
+        guard !isDemo else { return }
         activeEncryptionOperations += 1
+        readPublication.fetched = nil
         Task {
             defer { activeEncryptionOperations -= 1 }
-            do {
-                if try await ReadSync(store: store).pull(account: account, client: client, encryption: encryption), generation == token { refreshSoon(.chats) }
-            } catch { Self.syncLog.notice("read state not fetched: \(ConnectionSetup.detail(error), privacy: .public)") }
+            _ = await fetchReadState(account: account, client: client, token: token)
             guard generation == token else { return }
             publishReadState()
             await DeliveredNotificationCleaner.removeCatchUpPlaceholders(accountID: account)
@@ -3494,7 +3490,7 @@ final class AppModel {
 
     // The chat list does not depend on which chat is open, so only the account fences it.
     private func loadChats(store: MessageStore, account: String) async throws {
-        let fromOwnDevices = try await store.newestFromOwnDevices(accountID: account)
+        let fromOwnDevices = try await store.newestFromOwnDevices(accountID: account), retraction = try await store.newestRetraction(accountID: account)
         guard accountID == account else { return }
         try await drafts.load(from: store, account: account)
         let pending = try await encryption?.pendingConversations(account: account) ?? [:]
@@ -3533,11 +3529,11 @@ final class AppModel {
             isPinned: $0.isPinned, avatarHash: $0.avatarHash,
             lastMessageAt: $0.lastMessage?.sentAt, lastMessageIsOutgoing: $0.lastMessage?.isOutgoing ?? false,
             lastMessageState: $0.lastMessage?.transportState, lastMessageReceipt: $0.lastMessageReceipt, notification: $0.notification, unreadCount: $0.unreadCount,
-            isRequest: $0.request != nil, firstUnreadID: $0.firstUnreadMessageID, contactName: contactLinks.links[$0.id]?.name) }
-        // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat or retained ciphertext
-        // was resolved: its chat's notifications, or its review notification, may go.
+            badgeCount: $0.badgeCount, isRequest: $0.request != nil, firstUnreadID: $0.firstUnreadMessageID, contactName: contactLinks.links[$0.id]?.name) }
+        // A pointer moved (here, elsewhere, or before this launch), another client wrote in a chat, a message was unsent or
+        // retained ciphertext was resolved: its chat's notifications, or its review notification, may go.
         let previousUnread = Dictionary(chats.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max)
-        let changed = notificationCleanup.fires(reviews: pending, fromOwnDevices: fromOwnDevices)
+        let changed = notificationCleanup.fires(reviews: pending, fromOwnDevices: fromOwnDevices, retraction: retraction)
         if !hasLoadedChats || changed || summaries.contains(where: { $0.unreadCount < (previousUnread[$0.id] ?? 0) }) {
             removeReadNotifications(account: account, store: store)
         }
@@ -3552,7 +3548,7 @@ final class AppModel {
     // reloads the chat list.
     private func updateAppBadge(_ summaries: [ChatSummary]) {
         guard !accountID.isEmpty else { return }
-        setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.unreadCount) }, uniquingKeysWith: max),
+        setAppBadge(NotificationBadge.count(unread: Dictionary(summaries.map { ($0.id, $0.badgeCount) }, uniquingKeysWith: max),
                                             settings: Dictionary(summaries.map { ($0.id, $0.notification) }, uniquingKeysWith: { first, _ in first }),
                                             blocklist: blocklist, requests: Set(summaries.filter(\.isRequest).map(\.id))))
     }
@@ -3616,6 +3612,7 @@ extension AppModel: NotificationActionEnvironment {
     // `NotificationActionCenter` measured `budget` from the delegate callback, so `prepare()` counts against it.
     func performNotificationAction(_ request: NotificationActionRequest, budget: NotificationActionBudget) async -> NotificationActionOutcome {
         await prepare()
+        appBadge = nil // The extension may have set another since.
         let outcome: NotificationActionOutcome
         if case let .reply(text) = request.kind, await saveReplyForUpgrade(text, to: request.destination) { outcome = .replySavedForUpgrade }
         else { outcome = await NotificationActionHandler.perform(request, budget: budget, in: self) }
@@ -3852,7 +3849,9 @@ extension AppModel: NotificationActionEnvironment {
 
     private func flushBackgroundAction(_ session: NotificationActionSession) async {
         guard session.ready, !session.isOver, let client = session.client, let store, let encryption, let outboxSender else { return }
-        _ = try? await ReadSync(store: store).push(account: session.account, client: client)
+        // What is not published stays pending for the next connection.
+        _ = try? await ReadSync(store: store).exchange(account: session.account, client: client, encryption: encryption,
+                                                       timeout: session.budget.remaining(at: .now, atMost: .seconds(3)))
         let drain = OutboxDrain(account: session.account, client: client, encryption: encryption, store: store,
                                 sender: outboxSender, joinedGroups: session.joinedRooms)
         do { _ = try await drain.run() }

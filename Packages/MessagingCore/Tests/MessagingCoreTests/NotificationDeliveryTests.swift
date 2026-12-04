@@ -340,13 +340,18 @@ struct NotificationBadgeAndReactionDeliveryTests {
             try await receive(store, chat: "carol@example.org", body: "Two", at: 2)
             try await receive(store, chat: "carol@example.org", body: "Three", at: 3)
             try await store.setChatNotificationSetting(accountID: account, chatID: "bob@example.org", ChatNotificationSetting(mutedUntil: ChatNotificationSetting.always))
+            let team = "team@example.org"
+            try await store.upsertChat(accountID: account, chatID: team, title: "Team")
+            try await store.setChatNotificationSetting(accountID: account, chatID: team, ChatNotificationSetting(level: .mentions))
+            try await receive(store, chat: team, body: "Lunch?", at: 4)
+            try await receive(store, chat: team, body: "Lunch, \(account)?", at: 5)
             let posting = FakePosting()
             let progress = NotificationRunProgress()
             try await NotificationPresenter(posting: posting).present(store: store, accountID: account, progress: progress)
-            // Bob is muted: his unread message neither alerts nor counts.
-            #expect(await posting.added.map(\.badge) == [2, 2])
-            #expect(progress.report.badge == 2)
-            #expect(try await NotificationBadge.count(store: store, accountID: account) == 2)
+            // Bob is muted: his unread message neither alerts nor counts, nor does a message without a mention in Team.
+            #expect(await posting.added.map(\.badge) == [3, 3, 3])
+            #expect(progress.report.badge == 3)
+            #expect(try await NotificationBadge.count(store: store, accountID: account) == 3)
         }
     }
 

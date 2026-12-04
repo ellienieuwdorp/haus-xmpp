@@ -28,14 +28,14 @@ enum DeliveredNotificationCleaner {
         }
     }
 
-    // What the last chat load saw: retained ciphertext per chat and `MessageStore.newestFromOwnDevices`.
+    // What the last chat load saw: retained ciphertext per chat, `MessageStore.newestFromOwnDevices` and `newestRetraction`.
     struct Trigger {
         private var reviews: [String: Int] = [:]
-        private var fromOwnDevices = 0
+        private var fromOwnDevices = 0, retraction = 0
 
-        mutating func fires(reviews current: [String: Int], fromOwnDevices newest: Int) -> Bool {
-            defer { reviews = current; fromOwnDevices = newest }
-            return newest != fromOwnDevices || reviews.contains { current[$0.key, default: 0] < $0.value }
+        mutating func fires(reviews current: [String: Int], fromOwnDevices newest: Int, retraction latest: Int) -> Bool {
+            defer { reviews = current; fromOwnDevices = newest; retraction = latest }
+            return newest != fromOwnDevices || latest != retraction || reviews.contains { current[$0.key, default: 0] < $0.value }
         }
     }
 
@@ -61,9 +61,9 @@ enum DeliveredNotificationCleaner {
         remove(threadIdentifiers(accountID: accountID, chatID: chatID, delivered: delivered), center: center)
     }
 
-    // Read messages, and those another client answered. Reaction notifications go once the read pointer moved or another
-    // client wrote after they posted (`ReactionNotificationCleanup`), review notifications once their ciphertext is no
-    // longer retained (`RetainedNotificationCleanup`).
+    // Read or unsent messages, and those another client answered. Reaction notifications go once the read pointer moved
+    // or another client wrote after they posted (`ReactionNotificationCleanup`), review notifications once their
+    // ciphertext is no longer retained (`RetainedNotificationCleanup`).
     static func removeRead(accountID: String, store: MessageStore, center: UNUserNotificationCenter = .current()) async throws {
         let notifications = await center.deliveredNotifications()
         let delivered = notifications.map { Delivered($0.request, accountID: accountID) }
@@ -75,6 +75,7 @@ enum DeliveredNotificationCleaner {
             let bounded = Set(named.sorted().prefix(1_000))
             let read = try await store.readNotificationMessageIDs(accountID: accountID, messageIDs: bounded)
                 .union(store.answeredNotificationMessageIDs(accountID: accountID, messageIDs: bounded))
+                .union(store.staleNotificationMessageIDs(accountID: accountID, messageIDs: Array(bounded)))
             stale = identifiers(accountID: accountID, readMessageIDs: read, delivered: delivered)
         }
         stale += try await ReactionNotificationCleanup.staleIdentifiers(store: store, accountID: accountID, delivered: current)

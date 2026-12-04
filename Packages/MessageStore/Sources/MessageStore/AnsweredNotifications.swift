@@ -4,7 +4,8 @@ import Foundation
 extension MessageStore {
     func updateNotifications(for message: StoredMessage, groupMembers: [String]) throws {
         if message.isOutgoing { return try dismissNotifications(answeredBy: message) }
-        guard try queuesNotification(accountID: message.accountID, message: message, groupMembers: groupMembers) else { return }
+        try recordMention(in: message, groupMembers: groupMembers)
+        guard try queuesNotification(accountID: message.accountID, message: message) else { return }
         try connection.execute("INSERT INTO notification_candidates(account_id,message_id) VALUES(?,?)",
                                [.text(message.accountID), .text(message.id)])
     }

@@ -13,7 +13,7 @@ public actor MessageStore {
     var schemaVersion: Int
 
     /// The schema this build writes.
-    public static let currentSchemaVersion = 29
+    public static let currentSchemaVersion = 30
 
     /// How opening treats a file written by an older build.
     public enum SchemaAccess: Sendable {
@@ -427,12 +427,9 @@ public actor MessageStore {
                     """)
                 try connection.execute("CREATE INDEX IF NOT EXISTS link_preview_cache_age ON link_preview_cache(account_id,fetched_at)")
             }
-            // v27: device-local contact links.
-            try ContactLink.createTable(connection)
-            // v28: unsent texts.
-            try Drafts.migrate(connection)
-            // v29: chats someone else started, until the user accepts.
-            try MessageRequest.migrate(connection)
+            // v27: device-local contact links. v28: unsent texts. v29: chats someone else started, until the user accepts.
+            // v30: which messages mention the account, and an index of the retractions.
+            try [ContactLink.createTable, Drafts.migrate, MessageRequest.migrate, Mention.migrate].forEach { try $0(connection) }
             try connection.execute("PRAGMA user_version = \(addressesMigrated ? currentSchemaVersion : 22)")
         }
     }
@@ -686,7 +683,7 @@ public actor MessageStore {
                               lastMessage: last, avatarHash: row[3].optionalString, lastMessageReceipt: receipt,
                               notification: notifications[row[0].string] ?? ChatNotificationSetting(),
                               unreadCount: unread[row[0].string]?.count ?? 0, firstUnreadMessageID: unread[row[0].string]?.firstMessageID,
-                              request: requests[row[0].string])
+                              badgeCount: unread[row[0].string]?.badgeCount ?? 0, request: requests[row[0].string])
         }
     }
 
@@ -1322,22 +1319,22 @@ public actor MessageStore {
         }
     }
 
-    // Runs inside the commit transaction. `groupMembers` (bare JIDs at decryption) feed the mass-mention rule.
-    func queuesNotification(accountID: String, message: StoredMessage, groupMembers: [String] = []) throws -> Bool {
+    // Runs inside the commit transaction.
+    func queuesNotification(accountID: String, message: StoredMessage) throws -> Bool {
         guard !message.isOutgoing, message.senderID != accountID else { return false }
         guard try isAfterReadPointer(accountID: accountID, message: message) else { return false }
-        return try chatNotificationAllows(accountID: accountID, message: message, groupMembers: groupMembers)
+        return try chatNotificationAllows(accountID: accountID, message: message)
     }
 
     // A muted chat or a declined request queues nothing; a mentions-only chat queues a message whose decrypted body mentions this account.
-    private func chatNotificationAllows(accountID: String, message: StoredMessage, groupMembers: [String], now: Date = Date()) throws -> Bool {
-        guard let row = try connection.query("SELECT notification_level,muted_until,room_nickname,request FROM chats WHERE account_id=? AND id=?",
+    private func chatNotificationAllows(accountID: String, message: StoredMessage, now: Date = Date()) throws -> Bool {
+        guard let row = try connection.query("SELECT notification_level,muted_until,request FROM chats WHERE account_id=? AND id=?",
                                              [.text(accountID), .text(message.chatID)]).first else { return true }
         let setting = Self.notificationSetting(level: row[0], mutedUntil: row[1])
-        if setting.isMuted(at: now) || row[3].double > 0 { return false }
+        if setting.isMuted(at: now) || row[2].double > 0 { return false }
         switch setting.level {
         case .all: return true
-        case .mentions: return Mention.mentions(message.body, account: accountID, nickname: row[2].optionalString, members: groupMembers)
+        case .mentions: return try mentionsAccount(message)
         }
     }
 
@@ -1985,8 +1982,8 @@ public actor MessageStore {
     /// An XEP-0490 item for `chatID`, fetched after bind or pushed by our own PEP service (the caller verified the
     /// publisher). The id resolves only through the archive that assigned it: ours for a direct chat (`by` = account),
     /// the room's for a group (`by` = chat). Unknown ids are ignored and older state never moves the pointer back
-    /// (XEP-0490 business rules). True when the pointer moved.
-    @discardableResult public func applyDisplayedSync(accountID: String, chatID: String, stanzaID: String, by: String) throws -> Bool {
+    /// (XEP-0490 business rules). True when the pointer moved. `pulled`: fetched, not pushed to us.
+    @discardableResult public func applyDisplayedSync(accountID: String, chatID: String, stanzaID: String, by: String, pulled: Bool = false) throws -> Bool {
         guard !accountID.isEmpty, !chatID.isEmpty, chatID != accountID, Self.validStanzaID(stanzaID) else { return false }
         return try connection.transaction {
             let matches: [[Value]]
@@ -2001,14 +1998,14 @@ public actor MessageStore {
             } else { return false }
             guard matches.count == 1, let target = try message(accountID: accountID, messageID: matches[0][0].string) else { return false }
             let moved = try advanceReadPointer(accountID: accountID, target: target, publish: false)
-            // The server holds this id now. Publishing it again would be a no-op; a newer local read stays pending. An
-            // item older than our pointer (another device overwrote the node with older state) means the server is
-            // behind: publish our newer state again, or every device that pulls later inherits the older one.
+            // The server holds this id now; a newer local read stays pending. A pulled item older than our pointer is
+            // replaced, or every device that pulls later inherits it. A pushed one is not: two devices that order messages
+            // differently would answer each other forever.
             try connection.execute("""
                 UPDATE chat_read_state SET published_stanza_id=?1,
                     publish_pending=CASE WHEN read_message_id=?2 THEN 0 WHEN ?5 THEN 1 ELSE publish_pending END
                 WHERE account_id=?3 AND chat_id=?4
-                """, [.text(stanzaID), .text(target.id), .text(accountID), .text(chatID), .integer(moved ? 0 : 1)])
+                """, [.text(stanzaID), .text(target.id), .text(accountID), .text(chatID), .integer(pulled && !moved ? 1 : 0)])
             return moved
         }
     }
@@ -2110,7 +2107,7 @@ public actor MessageStore {
 
     // Joins for message `m`: its chat's pointer `r` and the history baselines of the chat's own archive (`bc`, a room)
     // and of the account's archive (`ba`).
-    private static let readJoins = """
+    static let readJoins = """
         LEFT JOIN chat_read_state r ON r.account_id=m.account_id AND r.chat_id=m.chat_id
         LEFT JOIN read_baselines bc ON bc.account_id=m.account_id AND bc.archive_id=m.chat_id
         LEFT JOIN read_baselines ba ON ba.account_id=m.account_id AND ba.archive_id=m.account_id

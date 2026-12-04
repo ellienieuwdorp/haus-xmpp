@@ -5,7 +5,7 @@ import Testing
 @testable import MessageStore
 
 // The schema this build writes. A schema bump changes this one literal.
-private let currentSchemaVersion: Int32 = 29
+private let currentSchemaVersion: Int32 = 30
 
 struct MigrationTests {
     @Test func openingStampsTheCurrentSchemaAndRefusesANewerOne() async throws {
@@ -92,6 +92,25 @@ struct MigrationTests {
             try await store.close()
         }
         #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["\(currentSchemaVersion)"]])
+    }
+
+    // v30 records which messages mention the account; a v29 store's unread ones are read again, its read ones are not.
+    @Test func aVersion29StoreFindsItsUnreadMentions() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "mentions-\(UUID()).sqlite")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = try MessageStore(url: url)
+        try await old.upsertChat(accountID: "me@x", chatID: "room@x", title: "Room")
+        try await old.setChatNotificationSetting(accountID: "me@x", chatID: "room@x", ChatNotificationSetting(level: .mentions))
+        for (id, body) in [("1", "me?"), ("2", "anyone?"), ("3", "Ask me")] {
+            try await old.insertMessage(StoredMessage(id: id, accountID: "me@x", chatID: "room@x", senderID: "alice@x", body: body,
+                                                      sentAt: Date(timeIntervalSince1970: 100)))
+        }
+        try await old.markRead(accountID: "me@x", chatID: "room@x", throughMessageID: "1")
+        try await old.close()
+        #expect(sqliteExecute(url: url, sql: "DROP INDEX retractions; ALTER TABLE messages DROP COLUMN mentions_account; PRAGMA user_version=29"))
+        let store = try MessageStore(url: url)
+        #expect(try await store.unreadMessages(accountID: "me@x", chatID: "room@x") == UnreadMessages(count: 2, firstMessageID: "2", badgeCount: 1))
+        try await store.close()
     }
 
     // A v21 store with typed capitals: account `Ellie@Example.org`, chats with `Bob@Example.org` and `bob@example.org`.

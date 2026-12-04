@@ -77,8 +77,6 @@ import XMPPProtocol
 
     /// Before an inbound stanza is processed.
     func inboundArrived(_ event: XMPPEvent, token: UUID)
-    /// Processed under the current generation, before a stored outcome's flush.
-    func inboundProcessed(_ event: XMPPEvent, token: UUID)
     /// Processed under the current generation, after a stored outcome's flush.
     func inboundSettled(_ event: XMPPEvent, outcome: InboundProcessor.Outcome, token: UUID) async
     func inboundFailed(_ event: XMPPEvent, error: any Error)
@@ -126,7 +124,6 @@ extension SessionEngineDelegate {
     public func outboxPassEnded(_ result: Result<Set<String>, any Error>, token: UUID) {}
     public func outboxIdle(token: UUID) {}
     public func inboundArrived(_ event: XMPPEvent, token: UUID) {}
-    public func inboundProcessed(_ event: XMPPEvent, token: UUID) {}
     public func inboundSettled(_ event: XMPPEvent, outcome: InboundProcessor.Outcome, token: UUID) {}
     public func inboundFailed(_ event: XMPPEvent, error: any Error) {}
 }

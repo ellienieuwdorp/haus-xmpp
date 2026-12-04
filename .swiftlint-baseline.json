@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3473
+    3472
    ]
   ],
   "function_body_length": [
@@ -313,7 +313,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    3004
+    3001
    ]
   ]
  },
@@ -3139,7 +3139,7 @@
   "closure_body_length": [
    [
     "try connection.transaction {",
-    331
+    329
    ]
   ],
   "cyclomatic_complexity": [
@@ -3151,7 +3151,7 @@
   "file_length": [
    [
     "",
-    2289
+    2287
    ]
   ],
   "force_unwrapping": [
@@ -3175,7 +3175,7 @@
   "function_body_length": [
    [
     "private static func migrate(_ connection: Connection) throws {",
-    334
+    332
    ]
   ],
   "function_parameter_count": [
@@ -3545,7 +3545,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    2012
+    2010
    ]
   ]
  },
@@ -4657,14 +4657,6 @@
  },
  "Packages/MessagingCore/Tests/MessagingCoreTests/ReadSyncTests.swift": {
   "line_length": [
-   [
-    "#expect(try await !sync.pull(account: account, encryption: encryption, fetch: { [XMPPDisplayedItem(chat: \"bob@localhost\", stanzaID: \"unknown\", by: \"alice@localhost\")] }))",
-    0
-   ],
-   [
-    "#expect(try await sync.pull(account: account, encryption: encryption, fetch: { [XMPPDisplayedItem(chat: \"bob@localhost\", stanzaID: \"s-m3\", by: \"alice@localhost\")] }))",
-    0
-   ],
    [
     "message: StoredMessage(id: \"m3\", accountID: account, chatID: peer, senderID: peer, body: \"Synthetic\", sentAt: Date(timeIntervalSince1970: 1_800_000_010),",
     0

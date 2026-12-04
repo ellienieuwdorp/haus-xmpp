@@ -22,13 +22,15 @@ private func legacyChats(_ store: MessageStore, accountID: String, seeds: [Strin
         let receipt = last?.isOutgoing != true ? nil : [MessageEventKind.displayed, .delivered].first { kind in events.contains { $0.kind == kind } }
         // Unread: incoming messages after the read pointer (none recorded: all of them), found the slow way.
         let pointer = try await store.readPointer(accountID: accountID, chatID: chatID)
-        let unread = try await store.messages(accountID: accountID, chatID: chatID, limit: 1000).filter { message in
-            !message.isOutgoing && message.senderID != accountID
-                && pointer.map { (message.sentAt, message.id) > ($0.sentAt, $0.messageID) } ?? true
+        var unread: [StoredMessage] = []
+        for message in try await store.messages(accountID: accountID, chatID: chatID, limit: 1000)
+        where !message.isOutgoing && message.senderID != accountID && pointer.map({ (message.sentAt, message.id) > ($0.sentAt, $0.messageID) }) ?? true {
+            let events = try await store.events(accountID: accountID, chatID: chatID, messageID: message.id)
+            if !message.applying(events).isRetracted { unread.append(message) }
         }
         result.append(StoredChat(id: chatID, accountID: accountID, title: seed.title, isPinned: seed.pinned,
                                  lastMessage: last?.applying(events), avatarHash: seed.avatar, lastMessageReceipt: receipt,
-                                 unreadCount: unread.count, firstUnreadMessageID: unread.first?.id))
+                                 unreadCount: unread.count, firstUnreadMessageID: unread.first?.id, badgeCount: unread.count))
     }
     return result.sorted { lhs, rhs in
         if lhs.isPinned != rhs.isPinned { return lhs.isPinned }

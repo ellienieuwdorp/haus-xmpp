@@ -2,6 +2,7 @@ import Foundation
 import MessageStore
 import MessagingCore
 import OMEMO
+import XMPPProtocol
 import os
 
 extension AppModel {
@@ -99,9 +100,28 @@ extension AppModel {
             repeat {
                 readPublication.again = false
                 guard engine.generation == token else { return }
-                do { try await ReadSync(store: store).push(account: account, client: client) }
+                do {
+                    guard await fetchReadState(account: account, client: client, token: token) else { continue }
+                    try await ReadSync(store: store).push(account: account, client: client)
+                }
                 catch { Self.syncLog.notice("read state not published: \(ConnectionSetup.detail(error), privacy: .public)"); return }
             } while readPublication.again && !quiescing
+        }
+    }
+
+    // Publishing before the catch-up and this fetch could replace a newer position. False while it is not known.
+    func fetchReadState(account: String, client: XMPPClient, token: UUID) async -> Bool {
+        if readPublication.fetched == token { return true }
+        guard caughtUp, let store, let encryption = engine.encryption else { return false }
+        do {
+            guard let moved = try await ReadSync(store: store).pull(account: account, client: client, encryption: encryption),
+                  engine.generation == token else { return false }
+            readPublication.fetched = token
+            if moved { refreshSoon(.chats) }
+            return true
+        } catch {
+            Self.syncLog.notice("read state not fetched: \(ConnectionSetup.detail(error), privacy: .public)")
+            return false
         }
     }
 
