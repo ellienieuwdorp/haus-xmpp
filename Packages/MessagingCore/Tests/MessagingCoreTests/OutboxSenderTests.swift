@@ -53,7 +53,7 @@ struct OutboxSenderTests {
     @Test func aRefusedGroupSendIsPreparedAgainAndSentOnce() async throws {
         let (store, _) = try await fixture()
         let sender = OutboxSender(store: store), prepared = Recorder(), written = Recorder()
-        try await OutboxDrain.preparingAgainAfterRefusal {
+        try await OutboxDrain.preparingAgainAfterRefusal(while: { true }) {
             let state = try await store.messages(accountID: "alice", chatID: "bob").first?.transportState
             #expect(state == .queued)
             await prepared.record("pass")
@@ -66,6 +66,13 @@ struct OutboxSenderTests {
         }
         #expect(await prepared.ids.count == 2)
         #expect(await written.ids == ["wire-1"])
+        await #expect(throws: OutboxSendFailure.notAttempted) {
+            try await OutboxDrain.preparingAgainAfterRefusal(while: { false }) {
+                await prepared.record("lost connection")
+                return []
+            } send: { _ in throw OutboxSendFailure.notAttempted }
+        }
+        #expect(await prepared.ids.count == 3)
         #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .unconfirmed)
     }
 

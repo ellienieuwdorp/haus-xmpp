@@ -53,7 +53,7 @@ public struct OutboxDrain: Sendable {
             // A request that cannot be written leaves the stanzas unacknowledged, for a resume or the archive to settle.
             try? await client.requestAcknowledgement()
         }
-        try await Self.preparingAgainAfterRefusal {
+        try await Self.preparingAgainAfterRefusal(while: { await client.isOnline }) {
             var preparedIDs = preparation.messageIDs
             for message in try await store.queuedOutgoing(accountID: account) where joinedGroups.contains(message.chatID) {
                 do {
@@ -130,9 +130,13 @@ public struct OutboxDrain: Sendable {
     }
 
     // A refused message is queued again with nothing written. The members usually just changed, so it is prepared for the
-    // new ones and tried once more; nothing else may start another pass.
-    static func preparingAgainAfterRefusal(_ prepare: () async throws -> Set<String>, send: (Set<String>) async throws -> Void) async throws {
-        do { try await send(prepare()) } catch OutboxSendFailure.notAttempted { try await send(prepare()) }
+    // new ones and tried once more; nothing else may start another pass. On a lost connection the rest stays queued.
+    static func preparingAgainAfterRefusal(while online: () async -> Bool, _ prepare: () async throws -> Set<String>,
+                                           send: (Set<String>) async throws -> Void) async throws {
+        do { try await send(prepare()) } catch OutboxSendFailure.notAttempted {
+            guard await online() else { throw OutboxSendFailure.notAttempted }
+            try await send(prepare())
+        }
     }
 
     // One acknowledgement request after a run of writes covers each of them, also when the run ended in an error.
