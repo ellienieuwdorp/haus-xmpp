@@ -554,13 +554,5 @@
       "try? FileManager.default.removeItem(at: probe)",
       "} catch { try? await old.close(); throw error }"
     ]
-  },
-  "ShareExtension/ShareModel.swift" : {
-    "unsafe.discarded-try" : [
-      "group.addTask { try? await Task.sleep(for: limit) }",
-      "if let file = item.file { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }",
-      "let watchdog = Task { try? await Task.sleep(for: .seconds(3)); run.cancel() }",
-      "try? await store?.close()"
-    ]
   }
 }

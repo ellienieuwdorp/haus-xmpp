@@ -15,7 +15,11 @@ import UniformTypeIdentifiers
         // `-haus-share-link-only`: the link alone, for a lab whose upload service this Mac does not trust.
         let photoProvider = MacDebugHooks.has("-haus-share-link-only") ? nil : NSItemProvider(contentsOf: photo)
         let providers = [NSItemProvider(object: url as NSURL), photoProvider].compactMap { $0 }
-        let share = ShareModel()
+        let share = ShareModel(sources: sources(of: app))
+        // The app hears the ring itself except in a test session.
+        let ring = app.testSessionID.map { _ in OutboxRing.Listener { Task { await app.outboxRingRang() } } }
+        if let ring, !ring.start() { MacDebugHooks.log("share sheet: no ring") }
+        defer { withExtendedLifetime(ring) {} }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 540), styleMask: [.titled], backing: .buffered, defer: false)
         window.title = "Share"
         window.contentView = NSHostingView(rootView: ShareRootView(model: share, close: {}).environment(\.appearance, AppearanceStore.shared)
@@ -31,7 +35,7 @@ import UniformTypeIdentifiers
         await share.load(providers: providers, suggestedConversation: target.map { NotificationIdentity.thread(accountID: app.accountID, chatID: $0) })
         MacDebugHooks.log("share sheet: \(share.phase), \(share.chats.count) chats, \(share.items.count) items, selection \(share.selection)")
         await settle()
-        capture(window, "share-1-\(target == nil ? "picker" : "review")")
+        capture(window, "share-1-\(target == nil ? "picker" : "approval")")
         guard MacDebugHooks.has("-haus-share-send") else { return }
         await waitUntil(seconds: 20) { share.canSend }
         share.send()
@@ -41,6 +45,15 @@ import UniformTypeIdentifiers
         await settle()
         capture(window, "share-2-result")
         await share.close()
+    }
+
+    // A test session's share uses that session's store and account, never the App Group's.
+    private static func sources(of app: AppModel) -> ShareModel.Sources {
+        guard let session = app.testSessionID, let directory = app.storageDirectory else { return ShareModel.Sources() }
+        let account = NotificationAccount(accountID: app.accountID, host: "", port: 0, domain: "", username: "", password: "", push: nil)
+        return ShareModel.Sources(directory: { directory }, account: { account },
+                                  encryptionKey: { try EncryptionKeychain.load(storageID: session, allowCreation: false) },
+                                  defaults: { UserDefaults(suiteName: "haus.xmpp.uitest." + session) ?? .standard })
     }
 
     private static func capture(_ window: NSWindow, _ name: String) {

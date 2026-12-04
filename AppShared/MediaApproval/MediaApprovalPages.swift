@@ -50,11 +50,23 @@ private struct MediaApprovalPage: View {
                 ContentUnavailableView("Can’t Open", systemImage: "exclamationmark.triangle", description: Text("This file could not be read."))
             case nil:
                 if let preview = model.previews[item.id] { PhotoStill(image: preview) }
-                if model.focus == item.id { ProgressView().tint(.white) }
+                if model.focus == item.id, model.previews[item.id] == nil { LateSpinner() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("approvalPage")
+    }
+}
+
+// Most files open before it would show.
+private struct LateSpinner: View {
+    @State private var late = false
+
+    var body: some View {
+        ProgressView().tint(.white).opacity(late ? 1 : 0).task {
+            guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
+            late = true
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 import MessagingCore
+import os
 import XCTest
 @testable import HausXMPP
 
@@ -50,6 +51,20 @@ import XCTest
         XCTAssertEqual(model.focus, items[0].id)
         model.remove(items[0].id)
         XCTAssertEqual(model.items.map(\.id), [items[0].id])
+    }
+
+    // A view that makes a model each time it updates must not update again because of it, or it never comes to rest.
+    func testMakingAModelObservesNothing() {
+        var items = ["a", "b"].map { Self.item($0) }
+        for index in items.indices { items[index].placeholder = UIImage() }
+        let updated = OSAllocatedUnfairLock(initialState: false)
+        let model = withObservationTracking {
+            MediaApprovalModel(MediaApprovalRequest(items: items, limit: 1), actions: MediaApprovalActions(send: { _, _ in .done }, cancel: { _ in }))
+        } onChange: { updated.withLock { $0 = true } }
+        XCTAssertNil(model.page)
+        model.remove(items[1].id)
+        XCTAssertEqual(model.focus, items[0].id)
+        XCTAssertFalse(updated.withLock { $0 })
     }
 
     func testATouchTakesTheNearestHandleOrThePlayhead() {

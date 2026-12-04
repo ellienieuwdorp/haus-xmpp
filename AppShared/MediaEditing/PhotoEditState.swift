@@ -7,7 +7,7 @@ import Observation
 // `current` changes many times a second while a dial turns, so it is not observed. The stage hears about it through
 // `stageChanged`, and the toolbars observe only the few values that enable their buttons.
 @MainActor @Observable final class PhotoEditState {
-    nonisolated static let displayPixels = 2048
+    nonisolated static let displayPixels = MediaEditRenderer.isExtension ? 1536 : 2048
 
     let image: CGImage
     let originalSize: CGSize
