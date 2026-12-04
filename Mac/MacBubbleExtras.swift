@@ -369,7 +369,7 @@ struct MacTypingRow: View {
         VStack(alignment: .leading, spacing: 2) {
             if let author = typing.author {
                 Text(author).font(.caption.weight(.semibold))
-                    .foregroundStyle(Color(platform: AvatarPalette.color(for: typing.colorKey)))
+                    .foregroundStyle(Color(platform: AvatarPalette.textColor(for: typing.colorKey)))
                     .padding(.leading, 12)
             }
             Image(systemName: "ellipsis")

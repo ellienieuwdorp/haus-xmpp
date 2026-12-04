@@ -169,20 +169,22 @@ struct SignInView: View {
                     .font(.headline)
                     .frame(maxWidth: .infinity, minHeight: 50)
             }
-            .buttonStyle(.glassProminent)
+            .prominentActionStyle()
             .buttonBorderShape(.capsule)
             .disabled(!canConnect)
             .accessibilityIdentifier("Connect")
             if let sessionNote {
                 Text(sessionNote).font(.subheadline).foregroundStyle(.secondary)
             }
-            if model.canRestoreTransfer {
-                Button("Restore from a transfer…") { showingRestore = true }
-                    .accessibilityIdentifier("signInRestoreTransfer")
-            }
-            if model.accountID.isEmpty {
-                Button("Explore sample conversations", action: exploreSamples)
-                    .accessibilityIdentifier("exploreSamples")
+            VStack(spacing: 0) {
+                if model.canRestoreTransfer {
+                    Button { showingRestore = true } label: { Text("Restore from a transfer…").textButtonTarget() }
+                        .accessibilityIdentifier("signInRestoreTransfer")
+                }
+                if model.accountID.isEmpty {
+                    Button(action: exploreSamples) { Text("Explore sample conversations").textButtonTarget() }
+                        .accessibilityIdentifier("exploreSamples")
+                }
             }
         }
         .listRowBackground(Color.clear)

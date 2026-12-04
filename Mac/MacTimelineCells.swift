@@ -326,7 +326,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         author.isHidden = layout.authorFrame == nil
         if layout.authorFrame != nil {
             author.text = input.author ?? ""
-            author.color = message.author.map(AvatarPalette.color(for:)) ?? .labelColor
+            author.color = message.author.map(AvatarPalette.textColor(for:)) ?? .labelColor
         }
         bubble.isOutgoing = input.isOutgoing
         bubble.accent = accent

@@ -94,6 +94,9 @@ enum AccentTheme: String, CaseIterable, Identifiable {
         default: return .white
         }
     }
+    // A prominent button's colours: white is unreadable on the lighter dark-mode tint.
+    var buttonFill: PlatformColor { .dynamic(light: tint, dark: bubble) }
+    var buttonText: PlatformColor { .dynamic(light: .white, dark: bubbleText) }
     var swatch: Color { Color(platform: bubble) }
     // On a received bubble: a shade in light mode, a lift in dark mode, where a shade would vanish into the bubble.
     func panelFill(outgoing: Bool) -> PlatformColor {
@@ -133,15 +136,26 @@ struct ChatAvatar: View {
 }
 
 enum AvatarPalette {
-    static let colors: [PlatformColor] = [
-        PlatformColor(red: 0.36, green: 0.48, blue: 0.84, alpha: 1), PlatformColor(red: 0.79, green: 0.42, blue: 0.55, alpha: 1),
-        PlatformColor(red: 0.83, green: 0.54, blue: 0.29, alpha: 1), PlatformColor(red: 0.25, green: 0.64, blue: 0.54, alpha: 1),
-        PlatformColor(red: 0.29, green: 0.61, blue: 0.79, alpha: 1), PlatformColor(red: 0.60, green: 0.42, blue: 0.82, alpha: 1),
-        PlatformColor(red: 0.72, green: 0.53, blue: 0.23, alpha: 1), PlatformColor(red: 0.35, green: 0.63, blue: 0.35, alpha: 1),
+    private static let hues: [SIMD3<Double>] = [
+        [0.36, 0.48, 0.84], [0.79, 0.42, 0.55], [0.79, 0.51, 0.27], [0.25, 0.64, 0.54],
+        [0.29, 0.61, 0.79], [0.60, 0.42, 0.82], [0.72, 0.53, 0.23], [0.35, 0.63, 0.35],
     ]
-    static func color(for name: String) -> PlatformColor {
+
+    private static let colors = hues.map(color(_:))
+    // For a name in small text, which the avatar's own hue leaves too faint.
+    private static let textColors = hues.map { PlatformColor.dynamic(light: color($0 * 0.72), dark: color($0 * 0.92 + 0.08)) }
+
+    private static func index(for name: String) -> Int {
         var hash: UInt32 = 2_166_136_261
         for scalar in name.lowercased().unicodeScalars { hash = (hash ^ scalar.value) &* 16_777_619 }
-        return colors[Int(hash % UInt32(colors.count))]
+        return Int(hash % UInt32(hues.count))
     }
+
+    private static func color(_ hue: SIMD3<Double>) -> PlatformColor {
+        PlatformColor(red: hue.x, green: hue.y, blue: hue.z, alpha: 1)
+    }
+
+    // Behind white initials.
+    static func color(for name: String) -> PlatformColor { colors[index(for: name)] }
+    static func textColor(for name: String) -> PlatformColor { textColors[index(for: name)] }
 }

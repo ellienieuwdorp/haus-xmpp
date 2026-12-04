@@ -38,7 +38,7 @@ struct ReviewCard: View {
                 #endif
             }
             HStack(spacing: 8) {
-                button(primary).buttonStyle(.borderedProminent)
+                button(primary).filledActionStyle()
                 button(secondary).buttonStyle(.bordered)
             }
             .buttonBorderShape(.capsule)

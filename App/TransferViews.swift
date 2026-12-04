@@ -28,7 +28,7 @@ struct TransferIntroView: View {
                     } label: {
                         Text("Prepare Transfer File").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .filledActionStyle()
                     .controlSize(.large)
                     .disabled(!model.canTransfer)
                     .accessibilityIdentifier("prepareTransfer")
@@ -108,7 +108,7 @@ struct TransferBlockingView: View {
                         ShareLink(item: file) {
                             Label("Share Transfer File", systemImage: "square.and.arrow.up").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledActionStyle()
                         .accessibilityIdentifier("shareTransfer")
                         #if os(macOS)
                         Button {
@@ -335,7 +335,7 @@ struct RestoreTransferView: View {
                         } label: {
                             Text("Restore").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .filledActionStyle()
                         .disabled(file == nil || code == nil || !model.canRestoreTransfer)
                         .accessibilityIdentifier("restoreTransfer")
                     }
