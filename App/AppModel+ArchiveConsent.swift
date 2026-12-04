@@ -55,7 +55,7 @@ extension AppModel {
 
     func refreshOwnAccount(_ account: String, client: XMPPClient) async {
         avatarChecked = []
-        await loadAvatar(for: account)
+        await loadOwnProfile(account: account, client: client)
         guard accountID == account else { return }
         await archiveConsent.check { try await client.archivePreferences() }
     }

@@ -64,6 +64,9 @@ private func presence(_ xml: String, rooms: Set<String> = []) throws -> XMPPEven
 @Test func outgoingSubscriptionIsABareAddressedPresence() throws {
     #expect(try PresenceWire.subscriptionXML(.subscribe, to: "alex@example.test") == "<presence to='alex@example.test' type='subscribe'/>")
     #expect(try PresenceWire.subscriptionXML(.unsubscribed, to: "alex@example.test") == "<presence to='alex@example.test' type='unsubscribed'/>")
+    #expect(try PresenceWire.subscriptionXML(.subscribe, to: "alex@example.test", name: " Robin  <O> ")
+        == "<presence to='alex@example.test' type='subscribe'><nick xmlns='http://jabber.org/protocol/nick'>Robin &lt;O&gt;</nick></presence>")
+    #expect(try !PresenceWire.subscriptionXML(.subscribed, to: "alex@example.test", name: "Robin").contains("Robin"))
     for bad in ["alex@example.test/laptop", "example.test", "bad address@example.test", ""] {
         #expect(throws: XMPPClientError.self) { try PresenceWire.subscriptionXML(.subscribe, to: bad) }
     }

@@ -64,7 +64,8 @@ final class AppModel {
     private(set) var reactableGroupMessages: Set<String> = []
     private(set) var avatars: [String: PlatformImage] = [:]
     @ObservationIgnored var avatarChecked: Set<String> = []
-    @ObservationIgnored private var storageRoot: URL?
+    var ownNames: [String: String] = [:]
+    @ObservationIgnored var storageRoot: URL?
     // Anything but `.none` replaces the app with a blocking screen and keeps storage closed.
     private(set) var upgradeState: UpgradeState = .none
     private(set) var previousVersionBackup: PreUpgradeSnapshot.Manifest?
@@ -1685,8 +1686,7 @@ final class AppModel {
         accountID = account
         (groupChats, conversationIntent) = ([:], nil)
         reactableGroupMessages = []
-        avatars = [:]
-        avatarChecked = []
+        avatars = [:]; avatarChecked = []
         contactLinks.reset()
         chats = []
         hasLoadedChats = account.isEmpty // sign-out shows its empty state at once
@@ -3076,7 +3076,7 @@ final class AppModel {
         switch lastSeenTracker.askStep(for: chatID, now: .now) {
         case .nothing: return
         case .subscribe:
-            Task { try? await client.sendSubscription(.subscribe, to: chatID) }
+            Task { await askForPresence(of: chatID, client: client) }
         case .queryLastActivity:
             Task { [weak self] in
                 guard let seconds = try? await client.lastActivity(of: chatID), let self, self.generation == token else { return }
