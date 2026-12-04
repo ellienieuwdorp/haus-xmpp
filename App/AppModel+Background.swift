@@ -95,12 +95,48 @@ extension AppModel {
         if engine.backgroundPhase == .foreground { quiescing = false }
     }
 
-    // Whichever store holds the lease gives it up, the recovery screen's too; a restore releases its own.
+    var actionHoldsLease: Bool { actionSession.map { $0.holdsLease || $0.acquiringLease } ?? false }
+
+    // A background action leases this same store, so the lease reads as held here too. Joins it and the return to the
+    // foreground behind it; an unsent reply stays queued. False when it outlasts a hard close: it then keeps the lease.
+    @discardableResult
+    func stopNotificationAction() async -> Bool {
+        guard let action = actionSession, !action.isForeground else { return true }
+        action.abort()
+        let stop = TransportQuiesce(gate: TransportGate(), work: [.init("notification action", lifecycleTask)], abort: {
+            // The first abort misses a connection that had not begun.
+            action.abort()
+            action.client?.abort()
+        }, release: nil, clock: engine.clock, deadline: engine.clock.now() + Self.actionEnd)
+        if await !stop.run().stuck.isEmpty {
+            Self.lifecycleLog.fault("a notification action outlasted its hard close, holds lease \(self.actionHoldsLease, privacy: .public)")
+        }
+        return !actionHoldsLease
+    }
+
+    private static let actionEnd: Duration = .seconds(6)
+
+    // Before the credentials go, so a reply the action did not save yet is queued. False when the account changed.
+    func notificationActionStopped(for account: String) async -> Bool {
+        await stopNotificationAction()
+        return accountID == account
+    }
+
+    func readyToConnect() async -> Bool {
+        let token = engine.generation
+        guard await stopNotificationAction() else {
+            error = "A notification is being processed. Try again in a moment."
+            return false
+        }
+        return engine.generation == token && transportWanted && !quiescing
+    }
+
+    // Whichever store holds the lease gives it up, the recovery screen's too; a restore and an action release their own.
     func releaseHeldLeases() async -> Bool {
         guard !restoringData else { return true }
         hasTransportOwnership = false
         var released = true
-        if let store { released = await engine.releaseLease(store) }
+        if let store, !actionHoldsLease { released = await engine.releaseLease(store) }
         if let recoveryStore, await recoveryStore.holdsTransportOwnership { released = await engine.releaseLease(recoveryStore) && released }
         if released, !runsNotificationAction, MessageStore.processHoldsTransportLock {
             Self.lifecycleLog.fault("the transport lock is still held by a store no quiesce knows")
@@ -110,6 +146,7 @@ extension AppModel {
 
     // Kept or taken, never by force: false when another process holds it for ten seconds, or once transport is unwanted.
     func takeLease(_ store: MessageStore, whileWanted: Bool = false) async -> Bool {
+        guard !actionHoldsLease else { return false }
         var leased = await store.holdsTransportOwnership
         for _ in 0..<40 where !leased && (!whileWanted || transportWanted) {
             do { try await store.acquireTransportOwnership(); leased = true }
