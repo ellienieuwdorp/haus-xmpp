@@ -129,25 +129,14 @@ extension XMPPClient {
         try await sendProfile(kept, on: token)
     }
 
-    private func publish(_ node: String, id: String = "current", _ payload: String, options: String = "") -> String {
-        "<pubsub xmlns='\(OMEMOWire.pubsub)'><publish node='\(node)'><item id='\(id)'>\(payload)</item></publish>\(options)</pubsub>"
+    private func publish(_ node: String, _ payload: String) -> String {
+        "<pubsub xmlns='\(OMEMOWire.pubsub)'><publish node='\(node)'><item id='current'>\(payload)</item></publish></pubsub>"
     }
 
     // A node another client made open is reconfigured first; the publish itself still checks the access model.
     private func publishToContacts(node: String, id: String = "current", _ payload: String, on token: UUID) async throws {
-        func form(_ type: String) -> String {
-            "<x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#\(type)</value></field>"
-                + "<field var='pubsub#access_model'><value>presence</value></field></x>"
-        }
-        let publish = publish(node, id: id, payload, options: "<publish-options>\(form("publish-options"))</publish-options>")
-        do { return try await sendProfile(publish, on: token) } catch XMPPIQError.stanza {
-            // Answered once, below.
-        }
-        let configure = "<configure node='\(node)'>\(form("node_config"))</configure>"
-        do { try await sendProfile("<pubsub xmlns='\(OMEMOWire.pubsub)#owner'>\(configure)</pubsub>", on: token) } catch XMPPIQError.stanza {
-            // The publish below says whether the node is closed.
-        }
-        do { try await sendProfile(publish, on: token) } catch XMPPIQError.stanza(condition: "conflict") {
+        let publication = PEPPublication(node: node, item: "<item id='\(id)'>\(payload)</item>", access: .presence)
+        do { try await publication.publish { try await self.sendProfile($0, on: token) } } catch XMPPIQError.stanza(condition: "conflict") {
             throw XMPPProfileError.visibleToEveryone
         }
     }

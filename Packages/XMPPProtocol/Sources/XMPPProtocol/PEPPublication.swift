@@ -2,7 +2,7 @@ import Foundation
 
 // One item for one of the account's own PEP nodes, and the options that node needs (XEP-0060 §7.1.5).
 struct PEPPublication: Sendable {
-    enum Access: String { case open, whitelist }
+    enum Access: String { case open, whitelist, presence }
 
     let node: String
     let item: String
