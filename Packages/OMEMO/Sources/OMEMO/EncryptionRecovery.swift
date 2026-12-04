@@ -111,7 +111,7 @@ extension OMEMOService {
                 placeholders.append(UnreadableMessage(accountID: account, chatID: group.message.room, senderID: group.message.sender,
                                                       isOutgoing: group.message.sender == account, sentAt: group.sentAt, reason: .encryptionReset, key: key))
             } else if let value = try? JSONDecoder().decode(RetainedEnvelope.self, from: item.wire) {
-                placeholders.append(placeholder(for: Self.retainedMessage(value, digest: item.digest), account: account,
+                placeholders.append(placeholder(for: value.message(digest: item.digest), account: account,
                                                 reason: .encryptionReset, sentAt: value.sentAt, key: key))
             } else {
                 consumed.append(CiphertextIdentity(sender: item.sender, digest: item.digest))
@@ -126,12 +126,7 @@ extension OMEMOService {
             return !group.recordsBubbleHint || expectsBubble(group.message)
         }
         guard let value = try? JSONDecoder().decode(RetainedEnvelope.self, from: wire) else { return false }
-        return expectsBubble(retainedMessage(value, digest: ""))
-    }
-
-    private static func retainedMessage(_ value: RetainedEnvelope, digest: String) -> XMPPEncryptedMessage {
-        XMPPEncryptedMessage(id: digest, from: value.from, to: value.to, originID: nil, envelope: value.envelope,
-                             provenance: value.provenance, hasFallbackBody: value.expectsBubble ?? true, replaces: value.replaces)
+        return expectsBubble(value.message(digest: ""))
     }
 
     static func newDeviceID(avoiding used: Set<UInt32>, random: () throws -> UInt32 = OMEMOEngine.randomDeviceID) throws -> UInt32 {

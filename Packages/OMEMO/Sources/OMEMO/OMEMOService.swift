@@ -779,8 +779,7 @@ public actor OMEMOService {
         }
         let previous = try await store.pendingEncryptedIncoming(accountID: account, sender: sender, digest: digest)
         var retained = try previous.map { try JSONDecoder().decode(RetainedEnvelope.self, from: $0.wire) }
-            ?? RetainedEnvelope(from: message.from, to: message.to, envelope: message.envelope, provenance: message.provenance, sentAt: sentAt ?? Date(),
-                                replaces: message.replaces, expectsBubble: Self.expectsBubble(message), timeSource: message.timeSource(sentAt))
+            ?? RetainedEnvelope(message, sentAt: sentAt, expectsBubble: Self.expectsBubble(message))
         if let previous, let sentAt, retained.sentAt != sentAt, retained.timeSource != .archive || message.timeSource(sentAt) == .archive {
             // The digest covers only the addressed key and payload: require the whole envelope and conversation
             // context to match before changing durable metadata.
@@ -799,8 +798,9 @@ public actor OMEMOService {
                   retainedRecipient == (message.to.map(bare) ?? account) else {
                 throw OMEMOError.invalidContent
             }
-            retained = RetainedEnvelope(from: retained.from, to: retained.to, envelope: retained.envelope, provenance: retained.provenance, sentAt: sentAt,
-                                        replaces: retained.replaces, expectsBubble: retained.expectsBubble, timeSource: message.timeSource(sentAt))
+            retained.sentAt = sentAt
+            retained.timeSource = message.timeSource(sentAt)
+            retained.fillIdentifiers(from: message)
             guard try await store.replacePendingEncryptedIncomingContext(accountID: account, sender: sender, digest: digest,
                     expectedWire: previous.wire, wire: JSONEncoder().encode(retained)) else { throw OMEMOError.concurrentChange }
         }
@@ -1094,9 +1094,7 @@ public actor OMEMOService {
                     try await awaitTrustDecision(item, account: account)
                     continue
                 }
-                // A row without the bubble hint counts as a bubble, so a rejected device's message leaves a placeholder.
-                let message = XMPPEncryptedMessage(id: item.digest, from: value.from, to: value.to, originID: nil, envelope: value.envelope,
-                                                   provenance: value.provenance, hasFallbackBody: value.expectsBubble ?? true, replaces: value.replaces)
+                let message = value.message(digest: item.digest)
                 _ = try await Self.$requestsRepairs.withValue(false) {
                     try await receive(account: account, message: message, transport: transport, sentAt: value.sentAt)
                 }
@@ -1188,18 +1186,6 @@ public actor OMEMOService {
 private struct EngineHeader: Decodable {
     let profile: CryptoProfile
     let deviceID: UInt32
-}
-
-struct RetainedEnvelope: Codable {
-    let from: String, to: String?
-    let envelope: XMPPOMEMOEnvelope
-    let provenance: XMPPMessageProvenance
-    let sentAt: Date?
-    // Outer legacy correction reference, kept so a trust retry still applies it.
-    var replaces: String? = nil
-    // The arriving stanza's outer hints are not otherwise kept. Nil in older rows.
-    var expectsBubble: Bool? = nil
-    var timeSource: MessageTimeSource? = nil
 }
 
 struct PreparedEnvelope: Codable {
