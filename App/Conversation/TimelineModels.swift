@@ -19,17 +19,15 @@ enum BubbleInsetCorners {
 // A photo or video fills its bubble edge to edge. It takes the bubble's own curve on each corner it reaches and is
 // square where a quote above or a caption below meets it, so its shape is the part of the bubble it covers.
 struct BubbleMediaCorners: Equatable {
-    var topLeading: CGFloat
-    var topTrailing: CGFloat
-    var bottomLeading: CGFloat
-    var bottomTrailing: CGFloat
+    var topLeading: CGFloat = 0
+    var topTrailing: CGFloat = 0
+    var bottomLeading: CGFloat = 0
+    var bottomTrailing: CGFloat = 0
 
-    // From the bubble's own corner radii.
-    init(top: CGFloat, bottomLeading: CGFloat, bottomTrailing: CGFloat, belowQuote: Bool, reachesBottom: Bool) {
-        topLeading = belowQuote ? 0 : top
-        topTrailing = topLeading
-        self.bottomLeading = reachesBottom ? bottomLeading : 0
-        self.bottomTrailing = reachesBottom ? bottomTrailing : 0
+    // From the bubble's own corners.
+    func covering(belowQuote: Bool, reachesBottom: Bool) -> BubbleMediaCorners {
+        BubbleMediaCorners(topLeading: belowQuote ? 0 : topLeading, topTrailing: belowQuote ? 0 : topTrailing,
+                           bottomLeading: reachesBottom ? bottomLeading : 0, bottomTrailing: reachesBottom ? bottomTrailing : 0)
     }
 }
 
@@ -45,6 +43,8 @@ enum MediaOverlay {
     // From the bubble's bottom edge to the ink, on the iPhone and the Mac.
     static let bottomInset: CGFloat = 8
     static let playDiameter: CGFloat = 56
+    // Clear of the length on the narrowest tile of an album.
+    static let tilePlayScale: CGFloat = 0.6
     // The tallest a photo or video is shown, and the shortest, so one tall shot never fills the screen.
     static let tallest: CGFloat = 340
     static let shortest: CGFloat = 120
@@ -262,6 +262,11 @@ struct TimelineRow: Equatable {
     let startsRun: Bool
     let endsRun: Bool
     var showsUnreadDivider = false
+    // Set on each photo and video of an album; its first one's row holds the others.
+    var album: TimelineAlbum?
+    var furtherTiles: [TimelineRow] = []
+    // Follows an album and closes its bubble.
+    var isCaption = false
 
     static func rows(for messages: [TimelineMessage], firstUnreadID: String? = nil) -> [TimelineRow] {
         let calendar = Calendar.current

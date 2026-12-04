@@ -73,9 +73,9 @@ import SwiftUI
         return withObservationTracking {
             guard model.messagesLoadedFor == chatID else { return MacTimelineContent() }
             let presenter = filtered(makePresenter())
-            return MacTimelineContent(isLoaded: true, rows: TimelineItems.rows(for: presenter.timelineMessages, firstUnreadID: presenter.firstUnreadID),
-                                      typing: presenter.typing, loadingEarlier: presenter.loadingEarlier, isGroup: presenter.isGroup,
-                                      holdsNewest: presenter.holdsNewest)
+            let rows = TimelineItems.rows(for: presenter.timelineMessages, firstUnreadID: presenter.firstUnreadID, albums: presenter.showsWholeChat)
+            return MacTimelineContent(isLoaded: true, rows: rows, typing: presenter.typing, loadingEarlier: presenter.loadingEarlier,
+                                      isGroup: presenter.isGroup, holdsNewest: presenter.holdsNewest)
         } onChange: { [weak self] in
             // Called as the model is about to change, inside whatever is changing it: apply in a turn of our own.
             DispatchQueue.main.async {
@@ -96,7 +96,7 @@ import SwiftUI
     func apply(_ content: MacTimelineContent) {
         if content.rows != rows || content.typing != typing || content.loadingEarlier != loadingEarlier {
             if content.rows != rows {
-                indexByID = Dictionary(content.rows.enumerated().map { ($1.message.id, $0) }, uniquingKeysWith: { first, _ in first })
+                indexByID = Self.indexByID(of: content.rows)
                 Self.findLinks(in: content.rows)
             }
             rows = content.rows
@@ -125,8 +125,8 @@ import SwiftUI
 
     // A list that stopped just short of the newest message moves on for an arrival only.
     func scrollUpdate(for next: MacTimelineContent, follows: Bool, distanceFromBottom: CGFloat) -> TimelineScrollPolicy.Update {
-        let tail = rows.last?.message.id
-        let arrives = tail != next.rows.last?.message.id && distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
+        let tail = rows.last?.newest.id
+        let arrives = tail != next.rows.last?.newest.id && distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
         return TimelineScrollPolicy.Update(previousTailID: tail, rows: next.rows, wasNearBottom: follows || arrives,
                                            typingChanged: typing != next.typing, typingLeft: typing != nil && next.typing == nil,
                                            canAnimate: false, holdsNewest: next.holdsNewest)
@@ -323,7 +323,7 @@ import SwiftUI
     private func updateDayChip(force: Bool = false) {
         guard readerIsScrolling || force || dayChip != nil else { return }
         let rows = rows
-        let chip = TimelineScrollPolicy.dayChip(rows: table.placedRows(), dayHeader: { rows[$0].dateHeader },
+        let chip = TimelineScrollPolicy.dayChip(rows: table.placedEntries(), dayHeader: { rows[$0].dateHeader },
                                                 line: Self.chipLine, headerTop: Self.headerTop, chipHeight: Self.chipHeight)
         guard chip != dayChip else { return }
         if (chip == nil) != (dayChip == nil) { dayChipFade = chip == nil ? 0.15 : 0.2 }
@@ -348,7 +348,7 @@ import SwiftUI
         if hasKeyboardFocus != focused { hasKeyboardFocus = focused }
         table.focusChanged()
         guard focused, byKey, !table.isOnScreen(focusedID) else { return }
-        setFocused(TimelineMessageFocus.step(from: nil, forward: false, ids: rows.map(\.message.id), placed: table.placedRows(), frameHeight: table.frameHeight))
+        setFocused(TimelineMessageFocus.step(from: nil, forward: false, ids: messages.map(\.id), placed: table.placedRows(), frameHeight: table.frameHeight))
     }
 
     private func setFocused(_ id: String?) {
@@ -360,7 +360,7 @@ import SwiftUI
     // `id` is a bubble whose text had the keys. Up at the oldest loaded message asks for older history, as a scroll
     // does.
     func moveFocus(forward: Bool, from id: String? = nil) {
-        let ids = rows.map(\.message.id)
+        let ids = messages.map(\.id)
         guard let next = TimelineMessageFocus.step(from: id ?? focusedID, forward: forward, ids: ids, placed: table.placedRows(), frameHeight: table.frameHeight) else { return }
         setFocused(next)
         reveal(next)
@@ -461,7 +461,7 @@ extension MacTimelineController {
     }
 
     func seen(_ id: String) -> Bool {
-        guard !isFiltered, let top = table.placedRows().first?.index,
+        guard !isFiltered, let top = table.placedEntries().first?.index,
               model.openUnread.reads(unlessAbove: { indexByID[$0].map { $0 < top } ?? true }) else { return false }
         model.messageSeen(id)
         return true

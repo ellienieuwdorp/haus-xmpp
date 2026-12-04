@@ -268,12 +268,13 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     private var emojiPopover: NSPopover?
     private var replyIndicator: NSImageView?
     let element = MacTimelineMessageElement()
+    let album = MacAlbumTiles()
 
     var hovering = false { didSet { if hovering != oldValue { hoverChanged() } } }
     var highlighted = false { didSet { if highlighted != oldValue { updateTint() } } }
     var showsFocusRing: Bool {
-        get { bubble.showsFocusRing }
-        set { bubble.showsFocusRing = newValue }
+        get { album.isFocused }
+        set { bubble.showsFocusRing = !album.marks(self, focused: newValue) && newValue }
     }
     // The bubble and its parts travel; the tint, headings and author stay.
     var swipeOffset: CGFloat = 0 {
@@ -354,6 +355,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         reactions.reactions = message.reactions
         reactions.react = message.canReact ? { [weak self] emoji in self?.react(emoji) } : nil
         configureExtras(layout, message: message)
+        album.show(layout, in: self)
         if toolbar != nil { toolbar?.rootView = toolbarView(message) }
         updateToolTip()
         updateTint()
@@ -362,13 +364,13 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     }
 
     private func configureExtras(_ layout: MacRowLayout, message: TimelineMessage) {
-        guard let frame = layout.extrasFrame else { extras?.isHidden = true; return }
+        guard layout.extrasFrame != nil else { extras?.isHidden = true; return }
         let root = MacBubbleExtras(content: MacBubbleExtrasContent(
-            message: message, accent: context.accent, contentWidth: layout.key.contentWidth,
+            message: message, accent: context.accent, contentWidth: layout.contentWidth, tile: layout.tile,
             openAttachment: { [context] in context.openAttachment(message) },
             openQuote: { [context] reference in context.openQuote(reference) },
             menu: { [weak self] link in self?.menuContent(link) ?? MacMessageMenuContent(menu: MacMessageMenu(message: message, link: link), perform: { _, _ in }, react: { _ in }, moreReactions: {}) }),
-            contentWidth: layout.key.contentWidth, openLink: { [context] in context.openLink($0) })
+            contentWidth: layout.contentWidth, openLink: { [context] in context.openLink($0) })
         if let extras {
             extras.rootView = root
             extras.isHidden = false
@@ -383,7 +385,6 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
             addSubview(host, positioned: .below, relativeTo: textView)
             extras = host
         }
-        _ = frame
     }
 
     private func place(_ rect: CGRect) -> CGRect {
@@ -409,6 +410,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         if let frame = layout.extrasFrame, let extras { extras.frame = travelled(place(frame)) }
         placeReplyIndicator(bubble: bubbleFrame)
         tint.frame = TimelineHighlight.band(around: messageFrame, rowWidth: bounds.width)
+        album.place(in: self)
         placeToolbar()
     }
 
@@ -538,7 +540,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
         let size = toolbar.intrinsicContentSize
         let bubble = place(layout.bubbleFrame)
         let outgoing = layout.input.isOutgoing
-        let room = outgoing ? bubble.minX : bounds.width - bubble.maxX
+        let room = layout.tile?.isOuter == false ? 0 : outgoing ? bubble.minX : bounds.width - bubble.maxX
         let origin: CGPoint
         if room >= size.width + 6 + 4 {
             origin = CGPoint(x: outgoing ? bubble.minX - 6 - size.width : bubble.maxX + 6, y: bubble.midY - size.height / 2)
@@ -630,19 +632,17 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     }
 
     private func updateTint() {
-        tint.tint = highlighted ? .highlight : context.isFiltered && hovering ? .hover : .none
+        tint.tint = !album.marks(self, focused: showsFocusRing) && highlighted ? .highlight : context.isFiltered && hovering ? .hover : .none
     }
 
     private func updateAccessibility(_ layout: MacRowLayout, message: TimelineMessage) {
-        let sender = message.senderName(contactName: context.contactName)
-        labelElement(message, sender: sender)
-        element.message = message
+        labelElement(message, sender: message.senderName(contactName: context.contactName))
     }
 
     override func isAccessibilityElement() -> Bool { false }
 
     override func accessibilityChildren() -> [Any]? {
-        layoutRecord == nil ? [] : headings.accessibilityElements + [element]
+        layoutRecord == nil ? [] : headings.accessibilityElements + [element] + album.accessibilityElements
     }
 
     // In the bubble menu's order, as on the iPhone.

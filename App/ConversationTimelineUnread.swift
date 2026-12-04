@@ -1,6 +1,11 @@
 import UIKit
 
 extension TimelineViewport {
+    @MainActor init(_ scrollView: UIScrollView) {
+        self.init(offset: scrollView.contentOffset.y, height: scrollView.bounds.height, contentHeight: scrollView.contentSize.height,
+                  insetTop: scrollView.adjustedContentInset.top, insetBottom: scrollView.adjustedContentInset.bottom)
+    }
+
     func reads(_ row: CGRect) -> Bool {
         let top = offset + insetTop
         return TimelineScrollPolicy.reads((row.minY - top, row.maxY - top), visibleHeight: visibleHeight)

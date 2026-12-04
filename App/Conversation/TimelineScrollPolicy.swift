@@ -71,10 +71,10 @@ enum TimelineScrollPolicy {
         init(previousTailID: String?, rows: [TimelineRow], wasNearBottom: Bool, typingChanged: Bool, typingLeft: Bool, canAnimate: Bool,
              holdsNewest: Bool = false) {
             // Judged from the tail alone: the loaded window is the newest N, so its head moves as messages arrive.
-            let ids = rows.map(\.message.id)
-            let tailStart = previousTailID.flatMap { ids.lastIndex(of: $0) }.map { $0 + 1 } ?? ids.count
-            let appended = tailStart < ids.count
-            let sentOwn = rows[tailStart...].contains { $0.message.isOutgoing }
+            let messages = rows.flatMap(\.tiles).map(\.message)
+            let tailStart = previousTailID.flatMap { id in messages.lastIndex { $0.id == id } }.map { $0 + 1 } ?? messages.count
+            let appended = tailStart < messages.count
+            let sentOwn = messages[tailStart...].contains(where: \.isOutgoing)
             let firstContent = previousTailID == nil
             follows = firstContent || wasNearBottom || sentOwn
             slidesFromPreviousOffset = typingLeft && !appended

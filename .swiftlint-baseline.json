@@ -461,7 +461,7 @@
   "file_length": [
    [
     "",
-    1592
+    1591
    ]
   ],
   "force_unwrapping": [
@@ -2999,10 +2999,6 @@
   "line_length": [
    [
     "guard let next = TimelineMessageFocus.step(from: id ?? focusedID, forward: forward, ids: ids, placed: table.placedRows(), frameHeight: table.frameHeight) else { return }",
-    0
-   ],
-   [
-    "setFocused(TimelineMessageFocus.step(from: nil, forward: false, ids: rows.map(\\.message.id), placed: table.placedRows(), frameHeight: table.frameHeight))",
     0
    ]
   ]

@@ -54,6 +54,7 @@ enum DemoSamples {
 
     #if DEBUG
     static func writeRequest(to store: MessageStore, morning: Date) async throws {
+        try await writeAlbumReactions(to: store, morning: morning)
         guard ProcessInfo.processInfo.arguments.contains("-demo-request") else { return }
         let robin = "robin@preview.local", sentAt = morning.addingTimeInterval(90)
         try await store.openChat(accountID: account, chatID: robin, senderID: robin, isOutgoing: false, sentAt: sentAt)

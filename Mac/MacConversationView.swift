@@ -320,7 +320,7 @@ private struct MacMessageCommandsSource: View {
         // `items` is the observed list the rows go into, so a change of rows reruns whatever reads this.
         _ = timeline.items
         // The reader may have scrolled the focused message away, so a command brings it back into view before acting.
-        if timeline.hasKeyboardFocus, let id = timeline.focusedID, let focused = timeline.rows.first(where: { $0.message.id == id })?.message {
+        if timeline.hasKeyboardFocus, let id = timeline.focusedID, let focused = timeline.messages.first(where: { $0.id == id }) {
             let handlers = handlers, timeline = timeline
             let revealing = MacMessageHandlers(perform: { kind, message, link in
                 timeline.reveal(message.id)
@@ -331,7 +331,7 @@ private struct MacMessageCommandsSource: View {
             })
             return MacMessageCommands(targets: LastMessageTargets(focused: focused), isFocused: true, readOnly: model.composerless(chatID), handlers: revealing)
         }
-        let messages = timeline.isFiltered ? presenter.timelineMessages : timeline.rows.map(\.message)
+        let messages = timeline.isFiltered ? presenter.timelineMessages : timeline.messages
         return MacMessageCommands(targets: LastMessageTargets(messages: messages), isFocused: false, readOnly: model.composerless(chatID), handlers: handlers)
     }
 
