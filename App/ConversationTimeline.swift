@@ -39,7 +39,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var covered = false { didSet { if covered != oldValue { reportSeen() } } }
     // The media gallery covers the chat as a sheet does, though it is presented over it.
     var galleryCovers = false { didSet { reportSeen() } }
-    private let composerHost = UIHostingController(rootView: AnyView(EmptyView()))
+    private let composerHost = ComposerHostingController(rootView: AnyView(EmptyView()))
     private let composerDock = ComposerDock()
     var onRestoreComposerFocus: () -> Void = {}
     var onReachTop: () -> Void = {}

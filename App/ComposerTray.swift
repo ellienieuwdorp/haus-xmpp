@@ -127,6 +127,7 @@ private struct EditedBadge: View {
 enum ComposerMediaStart {
     case recent(PHAsset, UIImage?)
     case photos, camera, files
+    case pasted([MediaApprovalItem])
     case tray(UUID)
 }
 
@@ -151,6 +152,7 @@ extension ComposerState {
         case .camera: begin = .camera
         case .files: begin = .files
         case .recent(let asset, let image): request.items.append(.library(asset, showing: image))
+        case .pasted(let items): request.add(pasted: items, limit: ComposerPlan.trayLimit)
         }
         let adds = if case .tray = start { false } else { true }
         if adds, tray.count >= ComposerPlan.trayLimit {
@@ -191,7 +193,7 @@ extension ComposerState {
         let back: () -> Void = { [weak self] in
             switch start {
             case .recent, .photos, .camera: self?.attachmentsOpen = true
-            case .files: self?.showKeyboard()
+            case .files, .pasted: self?.showKeyboard()
             case .tray, nil: break
             }
         }
