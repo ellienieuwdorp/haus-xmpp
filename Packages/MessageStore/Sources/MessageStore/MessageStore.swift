@@ -1815,12 +1815,12 @@ public actor MessageStore {
                 ON CONFLICT(account_id) DO UPDATE SET revision=excluded.revision,snapshot=excluded.snapshot
                 """, [.text(accountID), .integer(next), .blob(data)])
             for id in Set(acknowledgedMessageIDs) {
-                // Controls/IQs may also have stream IDs but never become message-delivery metadata.
-                try connection.execute("""
-                    UPDATE outbox SET state='serverAccepted',attempt_id=NULL
-                    WHERE account_id=? AND message_id=? AND state IN ('submitting','unconfirmed','serverAccepted')
-                    """, [.text(accountID), .text(id)])
-                try connection.execute("UPDATE outgoing_updates SET state='serverAccepted',attempt_id=NULL WHERE account_id=? AND id=? AND state IN ('submitting','unconfirmed','serverAccepted')", [.text(accountID), .text(id)])
+                // Controls/IQs may also have stream IDs but never become message-delivery metadata. A queued row is a retry.
+                for (table, key) in [("outbox", "message_id"), ("outgoing_updates", "id")] {
+                    let sent = "(state IN ('submitting','unconfirmed','serverAccepted') OR state='queued' AND returned=0)"
+                    try connection.execute("UPDATE \(table) SET state='serverAccepted',attempt_id=NULL WHERE account_id=? AND \(key)=? AND \(sent)",
+                                           [.text(accountID), .text(id)])
+                }
             }
             return next
         }

@@ -3534,10 +3534,6 @@
     0
    ],
    [
-    "try connection.execute(\"UPDATE outgoing_updates SET state='serverAccepted',attempt_id=NULL WHERE account_id=? AND id=? AND state IN ('submitting','unconfirmed','serverAccepted')\", [.text(accountID), .text(id)])",
-    0
-   ],
-   [
     "try connection.execute(\"UPDATE outgoing_updates SET state='submitting',attempt_id=? WHERE account_id=? AND id=?\", [.text(attempt), .text(accountID), .text(id)])",
     0
    ],
@@ -6115,7 +6111,7 @@
   "file_length": [
    [
     "",
-    1148
+    1146
    ]
   ],
   "force_unwrapping": [
@@ -6187,7 +6183,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    1033
+    1031
    ]
   ]
  },

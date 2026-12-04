@@ -49,6 +49,15 @@ private func withSentMessages(_ ids: [String], _ operation: (MessageStore) async
     }
 }
 
+@Test func anAcknowledgementStopsTheRetryOfTheSameMessageButNotOfAReturnedOne() async throws {
+    try await withSentMessages(["m", "returned"]) { store in
+        _ = try await store.rejectOutgoing(accountID: "self", chatID: "peer", wireID: "returned", rejection: "gone")
+        for id in ["m", "returned"] { try await store.retryOutgoing(accountID: "self", messageID: id) }
+        try await store.saveStreamManagement(accountID: "self", expectedRevision: nil, data: Data([1]), acknowledgedMessageIDs: ["m", "returned"])
+        #expect(try await store.queuedOutgoing(accountID: "self").map(\.id) == ["returned"])
+    }
+}
+
 @Test func ourArchivedCopyOfAReturnedMessageIsNotAcceptanceOfItsRetry() async throws {
     try await withSentMessages(["m"]) { store in
         _ = try await store.rejectOutgoing(accountID: "self", chatID: "peer", wireID: "m", rejection: "service-unavailable")
