@@ -518,11 +518,6 @@
       "nonisolated(unsafe) private static let wholeTimestamp: ISO8601DateFormatter = {"
     ]
   },
-  "Packages/XMPPProtocol/Sources/XMPPProtocol/DisplayedSync.swift" : {
-    "comment.density" : [
-      "8"
-    ]
-  },
   "Packages/XMPPProtocol/Sources/XMPPProtocol/MessageContent.swift" : {
     "comment.restates-name" : [
       "/// `node` is a `<message>` or an SCE `<content>`."

@@ -20,7 +20,7 @@ private func item(_ chat: String, id: String, by: String) -> String {
 @Test func displayedItemRoundTripsThroughPublishAndResult() throws {
     let direct = XMPPDisplayedItem(chat: "romeo@montegue.lit", stanzaID: "0f710f2b-52ed-4d52-b928-784dad74a52b", by: account)
     let room = XMPPDisplayedItem(chat: "orchard@rooms.capulet.lit", stanzaID: "room-7", by: "orchard@rooms.capulet.lit")
-    let publish = try DisplayedSync.publishXML(direct)
+    let publish = try DisplayedSync.publication(direct).publishXML
     // The XEP's publish options, all four.
     for option in ["pubsub#persist_items'><value>true", "pubsub#max_items'><value>max", "pubsub#send_last_published_item'><value>never", "pubsub#access_model'><value>whitelist"] {
         #expect(publish.contains(option))

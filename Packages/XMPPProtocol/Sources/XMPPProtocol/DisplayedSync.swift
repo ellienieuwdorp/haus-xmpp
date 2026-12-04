@@ -23,16 +23,8 @@ public enum DisplayedSync {
         return "<item id='\(xmlEscaped(item.chat))'><displayed xmlns='\(namespace)'><stanza-id xmlns='\(stanzaIDNamespace)' by='\(xmlEscaped(item.by))' id='\(xmlEscaped(item.stanzaID))'/></displayed></item>"
     }
 
-    // XEP-0490 §4: every publish asserts these; a node with other defaults is reconfigured first.
-    static let nodeOptions = "<field var='pubsub#persist_items'><value>true</value></field><field var='pubsub#max_items'><value>max</value></field>"
-        + "<field var='pubsub#send_last_published_item'><value>never</value></field><field var='pubsub#access_model'><value>whitelist</value></field>"
-
-    static func publishXML(_ item: XMPPDisplayedItem) throws -> String {
-        "<pubsub xmlns='\(OMEMOWire.pubsub)'><publish node='\(node)'>\(try itemXML(item))</publish><publish-options><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#publish-options</value></field>\(nodeOptions)</x></publish-options></pubsub>"
-    }
-
-    static func configureXML() -> String {
-        "<pubsub xmlns='http://jabber.org/protocol/pubsub#owner'><configure node='\(node)'><x xmlns='jabber:x:data' type='submit'><field var='FORM_TYPE' type='hidden'><value>http://jabber.org/protocol/pubsub#node_config</value></field>\(nodeOptions)</x></configure></pubsub>"
+    static func publication(_ item: XMPPDisplayedItem) throws -> PEPPublication {
+        PEPPublication(node: node, item: try itemXML(item), access: .whitelist, holdsMany: true, sendsLastItem: false)
     }
 
     static let fetchXML = "<pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='\(node)'/></pubsub>"
