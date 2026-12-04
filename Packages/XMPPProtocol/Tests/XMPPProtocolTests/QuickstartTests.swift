@@ -206,7 +206,7 @@ struct QuickstartTests {
         try await Self.bindInOrder(server, streamManagement: false)
         try await online
         #expect(store.saves == [nil, Self.profile(server, offer, streamManagement: false)])
-        #expect(await persistence.value == nil)
+        #expect(await persistence.value?.streamID == nil)
         await client.disconnect()
         await server.stop()
     }

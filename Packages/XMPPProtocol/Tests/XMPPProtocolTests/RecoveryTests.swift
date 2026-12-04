@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import XMPPProtocol
 
-private actor SnapshotStore: XMPPStreamManagementPersistence {
+actor SnapshotStore: XMPPStreamManagementPersistence {
     var value: XMPPStreamManagementSnapshot?
     var acknowledged: [String] = []
     var reject = false
@@ -19,6 +19,9 @@ private actor SnapshotStore: XMPPStreamManagementPersistence {
         if policyFails { throw XMPPStreamManagementError.invalidState }
         return resumeAllowed
     }
+    var withheld: Set<String> = []
+    func withholdsFromReplay(_ entry: XMPPStreamJournalEntry) -> Bool { entry.messageID.map(withheld.contains) ?? false }
+    func withhold(_ ids: Set<String>) { withheld = ids }
     func failPolicy() { policyFails = true }
     func setResumeAllowed(_ allowed: Bool) { resumeAllowed = allowed }
     func rejectSaves(_ reject: Bool) { self.reject = reject }
@@ -88,7 +91,7 @@ private actor SnapshotStore: XMPPStreamManagementPersistence {
     #expect(presence.kind == .presence)
 }
 
-private func enabledManager(_ store: SnapshotStore) async throws -> StreamManagement {
+func enabledManager(_ store: SnapshotStore) async throws -> StreamManagement {
     let sm = StreamManagement(store)
     _ = try await sm.restore(accountID: "a@example.org")
     try await sm.enable(accountID: "a@example.org", fullJID: "a@example.org/r", streamID: "resume")

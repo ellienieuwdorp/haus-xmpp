@@ -4,15 +4,15 @@ import os
 /// One outbound stanza slot. Every journaled stanza consumes a sequence number because the server
 /// counts it in `h`, but only messages and presence keep bytes: an IQ is never replayed on resume.
 public struct XMPPStreamJournalEntry: Codable, Sendable, Equatable {
-    /// Slots that are never replayed: IQs and hint-only `no-store` messages (chat states). The raw value stays `iq` so
-    /// journals written before hint slots still decode.
+    /// Slots that are never replayed: IQs, hint-only `no-store` messages (chat states) and messages withheld from a resume.
+    /// The raw value stays `iq` so journals written before hint slots still decode.
     public enum Kind: String, Codable, Sendable { case message, presence, iq }
     public let sequence: UInt64
     public let kind: Kind
     /// Exact wire bytes for message and presence entries; nil for iq entries. Older iq rows may carry bytes until
     /// acknowledged.
     public let xml: String?
-    /// Only message entries carry an ID, which the persistence layer acknowledges.
+    /// The ID the persistence layer acknowledges: a message's, kept on the slot of one withheld from a resume.
     public let messageID: String?
 
     public init(sequence: UInt64, kind: Kind, xml: String?, messageID: String?) {
@@ -77,7 +77,11 @@ public protocol XMPPStreamManagementPersistence: Sendable {
     /// Throws `XMPPStreamManagementUnreadable` for a saved session it cannot decode: the next connect binds fresh and
     /// its `enable` replaces that revision. Any other error ends the connect.
     func load() async throws -> XMPPStreamManagementSnapshot?
+    /// Messages withheld from the replay arrive here as slots without bytes.
     func permitsResumption(_ snapshot: XMPPStreamManagementSnapshot) async throws -> Bool
+    /// True for a journaled message that must never be written again but need not refuse the resume. The server's count
+    /// still acknowledges it; otherwise the resume drops it unacknowledged.
+    func withholdsFromReplay(_ entry: XMPPStreamJournalEntry) async throws -> Bool
     /// CAS against expectedRevision, committing acknowledged message state in the same transaction.
     func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) async throws
     /// Bare addresses of the account's rooms, read at every connect: a resumed stream delivers before any room is
@@ -88,6 +92,7 @@ public protocol XMPPStreamManagementPersistence: Sendable {
 public extension XMPPStreamManagementPersistence {
     /// Raw protocol fixtures may replay their journal. Encrypted applications must revalidate saved recipient trust.
     func permitsResumption(_ snapshot: XMPPStreamManagementSnapshot) async throws -> Bool { true }
+    func withholdsFromReplay(_ entry: XMPPStreamJournalEntry) -> Bool { false }
     func knownRooms() -> Set<String> { [] }
 }
 
@@ -135,11 +140,12 @@ actor StreamManagement {
     static let resumeAttemptWindow: TimeInterval = 259_200
 
     let persistence: any XMPPStreamManagementPersistence
-    private let gate = XMPPAsyncGate()
-    private var snapshot: XMPPStreamManagementSnapshot?
+    let gate = XMPPAsyncGate()
+    private(set) var snapshot: XMPPStreamManagementSnapshot?
     // A saved session `load` could not decode; the next `enable` replaces it.
     private var unreadableRevision: Int?
-    private var active = false
+    private(set) var active = false
+    var uncounted = UncountedMessages()
     private var received: UInt64 = 0
     // Always >= the persisted `snapshot.inboundHandled`; every member of `completed` is above it.
     private var handledContiguous: UInt64 = 0
@@ -174,7 +180,10 @@ actor StreamManagement {
             sessionStart = received
             var candidate: XMPPStreamManagementSnapshot?
             if valid, let loaded, Self.attemptsResume(loaded, now: Date()) {
-                do { if try await persistence.permitsResumption(loaded) { candidate = loaded } }
+                do {
+                    let resumable = try await withholding(loaded)
+                    if try await persistence.permitsResumption(resumable) { candidate = resumable; snapshot = resumable }
+                }
                 catch is CancellationError { throw CancellationError() }
                 catch { Self.log.error("Stream resumption check failed; binding fresh") }
             }
@@ -209,6 +218,15 @@ actor StreamManagement {
         return next
     }
 
+    private func withholding(_ saved: XMPPStreamManagementSnapshot) async throws -> XMPPStreamManagementSnapshot {
+        var next = saved
+        for (index, entry) in saved.journal.enumerated() where entry.kind == .message {
+            guard try await persistence.withholdsFromReplay(entry) else { continue }
+            next.journal[index] = XMPPStreamJournalEntry(sequence: entry.sequence, kind: .iq, xml: nil, messageID: entry.messageID)
+        }
+        return next
+    }
+
     static let hintsNamespace = "urn:xmpp:hints"
 
     // `no-store` with nothing but chat states and hints: nothing to deliver late.
@@ -217,7 +235,7 @@ actor StreamManagement {
             && node.children.allSatisfy { $0.namespace == hintsNamespace || $0.namespace == XMPPChatState.namespace }
     }
 
-    private static func stanza(_ xml: String) throws -> XMLNode {
+    static func stanza(_ xml: String) throws -> XMLNode {
         var parser = XMLStreamFramer()
         let frames = try parser.feed(Data(("<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams'>" + xml).utf8))
         guard frames.count == 2, case .element(let node) = frames.last else { throw XMPPStreamManagementError.invalidState }
@@ -236,8 +254,8 @@ actor StreamManagement {
     }
 
     // Every later commit measures `expiresAt` from its own time, so it tracks the last contact rather than the last
-    // server acknowledgement.
-    func enable(accountID: String, fullJID: String, streamID: String?, resumeTimeoutSeconds: UInt32? = nil) async throws {
+    // server acknowledgement. `counted` is false on a stream without XEP-0198, which still replaces the saved session.
+    func enable(accountID: String, fullJID: String, streamID: String?, resumeTimeoutSeconds: UInt32? = nil, counted: Bool = true) async throws {
         await gate.enter()
         do {
             let current = snapshot?.revision ?? unreadableRevision
@@ -249,7 +267,7 @@ actor StreamManagement {
             next.revision = (current ?? 0) + 1
             try await persistence.save(next, expectedRevision: current, acknowledgedMessageIDs: [])
             snapshot = next; unreadableRevision = nil; received = 0; handledContiguous = 0; sessionStart = 0; completed = []
-            active = true; session = UUID()
+            active = counted; session = UUID(); uncounted = UncountedMessages()
             await gate.leave()
         } catch { await gate.leave(); throw error }
     }
@@ -258,7 +276,7 @@ actor StreamManagement {
     func record(_ xml: String) async throws {
         await gate.enter()
         do {
-            guard active, var next = snapshot else { await gate.leave(); return }
+            guard active, var next = snapshot else { uncounted.record(xml); await gate.leave(); return }
             let node = try Self.stanza(xml)
             guard node.namespace == "jabber:client", var kind = XMPPStreamJournalEntry.Kind(rawValue: node.name) else { throw XMPPStreamManagementError.invalidState }
             if Self.isHintOnly(node) { kind = .iq }
@@ -279,9 +297,9 @@ actor StreamManagement {
         } catch { await gate.leave(); throw error }
     }
 
-    // On resume, unacknowledged IQ slots are dropped (never retransmitted, never received) and the replayable rest is
-    // renumbered from the server's count with `outboundSent` reset, in one commit before any replayed byte is written,
-    // so later `<a h>` values keep trimming the right entries.
+    // On resume, unacknowledged slots (IQs, hints, withheld messages) are dropped: the server never received them and they
+    // are not sent again. The replayable rest is renumbered from the server's count with `outboundSent` reset, in one commit
+    // before any replayed byte is written, so later `<a h>` values keep trimming the right entries.
     func acknowledge(_ h: UInt32, resumed: Bool = false) async throws -> [XMPPStreamJournalEntry] {
         await gate.enter()
         do {
@@ -370,7 +388,7 @@ actor StreamManagement {
     }
 
     func awaitsMessageAcknowledgement() -> Bool {
-        active && (snapshot?.journal.contains { $0.kind == .message } ?? false)
+        active ? snapshot?.journal.contains { $0.kind == .message } ?? false : !uncounted.isEmpty
     }
 
     // The only source for an advertised h. Never commits when SM is inactive or nothing moved.
@@ -434,7 +452,7 @@ actor StreamManagement {
         try await commit(next)
     }
 
-    private func commit(_ value: XMPPStreamManagementSnapshot, acknowledged: [String] = []) async throws {
+    func commit(_ value: XMPPStreamManagementSnapshot, acknowledged: [String] = []) async throws {
         guard (snapshot?.revision ?? 0) < Int.max else { throw XMPPStreamManagementError.invalidState }
         var next = value; next.revision = (snapshot?.revision ?? 0) + 1
         // Every commit is contact with the server (a stanza sent or handled, an acknowledgement, a detach).

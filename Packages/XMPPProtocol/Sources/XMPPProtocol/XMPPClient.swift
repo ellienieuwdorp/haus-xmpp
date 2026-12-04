@@ -453,21 +453,21 @@ public actor XMPPClient {
     /// write with the same ID.
     @discardableResult public func sendMessage(to: String, body: String, id: String = UUID().uuidString, reply: XMPPReply? = nil) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.messageXML(to: to, body: body, id: id, reply: reply))
+        try await submit(Self.messageXML(to: to, body: body, id: id, reply: reply))
         return id
     }
 
     /// Unencrypted XEP-0444, the only form legacy-OMEMO peers such as Conversations send or accept.
     @discardableResult public func sendReaction(to: String, targetID: String, reactions: [String], id: String = UUID().uuidString) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.reactionXML(to: to, targetID: targetID, reactions: reactions, id: id))
+        try await submit(Self.reactionXML(to: to, targetID: targetID, reactions: reactions, id: id))
         return id
     }
 
     /// Unencrypted XEP-0424 for legacy-OMEMO peers; the reference cannot ride inside their ciphertext.
     @discardableResult public func sendRetraction(to: String, targetID: String, id: String = UUID().uuidString) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.retractionXML(to: to, targetID: targetID, id: id))
+        try await submit(Self.retractionXML(to: to, targetID: targetID, id: id))
         return id
     }
 
@@ -480,7 +480,7 @@ public actor XMPPClient {
     /// Unencrypted receipt/marker for legacy peers; modern peers get the same element inside SCE.
     @discardableResult public func sendReceipt(to: String, targetID: String, kind: MessageContent.Receipt.Kind, id: String = UUID().uuidString) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.receiptXML(to: to, targetID: targetID, kind: kind, id: id))
+        try await submit(Self.receiptXML(to: to, targetID: targetID, kind: kind, id: id))
         return id
     }
 
@@ -773,11 +773,6 @@ public actor XMPPClient {
         try await streamManagement?.handled(tokens)
     }
 
-    public func requestAcknowledgement() async throws {
-        guard phase == .online, streamManagement != nil, smOffered else { throw XMPPClientError.notConnected }
-        try await write("<r xmlns='urn:xmpp:sm:3'/>")
-    }
-
     /// After a lost connection every pending query fails with `timedOut`; a query that timed out while this is still
     /// true hit its own deadline.
     public var isOnline: Bool { phase == .online }
@@ -908,7 +903,7 @@ public actor XMPPClient {
     }
     func groupWrite(_ xml: String, snapshot: XMPPGroupRoomSnapshot? = nil) async throws {
         _ = try groupAccount()
-        try await write(xml, groupSnapshot: snapshot)
+        if snapshot == nil { try await write(xml) } else { try await submit(xml, groupSnapshot: snapshot) }
     }
 
     // `serverStamp` is our own server's delay on the stanza (`ServerStamp`).
@@ -956,7 +951,7 @@ public actor XMPPClient {
     /// `replaces` is the legacy-OMEMO correction reference, which has to travel outside the ciphertext.
     @discardableResult public func sendEncryptedMessage(to: String, envelope: XMPPOMEMOEnvelope, id: String, requestReceipt: Bool = false, markable: Bool = false, replaces: String? = nil) async throws -> String {
         guard phase == .online else { throw XMPPClientError.notConnected }
-        try await write(Self.encryptedMessageXML(to: to, envelope: envelope, id: id, requestReceipt: requestReceipt, markable: markable, replaces: replaces))
+        try await submit(Self.encryptedMessageXML(to: to, envelope: envelope, id: id, requestReceipt: requestReceipt, markable: markable, replaces: replaces))
         return id
     }
 

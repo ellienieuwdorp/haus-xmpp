@@ -34,9 +34,18 @@ extension XMPPClient {
         socket.cancel()
     }
 
-    /// Whether a message written on this stream still waits for the server's XEP-0198 acknowledgement.
+    // The message's outbox row already counts as possibly sent, so cancelling its sender must not keep it from the journal.
+    func submit(_ xml: String, groupSnapshot: XMPPGroupRoomSnapshot? = nil) async throws {
+        let token = generation
+        try await Task {
+            guard generation == token else { throw XMPPClientError.connectionClosed }
+            try await write(xml, groupSnapshot: groupSnapshot)
+        }.value
+    }
+
+    /// Whether a message written on this stream still waits for the server to accept it (`requestAcknowledgement`).
     public func awaitsAcknowledgement() async -> Bool {
-        guard isOnline, smOffered, let streamManagement else { return false }
+        guard isOnline, let streamManagement else { return false }
         return await streamManagement.awaitsMessageAcknowledgement()
     }
 }

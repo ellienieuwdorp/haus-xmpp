@@ -108,8 +108,8 @@ public struct ArchiveSynchronizer: Sendable {
             processPage: { entries in try await self.processPage(account: account, entries: entries, encryption: encryption, transport: client) },
             acknowledge: { tokens in
                 try await client.acknowledgeInbound(tokens)
-                // Lets the server count our journal so it trims the page, room and bundle IQs. A server without SM
-                // throws notConnected, and a dead socket fails the next fetch on its own.
+                // Lets the server count our journal so it trims the page, room and bundle IQs. A dead socket fails
+                // the next fetch on its own.
                 try? await client.requestAcknowledgement()
             },
             disconnect: { await client.disconnect() },

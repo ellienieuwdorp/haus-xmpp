@@ -142,6 +142,18 @@ struct MessageDeliveryTests {
         func save(_ snapshot: XMPPStreamManagementSnapshot, expectedRevision: Int?, acknowledgedMessageIDs: [String]) { value = snapshot }
     }
 
+    @Test func aCancelledSendStillReachesTheServer() async throws {
+        let (server, client, _) = try await online()
+        let send = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            _ = try await client.sendMessage(to: "bob@localhost", body: "hi", id: "m1")
+        }
+        try await send.value
+        #expect(try await server.next().attributes["id"] == "m1")
+        await client.disconnect()
+        await server.stop()
+    }
+
     @Test func returnedStanzasAreRoutedBeforeContentAndNeverReachDecryption() async throws {
         let (server, client, iterator) = try await online()
         var events = iterator
