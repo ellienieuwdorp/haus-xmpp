@@ -6,6 +6,8 @@ public enum WebMError: Error, Equatable, Sendable {
     case notWebM
     /// The file ends inside an element.
     case truncated
+    /// An element breaks the EBML or Matroska rules, for example by overrunning the element that holds it.
+    case malformed
     /// An element is well formed but holds something this reader does not handle, named in the string.
     case unsupported(String)
 }
