@@ -6,6 +6,9 @@ its packets are written as IVF (timestamps in milliseconds) and its CodecPrivate
 16x16 square at the top left over a moving pattern; audio is a sine per channel. VP9 is encoded in two passes over a
 zooming fractal, which makes libvpx emit hidden alt-ref frames inside superframes. testsrc2 rounds odd sizes down, so
 odd-sized streams use the fractal too. SVT-AV1 takes its colour signalling only through its own parameters.
+
+The converter tests also read whole files: the two made here and copies of four of WebMDemuxTests' fixtures
+(vp8-opus.webm, av1-opus.webm, vp9-vorbis.mkv and recorder.webm), which its make-fixtures.sh makes.
 """
 import json
 import os
@@ -108,6 +111,13 @@ def main():
                                   seconds=0.5)
         write_ivf("vorbis.ivf", b"VRBS", packets)
         open(os.path.join(OUT, "vorbis.headers"), "wb").write(headers)
+
+        # Whole files for the converter: 10-bit VP9 tagged BT.2020 PQ, and H.264 in Matroska, which has no decoder here.
+        # Only setparams makes the muxer write the Colour element; the encoder options alone reach the bitstream.
+        tags = ",setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv"
+        pattern = ["-f", "lavfi", "-i", TEST_PATTERN.format(size="64x48") + RED_SQUARE + tags, "-frames:v", "6"]
+        run("ffmpeg", "-y", "-v", "error", *pattern, *vp9_10, "-f", "webm", os.path.join(OUT, "vp9-10bit.webm"))
+        run("ffmpeg", "-y", "-v", "error", *pattern, "-c:v", "libx264", "-f", "matroska", os.path.join(OUT, "h264.mkv"))
     for name in sorted(os.listdir(OUT)):
         print(name, os.path.getsize(os.path.join(OUT, name)))
 

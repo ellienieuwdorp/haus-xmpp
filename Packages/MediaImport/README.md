@@ -30,6 +30,35 @@ Measured on an M1 Pro, release build, 150-frame 1080p clips, four threads: VP8 2
 43 MB, AV1 40 and 72 MB. dav1d runs without frame threading, which would raise AV1 10-bit to about 120 MB. The
 libraries add about 1.2 MB to an arm64 release binary.
 
+## Conversion
+
+`WebMSource(url:)` picks the first enabled video track and audio track (the default one if any is), refuses codecs
+without a decoder (`unsupportedCodec`) and files without video (`noVideoTrack`), and decodes the first picture to
+learn its size, bit depth and colour. `WebMConversion.convert` then writes an MP4 to edit and encode from:
+
+- Video: 8-bit as H.264 High, deeper as HEVC Main 10 with the colour tags, at 0.28 and 0.2 bits per pixel per frame
+  (less for a long source, down to 0.1, so the copy stays near 1 GiB), one key frame a second, no B-frames. The
+  display size keeps its aspect ratio, its short edge at most 1080; at most 60 frames a second, extra frames dropped;
+  a stream that changes size is scaled to its first. Alpha is ignored.
+- Audio: AAC stereo at 192 kb/s, at 44.1 or 48 kHz as the source, else resampled to 48 kHz. Opus and Vorbis
+  multichannel is mixed down from the Vorbis channel order. The track is laid out gaplessly: a chunk within its own
+  length or 50 ms of where the last ended follows on; real gaps get silence.
+- Time zero is the first video frame. A length cap stops both tracks and marks the output cut; cancellation and the
+  deadline, on an injected clock, delete the output.
+
+Each track has its own reader and pump: the writer holds one input back until the other catches up, so one loop in
+file order would stall. Readiness comes from the inputs' key-value observation; the async receivers stop resuming
+once appends outpace a non-real-time encoder. Pictures go through a pool of three, which bounds the frames the writer
+queues.
+
+Measured on an M1 Pro, release build, synthetic `testsrc2` clips with Opus: a minute of 1080p at 30 fps converts in
+9.2 s (VP8, VP9, AV1) and 10.3 s (10-bit VP9 and AV1); the encoder sets the pace. Ten seconds of 2160p take 3.1 s
+(VP9), 3.2 (10-bit VP9), 4.4 (AV1) and 4.6 (10-bit AV1). Peak footprint: 1080p VP8 84 MB, VP9 92 and 151 (10-bit),
+AV1 102 and 167; 2160p VP9 124 and 206, AV1 163 and 302. Decoding alone takes 26 to 80 MB of that at 1080p and
+104 to 270 MB at 2160p; the rest is the encoder, which costs the same for any source of the copy's size.
+`WebMSource.decodingFootprint` estimates the decoding share from these figures. Audio stays within 0.5 ms of the
+video for Opus and for Vorbis at 22.05, 44.1, 48 and 96 kHz.
+
 ## Vendored sources
 
 | Library | Version | Revision | Licence |
