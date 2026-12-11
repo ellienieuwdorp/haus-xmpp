@@ -66,5 +66,8 @@ let package = Package(
             name: "MediaImportTests", dependencies: ["MediaImport"], exclude: ["make_fixtures.py"],
             resources: [.copy("Fixtures")],
             swiftSettings: swiftSettings),
+        .testTarget(
+            name: "WebMDemuxTests", dependencies: ["WebMDemux"], exclude: ["FixtureScripts"], resources: [.copy("Fixtures")],
+            swiftSettings: swiftSettings),
     ]
 )
