@@ -101,18 +101,26 @@ extension ShareModel {
     // One at a time, so only one original is decoded.
     private func prepare(_ files: [Outgoing], messages: Int) async throws -> [PreparedAttachment] {
         guard !files.isEmpty else { return [] }
+        let feed = watchPreparation(of: files.map(\.id))
         let work = Task {
             var ready: [PreparedAttachment] = []
             for file in files {
                 try Task.checkCancellation()
-                do { ready.append(try await file.prepare()) } catch { throw Refused(item: file.id, reason: error) }
+                do {
+                    ready.append(try await AttachmentStage.$reporter.withValue(feed.reporter) {
+                        try await AttachmentStage.$item.withValue(file.id) { try await file.prepare() }
+                    })
+                } catch { throw Refused(item: file.id, reason: error) }
                 progress = ShareRules.progress(prepared: ready.count, of: files.count, sent: 0, of: messages)
             }
             try Task.checkCancellation()
             return ready
         }
         preparation = work
-        defer { preparation = nil }
+        defer {
+            preparation = nil
+            endPreparation(feed)
+        }
         return try await work.value
     }
 

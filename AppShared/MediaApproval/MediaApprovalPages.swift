@@ -79,11 +79,10 @@ private struct ConversionProgress: View {
     let fraction: Double
 
     var body: some View {
-        ProgressView(value: fraction)
-            .tint(.white)
-            .frame(width: 160)
-            .accessibilityLabel("Preparing video")
-            .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
+        AttachmentStageProgress(stage: AttachmentStage(.converting, fraction: fraction), width: 160)
+            .foregroundStyle(.white).tint(.white)
+            .padding(.horizontal, 20).padding(.vertical, 14)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 }
 

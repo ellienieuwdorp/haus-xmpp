@@ -19,8 +19,14 @@ struct ShareProgressCard: View {
     }
 
     @ViewBuilder private var progress: some View {
-        Text(model.isSent ? "Sent" : "Sending…").font(.headline)
-        ProgressView(value: model.isSent ? 1 : model.progress).accessibilityLabel("Sending")
+        if model.isPreparing {
+            let stage = model.preparing?.shown ?? AttachmentStage(.checking)
+            AttachmentStageProgress(stage: stage, position: model.position(of: stage), width: nil)
+                .accessibilityIdentifier("shareStage")
+        } else {
+            Text(model.isSent ? "Sent" : "Sending…").font(.headline)
+            ProgressView(value: model.isSent ? 1 : model.progress).accessibilityLabel("Sending")
+        }
         // Once queued it goes out from the app too, so closing loses nothing.
         Button(model.isPreparing ? "Cancel" : "Close") { if model.isPreparing { model.stopPreparing() } else { close() } }
             .cardActionStyle(prominent: false)

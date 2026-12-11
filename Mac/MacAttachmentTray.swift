@@ -78,10 +78,11 @@ struct MacAttachmentTray: View {
                     }
                 }
             } else {
-                card(name: item.label, detail: "Preparing…") { ProgressView().controlSize(.small) }
+                let stage = item.stage?.shown
+                card(name: item.label, detail: stage?.text ?? "Waiting…", fraction: stage?.fraction) { ProgressView().controlSize(.small) }
             }
         }
-        .overlay { if item.reworking { ZStack { Color.black.opacity(0.35); ProgressView().controlSize(.small) } } }
+        .overlay { if item.reworking { reworkingVeil(item.stage?.shown) } }
         .overlay(alignment: .bottomTrailing) { if item.isEdited, !item.reworking { MacEditedBadge() } }
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -93,8 +94,8 @@ struct MacAttachmentTray: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(item.preview != nil ? .isImage : .isStaticText)
-        .accessibilityLabel(item.prepared == nil || item.reworking ? "\(label), preparing" : label)
-        .accessibilityValue(item.isEdited ? "Edited" : "")
+        .accessibilityLabel(accessibilityLabel(item, label: label))
+        .accessibilityValue(accessibilityValue(item))
         .accessibilityAction(named: "Edit") { if canEdit(item) { onEdit(item.id) } }
         .overlay(alignment: .topLeading) { if item.editable != nil { editButton(item, label: label) } }
         .overlay(alignment: .topTrailing) {
@@ -115,6 +116,29 @@ struct MacAttachmentTray: View {
 
     private func canEdit(_ item: MacTrayItem) -> Bool { item.canEdit && !frozen }
 
+    // The stage as VoiceOver's label, its percent as the value, read when asked rather than at every step.
+    private func accessibilityLabel(_ item: MacTrayItem, label: String) -> String {
+        guard item.prepared == nil || item.reworking else { return label }
+        return "\(label), \(item.stage?.shown?.accessibilityLabel ?? "waiting")"
+    }
+
+    private func accessibilityValue(_ item: MacTrayItem) -> String {
+        let percent = item.prepared == nil || item.reworking ? item.stage?.shown?.formattedPercent : nil
+        return [percent, item.isEdited ? "Edited" : nil].compactMap(\.self).joined(separator: ", ")
+    }
+
+    // An edit encoding again over the photo or video it replaces.
+    private func reworkingVeil(_ stage: AttachmentStage?) -> some View {
+        ZStack {
+            Color.black.opacity(0.45)
+            if let fraction = stage?.fraction {
+                ProgressView(value: fraction).progressViewStyle(.circular).controlSize(.small).tint(.white)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+        }
+    }
+
     // Shown while the pointer is over the tile or keyboard focus is on one of its buttons; always in the key loop.
     private func editButton(_ item: MacTrayItem, label: String) -> some View {
         let shown = hovered == item.id || [.editAttachment(item.id), .removeAttachment(item.id)].contains(focus.wrappedValue)
@@ -133,12 +157,14 @@ struct MacAttachmentTray: View {
         .accessibilityIdentifier("editAttachment")
     }
 
-    private func card(name: String, detail: String, @ViewBuilder icon: () -> some View) -> some View {
+    // A bar under the detail while `fraction` is known.
+    private func card(name: String, detail: String, fraction: Double? = nil, @ViewBuilder icon: () -> some View) -> some View {
         HStack(spacing: 8) {
             icon().frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
                 Text(name).font(.callout.weight(.semibold)).lineLimit(1).truncationMode(.middle)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit().lineLimit(1)
+                if let fraction { ProgressView(value: fraction).controlSize(.mini).padding(.top, 3) }
             }
         }
         .padding(.leading, 10).padding(.trailing, 26)

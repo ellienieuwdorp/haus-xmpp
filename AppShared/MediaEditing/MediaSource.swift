@@ -79,6 +79,20 @@ final class MediaSource: @unchecked Sendable {
         }
     }
 
+    var convertsFirst: Bool {
+        guard let fileURL, ConvertedVideo.isMatroska(fileURL) else { return false }
+        return conversion.withLock { $0.converted == nil && !$0.sendsAsFile }
+    }
+
+    // `videoAsset`, with a conversion it waits for reported as Converting.
+    func videoAssetReporting(limit: Int) async throws -> AVAsset {
+        guard AttachmentStage.reporter != nil else { return try await videoAsset(limit: limit) }
+        let progress = conversionProgress()
+        let forwarding = Task { for await fraction in progress { AttachmentStage.converting(fraction) } }
+        defer { forwarding.cancel() }
+        return try await videoAsset(limit: limit)
+    }
+
     // The fraction converted so far, while a conversion of this original runs or is still to start; ends with it.
     func conversionProgress() -> AsyncStream<Double> {
         let (stream, continuation) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
@@ -257,6 +271,7 @@ extension AttachmentPreparer {
     // From the original each time, so an edit is encoded once. Slow-motion library videos arrive as compositions,
     // which the transcoder takes as they are.
     static func prepare(_ source: MediaSource, edit: MediaEdit?, limit: Int, still: Bool = false) async throws -> PreparedAttachment {
+        AttachmentStage.checking()
         switch source.kind {
         case .image:
             guard let image = edit?.image, !image.isOriginal else {
@@ -266,9 +281,12 @@ extension AttachmentPreparer {
             guard let rendered = MediaEditRenderer.render(original, edit: image, maxPixels: maximumPixels) else { throw Failure.unreadable }
             return try prepareImage(rendered, name: source.name, limit: limit)
         case .video:
+            // A conversion still to run fills the first half of the bar: about as many frames as the encode.
+            let converts = source.convertsFirst
             let asset: AVAsset
             do {
-                asset = try await source.videoAsset(limit: limit)
+                asset = converts ? try await AttachmentStage.within(0...0.5) { try await source.videoAssetReporting(limit: limit) }
+                    : try await source.videoAsset(limit: limit)
             } catch is MediaSource.SendsAsFile {
                 guard let url = source.fileURL else { throw Failure.unreadable }
                 return try prepareFile(url, name: source.name, type: UTType(filenameExtension: url.pathExtension), limit: limit)
@@ -276,7 +294,9 @@ extension AttachmentPreparer {
             if edit?.trim == nil, let converted = source.converted, converted.isCut {
                 throw Failure.tooLong(seconds: try converted.offeredSeconds(limit: limit))
             }
-            return try await prepareVideo(asset, name: source.name, limit: limit, range: edit?.trim?.range)
+            return try await AttachmentStage.within(converts ? 0.5...1 : 0...1) {
+                try await prepareVideo(asset, name: source.name, limit: limit, range: edit?.trim?.range)
+            }
         case .file:
             guard let url = source.fileURL else { throw Failure.unreadable }
             return try await prepare(fileURL: url, name: source.name, type: UTType(filenameExtension: url.pathExtension), limit: limit)
