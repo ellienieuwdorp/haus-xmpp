@@ -16,6 +16,7 @@ extension PreparedAttachment {
 enum AttachmentPreparer {
     enum Failure: LocalizedError, Equatable {
         case tooLarge(limit: Int), unreadable
+        case needsApp
         // Only the first `seconds` fit at an acceptable quality; of an animated image, `firstFrame`.
         case tooLong(seconds: Int)
         var errorDescription: String? {
@@ -23,6 +24,7 @@ enum AttachmentPreparer {
             case .tooLarge(let limit):
                 "This file is larger than the \(ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .file)) that can be sent from this account."
             case .unreadable: "This file could not be read."
+            case .needsApp: "Open Haus to send this video."
             case .tooLong: "This video is too long to send at an acceptable quality."
             }
         }
@@ -60,11 +62,27 @@ enum AttachmentPreparer {
         if type.conforms(to: .image) {
             return try prepareImage(try mappedCopy(of: fileURL), name: name, limit: limit, still: first == firstFrame)
         }
+        // Whatever type it came as: few systems declare one for Matroska.
+        if ConvertedVideo.isMatroska(fileURL) {
+            return try await prepareMatroska(fileURL, name: name, limit: limit, keepingFirst: first)
+        }
         if type.conforms(to: .movie) { return try await prepareVideo(fileURL, name: name, limit: limit, keepingFirst: first) }
+        return try prepareFile(fileURL, name: name, type: type, limit: limit)
+    }
+
+    static func prepareFile(_ fileURL: URL, name: String, type: UTType?, limit: Int) throws -> PreparedAttachment {
         if let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > limit { throw Failure.tooLarge(limit: limit) }
         let data = try mappedCopy(of: fileURL)
         guard data.count <= limit else { throw Failure.tooLarge(limit: limit) }
+        let type = type ?? UTType(filenameExtension: fileURL.pathExtension) ?? .data
         return PreparedAttachment(data: data, name: name, mediaType: type.preferredMIMEType ?? "application/octet-stream", width: nil, height: nil)
+    }
+
+    // Converted from a copy of our own, which goes with its converted copy once prepared.
+    private static func prepareMatroska(_ fileURL: URL, name: String, limit: Int, keepingFirst first: Int?) async throws -> PreparedAttachment {
+        let source = try MediaSourceStore.shared.keep(copyOf: fileURL, kind: .video, name: name)
+        defer { source.discard() }
+        return try await prepare(source, edit: first.map { .video(.first($0)) }, limit: limit)
     }
 
     // A copy of our own: a file someone else keeps (a file provider, another app) could shrink while mapped, which would

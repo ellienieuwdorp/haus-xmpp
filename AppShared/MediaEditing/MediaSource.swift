@@ -2,11 +2,12 @@ import AVFoundation
 import Foundation
 import ImageIO
 import MessagingCore
+import Synchronization
 import UniformTypeIdentifiers
 
 // A picked original, kept so an edit starts from it rather than from the encoded copy. A file of its own sits in the
 // sources folder under complete protection and is deleted when the tray drops the item or the last holder lets go,
-// whichever comes first. A library pick is fetched again instead.
+// whichever comes first, with the copy a WebM video is converted into. A library pick is fetched again instead.
 final class MediaSource: @unchecked Sendable {
     enum Kind: Sendable { case image, video, file }
     enum Origin {
@@ -14,12 +15,18 @@ final class MediaSource: @unchecked Sendable {
         case library(any LibraryOriginal)
     }
 
+    // A WebM or Matroska video with no decoder here for its codecs: it goes as the file it is.
+    struct SendsAsFile: Error {}
+
     let kind: Kind
     let origin: Origin
     let name: String
+    private let conversion = Mutex(VideoConversion())
 
+    // A file whose type gave no kind may still be Matroska, a type few systems declare.
     init(kind: Kind, origin: Origin, name: String) {
-        self.kind = kind; self.origin = origin; self.name = name
+        let matroska = if kind == .file, case .file(let url) = origin { ConvertedVideo.isMatroska(url) } else { false }
+        self.kind = matroska ? .video : kind; self.origin = origin; self.name = name
     }
 
     deinit { discard() }
@@ -27,10 +34,17 @@ final class MediaSource: @unchecked Sendable {
     var fileURL: URL? { if case .file(let url) = origin { url } else { nil } }
 
     func discard() {
+        if let copy = conversion.withLock({ $0.discard() }) {
+            // Gone if the conversion was still writing it; it deletes what it wrote when cancelled.
+            try? FileManager.default.removeItem(at: copy)
+        }
         guard let fileURL else { return }
         // Gone after an earlier discard.
         try? FileManager.default.removeItem(at: fileURL)
     }
+
+    var sendsAsFile: Bool { conversion.withLock { $0.sendsAsFile } }
+    var converted: ConvertedVideo? { conversion.withLock { $0.converted } }
 
     static func kind(of type: UTType?) -> Kind? {
         guard let type else { return nil }
@@ -52,11 +66,124 @@ final class MediaSource: @unchecked Sendable {
         return source
     }
 
-    func videoAsset() async throws -> AVAsset {
+    // A WebM or Matroska original is converted once, on the first call, into a copy AVFoundation reads; `limit` sets
+    // how much of a long one is converted. Throws `SendsAsFile` when it has no decoder here.
+    func videoAsset(limit: Int) async throws -> AVAsset {
         switch origin {
-        case .file(let url): AVURLAsset(url: url)
-        case .library(let asset): try await asset.video()
+        case .file(let url):
+            guard ConvertedVideo.isMatroska(url) else { return AVURLAsset(url: url) }
+            return AVURLAsset(url: try await convertedCopy(of: url, limit: limit).url)
+        case .library(let asset): return try await asset.video()
         }
+    }
+
+    // The fraction converted so far, while a conversion of this original runs or is still to start; ends with it.
+    func conversionProgress() -> AsyncStream<Double> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+        guard let url = fileURL, ConvertedVideo.isMatroska(url) else {
+            continuation.finish()
+            return stream
+        }
+        let id = UUID()
+        conversion.withLock { $0.observe(id, continuation) }
+        continuation.onTermination = { [weak self] _ in self?.conversion.withLock { $0.observers[id] = nil } }
+        return stream
+    }
+
+    // Every caller awaits the one conversion. A cancelled caller leaves it; the conversion stops once no caller is left,
+    // and the next call starts it again.
+    private func convertedCopy(of url: URL, limit: Int) async throws -> ConvertedVideo {
+        let attempt = UUID()
+        let joined = try conversion.withLock { state throws -> VideoConversion.Joined in
+            try state.join(attempt) {
+                Task.detached(priority: .userInitiated) { [weak self] in
+                    let result: Result<ConvertedVideo, any Error>
+                    do {
+                        result = .success(try await ConvertedVideo.make(from: url, limit: limit) { fraction in
+                            self?.conversion.withLock { $0.report(fraction) }
+                        })
+                    } catch {
+                        result = .failure(error)
+                    }
+                    let unwanted = self.map { $0.conversion.withLock { $0.finish(attempt, result) } } ?? (try? result.get())?.url
+                    // A copy finished after its original was discarded, or after its callers left, is not kept.
+                    if let unwanted { try? FileManager.default.removeItem(at: unwanted) }
+                    return try result.get()
+                }
+            }
+        }
+        if case .done(let converted) = joined { return converted }
+        guard case .waiting(let task, let waiter) = joined else { throw AttachmentPreparer.Failure.unreadable }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: { [weak self] in
+            self?.conversion.withLock { $0.leave(waiter) }?.cancel()
+        }
+    }
+}
+
+// One original's conversion: who waits for it, where it got to, and its copy once made.
+struct VideoConversion: ~Copyable {
+    enum Joined {
+        case done(ConvertedVideo)
+        case waiting(Task<ConvertedVideo, any Error>, UUID)
+    }
+
+    private var task: (attempt: UUID, task: Task<ConvertedVideo, any Error>)?
+    private var waiters: Set<UUID> = []
+    private(set) var converted: ConvertedVideo?
+    private(set) var sendsAsFile = false
+    private var discarded = false
+    fileprivate var observers: [UUID: AsyncStream<Double>.Continuation] = [:]
+
+    mutating func join(_ attempt: UUID, start: () -> Task<ConvertedVideo, any Error>) throws -> Joined {
+        if let converted { return .done(converted) }
+        if sendsAsFile { throw MediaSource.SendsAsFile() }
+        guard !discarded else { throw CancellationError() }
+        let running = task ?? (attempt, start())
+        task = running
+        let waiter = UUID()
+        waiters.insert(waiter)
+        return .waiting(running.task, waiter)
+    }
+
+    mutating func leave(_ waiter: UUID) -> Task<ConvertedVideo, any Error>? {
+        guard waiters.remove(waiter) != nil, waiters.isEmpty else { return nil }
+        defer { task = nil }
+        return task?.task
+    }
+
+    func report(_ fraction: Double) {
+        for observer in observers.values { observer.yield(fraction) }
+    }
+
+    fileprivate mutating func observe(_ id: UUID, _ observer: AsyncStream<Double>.Continuation) {
+        if converted != nil || sendsAsFile || discarded { observer.finish() } else { observers[id] = observer }
+    }
+
+    // Records how `attempt` ended; returns its copy when nobody can use it.
+    mutating func finish(_ attempt: UUID, _ result: Result<ConvertedVideo, any Error>) -> URL? {
+        guard task?.attempt == attempt, !discarded else { return (try? result.get())?.url }
+        task = nil
+        waiters.removeAll()
+        switch result {
+        case .success(let made): converted = made
+        case .failure(is MediaSource.SendsAsFile): sendsAsFile = true
+        // Cancelled or failed: a later call tries again, and observers stay for it.
+        case .failure: return nil
+        }
+        for observer in observers.values { observer.finish() }
+        observers.removeAll()
+        return nil
+    }
+
+    mutating func discard() -> URL? {
+        discarded = true
+        task?.task.cancel()
+        task = nil
+        for observer in observers.values { observer.finish() }
+        observers.removeAll()
+        return converted?.url
     }
 }
 
@@ -89,14 +216,14 @@ struct MediaSourceStore: Sendable {
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         let url = try newURL(file.pathExtension)
         try FileManager.default.copyItem(at: file, to: url)
-        protect(url)
+        Self.protect(url)
         return MediaSource(kind: kind, origin: .file(url), name: name)
     }
 
     func adopt(_ file: URL, kind: MediaSource.Kind, name: String) throws -> MediaSource {
         let url = try newURL(file.pathExtension)
         try FileManager.default.moveItem(at: file, to: url)
-        protect(url)
+        Self.protect(url)
         return MediaSource(kind: kind, origin: .file(url), name: name)
     }
 
@@ -111,7 +238,7 @@ struct MediaSourceStore: Sendable {
         return folder.appending(path: UUID().uuidString + (fileExtension.isEmpty ? "" : "." + fileExtension))
     }
 
-    private func protect(_ url: URL) {
+    static func protect(_ url: URL) {
         #if os(iOS)
         // The temporary folder already has protection until first unlock; this only tightens it.
         try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.complete], ofItemAtPath: url.path)
@@ -132,7 +259,17 @@ extension AttachmentPreparer {
             guard let rendered = MediaEditRenderer.render(original, edit: image, maxPixels: maximumPixels) else { throw Failure.unreadable }
             return try prepareImage(rendered, name: source.name, limit: limit)
         case .video:
-            return try await prepareVideo(try await source.videoAsset(), name: source.name, limit: limit, range: edit?.trim?.range)
+            let asset: AVAsset
+            do {
+                asset = try await source.videoAsset(limit: limit)
+            } catch is MediaSource.SendsAsFile {
+                guard let url = source.fileURL else { throw Failure.unreadable }
+                return try prepareFile(url, name: source.name, type: UTType(filenameExtension: url.pathExtension), limit: limit)
+            }
+            if edit?.trim == nil, let converted = source.converted, converted.isCut {
+                throw Failure.tooLong(seconds: try converted.offeredSeconds(limit: limit))
+            }
+            return try await prepareVideo(asset, name: source.name, limit: limit, range: edit?.trim?.range)
         case .file:
             guard let url = source.fileURL else { throw Failure.unreadable }
             return try await prepare(fileURL: url, name: source.name, type: UTType(filenameExtension: url.pathExtension), limit: limit)

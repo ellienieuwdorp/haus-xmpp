@@ -1,0 +1,34 @@
+import AVFoundation
+import MessagingCore
+import XCTest
+@testable import HausXMPP
+
+final class WebMAttachmentTests: XCTestCase {
+    func testAWebMOfNoKnownTypeIsConvertedOnceAndSentAsMP4() async throws {
+        let source = try MediaSourceStore.shared.keep(copyOf: try fixture("vp8-opus", "webm"), kind: .file, name: "clip.webm")
+        XCTAssertEqual(source.kind, .video)
+        async let first = source.videoAsset(limit: 100 << 20)
+        async let second = source.videoAsset(limit: 100 << 20)
+        let assets = try await [first, second].compactMap { $0 as? AVURLAsset }
+        XCTAssertEqual(assets.count, 2)
+        XCTAssertEqual(assets[0].url, assets[1].url, "both callers share one conversion")
+
+        let prepared = try await AttachmentPreparer.prepare(source, edit: nil, limit: 100 << 20)
+        XCTAssertEqual([prepared.name, prepared.mediaType], ["clip.mp4", "video/mp4"])
+        let copy = assets[0].url
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copy.path))
+        source.discard()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+    }
+
+    func testAMatroskaWithoutADecoderGoesAsTheFileItIs() async throws {
+        let file = try fixture("h264", "mkv")
+        let prepared = try await AttachmentPreparer.prepare(fileURL: file, name: "h264.mkv", type: nil, limit: 100 << 20)
+        XCTAssertEqual(prepared.name, "h264.mkv")
+        XCTAssertEqual(prepared.data, try Data(contentsOf: file))
+    }
+
+    private func fixture(_ name: String, _ ext: String) throws -> URL {
+        try XCTUnwrap(Bundle(for: Self.self).url(forResource: name, withExtension: ext))
+    }
+}

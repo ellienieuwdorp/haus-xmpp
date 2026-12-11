@@ -46,11 +46,15 @@ private struct MediaApprovalPage: View {
                 AnimationPage(frames: frames, still: model.previews[item.id]).accessibilityElement().accessibilityLabel("Animation" + position)
             case .video(_, let player): VideoPage(player: player, size: model.previews[item.id]?.size, label: "Video" + position)
             case .file(let name, let bytes): FilePage(name: name, bytes: bytes)
-            case .failed:
-                ContentUnavailableView("Can’t Open", systemImage: "exclamationmark.triangle", description: Text("This file could not be read."))
+            case .failed(let reason):
+                ContentUnavailableView("Can’t Open", systemImage: "exclamationmark.triangle", description: Text(reason))
             case nil:
                 if let preview = model.previews[item.id] { PhotoStill(image: preview) }
-                if model.focus == item.id, model.previews[item.id] == nil { LateSpinner() }
+                if let converting = model.converting, converting.id == item.id {
+                    ConversionProgress(fraction: converting.fraction)
+                } else if model.focus == item.id, model.previews[item.id] == nil {
+                    LateSpinner()
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -67,6 +71,19 @@ private struct LateSpinner: View {
             guard (try? await Task.sleep(for: .milliseconds(400))) != nil else { return }
             late = true
         }
+    }
+}
+
+// A WebM video becomes one AVFoundation plays before its page opens, which can take a while.
+private struct ConversionProgress: View {
+    let fraction: Double
+
+    var body: some View {
+        ProgressView(value: fraction)
+            .progressViewStyle(.circular)
+            .tint(.white)
+            .accessibilityLabel("Preparing video")
+            .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
     }
 }
 

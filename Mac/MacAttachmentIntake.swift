@@ -263,7 +263,7 @@ extension PickedOriginal {
     // A photo or video file keeps a copy as its original; anything else prepares straight from where it is.
     static func job(file url: URL, limit: Int, store: MediaSourceStore) -> @Sendable (_ keepingFirst: Int?) async throws -> PickedMedia {
         let type = UTType(filenameExtension: url.pathExtension)
-        guard let kind = MediaSource.kind(of: type) else {
+        guard let kind = MediaSource.kind(of: type) ?? (ConvertedVideo.isMatroska(url) ? .video : nil) else {
             return { first in
                 PickedMedia(try await AttachmentPreparer.prepare(fileURL: url, name: url.lastPathComponent, type: type, limit: limit, keepingFirst: first))
             }
