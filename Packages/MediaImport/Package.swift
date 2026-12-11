@@ -15,5 +15,9 @@ let package = Package(
     targets: [
         .target(name: "WebMDemux", swiftSettings: swiftSettings),
         .target(name: "MediaImport", dependencies: ["WebMDemux"], swiftSettings: swiftSettings),
+        .testTarget(
+            name: "WebMDemuxTests", dependencies: ["WebMDemux"], exclude: ["FixtureScripts"], resources: [.copy("Fixtures")],
+            swiftSettings: swiftSettings
+        ),
     ]
 )
