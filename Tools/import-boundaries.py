@@ -18,9 +18,10 @@ PACKAGE_IMPORTS = {
     "OMEMOCrypto": {"OMEMOCrypto", "COMEMOBridge"},
     "OMEMO": {"OMEMO", "OMEMOCrypto", "XMPPProtocol", "MessageStore"},
     "MessagingCore": {"MessagingCore", "MessageStore", "XMPPProtocol", "OMEMO"},
+    "MediaImport": {"MediaImport", "WebMDemux", "CLibVPX", "CDav1d", "CVorbis"},
 }
 REPOSITORY_MODULES = set().union(*PACKAGE_IMPORTS.values()) | {"CLibOMEMO", "MessagingCore", "HausXMPP"}
-APP_FORBIDDEN = {"OMEMOCrypto", "COMEMOBridge", "CLibOMEMO", "CSQLite"}
+APP_FORBIDDEN = {"OMEMOCrypto", "COMEMOBridge", "CLibOMEMO", "CSQLite", "CLibVPX", "CDav1d", "CVorbis"}
 SYSTEM_CRYPTO = {"CryptoKit", "CommonCrypto"}
 ALLOWLIST = "Tools/crypto-imports.txt"
 VENDORED = "Packages/OMEMOCrypto/Sources/CLibOMEMO/"
