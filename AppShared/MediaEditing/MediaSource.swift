@@ -34,7 +34,9 @@ final class MediaSource: @unchecked Sendable {
     var fileURL: URL? { if case .file(let url) = origin { url } else { nil } }
 
     func discard() {
-        if let copy = conversion.withLock({ $0.discard() }) {
+        let (copy, ended) = conversion.withLock { $0.discard() }
+        for observer in ended { observer.finish() }
+        if let copy {
             // Gone if the conversion was still writing it; it deletes what it wrote when cancelled.
             try? FileManager.default.removeItem(at: copy)
         }
@@ -85,8 +87,8 @@ final class MediaSource: @unchecked Sendable {
             return stream
         }
         let id = UUID()
-        conversion.withLock { $0.observe(id, continuation) }
         continuation.onTermination = { [weak self] _ in self?.conversion.withLock { $0.observers[id] = nil } }
+        if !conversion.withLock({ $0.observe(id, continuation) }) { continuation.finish() }
         return stream
     }
 
@@ -105,7 +107,8 @@ final class MediaSource: @unchecked Sendable {
                     } catch {
                         result = .failure(error)
                     }
-                    let unwanted = self.map { $0.conversion.withLock { $0.finish(attempt, result) } } ?? (try? result.get())?.url
+                    let (unwanted, ended) = self.map { $0.conversion.withLock { $0.finish(attempt, result) } } ?? ((try? result.get())?.url, [])
+                    for observer in ended { observer.finish() }
                     // A copy finished after its original was discarded, or after its callers left, is not kept.
                     if let unwanted { try? FileManager.default.removeItem(at: unwanted) }
                     return try result.get()
@@ -157,33 +160,37 @@ struct VideoConversion: ~Copyable {
         for observer in observers.values { observer.yield(fraction) }
     }
 
-    fileprivate mutating func observe(_ id: UUID, _ observer: AsyncStream<Double>.Continuation) {
-        if converted != nil || sendsAsFile || discarded { observer.finish() } else { observers[id] = observer }
+    // False once there is nothing left to observe. Observers end outside the lock: ending one takes it again.
+    fileprivate mutating func observe(_ id: UUID, _ observer: AsyncStream<Double>.Continuation) -> Bool {
+        guard converted == nil, !sendsAsFile, !discarded else { return false }
+        observers[id] = observer
+        return true
     }
 
-    // Records how `attempt` ended; returns its copy when nobody can use it.
-    mutating func finish(_ attempt: UUID, _ result: Result<ConvertedVideo, any Error>) -> URL? {
-        guard task?.attempt == attempt, !discarded else { return (try? result.get())?.url }
+    // Records how `attempt` ended; returns its copy when nobody can use it, and the observers that are done.
+    mutating func finish(_ attempt: UUID, _ result: Result<ConvertedVideo, any Error>) -> (URL?, [AsyncStream<Double>.Continuation]) {
+        guard task?.attempt == attempt, !discarded else { return ((try? result.get())?.url, []) }
         task = nil
         waiters.removeAll()
         switch result {
         case .success(let made): converted = made
         case .failure(is MediaSource.SendsAsFile): sendsAsFile = true
         // Cancelled or failed: a later call tries again, and observers stay for it.
-        case .failure: return nil
+        case .failure: return (nil, [])
         }
-        for observer in observers.values { observer.finish() }
-        observers.removeAll()
-        return nil
+        return (nil, endObservers())
     }
 
-    mutating func discard() -> URL? {
+    mutating func discard() -> (URL?, [AsyncStream<Double>.Continuation]) {
         discarded = true
         task?.task.cancel()
         task = nil
-        for observer in observers.values { observer.finish() }
-        observers.removeAll()
-        return converted?.url
+        return (converted?.url, endObservers())
+    }
+
+    private mutating func endObservers() -> [AsyncStream<Double>.Continuation] {
+        defer { observers.removeAll() }
+        return Array(observers.values)
     }
 }
 

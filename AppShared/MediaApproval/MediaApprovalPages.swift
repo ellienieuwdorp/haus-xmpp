@@ -80,8 +80,8 @@ private struct ConversionProgress: View {
 
     var body: some View {
         ProgressView(value: fraction)
-            .progressViewStyle(.circular)
             .tint(.white)
+            .frame(width: 160)
             .accessibilityLabel("Preparing video")
             .accessibilityValue(fraction.formatted(.percent.precision(.fractionLength(0))))
     }

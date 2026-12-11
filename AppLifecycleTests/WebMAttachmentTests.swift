@@ -7,11 +7,15 @@ final class WebMAttachmentTests: XCTestCase {
     func testAWebMOfNoKnownTypeIsConvertedOnceAndSentAsMP4() async throws {
         let source = try MediaSourceStore.shared.keep(copyOf: try fixture("vp8-opus", "webm"), kind: .file, name: "clip.webm")
         XCTAssertEqual(source.kind, .video)
+        let progress = source.conversionProgress()
         async let first = source.videoAsset(limit: 100 << 20)
         async let second = source.videoAsset(limit: 100 << 20)
         let assets = try await [first, second].compactMap { $0 as? AVURLAsset }
         XCTAssertEqual(assets.count, 2)
         XCTAssertEqual(assets[0].url, assets[1].url, "both callers share one conversion")
+        var reports = 0
+        for await _ in progress { reports += 1 }
+        XCTAssertGreaterThan(reports, 0, "the conversion reported progress and then ended its stream")
 
         let prepared = try await AttachmentPreparer.prepare(source, edit: nil, limit: 100 << 20)
         XCTAssertEqual([prepared.name, prepared.mediaType], ["clip.mp4", "video/mp4"])
