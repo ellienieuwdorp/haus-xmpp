@@ -39,6 +39,10 @@ import AppKit
     private(set) var preparing: AttachmentStageFeed?
     @ObservationIgnored private var preparingOrder: [UUID] = []
     var progress = 0.0
+    // The file being uploaded while one is, and which of the share's files it is.
+    var uploading: AttachmentStage?
+    var uploadPosition: String?
+    @ObservationIgnored var uploadingID: String?
     var deliveries: [String: Delivery] = [:]
     var outcomeNote: String?
     var failureReasons: [String: String] = [:]

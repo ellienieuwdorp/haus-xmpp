@@ -15,6 +15,10 @@ enum UploadEvent: Equatable, Sendable {
     @ObservationIgnored private var attempts: [String: UploadTag] = [:]
     @ObservationIgnored private var ended: Set<UploadTag> = []
     @ObservationIgnored private var listening: Task<Void, Never>?
+    #if os(macOS)
+    // Every account's uploads, for the share extension that queued them.
+    @ObservationIgnored private let beacon = UploadBeacon.Publisher()
+    #endif
 
     // In order, so an attempt's end is never overtaken by its last bytes.
     func listen(to uploader: AttachmentUploader) {
@@ -22,7 +26,12 @@ enum UploadEvent: Equatable, Sendable {
         uploader.onProgress { sink.yield($0) }
         listening?.cancel()
         listening = Task { [weak self] in
-            for await event in events { self?.apply(event) }
+            for await event in events {
+                self?.apply(event)
+                #if os(macOS)
+                self?.beacon.publish(event)
+                #endif
+            }
         }
     }
 
@@ -82,3 +91,14 @@ extension UploadProgress {
         try await store.insertMessage(message)
     }
 }
+
+#if os(macOS)
+private extension UploadBeacon.Publisher {
+    func publish(_ event: UploadEvent) {
+        switch event {
+        case .sent(let tag, let fraction): publish(account: tag.account, messageID: tag.messageID, attempt: tag.url, fraction: fraction)
+        case .ended(let tag): publish(account: tag.account, messageID: tag.messageID, attempt: tag.url, fraction: nil)
+        }
+    }
+}
+#endif

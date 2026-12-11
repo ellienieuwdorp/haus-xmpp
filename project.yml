@@ -457,6 +457,7 @@ targets:
       - AppLifecycleTests/MediaEditTests.swift
       - AppLifecycleTests/MediaDurationTests.swift
       - AppLifecycleTests/MessageActionMenuTests.swift
+      - AppLifecycleTests/ShareUploadTests.swift
       - AppLifecycleTests/TimelineAlbumTests.swift
       - AppLifecycleTests/TimelineMessageFocusTests.swift
       - AppLifecycleTests/TimelineMessageSearchTests.swift

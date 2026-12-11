@@ -23,6 +23,9 @@ struct ShareProgressCard: View {
             let stage = model.preparing?.shown ?? AttachmentStage(.checking)
             AttachmentStageProgress(stage: stage, position: model.position(of: stage), width: nil)
                 .accessibilityIdentifier("shareStage")
+        } else if let upload = model.uploading, !model.isSent {
+            AttachmentStageProgress(stage: upload, position: model.uploadPosition, width: nil)
+                .accessibilityIdentifier("shareStage")
         } else {
             Text(model.isSent ? "Sent" : "Sending…").font(.headline)
             ProgressView(value: model.isSent ? 1 : model.progress).accessibilityLabel("Sending")
