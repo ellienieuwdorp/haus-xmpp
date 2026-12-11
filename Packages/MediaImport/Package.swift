@@ -62,5 +62,9 @@ let package = Package(
         .target(
             name: "MediaImport", dependencies: ["WebMDemux", "CLibVPX", "CDav1d", "CVorbis"],
             swiftSettings: swiftSettings),
+        .testTarget(
+            name: "MediaImportTests", dependencies: ["MediaImport"], exclude: ["make_fixtures.py"],
+            resources: [.copy("Fixtures")],
+            swiftSettings: swiftSettings),
     ]
 )
