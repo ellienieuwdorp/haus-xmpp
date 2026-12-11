@@ -37,14 +37,19 @@ struct ConvertedVideo: Sendable {
         #endif
         let shape = VideoSizePlan.Source(width: source.width, height: source.height, frameRate: source.frameRate ?? 0,
                                          seconds: source.seconds ?? 0, hasAudio: source.hasAudio)
-        let cap = lengthCap(shape, limit: limit)
+        // Past what sends, a "Send first m:ss" offer comes anyway; the margin covers a frame rate guessed at the start.
+        let longest = longestSent(shape, limit: limit)
+        let cap = longest.map { min(shape.seconds, $0.fails + 2) }
         let output = url.deletingLastPathComponent().appending(path: UUID().uuidString + ".mp4")
         let seconds = [source.seconds, cap].compactMap(\.self).min() ?? 600
+        let threading: DecoderThreading = MediaEditRenderer.isExtension ? .frugal : .allCores
         let converted: WebMConversion.Output
         do {
             converted = try await WebMConversion.convert(
-                source, to: output, maximumSeconds: cap, deadline: .seconds(60) + .seconds(seconds * 4),
-                clock: ContinuousClock(), progress: progress)
+                source, to: output, maximumSeconds: cap,
+                maximumFrameRate: frameRate(shape, seconds: longest?.sends ?? shape.seconds, limit: limit),
+                threading: threading, deadline: .seconds(60) + .seconds(seconds * 4), clock: ContinuousClock(),
+                progress: progress)
         } catch is CancellationError {
             throw CancellationError()
         } catch {
@@ -56,17 +61,26 @@ struct ConvertedVideo: Sendable {
         return ConvertedVideo(url: output, seconds: converted.seconds, shape: full, isCut: converted.isCut)
     }
 
-    // Past the longest stretch any rung of VideoSizePlan sends whole, a "Send first m:ss" offer comes anyway, so the
-    // rest is never converted. Nil when the whole original may be sent.
-    static func lengthCap(_ shape: VideoSizePlan.Source, limit: Int) -> Double? {
+    // The longest start any rung sends whole and the shortest it does not, half a second apart; nil if all of it sends.
+    private static func longestSent(_ shape: VideoSizePlan.Source, limit: Int) -> (sends: Double, fails: Double)? {
         guard shape.seconds > 0, !sends(shape, seconds: shape.seconds, limit: limit) else { return nil }
         var low = 0.0, high = shape.seconds
         while high - low > 0.5 {
             let middle = (low + high) / 2
             if sends(shape, seconds: middle, limit: limit) { low = middle } else { high = middle }
         }
-        // The margin covers a frame rate guessed from the first frames.
-        return min(shape.seconds, high + 2)
+        return (low, high)
+    }
+
+    // The rate VideoSizePlan sends `seconds` of the source at, so faster pictures are never converted; a trim of a long
+    // 60 fps clip then sends at 30 too. Sixty when the source's rate is unknown or nothing sends.
+    static func frameRate(_ shape: VideoSizePlan.Source, seconds: Double, limit: Int) -> Double {
+        var converted = shape
+        converted.seconds = seconds
+        guard shape.frameRate > 0, case .encode(let plan) = VideoSizePlan.plan(converted, limit: limit) else {
+            return WebMSource.maximumFrameRate
+        }
+        return plan.frameRate
     }
 
     private static func sends(_ shape: VideoSizePlan.Source, seconds: Double, limit: Int) -> Bool {
