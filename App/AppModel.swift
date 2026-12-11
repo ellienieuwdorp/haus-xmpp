@@ -295,6 +295,8 @@ final class AppModel {
         // Not rewritten here: preferences change only after the pre-upgrade snapshot (`openStorage`).
         accountID = preferences.string(forKey: "lastAccount").map { JID.normalizedBare($0) ?? $0 } ?? ""
         loadBlocklist()
+        // Property observers do not run during init.
+        uploadProgress.select(account: accountID)
         NotificationActionCenter.shared.handler = { [weak self] request, budget in
             await self?.performNotificationAction(request, budget: budget) ?? .rejected
         }
@@ -1717,9 +1719,7 @@ final class AppModel {
             do {
                 try files.write(prepared.data, to: files.cacheURL(attachment, messageID: id))
                 try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true, reply: reply, attachment: attachment))
-                #if DEBUG
                 uploadProgress.simulate(account: account, messageID: id)
-                #endif
                 if accountID == account, openChatID == chatID { openUnread.messageSent() }
                 await refresh()
                 return true

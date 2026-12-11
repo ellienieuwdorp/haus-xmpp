@@ -58,10 +58,10 @@ enum UploadEvent: Equatable, Sendable {
     }
 }
 
-#if DEBUG
 extension UploadProgress {
-    // `-haus-demo-upload`: a demo send shows its upload as a slow server would, over twenty seconds.
+    // `-haus-demo-upload` in a Debug build: a demo send shows its upload as a slow server would, over twenty seconds.
     func simulate(account: String, messageID: String) {
+        #if DEBUG
         guard ProcessInfo.processInfo.arguments.contains("-haus-demo-upload") else { return }
         let tag = UploadTag(account: account, messageID: messageID, url: "demo")
         Task {
@@ -71,6 +71,6 @@ extension UploadProgress {
             }
             apply(.ended(tag))
         }
+        #endif
     }
 }
-#endif

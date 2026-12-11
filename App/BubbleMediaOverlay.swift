@@ -209,12 +209,7 @@ final class MediaUploadRing: UIView {
     private let bar = CAShapeLayer()
     private let inset: CGFloat
 
-    var ink: UIColor = .white {
-        didSet {
-            track.strokeColor = ink.withAlphaComponent(0.3).cgColor
-            bar.strokeColor = ink.cgColor
-        }
-    }
+    var ink: UIColor = .white { didSet { paint() } }
 
     var fraction: Double = 0 {
         didSet {
@@ -245,12 +240,17 @@ final class MediaUploadRing: UIView {
             shape.lineCap = .round
             layer.addSublayer(shape)
         }
-        ink = .white
+        paint()
         bar.strokeEnd = 0
         NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: diameter), heightAnchor.constraint(equalToConstant: diameter)])
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func paint() {
+        track.strokeColor = ink.withAlphaComponent(0.3).cgColor
+        bar.strokeColor = ink.cgColor
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
