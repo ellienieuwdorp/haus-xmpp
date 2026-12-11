@@ -197,6 +197,7 @@ enum AttachmentPreparer {
                 wrote \(size) of \(limit)
                 """)
             if size > 0, size <= limit {
+                AttachmentStage.converting(1)
                 let data = try mapped(output, limit: limit)
                 return PreparedAttachment(data: data, name: (name as NSString).deletingPathExtension + ".mp4", mediaType: "video/mp4",
                                           width: plan.width, height: plan.height)

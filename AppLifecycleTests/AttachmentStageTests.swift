@@ -19,6 +19,7 @@ final class AttachmentStageTests: XCTestCase {
         let bar = stages.compactMap(\.fraction)
         XCTAssertEqual(bar, bar.sorted(), "the bar never goes back")
         XCTAssertTrue(bar.contains { $0 < 0.5 } && bar.contains { $0 > 0.5 }, "the conversion and the encode each fill part of it")
+        XCTAssertEqual(bar.last, 1)
     }
 
     func testAnMP4IsCheckedThenConverted() async throws {
@@ -36,7 +37,8 @@ final class AttachmentStageTests: XCTestCase {
         let bar = stages.compactMap(\.fraction)
         XCTAssertFalse(bar.isEmpty)
         XCTAssertEqual(bar, bar.sorted())
-        XCTAssertLessThanOrEqual(bar.last ?? 1, AttachmentPreparer.firstAttemptShare, "a first attempt leaves room for a retry")
+        XCTAssertLessThanOrEqual(bar.dropLast().max() ?? 1, AttachmentPreparer.firstAttemptShare, "a first attempt leaves room for a retry")
+        XCTAssertEqual(bar.last, 1, "a first attempt that fits fills the bar")
     }
 
     // As `prepareVideo` nests them: a WebM's encode in the second half, and a retry after an overshoot after the first try.
