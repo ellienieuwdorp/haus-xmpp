@@ -56,6 +56,16 @@ targets:
         buildPhase: resources
       - path: Packages/OMEMOCrypto/LICENSE.protobuf-c
         buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/LICENSE.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/PATENTS.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CDav1d/LICENSE.dav1d
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libvorbis
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libogg
+        buildPhase: resources
     # Merged into the generated Info.plist. Without this key Core Animation caps iPhone animations at 60 Hz.
     info:
       path: App/Info.plist
@@ -214,6 +224,16 @@ targets:
       - path: Packages/OMEMOCrypto/LICENSE.libomemo-c
         buildPhase: resources
       - path: Packages/OMEMOCrypto/LICENSE.protobuf-c
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/LICENSE.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/PATENTS.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CDav1d/LICENSE.dav1d
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libvorbis
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libogg
         buildPhase: resources
     info:
       path: Mac/Info.plist

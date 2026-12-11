@@ -4,8 +4,8 @@ Haus XMPP is distributed under GPL-3.0-or-later with an additional permission
 for Apple distribution services (see `LICENSE`, `LICENSE-ADDITIONAL-PERMISSION`).
 The app links the components below. Apple system frameworks (SwiftUI, UIKit,
 AppKit, Foundation, CryptoKit, CommonCrypto, Security, SQLite, UserNotifications,
-Intents, Photos, AVFoundation) are System Libraries under section 1 of the GPL and
-are not redistributed by this project.
+Intents, Photos, AVFoundation, AudioToolbox, CoreMedia, CoreVideo) are System
+Libraries under section 1 of the GPL and are not redistributed by this project.
 
 | Component | Version / pin | Licence | Where |
 |---|---|---|---|
@@ -17,6 +17,11 @@ are not redistributed by this project.
 | uthash, utlist, utarray (in libomemo-c) | 2016 | BSD-1-Clause style (Troy D. Hanson) | `upstream/ut*.h` |
 | vpool (in libomemo-c) | 2008 | ISC style (Alexey Vatchenko) | `upstream/vpool.c`, `vpool.h` |
 | protobuf-c runtime | 1.5.2, `4719fdd7760624388c2c5b9d6759eb6a47490626` | BSD-2-Clause | `Packages/OMEMOCrypto/Sources/CLibOMEMO/protobuf-c` |
+| libvpx (VP8 and VP9 decoders) | v1.17.0, `6df3ec34557879fff673706f4a1d9fbd0f3a6f0e` | BSD-3-Clause + WebM patent grant | `Packages/MediaImport/Sources/CLibVPX` |
+| dav1d (AV1 decoder) | 1.5.5, `6c7bee685677fd997a431302be4fea8ea4017606` | BSD-2-Clause | `Packages/MediaImport/Sources/CDav1d` |
+| libvorbis (Vorbis decoder) | v1.3.7, `0657aee69dec8508a0011f47f3b69d7538e9d262` | BSD-3-Clause | `Packages/MediaImport/Sources/CVorbis` |
+| LPC routines (in libvorbis) | 1994 | Permissive notice (J. Degener, C. Bormann) | `upstream/libvorbis/lib/lpc.c` |
+| libogg | v1.3.6, `be05b13e98b048f0b5a0f5fa8ce514d56db5f822` | BSD-3-Clause | `Packages/MediaImport/Sources/CVorbis` |
 | Unicode emoji data (emoji-test.txt) | Emoji 18.0, file dated 2026-04-30 | Unicode-3.0 | `App/Conversation/EmojiCatalog.txt` (derived) |
 
 ---
@@ -146,6 +151,173 @@ Public domain code by Daniel J. Bernstein, Niels Duif, Tanja Lange, Peter Schwab
     generating it. This code is not standalone and requires a support
     library to be linked with it. This support library is covered by the
     above license.
+
+## libvpx
+
+    Copyright (c) 2010, The WebM Project authors. All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+      * Redistributions of source code must retain the above copyright
+        notice, this list of conditions and the following disclaimer.
+
+      * Redistributions in binary form must reproduce the above copyright
+        notice, this list of conditions and the following disclaimer in
+        the documentation and/or other materials provided with the
+        distribution.
+
+      * Neither the name of Google, nor the WebM Project, nor the names
+        of its contributors may be used to endorse or promote products
+        derived from this software without specific prior written
+        permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+    Additional IP Rights Grant (Patents)
+    ------------------------------------
+
+    "These implementations" means the copyrightable works that implement the WebM
+    codecs distributed by Google as part of the WebM Project.
+
+    Google hereby grants to you a perpetual, worldwide, non-exclusive, no-charge,
+    royalty-free, irrevocable (except as stated in this section) patent license to
+    make, have made, use, offer to sell, sell, import, transfer, and otherwise
+    run, modify and propagate the contents of these implementations of WebM, where
+    such license applies only to those patent claims, both currently owned by
+    Google and acquired in the future, licensable by Google that are necessarily
+    infringed by these implementations of WebM. This grant does not include claims
+    that would be infringed only as a consequence of further modification of these
+    implementations. If you or your agent or exclusive licensee institute or order
+    or agree to the institution of patent litigation or any other patent
+    enforcement activity against any entity (including a cross-claim or
+    counterclaim in a lawsuit) alleging that any of these implementations of WebM
+    or any code incorporated within any of these implementations of WebM
+    constitute direct or contributory patent infringement, or inducement of
+    patent infringement, then any patent rights granted to you under this License
+    for these implementations of WebM shall terminate as of the date such
+    litigation is filed.
+
+## dav1d
+
+    Copyright © 2018-2025, VideoLAN and dav1d authors
+    All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are met:
+
+    1. Redistributions of source code must retain the above copyright notice, this
+       list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright notice,
+       this list of conditions and the following disclaimer in the documentation
+       and/or other materials provided with the distribution.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+    ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+    WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+    DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+    ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+    LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+    ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## libvorbis
+
+    Copyright (c) 2002-2020 Xiph.org Foundation
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+    - Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+    - Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+    - Neither the name of the Xiph.org Foundation nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION
+    OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+## LPC routines in libvorbis
+
+`lib/lpc.c` in libvorbis derives from code by Jutta Degener and Carsten Bormann and keeps their notice:
+
+    Copyright 1992, 1993, 1994 by Jutta Degener and Carsten Bormann,
+    Technische Universita"t Berlin
+
+    Any use of this software is permitted provided that this notice is not
+    removed and that neither the authors nor the Technische Universita"t
+    Berlin are deemed to have made any representations as to the
+    suitability of this software for any purpose nor are held responsible
+    for any defects of this software. THERE IS ABSOLUTELY NO WARRANTY FOR
+    THIS SOFTWARE.
+
+    As a matter of courtesy, the authors request to be informed about uses
+    this software has found, about bugs in this software, and about any
+    improvements that may be of general interest.
+
+    Berlin, 28.11.1994
+    Jutta Degener
+    Carsten Bormann
+
+## libogg
+
+    Copyright (c) 2002, Xiph.org Foundation
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions
+    are met:
+
+    - Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+    - Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+    - Neither the name of the Xiph.org Foundation nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+    ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+    A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL THE FOUNDATION
+    OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+    LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+    DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+    THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+    OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Unicode emoji data
 

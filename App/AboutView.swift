@@ -177,6 +177,16 @@ struct LicenceEntry: Identifiable, Hashable {
         LicenceEntry(name: "uthash, utlist and utarray", sources: [.thirdPartySection("uthash, utlist, utarray")]),
         LicenceEntry(name: "vpool", sources: [.thirdPartySection("vpool")]),
         LicenceEntry(name: "protobuf-c", sources: [.file("LICENSE.protobuf-c", title: "Licence")]),
+        LicenceEntry(name: "libvpx", sources: [
+            .file("LICENSE.libvpx", title: "Licence"),
+            .file("PATENTS.libvpx", title: "Additional IP rights grant (patents)")
+        ]),
+        LicenceEntry(name: "dav1d", sources: [.file("LICENSE.dav1d", title: "Licence")]),
+        LicenceEntry(name: "libvorbis", sources: [
+            .file("LICENSE.libvorbis", title: "Licence"),
+            .thirdPartySection("LPC routines in libvorbis")
+        ]),
+        LicenceEntry(name: "libogg", sources: [.file("LICENSE.libogg", title: "Licence")]),
         LicenceEntry(name: "Unicode emoji data", sources: [.thirdPartySection("Unicode emoji data")])
     ]
 
