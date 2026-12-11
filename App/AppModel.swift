@@ -1718,8 +1718,8 @@ final class AppModel {
                                               height: prepared.height, hash: Data.sha256(prepared.data).hexString, secret: Data([0]))
             do {
                 try files.write(prepared.data, to: files.cacheURL(attachment, messageID: id))
-                try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true, reply: reply, attachment: attachment))
-                uploadProgress.simulate(account: account, messageID: id)
+                try await uploadProgress.insertDemo(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true,
+                                                                  reply: reply, attachment: attachment), into: store)
                 if accountID == account, openChatID == chatID { openUnread.messageSent() }
                 await refresh()
                 return true

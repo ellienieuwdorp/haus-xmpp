@@ -1,4 +1,5 @@
 import Foundation
+import MessageStore
 import Observation
 
 enum UploadEvent: Equatable, Sendable {
@@ -59,18 +60,25 @@ enum UploadEvent: Equatable, Sendable {
 }
 
 extension UploadProgress {
-    // `-haus-demo-upload` in a Debug build: a demo send shows its upload as a slow server would, over twenty seconds.
-    func simulate(account: String, messageID: String) {
+    // A demo send. With `-haus-demo-upload` in a Debug build the file waits in the outbox, as a real one does while it
+    // uploads, and its upload runs as a slow server's would, over twenty seconds; the demo never sends it.
+    func insertDemo(_ message: StoredMessage, into store: MessageStore) async throws {
         #if DEBUG
-        guard ProcessInfo.processInfo.arguments.contains("-haus-demo-upload") else { return }
-        let tag = UploadTag(account: account, messageID: messageID, url: "demo")
-        Task {
-            for step in 0...100 {
-                apply(.sent(tag, fraction: Double(step) / 100))
-                do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+        if ProcessInfo.processInfo.arguments.contains("-haus-demo-upload") {
+            var message = message
+            message.attachment?.uploadState = .pending
+            try await store.enqueueOutgoing(message)
+            let tag = UploadTag(account: message.accountID, messageID: message.id, url: "demo")
+            Task {
+                for step in 0...100 {
+                    apply(.sent(tag, fraction: Double(step) / 100))
+                    do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                }
+                apply(.ended(tag))
             }
-            apply(.ended(tag))
+            return
         }
         #endif
+        try await store.insertMessage(message)
     }
 }

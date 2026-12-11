@@ -262,10 +262,6 @@
     0
    ],
    [
-    "try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: \"\", isOutgoing: true, reply: reply, attachment: attachment))",
-    0
-   ],
-   [
     "try await store.recordEvent(accountID: account, event: MessageEvent(id: UUID().uuidString, chatID: message.chatID, actorID: account, targetWireID: wireID,",
     0
    ],
