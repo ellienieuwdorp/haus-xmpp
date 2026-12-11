@@ -1,21 +1,22 @@
 import CDav1d
 import Foundation
 
-// AV1 through dav1d, threaded within each frame. Frame threading (a delay above 1) is faster but keeps a full set of
-// per-frame state for every frame in flight: at 1080p 10-bit it took peak memory from about 70 MB to 120 MB.
+// AV1 through dav1d. Frame threading (a delay above 1) is faster but keeps per-frame state for every frame in flight,
+// 50 MB more at 1080p 10-bit, so frugal threading stays within each frame. Two frames deep converts 2160p 10-bit at
+// four times real time; four deep adds 40 percent for 230 MB more.
 final class Dav1dBackend: VideoBackend {
     // dav1d reports errors as negative errno values.
     private static let tryAgain = -EAGAIN
-    private static let maxFrameDelay: Int32 = 1
     private static let maxFramePixels: UInt32 = 4096 * 4096
+    private static let pipelinedFrameDelay: Int32 = 2
 
     private var context: OpaquePointer?
 
-    init(codecPrivate: Data?, threadCount: Int) throws(MediaImportError) {
+    init(codecPrivate: Data?, threading: DecoderThreading) throws(MediaImportError) {
         var settings = Dav1dSettings()
         dav1d_default_settings(&settings)
-        settings.n_threads = Int32(max(threadCount, 1))
-        settings.max_frame_delay = Self.maxFrameDelay
+        settings.n_threads = Int32(max(threading.threads, 1))
+        settings.max_frame_delay = threading.isPipelined ? Self.pipelinedFrameDelay : 1
         settings.frame_size_limit = Self.maxFramePixels
         settings.all_layers = 0
         guard dav1d_open(&context, &settings) == 0, context != nil else { throw .undecodable }

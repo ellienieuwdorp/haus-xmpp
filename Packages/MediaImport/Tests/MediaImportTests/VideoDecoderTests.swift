@@ -11,9 +11,10 @@ struct VideoDecoderTests {
         let luma: Int, cb: Int, cr: Int, pattern: Int
     }
 
-    private func decodeAll(_ fixture: Fixture, codec: VideoCodec,
-                           containerColour: VideoColour? = nil) throws -> [DecodedVideoFrame] {
-        let decoder = try VideoDecoder(codec: codec, codecPrivate: fixture.codecPrivate, containerColour: containerColour)
+    private func decodeAll(_ fixture: Fixture, codec: VideoCodec, containerColour: VideoColour? = nil,
+                           threading: DecoderThreading = .frugal) throws -> [DecodedVideoFrame] {
+        let decoder = try VideoDecoder(codec: codec, codecPrivate: fixture.codecPrivate, containerColour: containerColour,
+                                       threading: threading)
         var frames: [DecodedVideoFrame] = []
         for packet in fixture.packets {
             frames += try decoder.decode(packet.data, presentationTime: packet.time)
@@ -49,9 +50,10 @@ struct VideoDecoderTests {
 
     // The fixture is two streams back to back, 96x64 then 81x59; the first holds a superframe whose hidden alt-ref
     // frame is shown later by a 16-byte show-existing frame.
-    @Test func vp9ShowsEachFrameOnceAcrossSuperframesAndASizeChange() throws {
+    @Test(arguments: [DecoderThreading.frugal, .allCores])
+    func vp9ShowsEachFrameOnceAcrossSuperframesAndASizeChange(_ threading: DecoderThreading) throws {
         let fixture = try Fixture("vp9.ivf")
-        let frames = try decodeAll(fixture, codec: .vp9)
+        let frames = try decodeAll(fixture, codec: .vp9, threading: threading)
 
         #expect(frames.map(\.presentationTime) == fixture.packets.map(\.time))
         #expect(frames.prefix(20).allSatisfy { size($0) == [96, 64] })
@@ -75,9 +77,11 @@ struct VideoDecoderTests {
         expect(first, matches: Reference(luma: 292, cb: 389, cr: 954, pattern: 78))
     }
 
-    @Test func av1WithASequenceHeaderInCodecPrivateGivesEveryFrame() throws {
+    // Frame threading hands pictures out frames later than their data went in.
+    @Test(arguments: [DecoderThreading.frugal, .allCores])
+    func av1WithASequenceHeaderInCodecPrivateGivesEveryFrame(_ threading: DecoderThreading) throws {
         let fixture = try Fixture("av1.ivf", codecPrivate: "av1.av1c")
-        let frames = try decodeAll(fixture, codec: try VideoCodec(codecID: "V_AV1"))
+        let frames = try decodeAll(fixture, codec: try VideoCodec(codecID: "V_AV1"), threading: threading)
 
         #expect(frames.map(\.presentationTime) == fixture.packets.map(\.time))
         #expect(frames.allSatisfy { size($0) == [98, 66] })

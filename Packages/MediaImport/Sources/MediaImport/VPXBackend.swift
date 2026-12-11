@@ -8,13 +8,21 @@ final class VPXBackend: VideoBackend {
     // libvpx keeps state behind this struct, so it lives at a fixed address.
     private let context: UnsafeMutablePointer<vpx_codec_ctx_t>
 
-    init(codec: VideoCodec, threadCount: Int) throws(MediaImportError) {
+    init(codec: VideoCodec, threading: DecoderThreading) throws(MediaImportError) {
         self.codec = codec
         context = .allocate(capacity: 1)
         context.initialize(to: vpx_codec_ctx_t())
-        var config = vpx_codec_dec_cfg_t(threads: UInt32(max(threadCount, 1)), w: 0, h: 0)
+        var config = vpx_codec_dec_cfg_t(threads: UInt32(max(threading.threads, 1)), w: 0, h: 0)
         let interface = codec == .vp8 ? vpx_codec_vp8_dx() : vpx_codec_vp9_dx()
         guard vpx_codec_dec_init_ver(context, interface, &config, 0, VPX_DECODER_ABI_VERSION) == VPX_CODEC_OK else {
+            context.deallocate()
+            throw .undecodable
+        }
+        // Without row threading `VP9` uses one thread per tile column, four at 1080p. The setting takes effect at the
+        // first frame.
+        if codec == .vp9, threading.isPipelined,
+           vpx_codec_control_VP9D_SET_ROW_MT(context, Int32(VP9D_SET_ROW_MT.rawValue), 1) != VPX_CODEC_OK {
+            vpx_codec_destroy(context)
             context.deallocate()
             throw .undecodable
         }
