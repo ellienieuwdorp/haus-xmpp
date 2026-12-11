@@ -1,5 +1,6 @@
 import CoreText
 import MessageStore
+import Observation
 import QuickLook
 import SwiftUI
 import UIKit
@@ -39,7 +40,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     private var covered = false { didSet { if covered != oldValue { reportSeen() } } }
     // The media gallery covers the chat as a sheet does, though it is presented over it.
     var galleryCovers = false { didSet { reportSeen() } }
-    private let composerHost = ComposerHostingController(rootView: AnyView(EmptyView()))
+    let composerHost = ComposerHostingController(rootView: AnyView(EmptyView()))
     private let composerDock = ComposerDock()
     var onRestoreComposerFocus: () -> Void = {}
     var onReachTop: () -> Void = {}
@@ -49,10 +50,11 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
     var onOpenChat: (String) -> Void = { _ in }
     var onOpenGroup: (String) -> Bool = { _ in false }
     var media: AppModel?
+    var uploads: UploadProgress? { didSet { if uploads !== oldValue { observeUploads() } } }
     // While the long-press menu is up the timeline holds still: the snapshot sits at the bubble's captured frame.
-    private var actionsVisible = false
-    private var heldUpdate: (() -> Void)?
-    private var restoresKeyboard = false
+    var actionsVisible = false
+    var heldUpdate: (() -> Void)?
+    var restoresKeyboard = false
     private var sliding = false
     // A later slide replaces the playing one and settles the offset itself.
     private var slideRevision = 0
@@ -151,7 +153,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
                                openAttachment: { [weak self] in self?.open($0, of: row.message) }, download: { [weak self] in self?.onDownloadAttachment(id) },
                                handleLink: { [weak self] url, command, source, rect in self?.handleLink(url, command, from: source, at: rect) },
                                show: { [weak self] in self?.show($0) })
-                cell.showHighlight(jump.highlightedID == id, animated: false)
+                showMarks(on: cell, for: id)
                 // A file that joins an album on screen is on display at once.
                 if cell.window != nil, row.message.awaitsFile { onAttachmentDisplayed(id) }
             }
@@ -159,6 +161,24 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
         }
         source.rowID = { [weak self] in self?.rowsByID[$0]?.rowID ?? $0 }
         dataSource = source
+    }
+
+    // What a bubble shows beside its row: the jump's highlight and the file's upload.
+    private func showMarks(on cell: MessageBubbleCell, for id: String) {
+        cell.showHighlight(jump.highlightedID == id, animated: false)
+        cell.showUpload(uploads?.fractions[id])
+    }
+
+    // Each change reaches the bubbles on screen, the tiles of an album among them, without a new snapshot.
+    private func observeUploads() {
+        guard let uploads else { return }
+        let fractions = withObservationTracking { uploads.fractions } onChange: { [weak self] in
+            Task { @MainActor in self?.observeUploads() }
+        }
+        guard isViewLoaded else { return }
+        for case let cell as MessageBubbleCell in collectionView.visibleCells {
+            for tile in [cell] + cell.tiles.further { tile.showUpload(tile.messageID.flatMap { fractions[$0] }) }
+        }
     }
 
     private let previewSource = PreviewSource()
@@ -742,48 +762,7 @@ extension ConversationTimelineController {
     }
 }
 
-// The long-press menu: while it is up the timeline holds still.
 extension ConversationTimelineController {
-    private func presentActions(_ context: MessageActionsContext) -> Bool {
-        guard presentedViewController == nil else { return false }
-        guard MessageActionsOverlay.present(from: self, context: context,
-                                            willDismiss: { [weak self] chosen in self?.actionsWillDismiss(chosen: chosen) ?? false },
-                                            onDismiss: { [weak self] _ in self?.actionsDismissed() }) else { return false }
-        actionsVisible = true
-        // The bubble was measured with the keyboard up and the overlay covers the timeline.
-        putKeyboardAwayForActions()
-        return true
-    }
-
-    // The keyboard would cover the menu, so it slides away with UIKit's own animation under the blur. Nothing is laid
-    // out synchronously: the overlay's snapshot never depended on where the timeline settles.
-    private func putKeyboardAwayForActions() {
-        attachmentKeyboard?.menuWillPresent() // attachment panel: remember it was up; endEditing below puts it away too
-        guard view.keyboardLayoutGuide.layoutFrame.height > view.safeAreaInsets.bottom + 100 else { return }
-        // The search field, which hides the composer, is outside this view.
-        restoresKeyboard = !composerHost.view.isHidden
-        view.window?.endEditing(true)
-    }
-
-    // The keyboard comes back only when nothing takes its place (reply and edit focus the composer; selection and the
-    // unsend dialog keep it away). It then starts back under the fading blur, and true tells the overlay that the live
-    // bubble lands where the press found it.
-    private func actionsWillDismiss(chosen: MessageAction.Kind?) -> Bool {
-        let keyboardFree = chosen?.returnsFocusToComposer ?? true
-        defer { restoresKeyboard = false }
-        // The attachment panel reopens itself instead when it was up before the menu.
-        if attachmentKeyboard?.menuDismissed(composerTaken: !keyboardFree) == true { return true }
-        guard restoresKeyboard, keyboardFree else { return false }
-        onRestoreComposerFocus()
-        return true
-    }
-
-    private func actionsDismissed() {
-        actionsVisible = false
-        heldUpdate?()
-        heldUpdate = nil
-    }
-
     func placeDialogs(_ dialogs: MessageDialogs? = nil) { dialogAnchor.place(dialogs, in: self, viewport: viewport) { messageCell(for: $0)?.bubble } }
 }
 
@@ -902,7 +881,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     private let mediaStatusIcon = UIImageView()
     private let mediaStatusLabel = UILabel()
     private lazy var mediaStatus = UIStackView(arrangedSubviews: [mediaStatusIcon, mediaStatusLabel])
-    private let fileIcon = UIImageView(image: UIImage(systemName: "doc.fill"))
+    private let fileIcon = FileIconView()
     private let fileName = UILabel()
     private let fileDetail = UILabel()
     private let mediaOverlay = BubbleMediaOverlay()
@@ -1068,8 +1047,6 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         mediaStatus.isHidden = true
         attachmentArea.addSubview(mediaStatus)
         fileIcon.translatesAutoresizingMaskIntoConstraints = false
-        fileIcon.contentMode = .scaleAspectFit
-        fileIcon.preferredSymbolConfiguration = .init(pointSize: 26, weight: .regular)
         attachmentArea.addSubview(fileIcon)
         fileName.font = UIFontMetrics(forTextStyle: .subheadline).scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
         fileName.adjustsFontForContentSizeCategory = true
@@ -1839,3 +1816,14 @@ extension MessageBubbleCell {
 extension MessageBubbleCell { var galleryZoomSource: UIView? { media.isHidden || attachmentArea.isHidden ? nil : media } }
 
 extension MessageBubbleCell: AlbumTileCell {}
+
+extension MessageBubbleCell {
+    // Nil once the file is up, or for anything not uploading. VoiceOver reads the percent as the value when asked.
+    func showUpload(_ fraction: Double?) {
+        let fraction = message?.isOutgoing == true && attachmentArea.isHidden == false ? fraction : nil
+        let media = message?.attachment?.showsPreview == true
+        mediaOverlay.show(upload: media ? fraction : nil)
+        fileIcon.upload = media ? nil : fraction
+        attachmentArea.accessibilityValue = fraction.map { "Uploading, \(UploadProgress.percent($0))" }
+    }
+}

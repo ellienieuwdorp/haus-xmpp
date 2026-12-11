@@ -18,6 +18,7 @@ import XMPPProtocol
     var textFocused: (String) -> Void = { _ in }
     var showResult: (String) -> Void = { _ in }
     var openMenu: (String) -> Void = { _ in }
+    var uploads: UploadProgress?
 }
 
 final class MacTimelineRowView: NSTableRowView {
@@ -366,7 +367,7 @@ final class MacTimelineMessageCell: NSView, NSTextViewDelegate {
     private func configureExtras(_ layout: MacRowLayout, message: TimelineMessage) {
         guard layout.extrasFrame != nil else { extras?.isHidden = true; return }
         let root = MacBubbleExtras(content: MacBubbleExtrasContent(
-            message: message, accent: context.accent, contentWidth: layout.contentWidth, tile: layout.tile,
+            message: message, accent: context.accent, contentWidth: layout.contentWidth, tile: layout.tile, uploads: context.uploads,
             openAttachment: { [context] in context.openAttachment(message) },
             openQuote: { [context] reference in context.openQuote(reference) },
             menu: { [weak self] link in self?.menuContent(link) ?? MacMessageMenuContent(menu: MacMessageMenu(message: message, link: link), perform: { _, _ in }, react: { _ in }, moreReactions: {}) }),
@@ -715,39 +716,6 @@ extension MacTimelineMessageCell: NSPopoverDelegate {
     func popoverDidClose(_ notification: Notification) {
         emojiPopover = nil
         updateToolbarVisibility()
-    }
-}
-
-final class MacTimelineMessageElement: NSAccessibilityElement, NSAccessibilityElementProtocol {
-    weak var cell: MacTimelineMessageCell?
-    var message: TimelineMessage?
-
-    override func accessibilityRole() -> NSAccessibility.Role? { .staticText }
-    override func accessibilityParent() -> Any? { cell }
-    override func accessibilityIdentifier() -> String { message.map { "message.\($0.id)" } ?? "" }
-
-    override func accessibilityFrame() -> NSRect {
-        let cell = cell
-        return MainActor.assumeIsolated {
-            guard let cell, let window = cell.window else { return .zero }
-            return window.convertToScreen(cell.convert(cell.messageFrame, to: nil))
-        }
-    }
-
-    override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
-        let cell = cell
-        nonisolated(unsafe) var actions: [NSAccessibilityCustomAction]?
-        MainActor.assumeIsolated { actions = cell?.accessibilityActions() }
-        return actions
-    }
-
-    override func accessibilityPerformShowMenu() -> Bool {
-        let cell = cell, id = message?.id
-        return MainActor.assumeIsolated {
-            guard let cell, let id else { return false }
-            cell.context.openMenu(id)
-            return true
-        }
     }
 }
 

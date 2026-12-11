@@ -8,6 +8,7 @@ final class BubbleMediaOverlay {
     let footerScrim = MediaScrimView()
     let playGlyph = MediaPlayGlyph()
     let durationBadge = MediaDurationBadge()
+    let uploadRing = MediaUploadRing()
     // Read from the video's file; nil until then and for anything else.
     private(set) var duration: TimeInterval?
     private var reachesBottom: NSLayoutConstraint?
@@ -20,7 +21,7 @@ final class BubbleMediaOverlay {
     // Inside the media's area, so all of it is clipped with the media; the footer stays the bubble's.
     func install(in area: UIView, media: UIView, bubble: UIView, footer: UIView) {
         self.media = media
-        for view in [playGlyph, durationBadge, footerScrim] as [UIView] {
+        for view in [playGlyph, uploadRing, durationBadge, footerScrim] as [UIView] {
             view.isHidden = true
             area.addSubview(view)
         }
@@ -31,6 +32,7 @@ final class BubbleMediaOverlay {
         atTop = durationBadge.topAnchor.constraint(equalTo: media.topAnchor, constant: MediaOverlay.bottomInset - padding.height)
         NSLayoutConstraint.activate([
             playGlyph.centerXAnchor.constraint(equalTo: media.centerXAnchor), playGlyph.centerYAnchor.constraint(equalTo: media.centerYAnchor),
+            uploadRing.centerXAnchor.constraint(equalTo: media.centerXAnchor), uploadRing.centerYAnchor.constraint(equalTo: media.centerYAnchor),
             durationBadge.leadingAnchor.constraint(equalTo: area.leadingAnchor, constant: 12 - padding.width),
             durationBadge.trailingAnchor.constraint(lessThanOrEqualTo: area.trailingAnchor, constant: -12),
             footerScrim.leadingAnchor.constraint(equalTo: footer.leadingAnchor, constant: -padding.width),
@@ -74,6 +76,13 @@ final class BubbleMediaOverlay {
             showDuration(seconds)
             read(seconds)
         }
+    }
+
+    // While an outgoing photo or video uploads, a ring takes the play mark's place.
+    func show(upload fraction: Double?) {
+        uploadRing.isHidden = fraction == nil
+        playGlyph.alpha = fraction == nil ? 1 : 0
+        if let fraction { uploadRing.fraction = fraction }
     }
 
     private func showDuration(_ seconds: TimeInterval?) {
@@ -191,6 +200,102 @@ final class MediaPlayGlyph: UIView {
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+}
+
+// How much of a file has uploaded: over a photo or video, white on the scrim; in a file card, in the card's ink.
+@MainActor
+final class MediaUploadRing: UIView {
+    private let track = CAShapeLayer()
+    private let bar = CAShapeLayer()
+    private let inset: CGFloat
+
+    var ink: UIColor = .white {
+        didSet {
+            track.strokeColor = ink.withAlphaComponent(0.3).cgColor
+            bar.strokeColor = ink.cgColor
+        }
+    }
+
+    var fraction: Double = 0 {
+        didSet {
+            CATransaction.begin()
+            CATransaction.setDisableActions(UIAccessibility.isReduceMotionEnabled || fraction < oldValue)
+            bar.strokeEnd = fraction
+            CATransaction.commit()
+        }
+    }
+
+    init(diameter: CGFloat = 44, onScrim: Bool = true) {
+        inset = onScrim ? 9 : 2
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        isUserInteractionEnabled = false
+        accessibilityElementsHidden = true
+        if onScrim {
+            let circle = MediaScrimView()
+            addSubview(circle)
+            NSLayoutConstraint.activate([
+                circle.leadingAnchor.constraint(equalTo: leadingAnchor), circle.trailingAnchor.constraint(equalTo: trailingAnchor),
+                circle.topAnchor.constraint(equalTo: topAnchor), circle.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ])
+        }
+        for shape in [track, bar] {
+            shape.fillColor = nil
+            shape.lineWidth = 3
+            shape.lineCap = .round
+            layer.addSublayer(shape)
+        }
+        ink = .white
+        bar.strokeEnd = 0
+        NSLayoutConstraint.activate([widthAnchor.constraint(equalToConstant: diameter), heightAnchor.constraint(equalToConstant: diameter)])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let path = UIBezierPath(arcCenter: CGPoint(x: bounds.midX, y: bounds.midY), radius: bounds.width / 2 - inset,
+                                startAngle: -.pi / 2, endAngle: .pi * 1.5, clockwise: true).cgPath
+        track.path = path
+        bar.path = path
+    }
+}
+
+// A file card's icon. While the file uploads, a ring in the icon's colour takes its place.
+@MainActor
+final class FileIconView: UIView {
+    private let glyph = UIImageView(image: UIImage(systemName: "doc.fill"))
+    private let ring = MediaUploadRing(diameter: 28, onScrim: false)
+
+    var upload: Double? {
+        didSet {
+            ring.isHidden = upload == nil
+            glyph.alpha = upload == nil ? 1 : 0
+            if let upload { ring.fraction = upload }
+        }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        glyph.translatesAutoresizingMaskIntoConstraints = false
+        glyph.contentMode = .scaleAspectFit
+        glyph.preferredSymbolConfiguration = .init(pointSize: 26, weight: .regular)
+        ring.isHidden = true
+        addSubview(glyph)
+        addSubview(ring)
+        NSLayoutConstraint.activate([
+            glyph.leadingAnchor.constraint(equalTo: leadingAnchor), glyph.trailingAnchor.constraint(equalTo: trailingAnchor),
+            glyph.topAnchor.constraint(equalTo: topAnchor), glyph.bottomAnchor.constraint(equalTo: bottomAnchor),
+            ring.centerXAnchor.constraint(equalTo: centerXAnchor), ring.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        ring.ink = tintColor
+    }
 }
 
 // A video's length over its bottom-leading corner, set in the footer's type so the two share a line.

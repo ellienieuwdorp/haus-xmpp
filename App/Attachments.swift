@@ -81,6 +81,16 @@ final class AttachmentUploader: UploadTasks, Sendable {
     // Called off the main thread after each completion is journaled.
     func onFinish(_ handler: @escaping @Sendable () -> Void) { events.onFinish(handler) }
 
+    // Called off the main thread as bytes go out and once each attempt ends; none while the app is suspended.
+    func onProgress(_ handler: @escaping @Sendable (UploadEvent) -> Void) { events.onProgress(handler) }
+
+    func progress() async -> [UploadEvent] {
+        await session.allTasks.compactMap { task in
+            guard task.state == .running, let tag = UploadTag(taskDescription: task.taskDescription) else { return nil }
+            return UploadSessionEvents.sent(tag, sent: task.countOfBytesSent, of: task.countOfBytesExpectedToSend)
+        }
+    }
+
     // Suspended until resumed, so the row names the attempt before any completion can arrive.
     func prepare(file: URL, slot: XMPPUploadSlot, size: Int, tag: UploadTag) -> URLSessionUploadTask {
         var request = URLRequest(url: slot.put)
@@ -129,22 +139,37 @@ final class AttachmentUploader: UploadTasks, Sendable {
     }
 }
 
-// `lock` serialises the two handlers; the journal locks itself.
+// `lock` serialises the handlers; the journal locks itself.
 private final class UploadSessionEvents: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private let journal: UploadJournal
     private let lock = NSLock()
     private var finished: @Sendable () -> Void = {}
+    private var progressed: @Sendable (UploadEvent) -> Void = { _ in }
     private var delivered: (@MainActor @Sendable () -> Void)?
 
     init(journal: UploadJournal) { self.journal = journal }
 
     func onFinish(_ handler: @escaping @Sendable () -> Void) { lock.withLock { finished = handler } }
+    func onProgress(_ handler: @escaping @Sendable (UploadEvent) -> Void) { lock.withLock { progressed = handler } }
     func awaitDelivery(_ completion: @escaping @MainActor @Sendable () -> Void) { lock.withLock { delivered = completion } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+                    totalBytesExpectedToSend: Int64) {
+        guard let tag = UploadTag(taskDescription: task.taskDescription),
+              let event = Self.sent(tag, sent: totalBytesSent, of: totalBytesExpectedToSend) else { return }
+        lock.withLock { progressed }(event)
+    }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
         guard let tag = UploadTag(taskDescription: task.taskDescription) else { return }
         journal.record(UploadOutcome(tag: tag, succeeded: Self.succeeded(task, error: error), tooLarge: Self.tooLarge(task), finishedAt: Date()))
-        lock.withLock { finished }()
+        let (finished, progressed) = lock.withLock { (finished, progressed) }
+        progressed(.ended(tag))
+        finished()
+    }
+
+    static func sent(_ tag: UploadTag, sent: Int64, of expected: Int64) -> UploadEvent? {
+        expected > 0 ? .sent(tag, fraction: Double(sent) / Double(expected)) : nil
     }
 
     // Every completion of a relaunch was delivered, and journaled, before this.
@@ -163,4 +188,85 @@ private final class UploadSessionEvents: NSObject, URLSessionTaskDelegate, @unch
 
     // A proxy in front of the upload service may cap bodies below the advertised `max-file-size`.
     static func tooLarge(_ task: URLSessionTask) -> Bool { (task.response as? HTTPURLResponse)?.statusCode == 413 }
+}
+
+extension AppModel {
+    func startUploads() { uploadPasses.request() }
+
+    func uploadPass() -> (@MainActor () async -> Void)? {
+        guard session.isReady, hasTransportOwnership, transportWanted && !quiescing || engine.backgroundPhase == .grace,
+              let client, let store, let uploader, let service = uploadService, let files else { return nil }
+        let account = accountID, token = generation
+        return { [weak self] in
+            guard let pending = try? await store.attachmentsAwaitingUpload(accountID: account) else { return }
+            for message in pending where message.attachment?.uploadTaskID == nil {
+                guard let attachment = message.attachment, self?.generation == token else { return }
+                if self?.uploadHolds.isWaiting(message.id) == true { continue }
+                let staged = files.stagingURL(messageID: message.id)
+                guard let size = try? FileManager.default.attributesOfItem(atPath: staged.path)[.size] as? Int else {
+                    // The staged ciphertext is gone (a cleared cache); the message can never be sent as is.
+                    try? await store.failQueuedOutgoing(accountID: account, messageID: message.id)
+                    continue
+                }
+                do {
+                    let slot = try await client.requestUploadSlot(service: service, fileExtension: attachment.uploadExtension, size: size)
+                    let tag = UploadTag(account: account, messageID: message.id, url: slot.get.absoluteString)
+                    let task = uploader.prepare(file: staged, slot: slot, size: size, tag: tag)
+                    do { try await store.setAttachmentUploadTask(accountID: account, messageID: message.id, taskID: task.taskIdentifier, url: tag.url) } catch {
+                        task.cancel()
+                        throw error
+                    }
+                    task.resume()
+                    self?.uploadProgress.apply(.sent(tag, fraction: 0))
+                    if self?.accountID == account, let host = slot.get.host()?.lowercased() { self?.noteLinkPreviewHosts([host]) }
+                } catch {
+                    // A dropped connection is not the server refusing; the reconnect starts uploads again.
+                    let dropped = error is CancellationError || [XMPPClientError.notConnected, .connectionClosed].contains { $0 == error as? XMPPClientError }
+                    guard let self, self.generation == token, !dropped else { continue }
+                    await self.uploadRefused(message, by: UploadRefusal(error, now: .now), service: service, account: account, token: token)
+                }
+            }
+        }
+    }
+
+    nonisolated static var uploadScope: String { launchTestSessionID ?? "primary" }
+
+    // The upload session reports in the background too; its outcomes are settled under background time, so parked
+    // storage reopens for them and parks again.
+    func uploadFinished() async {
+        await BackgroundActivity.during("Record a finished upload") { await reconcileUploads(stranding: false) }
+    }
+
+    // Adopts what the session runs or finished while the app was away. Only a reconcile, once the session delivered
+    // that, gives a slot with neither a new one.
+    func reconcileUploads(stranding: Bool = true) async {
+        guard let store, let uploader, let files, !accountID.isEmpty else { return }
+        let account = accountID
+        let settler = UploadSettler(store: store, tasks: uploader, journal: uploader.journal)
+        let settled = await settler.settle(account: account, detectsStranded: stranding, now: Date())
+        guard accountID == account else { return }
+        for event in await uploader.progress() { uploadProgress.apply(event) }
+        guard accountID == account else { return }
+        for id in settled.uploaded {
+            uploadHolds.reset(id)
+            // A staged file left behind goes with the cache; the upload is recorded either way.
+            try? FileManager.default.removeItem(at: files.stagingURL(messageID: id))
+        }
+        for message in settled.failed { await uploadFailed(message, account: account, reason: settled.reason(for: message)) }
+        if !settled.uploaded.isEmpty, accountID == account { await refresh(); startOutbox() }
+        // A grace held for uploads ends once none is left.
+        await graceUploadsChanged()
+        guard stranding, accountID == account else { return }
+        let stranded = ((try? await store.attachmentsAwaitingUpload(accountID: account)) ?? []).filter { $0.attachment?.uploadTaskID == nil }
+        guard accountID == account else { return }
+        if uploadService == nil, !stranded.isEmpty {
+            // The server no longer offers uploads, so these files would hold their chats forever.
+            for message in stranded { try? await store.failQueuedOutgoing(accountID: account, messageID: message.id) }
+            error = "This server no longer accepts files, so \(stranded.count == 1 ? "a file was" : "\(stranded.count) files were") not sent."
+            await refresh()
+            startOutbox()
+            return
+        }
+        startUploads()
+    }
 }

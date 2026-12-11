@@ -273,11 +273,6 @@
       "nonisolated(unsafe) let window = notification.object as AnyObject?"
     ]
   },
-  "Mac/MacTimelineCells.swift" : {
-    "unsafe.nonisolated-unsafe" : [
-      "nonisolated(unsafe) var actions: [NSAccessibilityCustomAction]?"
-    ]
-  },
   "Mac/MacTimelineController.swift" : {
     "unsafe.discarded-try" : [
       "try? await Task.sleep(for: .milliseconds(10))",

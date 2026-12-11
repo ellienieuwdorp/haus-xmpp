@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3429
+    3374
    ]
   ],
   "function_body_length": [
@@ -303,7 +303,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    2975
+    2920
    ]
   ]
  },
@@ -447,7 +447,7 @@
   "file_length": [
    [
     "",
-    1591
+    1586
    ]
   ],
   "force_unwrapping": [
@@ -471,7 +471,7 @@
    ],
    [
     "override init(frame: CGRect) {",
-    185
+    183
    ]
   ],
   "function_parameter_count": [
@@ -643,7 +643,7 @@
   "type_body_length": [
    [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    736
+    734
    ]
   ]
  },
@@ -2947,7 +2947,7 @@
   "file_length": [
    [
     "",
-    646
+    619
    ]
   ],
   "line_length": [

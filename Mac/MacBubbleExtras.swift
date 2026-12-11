@@ -9,6 +9,7 @@ struct MacBubbleExtrasContent: View {
     // The record's content width, which a photo or video fills to the bubble's frame.
     let contentWidth: CGFloat
     var tile: MacAlbumTile?
+    var uploads: UploadProgress?
     let openAttachment: () -> Void
     let openQuote: (String) -> Void
     let menu: (URL?) -> MacMessageMenuContent
@@ -50,15 +51,17 @@ struct MacBubbleExtrasContent: View {
                 .contextMenu { menu(nil) }
             }
             if let attachment = message.attachment {
+                let upload = message.isOutgoing ? uploads?.fractions[message.id] : nil
                 Button(action: openAttachment) {
                     if attachment.showsPreview {
                         MacMediaPreview(attachment: attachment, tint: metaColor, width: contentWidth + 2 * MacMediaPreview.edge,
-                                        belowQuote: message.reply != nil, reachesBottom: MacRowInput.Extras.footerOverMedia(message), tile: tile)
+                                        belowQuote: message.reply != nil, reachesBottom: MacRowInput.Extras.footerOverMedia(message), tile: tile,
+                                        upload: upload)
                             // Edge to edge, as on the iPhone: out to the bubble's sides, and its top unless a quote is there.
                             .padding(.horizontal, -MacMediaPreview.edge)
                             .padding(.top, message.reply == nil ? -MacMediaPreview.top : 0)
                     } else {
-                        fileChip(attachment)
+                        fileChip(attachment, upload: upload)
                     }
                 }
                 .buttonStyle(.plain)
@@ -78,7 +81,7 @@ struct MacBubbleExtrasContent: View {
     }
 
     // No wider of its own than the 240 pt bubble a file chip gets, as on the iPhone.
-    private func fileChip(_ attachment: TimelineAttachment) -> some View {
+    private func fileChip(_ attachment: TimelineAttachment, upload: Double?) -> some View {
         IdealWidthLimit(limit: MacTimelineMetrics.fileChipContentWidth) {
             Label {
                 VStack(alignment: .leading, spacing: 1) {
@@ -89,7 +92,11 @@ struct MacBubbleExtrasContent: View {
                         .font(.caption).foregroundStyle(metaColor).lineLimit(1)
                 }
             } icon: {
-                Image(systemName: "doc").foregroundStyle(textColor)
+                if let upload {
+                    MacUploadRing(fraction: upload, ink: textColor, lineWidth: 2).frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: "doc").foregroundStyle(textColor)
+                }
             }
             .font(.callout)
         }
@@ -228,6 +235,8 @@ struct MacMediaPreview: View {
     let belowQuote: Bool
     let reachesBottom: Bool
     var tile: MacAlbumTile?
+    // How much has uploaded while it does; a ring takes the play mark's place.
+    var upload: Double?
     @State private var image: NSImage?
     @State private var duration: TimeInterval?
     // An animated image that stands still.
@@ -245,7 +254,9 @@ struct MacMediaPreview: View {
         MediaOverlay.height(width: width, aspectRatio: attachment.aspectRatio)
     }
 
-    init(attachment: TimelineAttachment, tint: Color, width: CGFloat, belowQuote: Bool, reachesBottom: Bool, tile: MacAlbumTile?) {
+    init(attachment: TimelineAttachment, tint: Color, width: CGFloat, belowQuote: Bool, reachesBottom: Bool, tile: MacAlbumTile?,
+         upload: Double? = nil) {
+        self.upload = upload
         self.attachment = attachment
         self.tint = tint
         self.width = width
@@ -278,7 +289,13 @@ struct MacMediaPreview: View {
             } else if !attachment.isVideo {
                 Image(systemName: "photo").font(.title).foregroundStyle(tint)
             }
-            if attachment.isVideo || resting, attachment.localURL != nil {
+            if let upload {
+                MacUploadRing(fraction: upload, ink: .white, lineWidth: 3)
+                    .padding(9)
+                    .frame(width: 44, height: 44)
+                    .background(scrim, in: Circle())
+                    .scaleEffect(tile == nil ? 1 : MediaOverlay.tilePlayScale)
+            } else if attachment.isVideo || resting, attachment.localURL != nil {
                 // A mark only: a click anywhere on it opens it.
                 Image(systemName: "play.fill").font(.system(size: 22, weight: .semibold)).foregroundStyle(.white)
                     .offset(x: 2)
@@ -404,5 +421,24 @@ struct MacLoadingEarlierRow: View {
         .frame(maxWidth: .infinity, minHeight: 44)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Self.label)
+    }
+}
+
+// How much of a file has uploaded; the same ring as the iPhone's.
+struct MacUploadRing: View {
+    let fraction: Double
+    let ink: Color
+    let lineWidth: CGFloat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(ink.opacity(0.3), lineWidth: lineWidth)
+            Circle().trim(from: 0, to: fraction)
+                .stroke(ink, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(reduceMotion ? nil : .linear(duration: 0.25), value: fraction)
+        }
+        .accessibilityHidden(true)
     }
 }
