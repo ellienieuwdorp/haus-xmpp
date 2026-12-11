@@ -8,9 +8,15 @@ let swiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("ImmutableWeakCaptures"),
 ]
 
+// Decoding, demuxing and pixel copying build as for Release in every configuration: unoptimised, a Debug build
+// decodes 1080p 10-bit `VP9` at about 30 frames a second instead of 440. These flags come after a Debug build's
+// `-O0` and `-Onone`, so they win. SwiftPM takes unsafe flags only from a root or local package, as this one is.
+let optimised: [SwiftSetting] = swiftSettings + [.unsafeFlags(["-O"])]
+
 // The vendored decoders are unmodified upstream sources; VendorManifest.json lists every file and the configuration
-// that produced the generated ones, and Scripts/verify_vendor.py checks them.
-let releaseOnly: [CSetting] = [.define("NDEBUG", .when(configuration: .release))]
+// that produced the generated ones, and Scripts/verify_vendor.py checks them. `-Os` is Xcode's Release level; `-O2`
+// was 5 to 10 percent faster at 2160p for 230 KB more in each binary.
+let releaseBuild: [CSetting] = [.define("NDEBUG"), .unsafeFlags(["-Os"])]
 
 let dav1dSources = [
     "generated/bitdepth",
@@ -39,12 +45,12 @@ let package = Package(
             name: "CLibVPX",
             exclude: ["LICENSE.libvpx", "PATENTS.libvpx"],
             sources: ["upstream", "generated/vpx_config.c"],
-            cSettings: releaseOnly + [.headerSearchPath("upstream"), .headerSearchPath("generated")]),
+            cSettings: releaseBuild + [.headerSearchPath("upstream"), .headerSearchPath("generated")]),
         .target(
             name: "CDav1d",
             exclude: ["LICENSE.dav1d"],
             sources: dav1dSources,
-            cSettings: releaseOnly + [
+            cSettings: releaseBuild + [
                 .headerSearchPath("upstream"), .headerSearchPath("upstream/src"),
                 .headerSearchPath("upstream/include"), .headerSearchPath("include/dav1d"),
                 .headerSearchPath("generated"),
@@ -53,15 +59,15 @@ let package = Package(
             name: "CVorbis",
             exclude: ["LICENSE.libogg", "LICENSE.libvorbis"],
             sources: ["upstream"],
-            cSettings: releaseOnly + [
+            cSettings: releaseBuild + [
                 .headerSearchPath("upstream/libvorbis/lib"),
                 // libvorbis stores longs in ints throughout; upstream builds without this warning.
                 .disableWarning("shorten-64-to-32"),
             ]),
-        .target(name: "WebMDemux", swiftSettings: swiftSettings),
+        .target(name: "WebMDemux", swiftSettings: optimised),
         .target(
             name: "MediaImport", dependencies: ["WebMDemux", "CLibVPX", "CDav1d", "CVorbis"],
-            swiftSettings: swiftSettings),
+            swiftSettings: optimised),
         .testTarget(
             name: "MediaImportTests", dependencies: ["MediaImport"], exclude: ["make_fixtures.py"],
             resources: [.copy("Fixtures")],
