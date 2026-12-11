@@ -81,7 +81,7 @@ extension ShareModel {
         }
         isPreparing = false
         for chat in recipients { deliveries[chat.id] = .sending }
-        let (queued, failed) = await enqueue(prepared, body: body, to: recipients)
+        let (queued, uploads, failed) = await enqueue(prepared, body: body, to: recipients)
         if queued.isEmpty, !authorize() { return .cancelled }
         guard !queued.isEmpty else {
             await settle(queued, of: recipients, states: [:], unsaved: failed)
@@ -89,9 +89,11 @@ extension ShareModel {
         }
         donate(to: recipients.filter { queued[$0.id] != nil })
         OutboxRing.ring()
-        let states = await deliver(queued, rooms: Set(recipients.filter(\.isGroup).map(\.id))) { [weak self] states in
+        let states = await deliver(queued, rooms: Set(recipients.filter(\.isGroup).map(\.id)),
+                                   uploading: { [weak self] in self?.showUpload($0, of: uploads) }) { [weak self] states in
             self?.show(states, of: queued, prepared: files.count, messages: messages)
         }
+        endUpload()
         await settle(queued, of: recipients, states: states, unsaved: failed)
         return nil
     }
@@ -101,18 +103,26 @@ extension ShareModel {
     // One at a time, so only one original is decoded.
     private func prepare(_ files: [Outgoing], messages: Int) async throws -> [PreparedAttachment] {
         guard !files.isEmpty else { return [] }
+        let feed = watchPreparation(of: files.map(\.id))
         let work = Task {
             var ready: [PreparedAttachment] = []
             for file in files {
                 try Task.checkCancellation()
-                do { ready.append(try await file.prepare()) } catch { throw Refused(item: file.id, reason: error) }
+                do {
+                    ready.append(try await AttachmentStage.$reporter.withValue(feed.reporter) {
+                        try await AttachmentStage.$item.withValue(file.id) { try await file.prepare() }
+                    })
+                } catch { throw Refused(item: file.id, reason: error) }
                 progress = ShareRules.progress(prepared: ready.count, of: files.count, sent: 0, of: messages)
             }
             try Task.checkCancellation()
             return ready
         }
         preparation = work
-        defer { preparation = nil }
+        defer {
+            preparation = nil
+            endPreparation(feed)
+        }
         return try await work.value
     }
 
@@ -125,23 +135,29 @@ extension ShareModel {
     // Nothing is queued yet, so the approval comes back as it was.
     func stopPreparing() { preparation?.cancel() }
 
-    // The messages queued for each chat, and the chats something could not be saved for.
+    // The messages queued for each chat, the file messages in the order they upload, and the chats something could not
+    // be saved for.
     private func enqueue(_ files: [PreparedAttachment], body: String,
-                         to recipients: [ShareRules.Chat]) async -> (queued: [String: [String]], failed: Set<String>) {
+                         to recipients: [ShareRules.Chat]) async -> (queued: [String: [String]], uploads: [String], failed: Set<String>) {
         var queued: [String: [String]] = [:]
+        var uploads: [String] = []
         var failed: Set<String> = []
-        guard let store, let encryption, let root else { return (queued, Set(recipients.map(\.id))) }
+        guard let store, let encryption, let root else { return (queued, uploads, Set(recipients.map(\.id))) }
         let account = accountID, limit = attachmentLimit, sources = sources
         // The app may sign the account out between two messages.
         let authorize: @Sendable () throws -> Void = { _ = try sources.authorization(root: root, accountID: account).get() }
         let attachmentFiles = AttachmentFiles(directory: root, account: account)
-        func save(_ enqueue: (_ chatID: String) async throws -> StoredMessage) async {
+        func save(file: Bool = false, _ enqueue: (_ chatID: String) async throws -> StoredMessage) async {
             for chat in recipients {
-                do { queued[chat.id, default: []].append(try await enqueue(chat.id).id) } catch { failed.insert(chat.id) }
+                do {
+                    let id = try await enqueue(chat.id).id
+                    queued[chat.id, default: []].append(id)
+                    if file { uploads.append(id) }
+                } catch { failed.insert(chat.id) }
             }
         }
         for file in files {
-            await save {
+            await save(file: true) {
                 try await OutgoingEnqueue.file(file, account: account, chatID: $0, limit: limit, store: store, files: attachmentFiles,
                                                encryption: encryption, authorize: authorize)
             }
@@ -150,12 +166,12 @@ extension ShareModel {
             await save { try await OutgoingEnqueue.text(body, account: account, chatID: $0, store: store, authorize: authorize) }
         }
         for chat in recipients where queued[chat.id] == nil { deliveries[chat.id] = .failed }
-        return (queued, failed)
+        return (queued, uploads, failed)
     }
 
     // The rows are already durable, so a lease held elsewhere, a lost connection or a dismissed sheet leaves them for
     // the app's next connection.
-    private func deliver(_ queued: [String: [String]], rooms: Set<String>,
+    private func deliver(_ queued: [String: [String]], rooms: Set<String>, uploading: @escaping @MainActor (ShareUploadProgress) -> Void,
                          show: @escaping @MainActor ([String: ShareItemState]) -> Void) async -> [String: ShareItemState] {
         let ids = queued.values.flatMap { $0 }
         #if os(iOS)
@@ -185,28 +201,52 @@ extension ShareModel {
             return await session.states(ids)
         }
         let deadline = ContinuousClock.now + Self.sendBudget
+        // In order, so a file's end is never overtaken by its last bytes.
+        let (reports, sink) = AsyncStream.makeStream(of: ShareUploadProgress.self)
+        let reading = Task { for await report in reports { uploading(report) } }
         let task = Task {
-            await session.send(messageIDs: ids, rooms: rooms, until: deadline) { states in
+            await session.send(messageIDs: ids, rooms: rooms, until: deadline, uploading: { sink.yield($0) }) { states in
                 await show(states)
             }
         }
         sessionTask = task
         let states = await task.value
+        sink.finish()
+        await reading.value
         await session.end(presentation: presentation())
         return states
         #else
         // The Mac app keeps the lease while it runs and drains when rung; this only reads what it reports.
         guard let session = store.map({ ShareStateReader(store: $0, accountID: accountID) }) else { return [:] }
         let end = ContinuousClock.now + (Self.isAppRunning ? Self.sendBudget : .zero)
+        let beacons = UploadBeacon.Reader(), meter = ShareUploadMeter()
+        defer { beacons.stop() }
         var states = await session.states(ids)
         while states.values.contains(where: { $0 != .sent && !$0.isFailed }), ContinuousClock.now < end, !closing {
             show(states)
+            for id in ids {
+                if let report = beacons.read(account: accountID, messageID: id).flatMap(meter.pass) { uploading(report) }
+            }
             guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { break }
             states = await session.states(ids)
         }
         return states
         #endif
     }
+
+    // Which of the share's files is uploading, such as "2 of 3"; an end clears only the file it is for.
+    func showUpload(_ report: ShareUploadProgress, of files: [String]) {
+        guard report.accountID == accountID, let index = files.firstIndex(of: report.messageID) else { return }
+        guard let fraction = report.fraction else {
+            if uploadingID == report.messageID { endUpload() }
+            return
+        }
+        uploadingID = report.messageID
+        uploading = AttachmentStage(.uploading, fraction: fraction)
+        uploadPosition = files.count > 1 ? "\(index + 1) of \(files.count)" : nil
+    }
+
+    func endUpload() { (uploading, uploadPosition, uploadingID) = (nil, nil, nil) }
 
     #if os(macOS)
     private static var isAppRunning: Bool {

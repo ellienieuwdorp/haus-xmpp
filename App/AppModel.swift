@@ -80,6 +80,7 @@ final class AppModel {
                 loadBlocklist()
                 // At once: the previous account's fetches stop and record nothing.
                 useLinkPreviewAccount()
+                uploadProgress.select(account: accountID)
                 chatLibraries.accountChanged(to: accountID)
             }
             ForegroundNotificationState.shared.accountID = isDemo ? "" : accountID
@@ -217,7 +218,7 @@ final class AppModel {
     var shownChatID: String? { chatCover.shown(openChatID) }
     @ObservationIgnored private var encryptionDetailsChatID: String?
     private var encryptionShownChatID: String? { openChatID ?? encryptionOverviewChatID }
-    private var generation: UUID { get { engine.generation } set { engine.generation = newValue } }
+    var generation: UUID { get { engine.generation } set { engine.generation = newValue } }
     @ObservationIgnored private var bounceRejoins: [String: UUID] = [:]
     @ObservationIgnored private var deferredBounceRejoins: [String: UUID] = [:]
     @ObservationIgnored private var groupRejoinsFinished: UUID?
@@ -258,10 +259,14 @@ final class AppModel {
         guard lastSeenTracker.rosterLoaded else { return .notLoaded }
         return lastSeenTracker.roster[contact].map { .item($0.subscription) } ?? .absent
     }
-    @ObservationIgnored private(set) var uploader: AttachmentUploader?
+    @ObservationIgnored private(set) var uploader: AttachmentUploader? {
+        didSet { if let uploader, uploader !== oldValue { uploadProgress.listen(to: uploader) } }
+    }
+    // How far the selected account's files have uploaded, for their bubbles.
+    @ObservationIgnored let uploadProgress = UploadProgress()
     @ObservationIgnored let fileCleanup = AttachmentFileCleanup()
     @ObservationIgnored private(set) var storageDirectory: URL?
-    @ObservationIgnored private lazy var uploadPasses = RerunningPass { [weak self] in self?.uploadPass() }
+    @ObservationIgnored lazy var uploadPasses = RerunningPass { [weak self] in self?.uploadPass() }
     @ObservationIgnored lazy var uploadHolds = UploadHolds(resume: { [weak self] in self?.startUploads() }, notify: { [weak self] in self?.error = $0 })
     @ObservationIgnored let downloads = AttachmentDownloadCenter(configuration: .ephemeral)
     var attachmentLimit: Int { AttachmentTransfer.plaintextLimit(serverMaximum: uploadService?.maximumFileSize) }
@@ -290,6 +295,8 @@ final class AppModel {
         // Not rewritten here: preferences change only after the pre-upgrade snapshot (`openStorage`).
         accountID = preferences.string(forKey: "lastAccount").map { JID.normalizedBare($0) ?? $0 } ?? ""
         loadBlocklist()
+        // Property observers do not run during init.
+        uploadProgress.select(account: accountID)
         NotificationActionCenter.shared.handler = { [weak self] request, budget in
             await self?.performNotificationAction(request, budget: budget) ?? .rejected
         }
@@ -1711,7 +1718,8 @@ final class AppModel {
                                               height: prepared.height, hash: Data.sha256(prepared.data).hexString, secret: Data([0]))
             do {
                 try files.write(prepared.data, to: files.cacheURL(attachment, messageID: id))
-                try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true, reply: reply, attachment: attachment))
+                try await uploadProgress.insertDemo(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: "", isOutgoing: true,
+                                                                  reply: reply, attachment: attachment), into: store)
                 if accountID == account, openChatID == chatID { openUnread.messageSent() }
                 await refresh()
                 return true
@@ -1732,83 +1740,6 @@ final class AppModel {
             }
             return false
         }
-    }
-
-    // A pass reads the pending files once, so a call while one runs asks for another pass when it ends.
-    func startUploads() { uploadPasses.request() }
-
-    private func uploadPass() -> (@MainActor () async -> Void)? {
-        guard session.isReady, hasTransportOwnership, transportWanted && !quiescing || engine.backgroundPhase == .grace,
-              let client, let store, let uploader, let service = uploadService, let files else { return nil }
-        let account = accountID, token = generation
-        return { [weak self] in
-            guard let pending = try? await store.attachmentsAwaitingUpload(accountID: account) else { return }
-            for message in pending where message.attachment?.uploadTaskID == nil {
-                guard let attachment = message.attachment, self?.generation == token else { return }
-                if self?.uploadHolds.isWaiting(message.id) == true { continue }
-                let staged = files.stagingURL(messageID: message.id)
-                guard let size = try? FileManager.default.attributesOfItem(atPath: staged.path)[.size] as? Int else {
-                    // The staged ciphertext is gone (a cleared cache); the message can never be sent as is.
-                    try? await store.failQueuedOutgoing(accountID: account, messageID: message.id)
-                    continue
-                }
-                do {
-                    let slot = try await client.requestUploadSlot(service: service, fileExtension: attachment.uploadExtension, size: size)
-                    let tag = UploadTag(account: account, messageID: message.id, url: slot.get.absoluteString)
-                    let task = uploader.prepare(file: staged, slot: slot, size: size, tag: tag)
-                    do { try await store.setAttachmentUploadTask(accountID: account, messageID: message.id, taskID: task.taskIdentifier, url: tag.url) } catch {
-                        task.cancel()
-                        throw error
-                    }
-                    task.resume()
-                    if self?.accountID == account, let host = slot.get.host()?.lowercased() { self?.noteLinkPreviewHosts([host]) }
-                } catch {
-                    // A dropped connection is not the server refusing; the reconnect starts uploads again.
-                    let dropped = error is CancellationError || [XMPPClientError.notConnected, .connectionClosed].contains { $0 == error as? XMPPClientError }
-                    guard let self, self.generation == token, !dropped else { continue }
-                    await self.uploadRefused(message, by: UploadRefusal(error, now: .now), service: service, account: account, token: token)
-                }
-            }
-        }
-    }
-
-    nonisolated static var uploadScope: String { launchTestSessionID ?? "primary" }
-
-    // The upload session reports in the background too; its outcomes are settled under background time, so parked
-    // storage reopens for them and parks again.
-    func uploadFinished() async {
-        await BackgroundActivity.during("Record a finished upload") { await reconcileUploads(stranding: false) }
-    }
-
-    // Adopts what the session runs or finished while the app was away. Only a reconcile, once the session delivered
-    // that, gives a slot with neither a new one.
-    private func reconcileUploads(stranding: Bool = true) async {
-        guard let store, let uploader, let files, !accountID.isEmpty else { return }
-        let account = accountID
-        let settler = UploadSettler(store: store, tasks: uploader, journal: uploader.journal)
-        let settled = await settler.settle(account: account, detectsStranded: stranding, now: Date())
-        guard accountID == account else { return }
-        for id in settled.uploaded {
-            uploadHolds.reset(id)
-            // A staged file left behind goes with the cache; the upload is recorded either way.
-            try? FileManager.default.removeItem(at: files.stagingURL(messageID: id))
-        }
-        for message in settled.failed { await uploadFailed(message, account: account, reason: settled.reason(for: message)) }
-        if !settled.uploaded.isEmpty, accountID == account { await refresh(); startOutbox() }
-        // A grace held for uploads ends once none is left.
-        await graceUploadsChanged()
-        guard stranding, accountID == account else { return }
-        let stranded = ((try? await store.attachmentsAwaitingUpload(accountID: account)) ?? []).filter { $0.attachment?.uploadTaskID == nil }
-        guard accountID == account else { return }
-        if uploadService == nil, !stranded.isEmpty {
-            // The server no longer offers uploads, so these files would hold their chats forever.
-            for message in stranded { try? await store.failQueuedOutgoing(accountID: account, messageID: message.id) }
-            error = "This server no longer accepts files, so \(stranded.count == 1 ? "a file was" : "\(stranded.count) files were") not sent."
-            await refresh()
-            startOutbox()
-            return
-        }
-        startUploads()
     }
 
     // Verified before they exist locally; `downloads` decides which wait for a tap.

@@ -60,6 +60,7 @@ import SwiftUI
         makePresenter = presenter
         table = MacTimelineTableController()
         table.timeline = self
+        table.context.uploads = model.uploadProgress
         let content = observe()
         apply(content)
         table.reload(content, at: .opening)

@@ -27,6 +27,8 @@ import UIKit
     var tool: Tool?
     var caption: String { didSet { if caption != oldValue { actions.captionChanged(caption) } } }
     private(set) var sending = false
+    // What Send is preparing, while it does.
+    private(set) var preparing: AttachmentStageFeed?
     private(set) var offer: AttachmentPreparer.Shortening?
     var notice: String?
 
@@ -128,8 +130,12 @@ import UIKit
         video?.player.pause()
         sending = true
         if !request.showsProgress { keepOnlyPicture() }
+        let feed = AttachmentStageFeed()
+        preparing = feed
         dispatch = Task {
-            let outcome = await actions.send(items, caption)
+            let outcome = await AttachmentStage.$reporter.withValue(feed.reporter) { await actions.send(items, caption) }
+            feed.stop()
+            if preparing === feed { preparing = nil }
             sending = false
             if started, page == nil, outcome != .done { loadPage() }
             switch outcome {
@@ -151,6 +157,12 @@ import UIKit
     }
 
     func stopSending() { dispatch?.cancel() }
+
+    // Which of several files Send is on, such as "2 of 3".
+    func position(of stage: AttachmentStage) -> String? {
+        guard items.count > 1, let item = stage.item, let index = items.firstIndex(where: { $0.id == item }) else { return nil }
+        return "\(index + 1) of \(items.count)"
+    }
 
     func answer(_ shortening: AttachmentPreparer.Shortening, accepted: Bool) {
         guard offer?.id == shortening.id else { return }

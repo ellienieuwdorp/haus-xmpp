@@ -56,6 +56,7 @@ enum AttachmentPreparer {
     private static let log = Logger(subsystem: "haus.xmpp.ios", category: "attachments")
 
     static func prepare(fileURL: URL, name: String, type: UTType?, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
+        AttachmentStage.checking()
         let scoped = fileURL.startAccessingSecurityScopedResource()
         defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
         let type = type ?? UTType(filenameExtension: fileURL.pathExtension) ?? .data
@@ -163,6 +164,9 @@ enum AttachmentPreparer {
         try await prepareVideo(AVURLAsset(url: url), name: name, limit: limit, range: first.map(firstSeconds))
     }
 
+    // The first attempt's share of the encode's bar; a retry after an overshoot fills the rest.
+    static let firstAttemptShare = 0.8
+
     // Takes any asset, as slow-motion library videos arrive as compositions. An overshoot gets one more try at a bitrate
     // scaled by the miss; the encoder's floor can still overshoot hard content, so a last miss offers the start that
     // fits at the rate it measured. A too-long answer counts from the start of `range`.
@@ -180,7 +184,10 @@ enum AttachmentPreparer {
             // The mapping keeps the bytes readable after the name is gone.
             defer { try? FileManager.default.removeItem(at: output) }
             do {
-                try await VideoTranscoder.transcode(asset, plan: plan, range: range, to: output, deadline: deadline)
+                try await AttachmentStage.within(attempt == 1 ? 0...firstAttemptShare : firstAttemptShare...1) {
+                    try await VideoTranscoder.transcode(asset, plan: plan, range: range, to: output, deadline: deadline,
+                                                        progress: AttachmentStage.reporter == nil ? nil : AttachmentStage.converting)
+                }
             } catch is VideoTranscoder.TimedOut {
                 throw Failure.unreadable
             }
@@ -190,6 +197,7 @@ enum AttachmentPreparer {
                 wrote \(size) of \(limit)
                 """)
             if size > 0, size <= limit {
+                AttachmentStage.converting(1)
                 let data = try mapped(output, limit: limit)
                 return PreparedAttachment(data: data, name: (name as NSString).deletingPathExtension + ".mp4", mediaType: "video/mp4",
                                           width: plan.width, height: plan.height)

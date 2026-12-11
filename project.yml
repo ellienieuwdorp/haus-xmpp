@@ -450,12 +450,14 @@ targets:
     deploymentTarget: '26.0'
     sources:
       - MacTests
+      - AppLifecycleTests/AttachmentStageTests.swift
       - AppLifecycleTests/ChatMediaLibraryTests.swift
       - AppLifecycleTests/ChatMediaOverviewTests.swift
       - AppLifecycleTests/ExtensionGiveWayTests.swift
       - AppLifecycleTests/MediaEditTests.swift
       - AppLifecycleTests/MediaDurationTests.swift
       - AppLifecycleTests/MessageActionMenuTests.swift
+      - AppLifecycleTests/ShareUploadTests.swift
       - AppLifecycleTests/TimelineAlbumTests.swift
       - AppLifecycleTests/TimelineMessageFocusTests.swift
       - AppLifecycleTests/TimelineMessageSearchTests.swift
