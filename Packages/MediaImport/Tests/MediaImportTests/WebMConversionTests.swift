@@ -9,13 +9,14 @@ struct WebMConversionTests {
     private static let frame = 0.1
 
     @Test(arguments: ["vp8-opus.webm", "av1-opus.webm", "vp9-vorbis.mkv", "recorder.webm"])
-    func aWebMBecomesAnH264AndAACCopyOfTheSameLength(_ name: String) async throws {
+    func aWebMBecomesAnHEVCAndAACCopyOfTheSameLength(_ name: String) async throws {
         let source = try WebMSource(url: try fixtureURL(name))
         let output = try await Converted(source)
 
         let video = try #require(try await output.asset.loadTracks(withMediaType: .video).first)
         let (size, formats) = try await video.load(.naturalSize, .formatDescriptions)
-        #expect(formats.first?.mediaSubType == .h264)
+        #expect(formats.first?.mediaSubType == .hevc)
+        #expect(formats.first?.extensions[.bitsPerComponent] == .number(8))
         #expect(size == CGSize(width: 96, height: 64))
         let seconds = try #require(source.seconds)
         #expect(abs(try await output.asset.load(.duration).seconds - seconds) <= Self.frame)
@@ -46,6 +47,35 @@ struct WebMConversionTests {
         #expect(abs(output.result.seconds - 0.5) <= Self.frame)
         #expect(abs(try await output.asset.load(.duration).seconds - 0.5) <= Self.frame)
         #expect(try #require(source.seconds) > 1)
+    }
+
+    @Test func aFrameRateCapDropsPicturesAndKeepsTheLength() async throws {
+        let source = try WebMSource(url: try fixtureURL("vp8-opus.webm"))
+        let output = try await Converted(source, maximumFrameRate: 5)
+
+        let video = try #require(try await output.asset.loadTracks(withMediaType: .video).first)
+        let reader = try AVAssetReader(asset: output.asset)
+        let samples = AVAssetReaderTrackOutput(track: video, outputSettings: nil)
+        reader.add(samples)
+        #expect(reader.startReading())
+        var times: [Double] = []
+        while let sample = samples.copyNextSampleBuffer() {
+            if CMSampleBufferGetNumSamples(sample) > 0 { times.append(sample.presentationTimeStamp.seconds) }
+        }
+        #expect(times.count == 5)
+        #expect(zip(times.dropFirst(), times).allSatisfy { abs($0 - $1 - 0.2) < 0.01 })
+        let seconds = try #require(source.seconds)
+        #expect(abs(output.result.seconds - seconds) <= Self.frame)
+        #expect(abs(try await output.asset.load(.duration).seconds - seconds) <= Self.frame)
+    }
+
+    @Test func fasterSourcesKeepEveryNthPictureToStayEven() {
+        #expect(abs(WebMConversion.pictureRate(60_000 / 1_001, cap: 30) - 30_000 / 1_001) < 1e-9)
+        #expect(WebMConversion.pictureRate(144, cap: 60) == 48)
+        #expect(WebMConversion.pictureRate(50, cap: 30) == 25)
+        #expect(WebMConversion.pictureRate(60.06, cap: 60) == 60.06)
+        #expect(WebMConversion.pictureRate(24, cap: 30) == 24)
+        #expect(WebMConversion.pictureRate(nil, cap: 30) == 30)
     }
 
     enum Stop: CaseIterable { case cancelled, deadline }
@@ -94,8 +124,10 @@ private final class Converted {
     let result: WebMConversion.Output
     let asset: AVURLAsset
 
-    init(_ source: WebMSource, maximumSeconds: Double? = nil) async throws {
-        result = try await WebMConversion.convert(source, to: url, maximumSeconds: maximumSeconds, deadline: .seconds(60),
+    init(_ source: WebMSource, maximumSeconds: Double? = nil,
+         maximumFrameRate: Double = WebMSource.maximumFrameRate) async throws {
+        result = try await WebMConversion.convert(source, to: url, maximumSeconds: maximumSeconds,
+                                                  maximumFrameRate: maximumFrameRate, deadline: .seconds(60),
                                                   clock: TestClock(firesAtOnce: false))
         asset = AVURLAsset(url: url)
     }

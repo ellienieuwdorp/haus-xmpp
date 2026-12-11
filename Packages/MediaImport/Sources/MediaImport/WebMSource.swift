@@ -49,6 +49,8 @@ public struct WebMSource: Sendable {
     let colour: VideoColour
     // Nanoseconds; the copy starts here.
     let start: Int64
+    // The whole file's bits a second, audio included; nil when its length is unknown.
+    let bitRate: Int?
 
     /// Throws `MediaImportError.unsupportedCodec` or `.noVideoTrack` for a file that is better sent as it is,
     /// `WebMError` for one that is not WebM or is damaged, and `.undecodable` when no picture comes out.
@@ -80,6 +82,8 @@ public struct WebMSource: Sendable {
 
         let end = try reader.duration ?? reader.scanDuration()
         seconds = end.flatMap { $0 > probe.start ? Double($0 - probe.start) / 1e9 : nil }
+        let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
+        bitRate = if let bytes, let seconds { Int(Double(bytes) * 8 / seconds) } else { nil }
     }
 
     // The first enabled track of the kind, the default one if any is.
@@ -100,7 +104,7 @@ public struct WebMSource: Sendable {
     // Reads until the first picture comes out and a few frames' spacing is known; both sit at the file's start.
     private static func probe(_ reader: WebMReader, track: WebMTrack, codec: VideoCodec) throws -> Probe {
         let decoder = try VideoDecoder(codec: codec, codecPrivate: track.codecPrivate,
-                                       containerColour: VideoColour(track.video?.colour), threadCount: 1)
+                                       containerColour: VideoColour(track.video?.colour), threading: .single)
         var times: [Int64] = []
         var picture: DecodedVideoFrame?
         for _ in 0..<4_096 {

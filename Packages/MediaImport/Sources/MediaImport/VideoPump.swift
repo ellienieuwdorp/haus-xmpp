@@ -5,29 +5,63 @@ import Foundation
 import VideoToolbox
 import WebMDemux
 
-// Decodes the video track and appends its pictures, scaled to the copy's size, at most 60 a second.
-// Unchecked: the conversion's task group runs it in one child task and touches it nowhere else.
+// Decodes the video track and appends its pictures, scaled to the copy's size, at most `frameRate` a second, decoding
+// in a child task apart from scaling and appending so the decoder never waits for the scaler. Unchecked: of the two
+// child tasks only the decoding one touches the timing fields, which `run` reads once both have ended.
 final class VideoPump: Pump, @unchecked Sendable {
+    // Pictures decoded ahead of the one being scaled. One keeps the decoder busy; two were no faster and held up to
+    // 15 MB more at 1080p.
+    static let decodedAhead = 1
+
     private let source: WebMSource
     private let limit: Int64?
     private let total: Double?
+    private let frameRate: Double
+    private let threading: DecoderThreading
     private let progress: @Sendable (Double) -> Void
     private let input: WriterInput
     private let adaptor: AVAssetWriterInputPixelBufferAdaptor
+    private var packetEnd: Int64 = 0
+    private var lastTime: Int64 = 0
+    private var lastGap: Int64 = 0
+    private var lastSlot: Int64 = -1
 
-    init(source: WebMSource, limit: Int64?, total: Double?, progress: @escaping @Sendable (Double) -> Void,
-         input: WriterInput, adaptor: AVAssetWriterInputPixelBufferAdaptor) {
-        self.source = source; self.limit = limit; self.total = total; self.progress = progress
-        self.input = input; self.adaptor = adaptor
+    init(source: WebMSource, limit: Int64?, total: Double?, frameRate: Double, threading: DecoderThreading,
+         progress: @escaping @Sendable (Double) -> Void, input: WriterInput,
+         adaptor: AVAssetWriterInputPixelBufferAdaptor) {
+        self.source = source; self.limit = limit; self.total = total; self.frameRate = frameRate
+        self.threading = threading; self.progress = progress; self.input = input; self.adaptor = adaptor
     }
 
     func run() async throws -> PumpEnd {
+        let channel = PictureChannel(capacity: Self.decodedAhead)
+        let isCut = try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                defer { channel.finish() }
+                return try await self.decode(into: channel)
+            }
+            group.addTask {
+                defer { channel.close() }
+                try await self.write(from: channel)
+                return false
+            }
+            var isCut = false
+            for try await cut in group { isCut = isCut || cut }
+            return isCut
+        }
+        input.input.markAsFinished()
+        // A last frame without a duration lasts as long as the one before it.
+        var end = max(packetEnd, lastTime + lastGap)
+        if let limit { end = min(end, limit) }
+        return PumpEnd(end: CMTime(value: end, timescale: 1_000_000_000), isCut: isCut)
+    }
+
+    // True when the length cap stopped it.
+    private func decode(into channel: PictureChannel) async throws -> Bool {
         let reader = try WebMReader(url: source.url)
         let track = source.video
         let decoder = try VideoDecoder(codec: source.videoCodec, codecPrivate: track.codecPrivate,
-                                       containerColour: VideoColour(track.video?.colour))
-        let scaler = try Scaler(width: source.width, height: source.height, deep: source.isHighBitDepth)
-        var state = State()
+                                       containerColour: VideoColour(track.video?.colour), threading: threading)
         var isCut = false
         while let frame = try reader.nextFrame() {
             try Task.checkCancellation()
@@ -35,45 +69,40 @@ final class VideoPump: Pump, @unchecked Sendable {
             let time = frame.timestamp - source.start
             if let limit, time >= limit { isCut = true; break }
             let length = frame.duration ?? track.defaultDuration.map(Int64.init) ?? 0
-            state.packetEnd = max(state.packetEnd, time + length)
-            for picture in try decoder.decode(frame.data, presentationTime: CMTime(value: time, timescale: 1_000_000_000)) {
-                try await append(picture, scaler: scaler, state: &state)
-            }
+            packetEnd = max(packetEnd, time + length)
+            let pictures = try decoder.decode(frame.data, presentationTime: CMTime(value: time, timescale: 1_000_000_000),
+                                              keep: admit)
+            for picture in pictures where await !channel.send(picture) { throw CancellationError() }
         }
-        for picture in try decoder.drain() {
-            try await append(picture, scaler: scaler, state: &state)
-        }
-        input.input.markAsFinished()
-        // A last frame without a duration lasts as long as the one before it.
-        var end = max(state.packetEnd, state.lastTime + state.lastGap)
-        if let limit { end = min(end, limit) }
-        return PumpEnd(end: CMTime(value: end, timescale: 1_000_000_000), isCut: isCut)
+        for picture in try decoder.drain(keep: admit) where await !channel.send(picture) { throw CancellationError() }
+        return isCut
     }
 
-    private struct State {
-        var packetEnd: Int64 = 0
-        var lastTime: Int64 = 0
-        var lastGap: Int64 = 0
-        var lastSlot: Int64 = -1
+    private func write(from channel: PictureChannel) async throws {
+        let scaler = try Scaler(width: source.width, height: source.height, deep: source.isHighBitDepth)
+        while let picture = await channel.next() {
+            try Task.checkCancellation()
+            let time = picture.presentationTime
+            let buffer = try await scaler.fit(picture.pixelBuffer)
+            try await input.ready()
+            try input.appended(adaptor.append(buffer, withPresentationTime: time))
+            if let total, total > 0 { progress(min(1, time.seconds / total)) }
+        }
     }
 
-    private func append(_ picture: DecodedVideoFrame, scaler: Scaler, state: inout State) async throws {
-        try Task.checkCancellation()
-        let time = picture.presentationTime
-        guard time.isNumeric, time.value >= 0 else { return }
+    // One picture per slot of 1 / `frameRate` seconds, the first that falls in it; faster sources drop the rest
+    // before they are copied. The quarter slot of slack keeps every picture of a source at the rate whose times
+    // Matroska rounded to the millisecond, or a recorder stamped unevenly.
+    private func admit(_ time: CMTime) -> Bool {
+        guard time.isNumeric, time.value >= 0 else { return false }
         let nanoseconds = time.convertScale(1_000_000_000, method: .roundHalfAwayFromZero).value
-        if let limit, nanoseconds >= limit { return }
-        // One picture per sixtieth of a second, the first that falls in it; faster sources drop the rest. The quarter
-        // slot of slack keeps 60 fps whose times Matroska rounded to the millisecond.
-        let slot = Int64((Double(nanoseconds) * WebMSource.maximumFrameRate / 1e9 + 0.25).rounded(.down))
-        guard slot > state.lastSlot else { return }
-        state.lastSlot = slot
-        if state.lastTime < nanoseconds { state.lastGap = nanoseconds - state.lastTime }
-        state.lastTime = nanoseconds
-        let buffer = try await scaler.fit(picture.pixelBuffer)
-        try await input.ready()
-        try input.appended(adaptor.append(buffer, withPresentationTime: time))
-        if let total, total > 0 { progress(min(1, Double(nanoseconds) / 1e9 / total)) }
+        if let limit, nanoseconds >= limit { return false }
+        let slot = Int64((Double(nanoseconds) * frameRate / 1e9 + 0.25).rounded(.down))
+        guard slot > lastSlot else { return false }
+        lastSlot = slot
+        if lastTime < nanoseconds { lastGap = nanoseconds - lastTime }
+        lastTime = nanoseconds
+        return true
     }
 }
 

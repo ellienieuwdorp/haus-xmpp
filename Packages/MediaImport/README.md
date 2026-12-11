@@ -27,8 +27,13 @@ Timing contract for the converter:
 
 Measured on an M1 Pro, release build, 150-frame 1080p clips, four threads: VP8 220 fps, VP9 450 fps (8-bit) and 440
 (10-bit), AV1 290 (8-bit) and 270 (10-bit). Peak memory footprint of the decoding process: VP8 19 MB, VP9 26 and
-43 MB, AV1 40 and 72 MB. dav1d runs without frame threading, which would raise AV1 10-bit to about 120 MB. The
-libraries add about 1.2 MB to an arm64 release binary.
+43 MB, AV1 40 and 72 MB. The libraries add about 1.2 MB to an arm64 release binary.
+
+The C libraries build with `-Os` and `NDEBUG`, and the Swift targets with `-O`, in every configuration, so a Debug
+app decodes as fast as a Release one; unoptimised, 1080p 10-bit VP9 decoded at about 30 fps. `DecoderThreading`
+picks the threads: `.frugal`, four threads with each frame decoded by itself as measured above, is for share
+extensions; `.allCores` uses every active core with VP9 row threading and dav1d frame threading two frames deep, for
+the app. Deeper frame threading would convert 2160p 10-bit AV1 40 percent faster for another 230 MB.
 
 ## Conversion
 
@@ -36,10 +41,13 @@ libraries add about 1.2 MB to an arm64 release binary.
 without a decoder (`unsupportedCodec`) and files without video (`noVideoTrack`), and decodes the first picture to
 learn its size, bit depth and colour. `WebMConversion.convert` then writes an MP4 to edit and encode from:
 
-- Video: 8-bit as H.264 High, deeper as HEVC Main 10 with the colour tags, at 0.28 and 0.2 bits per pixel per frame
-  (less for a long source, down to 0.1, so the copy stays near 1 GiB), one key frame a second, no B-frames. The
-  display size keeps its aspect ratio, its short edge at most 1080; at most 60 frames a second, extra frames dropped;
-  a stream that changes size is scaled to its first. Alpha is ignored.
+- Video: HEVC, Main for 8-bit and Main 10 with the colour tags for deeper, at 0.18 bits per pixel per frame (less
+  for a long source, down to 0.1, so the copy stays near 1 GiB) and never more than twice the source file's rate,
+  encoded for speed, one key frame a second, no B-frames. The display size keeps its aspect ratio, its short edge at
+  most 1080; at most `maximumFrameRate` pictures a second, 60 at most, keeping every second or third picture of a
+  faster source so they stay evenly spaced, and dropping the rest before they are copied out of the decoder; a stream
+  that changes size is scaled to its first. Alpha is ignored. The app asks for the rate
+  VideoSizePlan sends the converted length at, so a long 60 fps source converts at 30.
 - Audio: AAC stereo at 192 kb/s, at 44.1 or 48 kHz as the source, else resampled to 48 kHz. Opus and Vorbis
   multichannel is mixed down from the Vorbis channel order. The track is laid out gaplessly: a chunk within its own
   length or 50 ms of where the last ended follows on; real gaps get silence.
@@ -48,13 +56,24 @@ learn its size, bit depth and colour. `WebMConversion.convert` then writes an MP
 
 Each track has its own reader and pump: the writer holds one input back until the other catches up, so one loop in
 file order would stall. Readiness comes from the inputs' key-value observation; the async receivers stop resuming
-once appends outpace a non-real-time encoder. Pictures go through a pool of three, which bounds the frames the writer
-queues.
+once appends outpace a non-real-time encoder. Within the video pump, decoding runs one picture ahead of scaling and
+appending, in a task of its own, so the decoder never waits for the hardware scaler. Pictures go through a pool of
+three, which bounds the frames the writer queues.
 
-Measured on an M1 Pro, release build, synthetic `testsrc2` clips with Opus: a minute of 1080p at 30 fps converts in
-9.2 s (VP8, VP9, AV1) and 10.3 s (10-bit VP9 and AV1); the encoder sets the pace. Ten seconds of 2160p take 3.1 s
-(VP9), 3.2 (10-bit VP9), 4.4 (AV1) and 4.6 (10-bit AV1). Peak footprint: 1080p VP8 84 MB, VP9 92 and 151 (10-bit),
-AV1 102 and 167; 2160p VP9 124 and 206, AV1 163 and 302. Decoding alone takes 26 to 80 MB of that at 1080p and
+The hardware encoder sets the pace at 1080p: on an M1 Pro, HEVC takes about 165 pictures a second, 250 when it
+favours speed, and H.264 about 180 either way. Measured there with synthetic `testsrc2` clips with Opus, Debug and
+Release alike, `.allCores` unless noted:
+
+| Source | Converts in | Times real time | Peak footprint |
+|---|---|---|---|
+| 30 s 1080p30 VP8, VP9, AV1 | 4.0, 3.4, 3.4 s | 7.4 to 8.8 | 72, 118, 136 MB |
+| the same, `.frugal` | 4.0, 3.4, 3.5 s | 7.5 to 8.9 | 73, 88, 105 MB |
+| 3 min 1920x1088 59.94 fps 10-bit PQ VP9, 12.6 Mb/s, at 30 fps | 20.7 s | 8.7 | 191 MB |
+| the same at 60 fps | 40.7 s | 4.4 | 192 MB |
+| 20 s 2160p30 10-bit VP9, AV1 | 4.1, 4.7 s | 4.9, 4.2 | 380, 515 MB |
+| 10 s 2160p60 10-bit VP9, at 30 and 60 fps | 3.3, 4.0 s | 3.0, 2.5 | 385 MB |
+
+The 3-minute clip's copy is 254 MB at 30 fps. Decoding alone takes 26 to 80 MB of the `.frugal` figures at 1080p and
 104 to 270 MB at 2160p; the rest is the encoder, which costs the same for any source of the copy's size.
 `WebMSource.decodingFootprint` estimates the decoding share from these figures. Audio stays within 0.5 ms of the
 video for Opus and for Vorbis at 22.05, 44.1, 48 and 96 kHz.
