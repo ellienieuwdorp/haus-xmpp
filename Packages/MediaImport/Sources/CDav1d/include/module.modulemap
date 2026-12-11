@@ -1,0 +1,4 @@
+module CDav1d {
+    header "dav1d/dav1d.h"
+    export *
+}

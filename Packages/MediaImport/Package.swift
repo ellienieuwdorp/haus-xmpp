@@ -8,12 +8,59 @@ let swiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("ImmutableWeakCaptures"),
 ]
 
+// The vendored decoders are unmodified upstream sources; VendorManifest.json lists every file and the configuration
+// that produced the generated ones, and Scripts/verify_vendor.py checks them.
+let releaseOnly: [CSetting] = [.define("NDEBUG", .when(configuration: .release))]
+
+let dav1dSources = [
+    "generated/bitdepth",
+    "upstream/src/arm/cpu.c", "upstream/src/cdf.c", "upstream/src/cpu.c", "upstream/src/ctx.c", "upstream/src/data.c",
+    "upstream/src/decode.c", "upstream/src/dequant_tables.c", "upstream/src/getbits.c", "upstream/src/intra_edge.c",
+    "upstream/src/itx_1d.c", "upstream/src/lf_mask.c", "upstream/src/lib.c", "upstream/src/log.c",
+    "upstream/src/mem.c", "upstream/src/msac.c", "upstream/src/obu.c", "upstream/src/pal.c",
+    "upstream/src/picture.c", "upstream/src/qm.c", "upstream/src/ref.c", "upstream/src/refmvs.c",
+    "upstream/src/scan.c", "upstream/src/tables.c", "upstream/src/thread_task.c", "upstream/src/warpmv.c",
+    "upstream/src/wedge.c",
+    "upstream/src/arm/64/cdef.S", "upstream/src/arm/64/cdef16.S", "upstream/src/arm/64/filmgrain.S",
+    "upstream/src/arm/64/filmgrain16.S", "upstream/src/arm/64/ipred.S", "upstream/src/arm/64/ipred16.S",
+    "upstream/src/arm/64/itx.S", "upstream/src/arm/64/itx16.S", "upstream/src/arm/64/lf_mask.S",
+    "upstream/src/arm/64/loopfilter.S", "upstream/src/arm/64/loopfilter16.S", "upstream/src/arm/64/looprestoration.S",
+    "upstream/src/arm/64/looprestoration16.S", "upstream/src/arm/64/looprestoration_common.S",
+    "upstream/src/arm/64/mc.S", "upstream/src/arm/64/mc16.S", "upstream/src/arm/64/mc16_sve.S",
+    "upstream/src/arm/64/mc_dotprod.S", "upstream/src/arm/64/msac.S", "upstream/src/arm/64/refmvs.S",
+]
+
 let package = Package(
     name: "MediaImport",
     platforms: [.iOS(.v26), .macOS(.v26)],
     products: [.library(name: "MediaImport", targets: ["MediaImport"])],
     targets: [
+        .target(
+            name: "CLibVPX",
+            exclude: ["LICENSE.libvpx", "PATENTS.libvpx"],
+            sources: ["upstream", "generated/vpx_config.c"],
+            cSettings: releaseOnly + [.headerSearchPath("upstream"), .headerSearchPath("generated")]),
+        .target(
+            name: "CDav1d",
+            exclude: ["LICENSE.dav1d"],
+            sources: dav1dSources,
+            cSettings: releaseOnly + [
+                .headerSearchPath("upstream"), .headerSearchPath("upstream/src"),
+                .headerSearchPath("upstream/include"), .headerSearchPath("include/dav1d"),
+                .headerSearchPath("generated"),
+            ]),
+        .target(
+            name: "CVorbis",
+            exclude: ["LICENSE.libogg", "LICENSE.libvorbis"],
+            sources: ["upstream"],
+            cSettings: releaseOnly + [
+                .headerSearchPath("upstream/libvorbis/lib"),
+                // libvorbis stores longs in ints throughout; upstream builds without this warning.
+                .disableWarning("shorten-64-to-32"),
+            ]),
         .target(name: "WebMDemux", swiftSettings: swiftSettings),
-        .target(name: "MediaImport", dependencies: ["WebMDemux"], swiftSettings: swiftSettings),
+        .target(
+            name: "MediaImport", dependencies: ["WebMDemux", "CLibVPX", "CDav1d", "CVorbis"],
+            swiftSettings: swiftSettings),
     ]
 )

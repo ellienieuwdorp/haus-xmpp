@@ -1,0 +1,2374 @@
+{
+  "retrieved": "2026-12-11",
+  "dependencies": [
+    {
+      "name": "libvpx",
+      "repository": "https://chromium.googlesource.com/webm/libvpx",
+      "version": "v1.17.0",
+      "revision": "6df3ec34557879fff673706f4a1d9fbd0f3a6f0e",
+      "licence": "BSD-3-Clause, with the WebM project's patent grant (PATENTS)",
+      "files": [
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/alloccommon.c",
+          "upstreamPath": "vp8/common/alloccommon.c",
+          "sha256": "ffe1516905c9f7838a37f49ecc6eac46d2d40cd52b7e9a1b1d0cf620f44b1c82"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/alloccommon.h",
+          "upstreamPath": "vp8/common/alloccommon.h",
+          "sha256": "137108154da895b25c8b21d3ad33470356b783aac7d9fbcd7ff3118661a09e94"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/loopfilter_arm.c",
+          "upstreamPath": "vp8/common/arm/loopfilter_arm.c",
+          "sha256": "c04c2feae5b830aa1e1b9446f0c153520c9cbd9e1baaab8f328d529d0d169674"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/loopfilter_arm.h",
+          "upstreamPath": "vp8/common/arm/loopfilter_arm.h",
+          "sha256": "6c7cf9be1975e460a46cab81f399ef528fcf93b97194c9440ef49f24bf900350"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/bilinearpredict_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/bilinearpredict_neon.c",
+          "sha256": "f60081ae94536d4d48efdc61ebb4ce8d8f46b12e7dcd3fa59c9a32269f642d32"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/copymem_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/copymem_neon.c",
+          "sha256": "4d65474bddb9595cc51c58f334956ec6c4c04f02e97fd7d57fdd0d3f730eea0c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/dc_only_idct_add_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/dc_only_idct_add_neon.c",
+          "sha256": "780dae2ff3dc1fd53346301dc0df2f7ecf6b3379fbf88a467a37dc1d7881f3b2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/dequant_idct_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/dequant_idct_neon.c",
+          "sha256": "b25ad87f00856cd418161be08c0450c37844151d95952912da847b089cada62a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/dequantizeb_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/dequantizeb_neon.c",
+          "sha256": "bf606a92dff2d08429403a2abed2f1f3fe777bab866df926fb20123468dab323"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/idct_blk_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/idct_blk_neon.c",
+          "sha256": "8400ed163a5a8efa7c2b72a06d11b14eb4ea63ed619cea4eb292df21e5afd325"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/iwalsh_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/iwalsh_neon.c",
+          "sha256": "91ec06cc28798b1f5ebb206adc301d3ac53636493be741e9923b262c90c8e1d8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/loopfiltersimplehorizontaledge_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/loopfiltersimplehorizontaledge_neon.c",
+          "sha256": "d34d6e38bb604ee4400fdd7da11a7d29a2c0363c683fbf3473118e2274033a80"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/loopfiltersimpleverticaledge_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/loopfiltersimpleverticaledge_neon.c",
+          "sha256": "2fcc26e910c2b0250393e4701ebd7e5618aa36ba88b2f35e7ff369df9639e48e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/mbloopfilter_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/mbloopfilter_neon.c",
+          "sha256": "40a12202d7a6f437b7ffbb72307269a8d6ef3b1ca371db14fd63c69494e812ec"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/shortidct4x4llm_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/shortidct4x4llm_neon.c",
+          "sha256": "571397b32a25f63953a45c4632ee7edccfcca68c4cdc004b387a3e74fcf3b84c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/sixtappredict_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/sixtappredict_neon.c",
+          "sha256": "4e8af8276a31910da6275a556ac7bf5a2ab3ec9a7ac71b314514e736cce64b1d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/arm/neon/vp8_loopfilter_neon.c",
+          "upstreamPath": "vp8/common/arm/neon/vp8_loopfilter_neon.c",
+          "sha256": "e4ea5ff4425faf0cbf8f44b4a8c0732c169478550a7b383175996fd436b5ceac"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/blockd.c",
+          "upstreamPath": "vp8/common/blockd.c",
+          "sha256": "21b537df7708958422bf3ad32698f579bcaee6d2560fe375ae2348a718a37466"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/blockd.h",
+          "upstreamPath": "vp8/common/blockd.h",
+          "sha256": "63bf20f34fadbd989596fde3bcbbeafa2f804a7084f375679592dee6e7aa6c7e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/coefupdateprobs.h",
+          "upstreamPath": "vp8/common/coefupdateprobs.h",
+          "sha256": "4e3e4cb5df8292bcd6ff49a317dadeaab4b5c53be6665e2ac82377424161e981"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/common.h",
+          "upstreamPath": "vp8/common/common.h",
+          "sha256": "d35b64bfe277f52082aad028be7653bada4841329e02f0d3b4db53624569af76"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/default_coef_probs.h",
+          "upstreamPath": "vp8/common/default_coef_probs.h",
+          "sha256": "a3aab021e2a4524f530205eae1463aa861cef0108c77770ba85050e1f94bde4a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/dequantize.c",
+          "upstreamPath": "vp8/common/dequantize.c",
+          "sha256": "1c6fcef0275aa7680718789cd34c57aed6bfd453cfccd7b0cc2bba7068464626"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/entropy.c",
+          "upstreamPath": "vp8/common/entropy.c",
+          "sha256": "b678063f72e2a153d11b47502c9c4d9ec63d99ae80d7d610b445277658022eb2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/entropy.h",
+          "upstreamPath": "vp8/common/entropy.h",
+          "sha256": "3cec64b7018cd9a7aeccaca07ff747981e616c7f3de8407cec56b852c33f632a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/entropymode.c",
+          "upstreamPath": "vp8/common/entropymode.c",
+          "sha256": "a8b1d914c9ec1e75e823cc8eb9444e6e20fd754ed70cb6851220c20e4940ef2f"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/entropymode.h",
+          "upstreamPath": "vp8/common/entropymode.h",
+          "sha256": "69d990d690b11465ffc8010b950367a3f9eb0d9af2eab91b974d13636bab003e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/entropymv.c",
+          "upstreamPath": "vp8/common/entropymv.c",
+          "sha256": "4f03678d718fe592dabdab9e151e8efed322e6ac10e43f410f93eaae76bbec4c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/entropymv.h",
+          "upstreamPath": "vp8/common/entropymv.h",
+          "sha256": "fb13e5ca70886b46b2a32dfb2261a91410b8e4c13560871502261dcae6e027f7"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/extend.c",
+          "upstreamPath": "vp8/common/extend.c",
+          "sha256": "01d8804c05237657eead97b6e98820063e4c230a06ec6d9b672faf9ed6dd1a0d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/extend.h",
+          "upstreamPath": "vp8/common/extend.h",
+          "sha256": "caeaf86f485f71015b05dd5787398393dc72c1942d60fc78dd9b0671d067deb5"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/filter.c",
+          "upstreamPath": "vp8/common/filter.c",
+          "sha256": "6bfa6b03201d825731401cde4a2145df9f9af83a295be14b3503cf336e947dc3"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/filter.h",
+          "upstreamPath": "vp8/common/filter.h",
+          "sha256": "a563876cb35c94c4921cbc1081f7cabfe15eb73f10c7e8434db4e0f376423988"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/findnearmv.c",
+          "upstreamPath": "vp8/common/findnearmv.c",
+          "sha256": "80231cfb34c69ff7f7a6ce7a77386e74c90085344ed2b4579f3eeec9140bc49f"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/findnearmv.h",
+          "upstreamPath": "vp8/common/findnearmv.h",
+          "sha256": "f081103e72a85be09df98e70bbc102275433aaeddf90724d7b030669862dabf2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/generic/systemdependent.c",
+          "upstreamPath": "vp8/common/generic/systemdependent.c",
+          "sha256": "e529e9dcbe9bf110385eb1b646796778e8a3e1ad6440209db5c1b8bf072f4f80"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/header.h",
+          "upstreamPath": "vp8/common/header.h",
+          "sha256": "49642c90a99f2d33ab8a9aca7d33db861137422fe8b51b4582ec645d4cd91cf9"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/idct_blk.c",
+          "upstreamPath": "vp8/common/idct_blk.c",
+          "sha256": "a3ac9af0931ad1786a079f4d84699d21e305d671ae317ddd9bd05c209bd13bb2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/idctllm.c",
+          "upstreamPath": "vp8/common/idctllm.c",
+          "sha256": "a6833e959660a6496672ff7d4ba603f57a8eae4379247a9f40c14fc898f656e4"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/invtrans.h",
+          "upstreamPath": "vp8/common/invtrans.h",
+          "sha256": "6465cf1d36fb06a114f096e408ff4d7283e6a704f996ebfa5375bdea0f79eacb"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/loopfilter.h",
+          "upstreamPath": "vp8/common/loopfilter.h",
+          "sha256": "113cc38a41503434075d9ec4e936d1739cc12985c50c7650a7f608905692cff8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/loopfilter_filters.c",
+          "upstreamPath": "vp8/common/loopfilter_filters.c",
+          "sha256": "279786a3f0563986507274e5ac91132852bd620d7ed4a8f2db92039b5c6da4f9"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/mbpitch.c",
+          "upstreamPath": "vp8/common/mbpitch.c",
+          "sha256": "56c4ecb675675641fd6ce26a60418841bd52f7b79106e09390c2ae074ef75d29"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/modecont.c",
+          "upstreamPath": "vp8/common/modecont.c",
+          "sha256": "e894dbd079305db82cd029bce46032a102970f4521700f4a6f7cf2d2b7d846bf"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/modecont.h",
+          "upstreamPath": "vp8/common/modecont.h",
+          "sha256": "9fe20879395536d1c0df10667e1dbe08aa95fd20ed3306bfc1bfb5b57fce7ccf"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/mv.h",
+          "upstreamPath": "vp8/common/mv.h",
+          "sha256": "0f1707fd0c3fd51da85df352ada7d8438aa0d3d11e5e008b12be7663225ef305"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/onyxc_int.h",
+          "upstreamPath": "vp8/common/onyxc_int.h",
+          "sha256": "94b6db61c954bf9153f1c4558162807402a87944b168f2d784268e50391424cd"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/onyxd.h",
+          "upstreamPath": "vp8/common/onyxd.h",
+          "sha256": "51bd32717612b3de56eddf740421ce66d8a4c49539e9131d4f6999d2a4102b8c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/ppflags.h",
+          "upstreamPath": "vp8/common/ppflags.h",
+          "sha256": "6a2634d459e104534c8a72c14cd32da5aafb657798dc8a01965afd871cc1af94"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/quant_common.c",
+          "upstreamPath": "vp8/common/quant_common.c",
+          "sha256": "fc8471698f061e5dcb9e7caef0df3bceec9921ec3aada2e1dc4c3348a5d7e8f2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/quant_common.h",
+          "upstreamPath": "vp8/common/quant_common.h",
+          "sha256": "a1cf144ce2e77ac9a6ff233bf40c055bc520141bb9fce9205b364a489757354c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/reconinter.c",
+          "upstreamPath": "vp8/common/reconinter.c",
+          "sha256": "c84c43167981f89b966fef57abc58ec0e347f74916459a07a6f10c6d459291b0"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/reconinter.h",
+          "upstreamPath": "vp8/common/reconinter.h",
+          "sha256": "382e2eef893d2eda4fc158e09353c13b23c8bfb4e0c725f0e7b1615fbf8bc7d9"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/reconintra.c",
+          "upstreamPath": "vp8/common/reconintra.c",
+          "sha256": "3a14f08fc0674ccfa092043fdcf5804ae7dbc8fcd5e393fbd25afc5dbe3b1e9a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/reconintra.h",
+          "upstreamPath": "vp8/common/reconintra.h",
+          "sha256": "c2e1287bc2e905aabf9abca4e391a2d721d01a88678686577f71b5015608f0f0"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/reconintra4x4.c",
+          "upstreamPath": "vp8/common/reconintra4x4.c",
+          "sha256": "7346991d8bd1ba071d8b941f55ca64e2fbac82eea5198822a3a063fa3915bae0"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/reconintra4x4.h",
+          "upstreamPath": "vp8/common/reconintra4x4.h",
+          "sha256": "4ab3982df760609efa59e776087cda37d799b2a1598373abe8b38e53c540c65b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/rtcd.c",
+          "upstreamPath": "vp8/common/rtcd.c",
+          "sha256": "c6f2f738e6d9006d33c3a210ddd75388c56741c7c8d86554f2a20d6a6b89976b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/setupintrarecon.c",
+          "upstreamPath": "vp8/common/setupintrarecon.c",
+          "sha256": "fd4fb95e858fbdd053fb6771ce274ccf0104f492a5687d6e84f8e249c5bffffb"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/setupintrarecon.h",
+          "upstreamPath": "vp8/common/setupintrarecon.h",
+          "sha256": "47c8291bee541ec8b6e428ed7f8b86331de5aa8ec9cc31961d0ea86f4a3d4a2c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/swapyv12buffer.c",
+          "upstreamPath": "vp8/common/swapyv12buffer.c",
+          "sha256": "90dea5a1f3946cfe5e268105b1906efb3a129856587026284a12a05a8e599234"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/swapyv12buffer.h",
+          "upstreamPath": "vp8/common/swapyv12buffer.h",
+          "sha256": "208bc3c7de6f0d0b2c17563443bd2f4d1af8aac7afb048790856e5685df364e7"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/systemdependent.h",
+          "upstreamPath": "vp8/common/systemdependent.h",
+          "sha256": "a72a111c4853315209250ce8f0e25b091b62efe9b6d2c3d17903acbae82f5d66"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/threading.h",
+          "upstreamPath": "vp8/common/threading.h",
+          "sha256": "03cd2866bb02a8a9af9a979196a4d15e20f6b4bcbd0406bc306742a265378e74"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/treecoder.c",
+          "upstreamPath": "vp8/common/treecoder.c",
+          "sha256": "988824f1a7153bac9c7197be343ee76d564adc0edcd3d18d981e568b66f4185d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/treecoder.h",
+          "upstreamPath": "vp8/common/treecoder.h",
+          "sha256": "bb478e554f554078a2c41400694be5eae022fb9163e2cd72a091720eba056f24"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/vp8_entropymodedata.h",
+          "upstreamPath": "vp8/common/vp8_entropymodedata.h",
+          "sha256": "6d0ea636a3242aada520d72cc17086700cbed6698508c3dcbd407e3821d506f1"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/common/vp8_loopfilter.c",
+          "upstreamPath": "vp8/common/vp8_loopfilter.c",
+          "sha256": "85e3a09c7ab53a38f78db870f06de44abde1ce0553d8245fab51a27cf10e3a83"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/dboolhuff.c",
+          "upstreamPath": "vp8/decoder/dboolhuff.c",
+          "sha256": "a4adbe494cbf7a75c3c6743deeb8ffc99e605c5b21a23f76a5871c27dbc1fe12"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/dboolhuff.h",
+          "upstreamPath": "vp8/decoder/dboolhuff.h",
+          "sha256": "dd08337dc4178f3da7421c032bc7fea51268c01fcea5a11d77268464627c19b5"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/decodeframe.c",
+          "upstreamPath": "vp8/decoder/decodeframe.c",
+          "sha256": "ba41b8c0abc7be912cffe7c6463066613bebfb2cc0aca39308aed0304aee4e10"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/decodemv.c",
+          "upstreamPath": "vp8/decoder/decodemv.c",
+          "sha256": "5423431b7d6913f30e41f41e1db7b7e284b04e99736d22ffbdb80e715b0e267c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/decodemv.h",
+          "upstreamPath": "vp8/decoder/decodemv.h",
+          "sha256": "e336b9252f71dffd538782524a9889891b9985bba38102a614b166dc826f88eb"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/decoderthreading.h",
+          "upstreamPath": "vp8/decoder/decoderthreading.h",
+          "sha256": "d0458de7c9c09a6d4bcadd535e35c263def08e0fb224cc8149601eff3870a910"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/detokenize.c",
+          "upstreamPath": "vp8/decoder/detokenize.c",
+          "sha256": "0d0680c1ce295cd780b1f973b4eab6cfd0144c3afc8a53555faf79afc4903b41"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/detokenize.h",
+          "upstreamPath": "vp8/decoder/detokenize.h",
+          "sha256": "3ecc6e20a9c26fa4bc3035ea0a34ceabf97db63e5998c5635e44e067616c56a2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/onyxd_if.c",
+          "upstreamPath": "vp8/decoder/onyxd_if.c",
+          "sha256": "f97f28f0ce91b342ca16aecb4dcd29b3dfd1169dda075c5ad634eb04ac4451d6"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/onyxd_int.h",
+          "upstreamPath": "vp8/decoder/onyxd_int.h",
+          "sha256": "c993d6cfff6c085fae6ac20681352e7c5af4a09118b2d0403305a0f2782c1cba"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/threading.c",
+          "upstreamPath": "vp8/decoder/threading.c",
+          "sha256": "2b2d7c3fa04bcd8570c808838de9c1ebb0e1309e9996d43d3d4de1007fdd2e9b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/decoder/treereader.h",
+          "upstreamPath": "vp8/decoder/treereader.h",
+          "sha256": "b5b8227e322c342ff224a432f1c6da7f62b16c68349f21931c08371ece4545f4"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp8/vp8_dx_iface.c",
+          "upstreamPath": "vp8/vp8_dx_iface.c",
+          "sha256": "e643c9241cc5aa5b5bca39771106dc13d3f85950a0f72ca009c6adcbec0a2a13"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/arm/neon/vp9_highbd_iht16x16_add_neon.c",
+          "upstreamPath": "vp9/common/arm/neon/vp9_highbd_iht16x16_add_neon.c",
+          "sha256": "806f203e81a610ea50a5bb4d10e724ec775d8a67c18b005baa095084bcb3300c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/arm/neon/vp9_highbd_iht4x4_add_neon.c",
+          "upstreamPath": "vp9/common/arm/neon/vp9_highbd_iht4x4_add_neon.c",
+          "sha256": "8570a41482321753d623c83cc9865b0eb54eda8a445b53d35b212bb3b1ad14e7"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/arm/neon/vp9_highbd_iht8x8_add_neon.c",
+          "upstreamPath": "vp9/common/arm/neon/vp9_highbd_iht8x8_add_neon.c",
+          "sha256": "1f4c4ac93d65a8100ba657393720346185bcd248c8ccc13fd3e76b0c54d422cd"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/arm/neon/vp9_iht16x16_add_neon.c",
+          "upstreamPath": "vp9/common/arm/neon/vp9_iht16x16_add_neon.c",
+          "sha256": "772026cab6941e71bb3eabd0bd5c9476923bf673c54f2d90da503c892d988e92"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/arm/neon/vp9_iht4x4_add_neon.c",
+          "upstreamPath": "vp9/common/arm/neon/vp9_iht4x4_add_neon.c",
+          "sha256": "9d2b00551d2f6751e4f87077c1755d3cfaa68dc04ba2d6b4a7a6268b2d3525dc"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/arm/neon/vp9_iht8x8_add_neon.c",
+          "upstreamPath": "vp9/common/arm/neon/vp9_iht8x8_add_neon.c",
+          "sha256": "83091bf02963fb2c012c9f3f0194878d9b0ba21a07821a2084c006f47c50d75b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/arm/neon/vp9_iht_neon.h",
+          "upstreamPath": "vp9/common/arm/neon/vp9_iht_neon.h",
+          "sha256": "0b4ec226fac62aaa2da6ccbe0ad139b0eb363a6e87edcedfd83bed395deb9182"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_alloccommon.c",
+          "upstreamPath": "vp9/common/vp9_alloccommon.c",
+          "sha256": "3e59e9e63403ac83b279eb49c9ac04bb8cbe0dea5ad7296142822916f17c0909"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_alloccommon.h",
+          "upstreamPath": "vp9/common/vp9_alloccommon.h",
+          "sha256": "4434598d809f16a187f9b08bff75406c4f461717cea2866ce8e7f1873274bf16"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_blockd.c",
+          "upstreamPath": "vp9/common/vp9_blockd.c",
+          "sha256": "9693f43fb88ec5706e2f18dac74a434a60e75db67742ebf0f9088718d5de834d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_blockd.h",
+          "upstreamPath": "vp9/common/vp9_blockd.h",
+          "sha256": "a3628f60842999fc7165b0dc045529734c7cc98609142582d8eda6434b9f059d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_common.h",
+          "upstreamPath": "vp9/common/vp9_common.h",
+          "sha256": "43f1f24ab723fb3eeb4fa35111ba98c423cd05b083c878d35536a37a84076377"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_common_data.c",
+          "upstreamPath": "vp9/common/vp9_common_data.c",
+          "sha256": "de3b11445ddab6e6704f161c2c55cac9931ee565b45c7f79114604a947c59599"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_common_data.h",
+          "upstreamPath": "vp9/common/vp9_common_data.h",
+          "sha256": "c7f7dfb97b9f8db4d3ef41cd4ba143c411674d87cde44bfe1b1961771638be3a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_entropy.c",
+          "upstreamPath": "vp9/common/vp9_entropy.c",
+          "sha256": "d6084c983bd9848bb19a32ef87305e822873815e1ea3a30e158b6e1a489519a1"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_entropy.h",
+          "upstreamPath": "vp9/common/vp9_entropy.h",
+          "sha256": "8c83251171ea2490555971216e1d465f442e93d869f3ba6209d2fa5f5a942f3c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_entropymode.c",
+          "upstreamPath": "vp9/common/vp9_entropymode.c",
+          "sha256": "0cb4940de5b9add383387c749c4c3f4bf13618782e0fe89677c8333d45b7e1e3"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_entropymode.h",
+          "upstreamPath": "vp9/common/vp9_entropymode.h",
+          "sha256": "d3e9ac5ebb30f151b4ee71d4c85f23e30ecb596317dc76c4a6c66236fb83a5da"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_entropymv.c",
+          "upstreamPath": "vp9/common/vp9_entropymv.c",
+          "sha256": "9ec4c5ac7c35e9a7360055d91486a9d3e8e12050f8bcbf6e72bba8d1c749fee1"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_entropymv.h",
+          "upstreamPath": "vp9/common/vp9_entropymv.h",
+          "sha256": "f61e4944fc60afd2be83e92674aacfa91def3d972e9c758ae35ef6ecd29cb2be"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_enums.h",
+          "upstreamPath": "vp9/common/vp9_enums.h",
+          "sha256": "49409e547d24b817deadb5f5bb194758f6df63b4cef969ad2faf868e2adeab69"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_filter.c",
+          "upstreamPath": "vp9/common/vp9_filter.c",
+          "sha256": "d4097ff80fcc12bbaf395e13d6323ab7854e98cb05eb8a90c31314e77224e19f"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_filter.h",
+          "upstreamPath": "vp9/common/vp9_filter.h",
+          "sha256": "8452c18994f9774583b45f1e7c21e9fb7a21a74eb9d3a3112979fbc885d0b80d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_frame_buffers.c",
+          "upstreamPath": "vp9/common/vp9_frame_buffers.c",
+          "sha256": "5cc3b72fb8186839cbfa8c023a240147fb681879682b87879cc7c5fa06dd6594"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_frame_buffers.h",
+          "upstreamPath": "vp9/common/vp9_frame_buffers.h",
+          "sha256": "0206619b21b33d95b280a0ea1c7c960ce30e3b3f9d35a9eee1cd2b9a8700b357"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_idct.c",
+          "upstreamPath": "vp9/common/vp9_idct.c",
+          "sha256": "e0a49272ea0870d8933820d4cc00ca2f78e2016af79b7dff94790896a278c693"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_idct.h",
+          "upstreamPath": "vp9/common/vp9_idct.h",
+          "sha256": "289d7dfc3f1d189c291b09e2005a21e883b8756d231b52250522226c3ff3a5ee"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_loopfilter.c",
+          "upstreamPath": "vp9/common/vp9_loopfilter.c",
+          "sha256": "5ffec54badf3b1a9b8626560f91b66e8a32be7b8001f36424e6d514bf48abd62"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_loopfilter.h",
+          "upstreamPath": "vp9/common/vp9_loopfilter.h",
+          "sha256": "5b48890c3ba0699ad886f7dcd01db0a86ea5d0e7e9f53ba3315793df6c118f0e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_mv.h",
+          "upstreamPath": "vp9/common/vp9_mv.h",
+          "sha256": "7bff936cc11aa886a9f1ad8407c3bcca275399b8dc7d399a4a1705017c522ef1"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_mvref_common.c",
+          "upstreamPath": "vp9/common/vp9_mvref_common.c",
+          "sha256": "eb3a09ad2649227a2fd6086077c4d16851c7542ae6efbdd62c5fc6c956aec5d3"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_mvref_common.h",
+          "upstreamPath": "vp9/common/vp9_mvref_common.h",
+          "sha256": "dbe074fd92d93418275a5169f42fef7a1044559b55f2f4bcd2fe1edb96004131"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_onyxc_int.h",
+          "upstreamPath": "vp9/common/vp9_onyxc_int.h",
+          "sha256": "2c44a00c9c9f22e83be4835395a6692d30be18b049701bce49e2581289e0b060"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_ppflags.h",
+          "upstreamPath": "vp9/common/vp9_ppflags.h",
+          "sha256": "f0d5cb8ddca7ff4a1c9c541f082a60738feaf0a42d302eb2862e5f72b8c0ef8d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_pred_common.c",
+          "upstreamPath": "vp9/common/vp9_pred_common.c",
+          "sha256": "f95811f5ba9fd7c31fa18d564c19916d230371996aa76625a67e316f2e4bfb86"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_pred_common.h",
+          "upstreamPath": "vp9/common/vp9_pred_common.h",
+          "sha256": "da628da570d8c9d221204d25bd89eba75fa6b1b26a1fabf2703f762ef0df07fc"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_quant_common.c",
+          "upstreamPath": "vp9/common/vp9_quant_common.c",
+          "sha256": "da0d83da3036bd6d064030aa381583dbe21b1af7585fc09a72e37190b5be050a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_quant_common.h",
+          "upstreamPath": "vp9/common/vp9_quant_common.h",
+          "sha256": "7fa79f1384eadda4dce37c6fcac107aaec53dbbf1a16439e2bc352dfd91fdc6a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_reconinter.c",
+          "upstreamPath": "vp9/common/vp9_reconinter.c",
+          "sha256": "ac745ced3a941b3ef57747ed83e29d38e13b16ed39f317924c32887dffd18b28"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_reconinter.h",
+          "upstreamPath": "vp9/common/vp9_reconinter.h",
+          "sha256": "181d17be26170511e2ac0de07cb6d9400179c23163fae478074ae1932378954b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_reconintra.c",
+          "upstreamPath": "vp9/common/vp9_reconintra.c",
+          "sha256": "108a51affbdcb30a7c6ee536bdedb0bcfd986ea83513bc416630fe30b1670238"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_reconintra.h",
+          "upstreamPath": "vp9/common/vp9_reconintra.h",
+          "sha256": "fcc73b90d77486d6685d51f6117782dab82328d8f4f10a543f022bf16fa6b87f"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_rtcd.c",
+          "upstreamPath": "vp9/common/vp9_rtcd.c",
+          "sha256": "aa08911047f2e075ca1d356dc20196e07f1a072393076a0f4abb0870f481111e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_scale.c",
+          "upstreamPath": "vp9/common/vp9_scale.c",
+          "sha256": "201551b8d0078b21b2b11b4e6f1eba221c70965f9a0c5bb69b90bd5ece568c5e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_scale.h",
+          "upstreamPath": "vp9/common/vp9_scale.h",
+          "sha256": "f1c4560a1b96d31e0b8c7235515b8bc3fabbd2f4d45fd810e50b947701ad3db0"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_scan.c",
+          "upstreamPath": "vp9/common/vp9_scan.c",
+          "sha256": "010507b0c768b108385bdea7f312220f222b43ff6581f08cde4662176893e5c3"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_scan.h",
+          "upstreamPath": "vp9/common/vp9_scan.h",
+          "sha256": "7ff077d6a1881bd03c969fc66a4efd3212826d0598d32385f52a446fa656439c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_seg_common.c",
+          "upstreamPath": "vp9/common/vp9_seg_common.c",
+          "sha256": "04769ba128cdb514363d9ba501091541fdf63830b5e71d92659e36ab49ad4b82"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_seg_common.h",
+          "upstreamPath": "vp9/common/vp9_seg_common.h",
+          "sha256": "d70d52cf7ff456d3b8c34d681983e28c8077b577ce16b1215ab6e3f9f049c3a9"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_thread_common.c",
+          "upstreamPath": "vp9/common/vp9_thread_common.c",
+          "sha256": "09de6e576669a075850f213b94588cac7f3023904a1270351b0ec3449117594e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_thread_common.h",
+          "upstreamPath": "vp9/common/vp9_thread_common.h",
+          "sha256": "2f958f8e33140566c176412f8179595d2c52ae52b57766eb22cd60270a4273f8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_tile_common.c",
+          "upstreamPath": "vp9/common/vp9_tile_common.c",
+          "sha256": "f9f229f5b92ad51c671dbfe6be7cf026e61fc2d2f4e9f3aca21b30f22f73af8c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/common/vp9_tile_common.h",
+          "upstreamPath": "vp9/common/vp9_tile_common.h",
+          "sha256": "7cf3c2a2172b9a3e5fba2d23fead32503c7a58a7a83030b07371bb02d1bcb708"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_decodeframe.c",
+          "upstreamPath": "vp9/decoder/vp9_decodeframe.c",
+          "sha256": "796aac2d4515aa4647dbd5aa59f370d5c6d7a7295eda26803ae74a0475333fd2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_decodeframe.h",
+          "upstreamPath": "vp9/decoder/vp9_decodeframe.h",
+          "sha256": "69459b8806ad4e1bed0004d3739de909d0b9503f4dc8d0923b92066768d5c67b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_decodemv.c",
+          "upstreamPath": "vp9/decoder/vp9_decodemv.c",
+          "sha256": "17eb975fc28e2691f3ba39ecaa75890a7ba65a9f10e1bee93081013ef0a8ac62"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_decodemv.h",
+          "upstreamPath": "vp9/decoder/vp9_decodemv.h",
+          "sha256": "32646b69fd85bccda3b77a373ad96ba8507c7f4aafe1630f9010b5212287f183"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_decoder.c",
+          "upstreamPath": "vp9/decoder/vp9_decoder.c",
+          "sha256": "4543211ee73906da678d882f256f14766bef8835ea9d96b7d3a24510705d3d33"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_decoder.h",
+          "upstreamPath": "vp9/decoder/vp9_decoder.h",
+          "sha256": "58b2d06e7e17adf74a27e5b75edb2a9da76fef2626bbf26f8c877717a01aec4a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_detokenize.c",
+          "upstreamPath": "vp9/decoder/vp9_detokenize.c",
+          "sha256": "d1c752bb754750b732c6b6bcbf2b6508ba249b153e0c405e690656abac87e748"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_detokenize.h",
+          "upstreamPath": "vp9/decoder/vp9_detokenize.h",
+          "sha256": "8291cb1747dac83008b6121ea12834796f3201125f9f86c030d86fa0809c86f8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_dsubexp.c",
+          "upstreamPath": "vp9/decoder/vp9_dsubexp.c",
+          "sha256": "da858e014dbea6c19e046577d96ecdbe8f1ec54710b7778b3fe951f484f38ee1"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_dsubexp.h",
+          "upstreamPath": "vp9/decoder/vp9_dsubexp.h",
+          "sha256": "6fd426372f340d9b2ab74aef17776cab8199757ac036c9b4a1b831bff5b5bc73"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_job_queue.c",
+          "upstreamPath": "vp9/decoder/vp9_job_queue.c",
+          "sha256": "88abab5fab482d6c3e44c6c2df272762fc1c70638ed198bcfb07cdef7825a34d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/decoder/vp9_job_queue.h",
+          "upstreamPath": "vp9/decoder/vp9_job_queue.h",
+          "sha256": "79e7a4a9d5035cc733c5a588616c3e7661d98f8c9d4926a8b25bdbb9cecfb651"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/vp9_dx_iface.c",
+          "upstreamPath": "vp9/vp9_dx_iface.c",
+          "sha256": "0a32980632a37588a85cf026b8246e06927c796a80347c8aa9adb22f8c33eecf"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/vp9_dx_iface.h",
+          "upstreamPath": "vp9/vp9_dx_iface.h",
+          "sha256": "a82c2b7a4a1a5b64fb477361c351775f7a86a97739e30075fc2ba0d7e17c489c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/vp9_iface_common.c",
+          "upstreamPath": "vp9/vp9_iface_common.c",
+          "sha256": "90607baf56e31f2afd68afbf86b684a7180470b92eec79fe44234e715a477016"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vp9/vp9_iface_common.h",
+          "upstreamPath": "vp9/vp9_iface_common.h",
+          "sha256": "50f870c131d983639525f98e9208cc6648001698e784e4ba373f3c04645ba1ec"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/internal/vpx_codec_internal.h",
+          "upstreamPath": "vpx/internal/vpx_codec_internal.h",
+          "sha256": "592237daf5d4d6982731a7a4a6c73d10760825c29f5c3755720bf9985c116f7f"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/src/vpx_codec.c",
+          "upstreamPath": "vpx/src/vpx_codec.c",
+          "sha256": "aa4a30998250101bfdfcf9f4def2ac9cc908b69224a0fae802d54456fb4a732b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/src/vpx_decoder.c",
+          "upstreamPath": "vpx/src/vpx_decoder.c",
+          "sha256": "efedaa74f48c6d59e582bcb4ffbb49d3fc34970720febf5d4bb98614f3c8e916"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/src/vpx_encoder.c",
+          "upstreamPath": "vpx/src/vpx_encoder.c",
+          "sha256": "70281c8fa4c995d2c6a080f0c8899c10229d42be34eb42859281b84f166ac448"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/src/vpx_image.c",
+          "upstreamPath": "vpx/src/vpx_image.c",
+          "sha256": "e790ff79886e0486e590315b58416c9d91b6d3f583d1db1757267818ef0fcc1c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vp8.h",
+          "upstreamPath": "vpx/vp8.h",
+          "sha256": "8bd4f03ef5771d7f08b103733f09bd5fdb665c0b1a0f039a5ca1b9c4fbd0bdb8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vp8dx.h",
+          "upstreamPath": "vpx/vp8dx.h",
+          "sha256": "f3d98bda5d043879b8e37f01ee2fcfe9419461367a277c34eaef7811680f4021"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_codec.h",
+          "upstreamPath": "vpx/vpx_codec.h",
+          "sha256": "713a1a1a82968c084f5aab4e7026891001e67b98af420ca3896c7fbdcb0c1890"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_decoder.h",
+          "upstreamPath": "vpx/vpx_decoder.h",
+          "sha256": "aa784c3f27af14aa7a9e4d14386aee523eb3e50f957194e5c690bb83855eff43"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_encoder.h",
+          "upstreamPath": "vpx/vpx_encoder.h",
+          "sha256": "16f5d79236eaccec01460d744a5cb2f8ee132af03b31bc46d26a44263159c421"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_ext_ratectrl.h",
+          "upstreamPath": "vpx/vpx_ext_ratectrl.h",
+          "sha256": "9e76374c929ff0d93820af19944934a0539feaaad8a779c8d91dd199bf1fe854"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_frame_buffer.h",
+          "upstreamPath": "vpx/vpx_frame_buffer.h",
+          "sha256": "edc0bc4626e4c93e668a9d1ed6c58316df905c2187384480d58f47c44acfcb22"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_image.h",
+          "upstreamPath": "vpx/vpx_image.h",
+          "sha256": "64266026294553542b6a894d1aa339dc6348aec87465cea48e6eb4043e067aae"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_integer.h",
+          "upstreamPath": "vpx/vpx_integer.h",
+          "sha256": "531c1ea958f1ad7e29cc95dd7bb1dc7ee4b2cde00c099883f05924e2e5930eb1"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx/vpx_tpl.h",
+          "upstreamPath": "vpx/vpx_tpl.h",
+          "sha256": "171e470f7118595b1467a9181edbae879a5a1ac48cdc3b2d01edd84ccf699243"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_convolve8_neon.h",
+          "upstreamPath": "vpx_dsp/arm/highbd_convolve8_neon.h",
+          "sha256": "856ea290c77de3e03b35a84f5b9c492c5a39f6909f6f3799ff1bf54a2e483db2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct16x16_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct16x16_add_neon.c",
+          "sha256": "f0c68b75c0d1247fcb5fd3faac22744e249d92a0350f098e72271d19d6ea303d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct32x32_1024_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct32x32_1024_add_neon.c",
+          "sha256": "ee5f613589be6a77c654a1ff4b441ae80601b40ed5fc879d795bbc269f155ef4"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct32x32_135_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct32x32_135_add_neon.c",
+          "sha256": "2c3c16f4f0ebaa86a12c96248a44555c177b4a3217a9e1deef07de2921d08186"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct32x32_34_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct32x32_34_add_neon.c",
+          "sha256": "d7760792526f3ca8b4f134f740dbb61fe82eec07686e0c4e86a4e057fc3ade46"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct32x32_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct32x32_add_neon.c",
+          "sha256": "f0ab2efbf781405b2ca097c2b87f40b65734b7a139ce1e5f9ab2c7c41df54fec"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct4x4_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct4x4_add_neon.c",
+          "sha256": "d49e8f3b2a200dab5c192917646a9527dfdac8ce379968d9839de6438560feda"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct8x8_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct8x8_add_neon.c",
+          "sha256": "ff7dcae6b389b33e465dd92b39054cc6eefee5d37303bbc9105a1625764fe968"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_idct_neon.h",
+          "upstreamPath": "vpx_dsp/arm/highbd_idct_neon.h",
+          "sha256": "6297506e800dc0bc349c0a3bddbd021dd9289613577a6dac7a06021a1019c09c"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_intrapred_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_intrapred_neon.c",
+          "sha256": "f2de289d339a27f0de2a760a7e464127309230c5aa785112e24d53d0e1f597d2"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_loopfilter_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_loopfilter_neon.c",
+          "sha256": "5536ffff853c2c1abe23369bb16f869eaff43ad11bfa21d83f51b43f3d173e6b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_vpx_convolve8_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_vpx_convolve8_neon.c",
+          "sha256": "106e6637e479c11f4c590f4980d49d4979f5bda7ff1178f88e1960a03b14d7e9"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_vpx_convolve_avg_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_vpx_convolve_avg_neon.c",
+          "sha256": "7d2b2a3a7332bb2aa5079c27c4bc9bab3ea4a6be48d303be1c4fd35e4611b05a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/highbd_vpx_convolve_copy_neon.c",
+          "upstreamPath": "vpx_dsp/arm/highbd_vpx_convolve_copy_neon.c",
+          "sha256": "90c3c66a256251a4d3b1385ef82ea501c1f6be9508f247c2d2f54b2f6d519bc8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct16x16_1_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct16x16_1_add_neon.c",
+          "sha256": "fc3b7b87012619d96a409c4c211ec0279daf35043e72093ae06c4d1f677a7f10"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct16x16_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct16x16_add_neon.c",
+          "sha256": "f59819e8b6ea1efbae088bb4436323d41a0de9536419c64df2892d16882a2648"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct32x32_135_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct32x32_135_add_neon.c",
+          "sha256": "c0b199c4e67f05359de60a2273dda4aa87d7ebf0316888a4c4010da3acd1fa52"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct32x32_1_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct32x32_1_add_neon.c",
+          "sha256": "82fc4e206ef92eeeba00616c705b68bc011981cdcc1932f8f56d037158128070"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct32x32_34_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct32x32_34_add_neon.c",
+          "sha256": "f5c4d38474df46a3c1b9d34a2f68967ca7a311e5ef069987eb1f36ad0fb627ee"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct32x32_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct32x32_add_neon.c",
+          "sha256": "81a6e56c21349c54cd72e854e349cd5561dfea306d448adca89c740b457149ac"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct4x4_1_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct4x4_1_add_neon.c",
+          "sha256": "239246dfcdf0be32a70e1aaad8c66bad5ee47ef5099bd0ec5ad558ea8e02e343"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct4x4_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct4x4_add_neon.c",
+          "sha256": "5a016c55a54541d56edb128c81a3b8a5f72957dca814b8beb802af1ea7e5b2a8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct8x8_1_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct8x8_1_add_neon.c",
+          "sha256": "749c6541a1e82033006614eb2791592558c8985d6cbd07b73212269abda66f8d"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct8x8_add_neon.c",
+          "upstreamPath": "vpx_dsp/arm/idct8x8_add_neon.c",
+          "sha256": "ef822327f4536e2f3e53ba4a2fcfb37fb38134ff219ea17bf4095f746b6f0416"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/idct_neon.h",
+          "upstreamPath": "vpx_dsp/arm/idct_neon.h",
+          "sha256": "3f8b46843cef1e1f3153628f3ba769116708c5ec9334d642a428388d33485b17"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/intrapred_neon.c",
+          "upstreamPath": "vpx_dsp/arm/intrapred_neon.c",
+          "sha256": "761f006390810766de50eb75cf5c04ab657a386fe8443a86e9dc7df9353b48a8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/loopfilter_neon.c",
+          "upstreamPath": "vpx_dsp/arm/loopfilter_neon.c",
+          "sha256": "2244b681274667d30a8265dd6c3d41ce668ad426eca18abd5b0f7250bd7cc09e"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/mem_neon.h",
+          "upstreamPath": "vpx_dsp/arm/mem_neon.h",
+          "sha256": "9553ca59e2ba1a29527bb992b1aaded889f1dfaf15808246472571e9b893eaa1"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/sum_neon.h",
+          "upstreamPath": "vpx_dsp/arm/sum_neon.h",
+          "sha256": "1a165d802f5da790abdac36b6bcfb8a0b98d132e012c0ad6ff668a4a3c2d8565"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/transpose_neon.h",
+          "upstreamPath": "vpx_dsp/arm/transpose_neon.h",
+          "sha256": "52f655d0bc88c65006a5fbc93ea8b81f9ed488be034691704205ef9ab5df5e25"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/vpx_convolve8_neon.c",
+          "upstreamPath": "vpx_dsp/arm/vpx_convolve8_neon.c",
+          "sha256": "ea06604bc94c6bfacc846852bb17b99ce9621e818d49b5b98271c18cb9df9d92"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/vpx_convolve8_neon.h",
+          "upstreamPath": "vpx_dsp/arm/vpx_convolve8_neon.h",
+          "sha256": "09b2c127d9df4bf61ec9550e87b7ee7775d2de8cc29cd6660fce655cfe2d1b63"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/vpx_convolve_avg_neon.c",
+          "upstreamPath": "vpx_dsp/arm/vpx_convolve_avg_neon.c",
+          "sha256": "319ad00ffe5345d556663092110ac1be1cbb8d62890b8209c56a460f52128a43"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/vpx_convolve_copy_neon.c",
+          "upstreamPath": "vpx_dsp/arm/vpx_convolve_copy_neon.c",
+          "sha256": "2529e8092b6c221efd5e171b7117b444069372e824630b32cf0f07c86569e846"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/vpx_convolve_neon.c",
+          "upstreamPath": "vpx_dsp/arm/vpx_convolve_neon.c",
+          "sha256": "6559dc35dfd5149479cd1c3f5fb6832194417bb74926e10e58273dc4ade366d8"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/arm/vpx_scaled_convolve8_neon.c",
+          "upstreamPath": "vpx_dsp/arm/vpx_scaled_convolve8_neon.c",
+          "sha256": "c0bc2b8b40f023438c14f6e3c613512e0f24b0778361a342b6b1a5329b9c75bb"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/bitreader.c",
+          "upstreamPath": "vpx_dsp/bitreader.c",
+          "sha256": "2e89f06a6ab348948e52953a5386724824ca6e5eabdb7837e13e30667565a868"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/bitreader.h",
+          "upstreamPath": "vpx_dsp/bitreader.h",
+          "sha256": "3473a2156222b8b789cf8aff174533536586ec0ac7201b69b57694456541c91f"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/bitreader_buffer.c",
+          "upstreamPath": "vpx_dsp/bitreader_buffer.c",
+          "sha256": "8bcb377dafd1a91d9e536e5024e4a03925a1618c34f75064869901643b8fafbb"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/bitreader_buffer.h",
+          "upstreamPath": "vpx_dsp/bitreader_buffer.h",
+          "sha256": "f77467188a3d972b3e1b5922c813e0479b441eb90ba264d83bbc1a3ce0345867"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/intrapred.c",
+          "upstreamPath": "vpx_dsp/intrapred.c",
+          "sha256": "a12832eeaf5c74b765d001f278f02698b435baad64b486522ab80de269968cea"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/inv_txfm.c",
+          "upstreamPath": "vpx_dsp/inv_txfm.c",
+          "sha256": "847951b1decc939d5b72d60c49fe976709bb0832a10e0ad40609fb47164867c7"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/inv_txfm.h",
+          "upstreamPath": "vpx_dsp/inv_txfm.h",
+          "sha256": "272c4a0c7d649481a2876076f037192254054e915aa7f692849f6f12988bab83"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/loopfilter.c",
+          "upstreamPath": "vpx_dsp/loopfilter.c",
+          "sha256": "6e4225b7168bb9f96c828d1689a874877f5b2f3dc314b484e10f775c84b17791"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/prob.c",
+          "upstreamPath": "vpx_dsp/prob.c",
+          "sha256": "fe4239ef8ffd2e0f36884e963c20bb87337d39b87a84c5b580372a9f1b348346"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/prob.h",
+          "upstreamPath": "vpx_dsp/prob.h",
+          "sha256": "7c178c1ba1efc37ed138bde298c9c370e52f9c408e5754b637592272c4b23368"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/skin_detection.c",
+          "upstreamPath": "vpx_dsp/skin_detection.c",
+          "sha256": "66f206270350caa412f4e2e88800a2ebc7541b9d5ce5308b56e4a54955629d5a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/skin_detection.h",
+          "upstreamPath": "vpx_dsp/skin_detection.h",
+          "sha256": "5b216b94bf9c35b117acdf6aa89f0072bbfcec4974ef60e07cfdb9a9fca143bf"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/txfm_common.h",
+          "upstreamPath": "vpx_dsp/txfm_common.h",
+          "sha256": "159370639195bdab8c110b38ceb73019e68f7ee21a2f230207f15f69f5e06329"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/vpx_convolve.c",
+          "upstreamPath": "vpx_dsp/vpx_convolve.c",
+          "sha256": "3cabc454b003551d29349d27b4f484e458e2098f40bef6b9c8ac6b33758de42b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/vpx_convolve.h",
+          "upstreamPath": "vpx_dsp/vpx_convolve.h",
+          "sha256": "c43aad525236c5f1f29d3af381ea7bf409cda6f5936962ee6109b71b5af753b4"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/vpx_dsp_common.h",
+          "upstreamPath": "vpx_dsp/vpx_dsp_common.h",
+          "sha256": "2c33e52935eefc7a2aa72ee04e2e235b25d64c7fa06ea51215ee2bcc6baf2893"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/vpx_dsp_rtcd.c",
+          "upstreamPath": "vpx_dsp/vpx_dsp_rtcd.c",
+          "sha256": "a35c2d8d291a86d0ab4b6b3b8e342c71d029461fe1a586332b907bd9256fc025"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_dsp/vpx_filter.h",
+          "upstreamPath": "vpx_dsp/vpx_filter.h",
+          "sha256": "e61cb71e81ddccb763d342b3a859830a25aceb79bf1dd9c00748818febac7663"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_mem/include/vpx_mem_intrnl.h",
+          "upstreamPath": "vpx_mem/include/vpx_mem_intrnl.h",
+          "sha256": "32b6edc8651f0aaadca8364e994c2b99ea2d31d5dec9c4e992012088109f9a95"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_mem/vpx_mem.c",
+          "upstreamPath": "vpx_mem/vpx_mem.c",
+          "sha256": "6417e5f4f291bfbca66215bdc28064eb727667500c436ed06f903902804d3e86"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_mem/vpx_mem.h",
+          "upstreamPath": "vpx_mem/vpx_mem.h",
+          "sha256": "429e18c0fbe4254634ef1115375bd2a534e3234849bffd8e06972a11555cbe1b"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/aarch64_cpudetect.c",
+          "upstreamPath": "vpx_ports/aarch64_cpudetect.c",
+          "sha256": "8781d11c4574a917b62eef2971614a730fb34d675e58b5d242a712768b6ab6ba"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/arm.h",
+          "upstreamPath": "vpx_ports/arm.h",
+          "sha256": "eb2a15afd5d56743d3f7d5930fe89a38a1c9872617ea58838d184288c93efc25"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/arm_cpudetect.h",
+          "upstreamPath": "vpx_ports/arm_cpudetect.h",
+          "sha256": "7a3f07d55864ab051cfc07a315b01cbc57d9a67dfae830693be454b5fbfad9f9"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/bitops.h",
+          "upstreamPath": "vpx_ports/bitops.h",
+          "sha256": "df32e29c582ec5818ff2de0d5f8bd113d6c576629e3271f507b7e9a057cf0935"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/compiler_attributes.h",
+          "upstreamPath": "vpx_ports/compiler_attributes.h",
+          "sha256": "6e89e9bfcfda6f5f948ee90a4123e9d5b94cafe6eaee1c392c067bee22fcc67a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/mem.h",
+          "upstreamPath": "vpx_ports/mem.h",
+          "sha256": "157dcfcf32f7e16543d49f81de95ac77ae0cd093be3efcb7c657cbfe2aff8bed"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/mem_ops.h",
+          "upstreamPath": "vpx_ports/mem_ops.h",
+          "sha256": "ec1c28b46887e77517229ca186fec5650c57fc8c515b4646d24f64c9943bc45a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/mem_ops_aligned.h",
+          "upstreamPath": "vpx_ports/mem_ops_aligned.h",
+          "sha256": "1e4ea4f57be7257be08c2f2f68aba2a8b53aa1d821cf064888ce88fb0a18b890"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/system_state.h",
+          "upstreamPath": "vpx_ports/system_state.h",
+          "sha256": "54e50a15577b044f3f5c618dac64e6dd29ebcb48850456ac0ad8960e97e8ccf5"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/vpx_once.h",
+          "upstreamPath": "vpx_ports/vpx_once.h",
+          "sha256": "483f46db1243752050eea0fd7868a6ce577276f3ed0df626848c03d7b3fc3de4"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_ports/vpx_timer.h",
+          "upstreamPath": "vpx_ports/vpx_timer.h",
+          "sha256": "39e9ae80660bcb9383f5db5f1d4abaa88df0edea98536a0456f8beb8fa69079f"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_scale/generic/gen_scalers.c",
+          "upstreamPath": "vpx_scale/generic/gen_scalers.c",
+          "sha256": "573bc1ff8509d1dc515748851a1f926bec9eb4c066deab5841a87908d7f401f5"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_scale/generic/vpx_scale.c",
+          "upstreamPath": "vpx_scale/generic/vpx_scale.c",
+          "sha256": "c334b2ce05f3c141f4af8cfe2e736e51a3aa993e6bbb5c8c04808393a8eda312"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_scale/generic/yv12config.c",
+          "upstreamPath": "vpx_scale/generic/yv12config.c",
+          "sha256": "4b248ec01e4ec24194247379a3a9891b4f6d3ea024bb1c209ade86c514a92148"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_scale/generic/yv12extend.c",
+          "upstreamPath": "vpx_scale/generic/yv12extend.c",
+          "sha256": "d6b28db3b7fe03f04e291d69a993a4f01e6dc471613d9a72fc1e17a3de0d78af"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_scale/vpx_scale.h",
+          "upstreamPath": "vpx_scale/vpx_scale.h",
+          "sha256": "84d82bb1e9382f6395b92575968330ef27f61a5d91bfd960bb38a93c94e69e68"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_scale/vpx_scale_rtcd.c",
+          "upstreamPath": "vpx_scale/vpx_scale_rtcd.c",
+          "sha256": "330eaaa366691301afbc155186cd16aa64d2d6c0d01d9e08c99ebd683c05c2ff"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_scale/yv12config.h",
+          "upstreamPath": "vpx_scale/yv12config.h",
+          "sha256": "1c1a7b9e4fc2e4accc1ad207ce2325491dcf1e27790deb3390ff1d5f8deadd5a"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_util/endian_inl.h",
+          "upstreamPath": "vpx_util/endian_inl.h",
+          "sha256": "7e0974b960737dd162817c1f577a0146fa8fd0350255546e03fbbef65bf64af9"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_util/vpx_atomics.h",
+          "upstreamPath": "vpx_util/vpx_atomics.h",
+          "sha256": "e781f7b500908fae7dfa181c014158cdd7e966f0604b42445d306b9e6dd247fb"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_util/vpx_pthread.h",
+          "upstreamPath": "vpx_util/vpx_pthread.h",
+          "sha256": "c40569a5914d941ee890202c3c727075d12094ae2d485695e46efc988eecfabc"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_util/vpx_thread.c",
+          "upstreamPath": "vpx_util/vpx_thread.c",
+          "sha256": "edf65676ab72769fdbee6961ab9f628dce36053f9602e1ba88e71245be4680a7"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_util/vpx_thread.h",
+          "upstreamPath": "vpx_util/vpx_thread.h",
+          "sha256": "50ab8787f9c673101a39ccc2bb0783ddc0ba68cab2cea1a31f8fa01ef4e17824"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_util/vpx_write_yuv_frame.c",
+          "upstreamPath": "vpx_util/vpx_write_yuv_frame.c",
+          "sha256": "401cc4b088b0ba52653d75a4813f0907ea7e7e190c6ece1814102685659a64f6"
+        },
+        {
+          "path": "Sources/CLibVPX/upstream/vpx_util/vpx_write_yuv_frame.h",
+          "upstreamPath": "vpx_util/vpx_write_yuv_frame.h",
+          "sha256": "0efa1dda16a58418bc58f6e3fd9970aba4c792957d8e21df14ccd8b880933760"
+        },
+        {
+          "path": "Sources/CLibVPX/LICENSE.libvpx",
+          "upstreamPath": "LICENSE",
+          "sha256": "8267348d5af1262c11d1a08de2f5afc77457755f1ac658627dd9acf71011d615"
+        },
+        {
+          "path": "Sources/CLibVPX/PATENTS.libvpx",
+          "upstreamPath": "PATENTS",
+          "sha256": "cc3273e0694ea5896145e0677699b53471b03ea43021ddc50e7923fbb9f5023c"
+        }
+      ],
+      "generatedFiles": [
+        {
+          "path": "Sources/CLibVPX/generated/vp8_rtcd.h",
+          "generated": "libvpx configure --target=arm64-darwin25-gcc --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp8-decoder --enable-vp9-decoder --enable-vp9-highbitdepth --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 --disable-runtime-cpu-detect --enable-multithread --disable-webm-io --disable-libyuv --size-limit=4096x4096 --disable-install-docs --disable-install-bins",
+          "sha256": "64179b728c5600685836261d1bff5cc99b7e5decc174672182c04ae5e2aba25f"
+        },
+        {
+          "path": "Sources/CLibVPX/generated/vp9_rtcd.h",
+          "generated": "libvpx configure --target=arm64-darwin25-gcc --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp8-decoder --enable-vp9-decoder --enable-vp9-highbitdepth --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 --disable-runtime-cpu-detect --enable-multithread --disable-webm-io --disable-libyuv --size-limit=4096x4096 --disable-install-docs --disable-install-bins",
+          "sha256": "b1cbd19d47c703ab3ce7b8cef8dd935a627ad5467134ab8a706385a47913ac93"
+        },
+        {
+          "path": "Sources/CLibVPX/generated/vpx_config.c",
+          "generated": "libvpx configure --target=arm64-darwin25-gcc --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp8-decoder --enable-vp9-decoder --enable-vp9-highbitdepth --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 --disable-runtime-cpu-detect --enable-multithread --disable-webm-io --disable-libyuv --size-limit=4096x4096 --disable-install-docs --disable-install-bins",
+          "sha256": "9815a4e5e063a386fd219cadfbedba525aeee142c2dd9a0fcc992044e018b1c8"
+        },
+        {
+          "path": "Sources/CLibVPX/generated/vpx_config.h",
+          "generated": "libvpx configure --target=arm64-darwin25-gcc --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp8-decoder --enable-vp9-decoder --enable-vp9-highbitdepth --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 --disable-runtime-cpu-detect --enable-multithread --disable-webm-io --disable-libyuv --size-limit=4096x4096 --disable-install-docs --disable-install-bins",
+          "sha256": "fe463744a31242b83c2948b996e4aca9e20b90afe374e1bb1eb28a02305fef81"
+        },
+        {
+          "path": "Sources/CLibVPX/generated/vpx_dsp_rtcd.h",
+          "generated": "libvpx configure --target=arm64-darwin25-gcc --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp8-decoder --enable-vp9-decoder --enable-vp9-highbitdepth --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 --disable-runtime-cpu-detect --enable-multithread --disable-webm-io --disable-libyuv --size-limit=4096x4096 --disable-install-docs --disable-install-bins",
+          "sha256": "e7798b25991fa3e181e77174cd59d3e0d9d6100ec954fd739b9095ba45e3295e"
+        },
+        {
+          "path": "Sources/CLibVPX/generated/vpx_scale_rtcd.h",
+          "generated": "libvpx configure --target=arm64-darwin25-gcc --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp8-decoder --enable-vp9-decoder --enable-vp9-highbitdepth --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 --disable-runtime-cpu-detect --enable-multithread --disable-webm-io --disable-libyuv --size-limit=4096x4096 --disable-install-docs --disable-install-bins",
+          "sha256": "f638f6223ae6410cb57e31d68c080e748b0547bd2ca6bf915e6203d4ad5df29f"
+        },
+        {
+          "path": "Sources/CLibVPX/generated/vpx_version.h",
+          "generated": "libvpx configure --target=arm64-darwin25-gcc --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder --enable-vp8-decoder --enable-vp9-decoder --enable-vp9-highbitdepth --disable-neon-dotprod --disable-neon-i8mm --disable-sve --disable-sve2 --disable-runtime-cpu-detect --enable-multithread --disable-webm-io --disable-libyuv --size-limit=4096x4096 --disable-install-docs --disable-install-bins",
+          "sha256": "d4b08cdef471aef5fd45879607fb590713c588e854cfb24cb9002219de2d79ce"
+        },
+        {
+          "path": "Sources/CLibVPX/include/module.modulemap",
+          "generated": "written for this package: the module Swift imports",
+          "sha256": "4b9a3ff93719ffd2eff50fe0e281ec9414cc98c631850c12bd3ccf7eedb7e612"
+        }
+      ]
+    },
+    {
+      "name": "dav1d",
+      "repository": "https://code.videolan.org/videolan/dav1d",
+      "version": "1.5.5",
+      "revision": "6c7bee685677fd997a431302be4fea8ea4017606",
+      "licence": "BSD-2-Clause",
+      "files": [
+        {
+          "path": "Sources/CDav1d/upstream/include/common/attributes.h",
+          "upstreamPath": "include/common/attributes.h",
+          "sha256": "2c7509071ef671f50fb71301ee7f75330ede644e6309c80127edf6547fed79ae"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/include/common/bitdepth.h",
+          "upstreamPath": "include/common/bitdepth.h",
+          "sha256": "f8b65130312ab0e3bd992e5a26a36af97e08c7b2cf1483ff06116c29349634ee"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/include/common/dump.h",
+          "upstreamPath": "include/common/dump.h",
+          "sha256": "c57cc0b5176a85d428afd91b88c1b4af31d47093750eb8a2447bf8d34efb3a65"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/include/common/frame.h",
+          "upstreamPath": "include/common/frame.h",
+          "sha256": "a627556807fd5fe2cd4a893cafaf73cb92d97b7bb807ef8d862f871431fae481"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/include/common/intops.h",
+          "upstreamPath": "include/common/intops.h",
+          "sha256": "14870a37287dd9758c4c2e80ba8d80f1942d0e454f686d050492d8e733fbffd5"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/include/common/validate.h",
+          "upstreamPath": "include/common/validate.h",
+          "sha256": "5fd418f79f1f97208cca0b25d5231570e5f46732474a48970249710fce90143b"
+        },
+        {
+          "path": "Sources/CDav1d/include/dav1d/common.h",
+          "upstreamPath": "include/dav1d/common.h",
+          "sha256": "ad1524155895b430df57b1b418564995999af8c1712fadd3b9708c3672413937"
+        },
+        {
+          "path": "Sources/CDav1d/include/dav1d/data.h",
+          "upstreamPath": "include/dav1d/data.h",
+          "sha256": "283e79ba35c3f90083d68f729a82a3d3625945c0776de5e87b4c081f0296a529"
+        },
+        {
+          "path": "Sources/CDav1d/include/dav1d/dav1d.h",
+          "upstreamPath": "include/dav1d/dav1d.h",
+          "sha256": "dbc211a0f5480d8c38877dc18380fbd7cd6bb8375ac49a599e0c6e5f5e3ae15e"
+        },
+        {
+          "path": "Sources/CDav1d/include/dav1d/headers.h",
+          "upstreamPath": "include/dav1d/headers.h",
+          "sha256": "3349f02ca7ebc5a09d9a623f83b820769903f86313638a9277b930cdd8071fe8"
+        },
+        {
+          "path": "Sources/CDav1d/include/dav1d/picture.h",
+          "upstreamPath": "include/dav1d/picture.h",
+          "sha256": "66680595e5c6686395073ce55a5dc123369daa7d2f2a0c6df9a13ce8cfb57e17"
+        },
+        {
+          "path": "Sources/CDav1d/include/dav1d/version.h",
+          "upstreamPath": "include/dav1d/version.h",
+          "sha256": "ee63fe5d8bba3a84ed9e57360ea593dbd81c7e9b731e2e02ca2724f813b89fdd"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/cdef.S",
+          "upstreamPath": "src/arm/64/cdef.S",
+          "sha256": "bea5faa4c8cbdc216bca6112396a4c59b8251c9d0ae3db5c565afc2ce15904fc"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/cdef16.S",
+          "upstreamPath": "src/arm/64/cdef16.S",
+          "sha256": "5e4b5f325cdd1d1a6defdf76f5e4200c2bc8d156008f4645d8750cbb23125478"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/cdef_tmpl.S",
+          "upstreamPath": "src/arm/64/cdef_tmpl.S",
+          "sha256": "d720c03a3972104eab1fb0f9cc3e66243cdcbf1039dcb765cb6dc18381217b9c"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/filmgrain.S",
+          "upstreamPath": "src/arm/64/filmgrain.S",
+          "sha256": "6248a8f59ac7626c377af83252dd7198aa680d3fc2a8dc23e08d3d0bf3b845f7"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/filmgrain16.S",
+          "upstreamPath": "src/arm/64/filmgrain16.S",
+          "sha256": "90c07037485917e4a297fed1b0a297a0a06e59b258043666bdeacb26949db149"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/ipred.S",
+          "upstreamPath": "src/arm/64/ipred.S",
+          "sha256": "b9d51cef48d1c2fb72474f4e0e02d00bcf6869489bfa615e9a408773fdc7f0b0"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/ipred16.S",
+          "upstreamPath": "src/arm/64/ipred16.S",
+          "sha256": "f4c9c0997097518a4634f43ffa7d20d93c24c511e132890f3a99052d335e62f3"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/itx.S",
+          "upstreamPath": "src/arm/64/itx.S",
+          "sha256": "caca60c3574cda4f91e510ff40b43b06b5bb951cbe47e1cd9c103b1e53c87b89"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/itx16.S",
+          "upstreamPath": "src/arm/64/itx16.S",
+          "sha256": "7d06080cf2387b6646b30f5879ebd31ba2fe52a4b6f8af34c927e90f01b7f43a"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/lf_mask.S",
+          "upstreamPath": "src/arm/64/lf_mask.S",
+          "sha256": "2845c2afb0c508c82fb98658f8d0e4773b82b68bfd4e270351312c595de39769"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/loopfilter.S",
+          "upstreamPath": "src/arm/64/loopfilter.S",
+          "sha256": "8fa16144bd34a10554dcdadecc150d26d5fcb533b0471ab5b61627cf796ced42"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/loopfilter16.S",
+          "upstreamPath": "src/arm/64/loopfilter16.S",
+          "sha256": "ac7afa146eddba72f635957da51adc71a19117b0feaa2d90469de2ad8bd42428"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/looprestoration.S",
+          "upstreamPath": "src/arm/64/looprestoration.S",
+          "sha256": "c4b46b976ae5ada655451974349d0e3dde21894b2b713942720e61f958dc0ecb"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/looprestoration16.S",
+          "upstreamPath": "src/arm/64/looprestoration16.S",
+          "sha256": "6118f9925a658706a5f11737529cac5113745a404bf8ceada99094e9acaf43d6"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/looprestoration_common.S",
+          "upstreamPath": "src/arm/64/looprestoration_common.S",
+          "sha256": "36322dad81fb110f31a7aeb32320eb4fe067dcd128080eb2f3dda2598a6c1f13"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/looprestoration_tmpl.S",
+          "upstreamPath": "src/arm/64/looprestoration_tmpl.S",
+          "sha256": "eba4265d8b60063cd98d469e62ba9c92e292dc3f6621a843fe96ba3b1d13e194"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/mc.S",
+          "upstreamPath": "src/arm/64/mc.S",
+          "sha256": "719995993ee65aa28d332cc2624e0fed336d6c658d4575363d3ca3a301fde0ec"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/mc16.S",
+          "upstreamPath": "src/arm/64/mc16.S",
+          "sha256": "b3bdc72e545babad27c09d748bc6179707066c4ad6b65a959e3649bec95c3d98"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/mc16_sve.S",
+          "upstreamPath": "src/arm/64/mc16_sve.S",
+          "sha256": "836917aa46610aae3f490563a744449e65aea7e92197b2820b4dce0f2014b71f"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/mc_dotprod.S",
+          "upstreamPath": "src/arm/64/mc_dotprod.S",
+          "sha256": "c5950f8098b6bd0afcfb913385df1063ff43897772695403b3d07d05dae72cf6"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/msac.S",
+          "upstreamPath": "src/arm/64/msac.S",
+          "sha256": "b080e34f5aaaabd12fa2b0f26d6dbefd1d53995a31118df1facee75b195744c8"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/refmvs.S",
+          "upstreamPath": "src/arm/64/refmvs.S",
+          "sha256": "6a3acfb70106f29b4e35f07eb74cc72af539afdec89aebdecb0e73267a2cc15c"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/64/util.S",
+          "upstreamPath": "src/arm/64/util.S",
+          "sha256": "2362c805f4468f2dc7d764b1b537144d60be1be830bb5b2a7d1c187c84f46579"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/asm-offsets.h",
+          "upstreamPath": "src/arm/asm-offsets.h",
+          "sha256": "e002f2e11e76883a4c8701bd86015efaf19a469cf833212452524acb868a1742"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/asm.S",
+          "upstreamPath": "src/arm/asm.S",
+          "sha256": "75201c04372e4693c0791cc8fd01463e5385f07912faa05797910848c93ef783"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/cdef.h",
+          "upstreamPath": "src/arm/cdef.h",
+          "sha256": "514a4e1208e782785ea782946ef08f41cd0ffb6fe1a9b2f44658a712f7fde3bd"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/cpu.c",
+          "upstreamPath": "src/arm/cpu.c",
+          "sha256": "27520ad5c1d8ea8c9054671be88d1466782bf7bacc50619a64cf4c7dd8d6f846"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/cpu.h",
+          "upstreamPath": "src/arm/cpu.h",
+          "sha256": "b066e96c0be427365394da1a2d3f5f4d886ac0cb8741ea65384215c6d8bc54d1"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/filmgrain.h",
+          "upstreamPath": "src/arm/filmgrain.h",
+          "sha256": "2326e2794f40e36f6cd57885a61bbdaeccc5d94aaad0ec02aea483214380facd"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/ipred.h",
+          "upstreamPath": "src/arm/ipred.h",
+          "sha256": "57e1ecd362c13422f0d681530d1a4fd04659d88a4372f851bfe3b7921b44af5c"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/itx.h",
+          "upstreamPath": "src/arm/itx.h",
+          "sha256": "e4247c35d0a9909b6b0a9f76b29ebdb71f75b585ee239a526f35fd77e5b1f9d6"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/lf_mask.h",
+          "upstreamPath": "src/arm/lf_mask.h",
+          "sha256": "92a8b9c8dbc84ebd8600154ee563cb0dd5ee0fc7c457a75973e4b5407a979a4d"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/loopfilter.h",
+          "upstreamPath": "src/arm/loopfilter.h",
+          "sha256": "a607f28e852b2554a91b215302ec3ee2c42ab904e56a87d0c640074baaafc64d"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/looprestoration.h",
+          "upstreamPath": "src/arm/looprestoration.h",
+          "sha256": "785a65b9b14a1e607fd975e4a5d6725ea829fda5891faff9096fa96fc29afac6"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/mc.h",
+          "upstreamPath": "src/arm/mc.h",
+          "sha256": "973f69e9315763d7bf3e131032ba674cf86a3c7ea887609e6f325d383f687fd3"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/msac.h",
+          "upstreamPath": "src/arm/msac.h",
+          "sha256": "e950cd7431820d7a2fea7b9d038cbde979170d6c5630ff679848b1112ba22808"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/arm/refmvs.h",
+          "upstreamPath": "src/arm/refmvs.h",
+          "sha256": "ae545c3414e466f273738affb959f99b827c757b98427feb29abe6db72c8d121"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cdef.h",
+          "upstreamPath": "src/cdef.h",
+          "sha256": "0798bd9d927604648c75d14c34658b458cd54ee85aaef17695875d97bb1ae29a"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cdef_apply.h",
+          "upstreamPath": "src/cdef_apply.h",
+          "sha256": "102a7e5fcb45d1e6bc40ff78482b3a7183da6003b1333b767091f0468cfe663a"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cdef_apply_tmpl.c",
+          "upstreamPath": "src/cdef_apply_tmpl.c",
+          "sha256": "fe094c649981b543c93075baf519ceac4f247774efaee021cd6262759e1e43dd"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cdef_tmpl.c",
+          "upstreamPath": "src/cdef_tmpl.c",
+          "sha256": "b30b2a3cf3e725ead8ef3dca7e81e457ff8c9608ce82bbf020a2dc125dc93210"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cdf.c",
+          "upstreamPath": "src/cdf.c",
+          "sha256": "a8e91970a39b1a0985cacba1f10ed7f7ad2e347275f80c078e227c26b667ef5d"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cdf.h",
+          "upstreamPath": "src/cdf.h",
+          "sha256": "90780bcb5fda2d675225de971e502c800be2895b5629ca428e3ddafa239e5c31"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cpu.c",
+          "upstreamPath": "src/cpu.c",
+          "sha256": "20193d4ed61e05106bcbdc2fed64fe7435ea3bf7108fcd5433a375716b13af9f"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/cpu.h",
+          "upstreamPath": "src/cpu.h",
+          "sha256": "6008dac757c9f6c61181da03747630e0a8a50b6dcfbe0656526d0c7540b05dca"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ctx.c",
+          "upstreamPath": "src/ctx.c",
+          "sha256": "a0e143b39b10bf4fb31c850caa541473d5656fbea6d555616d57f57882fa3da3"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ctx.h",
+          "upstreamPath": "src/ctx.h",
+          "sha256": "99a395a44b63a5fc676d5180221a468c5ba05853e2d350ca4812f55785a064a3"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/data.c",
+          "upstreamPath": "src/data.c",
+          "sha256": "031cb6cecfdbedb557a89ef9ecfbb75c1185360a7895389275f3aef970e0301a"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/data.h",
+          "upstreamPath": "src/data.h",
+          "sha256": "b55d78f2f76eee184ac27d5378857a294ca11491112739678c4dd1787c06ee75"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/decode.c",
+          "upstreamPath": "src/decode.c",
+          "sha256": "a5b00c6509955bf38127c73a2440245488e01806831e55a54960a71c58c3e0d7"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/decode.h",
+          "upstreamPath": "src/decode.h",
+          "sha256": "c40154cc0d82c7d5ccdc812d1eaac927dfd13b4bf6e844427367653be54dba68"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/dequant_tables.c",
+          "upstreamPath": "src/dequant_tables.c",
+          "sha256": "99515aa3c0c9a2451f95ba442c43fd8ffb08c113bab40b2cfba414460f64b149"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/dequant_tables.h",
+          "upstreamPath": "src/dequant_tables.h",
+          "sha256": "8356f7ef81a707df67f561201069fe1590f132a5d1df41d99e970ef571332c5c"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/env.h",
+          "upstreamPath": "src/env.h",
+          "sha256": "236980030d5ebddb59bd669a2070940638f738782efa3895015376df58e7fe15"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/fg_apply.h",
+          "upstreamPath": "src/fg_apply.h",
+          "sha256": "7529fe5e8ece675c15861f5ce4755bc430bde8409cba9acc84b837adec7de4d3"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/fg_apply_tmpl.c",
+          "upstreamPath": "src/fg_apply_tmpl.c",
+          "sha256": "b3359366a32e8ec895f519dfe9a6170e3b8c8574da56a32eb9db84a5deb79a68"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/filmgrain.h",
+          "upstreamPath": "src/filmgrain.h",
+          "sha256": "b496bd95464433e70919a5b68a707f7ead1f0a45768dd81b73eea0afd6e5b28a"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/filmgrain_tmpl.c",
+          "upstreamPath": "src/filmgrain_tmpl.c",
+          "sha256": "74ade267c151672f4b99249c5037e9a54011229e990a0cedc6da047f692f13f3"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/getbits.c",
+          "upstreamPath": "src/getbits.c",
+          "sha256": "a451cc1afc981fb350bc7dc5f4c606e75c671ada3d2341a71612d54bf1dfc353"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/getbits.h",
+          "upstreamPath": "src/getbits.h",
+          "sha256": "82c13c3f9d54cf7b71ec02aae2b169f29a540c763f99c0532183a357cf6fc5a3"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/internal.h",
+          "upstreamPath": "src/internal.h",
+          "sha256": "d375e6ffa535f547fc8382b23243dce0c460b6d0c9c4f46d3eb68fe03158badf"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/intra_edge.c",
+          "upstreamPath": "src/intra_edge.c",
+          "sha256": "51277e3071ec406a661ae7e6e225385ba1a0e8bd80c24ca90a124a7769984427"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/intra_edge.h",
+          "upstreamPath": "src/intra_edge.h",
+          "sha256": "e2108bbd9f3bbbb17b283deddb0dd32df18152a748ea4a40b22d850608f5e43c"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ipred.h",
+          "upstreamPath": "src/ipred.h",
+          "sha256": "9e849cd113e3b7758aa51e158d4f1faf5bc23fcee8bb376cce9ae6c96a3c1267"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ipred_prepare.h",
+          "upstreamPath": "src/ipred_prepare.h",
+          "sha256": "cf539bd5b59f08d4eff10d9a79499b000ee2ead8d9b57e04d95988c202f0bdb0"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ipred_prepare_tmpl.c",
+          "upstreamPath": "src/ipred_prepare_tmpl.c",
+          "sha256": "c82de03f25e95f9051e30326edb3f7be31e7ab4223715edf090544a649cace10"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ipred_tmpl.c",
+          "upstreamPath": "src/ipred_tmpl.c",
+          "sha256": "0dd3847bb7304f414a337048a4db6583b5da3a5e59ecf49d71cec2f079150c54"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/itx.h",
+          "upstreamPath": "src/itx.h",
+          "sha256": "466f3d9052d2a4a48789251670c7ce3b7e4713c3c8c4e3e9ef3d19ec9a68e266"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/itx_1d.c",
+          "upstreamPath": "src/itx_1d.c",
+          "sha256": "4ed8496ace29ed539a20687e7c404a26a991765606e2318ba1de5888c195f1d2"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/itx_1d.h",
+          "upstreamPath": "src/itx_1d.h",
+          "sha256": "2c2addda6c21c862d2f039412ecba79565109dad6ac25c6667764dbf31f76642"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/itx_tmpl.c",
+          "upstreamPath": "src/itx_tmpl.c",
+          "sha256": "de70eab32717e13de6d2baa9a0210972ad6264783a9cb5aca7252b4f0720a327"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/levels.h",
+          "upstreamPath": "src/levels.h",
+          "sha256": "098f40ddfcdc452338bbbb292d8fd21cac2a5bac9553597f100a998d8ade1260"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/lf_apply.h",
+          "upstreamPath": "src/lf_apply.h",
+          "sha256": "9c9c97b42953337f8a35b4dd55dda5565c6118625ae332ff2ec1497ed6ebe3c5"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/lf_apply_tmpl.c",
+          "upstreamPath": "src/lf_apply_tmpl.c",
+          "sha256": "d5299708c46283ad0f80989a562fa5572747133d5a36b1805ee6d0505a7eb402"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/lf_mask.c",
+          "upstreamPath": "src/lf_mask.c",
+          "sha256": "f2489308f57a8305b92be838b691166b806f0581bb0126c1577e3b95ad76e709"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/lf_mask.h",
+          "upstreamPath": "src/lf_mask.h",
+          "sha256": "ee6450871f0c0a711ecd8d2923137c2b362aaa384366a6c97af17a4e3165aa40"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/lib.c",
+          "upstreamPath": "src/lib.c",
+          "sha256": "969f8ef9b5d7b58e624c9664a18e1f409b8f8e2cb8934b9d5923653e8c86fdc8"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/log.c",
+          "upstreamPath": "src/log.c",
+          "sha256": "f3a5a9c6bc82feffdcb620b5b6135b6d52b0e3a9e7748fb023c9b59ea5a0d7ea"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/log.h",
+          "upstreamPath": "src/log.h",
+          "sha256": "6ea103ec16cb901eaea578f0ea8674d2422bc440cea0d496886307667098e44d"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/loopfilter.h",
+          "upstreamPath": "src/loopfilter.h",
+          "sha256": "6d0d99ae2d37b0fee56a113ba69163f073114461580a5790eaf9e0628be1c515"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/loopfilter_tmpl.c",
+          "upstreamPath": "src/loopfilter_tmpl.c",
+          "sha256": "5f5c9e15bf3bc928ce70450887a4d7d8a1a46e1de81ceef49427dc0c8365e2d0"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/looprestoration.h",
+          "upstreamPath": "src/looprestoration.h",
+          "sha256": "3ecea476f7fab2e02fdd274ec342369596cc1c366454cb6dbffd00fa2fa71549"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/looprestoration_tmpl.c",
+          "upstreamPath": "src/looprestoration_tmpl.c",
+          "sha256": "af8629a4d06e608c44d9d1b6431c85694373eb08f860c93f4bdf56c86fa8e704"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/lr_apply.h",
+          "upstreamPath": "src/lr_apply.h",
+          "sha256": "c108b79d705e2238df9e67847d69e8828bfbb2927a058cbafc90362785650de4"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/lr_apply_tmpl.c",
+          "upstreamPath": "src/lr_apply_tmpl.c",
+          "sha256": "84463ce17200ca8acc34e3752757c1a417b918731cbc817a4507498f7e8ebeea"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/mc.h",
+          "upstreamPath": "src/mc.h",
+          "sha256": "5d8dee8b2b3ee563a82ee0b5ee5ed7c5cb201c362a590d3c01f5a4376bab5498"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/mc_tmpl.c",
+          "upstreamPath": "src/mc_tmpl.c",
+          "sha256": "cbd892542db6e4e0ddf27eb7eaa29fc8cfbd5c2418bebc640415b293897fb7a4"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/mem.c",
+          "upstreamPath": "src/mem.c",
+          "sha256": "6b2824cea459be669aeaa9279cd855161e70388bfb084980649c9ef7a824f800"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/mem.h",
+          "upstreamPath": "src/mem.h",
+          "sha256": "f4b9be308b6a310af5bd28330589343a5fcf29848140d5bae38a6f71d7366174"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/msac.c",
+          "upstreamPath": "src/msac.c",
+          "sha256": "75b414dde710ce98b10aae347247ce27f12082c67b95da3303041e0ccd85ae28"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/msac.h",
+          "upstreamPath": "src/msac.h",
+          "sha256": "f547c86af82a1b1d671d7e6a30f3fe11ad741abab88e15cbc8f557cb66b2b878"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/obu.c",
+          "upstreamPath": "src/obu.c",
+          "sha256": "3b45af94e5a5b4d1853b90ab224800ae2cd4a76f73f498813972a75e15dfe667"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/obu.h",
+          "upstreamPath": "src/obu.h",
+          "sha256": "a68b53a4441437c83eb2ace6672f8ffe1fe4c42220ec25f302a4c98cfdfccdde"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/pal.c",
+          "upstreamPath": "src/pal.c",
+          "sha256": "ee718f71fcef020549b262f122d685c2f87758fd8515b4a9e5cf821e6cab1cff"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/pal.h",
+          "upstreamPath": "src/pal.h",
+          "sha256": "ee65510a5547b1479fca59aa44699e6c7d46191440648155108db83caca2da81"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/picture.c",
+          "upstreamPath": "src/picture.c",
+          "sha256": "b836ed741934c4cf5244d2aaf5a5325efd73ee95eaf6ee1f03cb6717151967bd"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/picture.h",
+          "upstreamPath": "src/picture.h",
+          "sha256": "f1c1780c41970b8d80139f1ded52aee62584f3aff145b0edae9023032d5d5b03"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/qm.c",
+          "upstreamPath": "src/qm.c",
+          "sha256": "3401e6d07323d78f5f7e0e3e43c7ba0674e5b404618562cce14ef250ddbe7c08"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/qm.h",
+          "upstreamPath": "src/qm.h",
+          "sha256": "72fe6e0cdb8d112d4c8c9875ab55f8f598a383f725e6c835ab8bf4c95fe97e67"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/recon.h",
+          "upstreamPath": "src/recon.h",
+          "sha256": "3d99fec0f2c325198f222aa8d5ec0fb3948dc3c9a8fc77545b1780b69ef5c496"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/recon_tmpl.c",
+          "upstreamPath": "src/recon_tmpl.c",
+          "sha256": "c398aca47e59eaba6959a3ca1c8ec04358c94f19663efc73068e6ddaaf07b9bf"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ref.c",
+          "upstreamPath": "src/ref.c",
+          "sha256": "daf137a54bd095205db3a7616e743a0e8ce3506aac5ab78f211f5e3c7a5aeaaf"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/ref.h",
+          "upstreamPath": "src/ref.h",
+          "sha256": "c03e37fba41510c3c24a5b0158f5597378e05493ba7068e1d8d9c5eca1d36f18"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/refmvs.c",
+          "upstreamPath": "src/refmvs.c",
+          "sha256": "dd8effca1714c10a837b302a90fa291cc4d8edc86d3e33b47508a0fc279575cd"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/refmvs.h",
+          "upstreamPath": "src/refmvs.h",
+          "sha256": "ddd369c34cddc6ff9e3c895426e1b98f874e6659340c9185f124865c2f76c2bb"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/scan.c",
+          "upstreamPath": "src/scan.c",
+          "sha256": "d50d8de18935bb26df64e4ffa78ac516b8ceb7d6bb96c7273a9297ac841a8e6c"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/scan.h",
+          "upstreamPath": "src/scan.h",
+          "sha256": "d0aed3e04003938986ed13e7e094b37f864a743073e936379f607e5d1e3f885c"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/tables.c",
+          "upstreamPath": "src/tables.c",
+          "sha256": "b23b731c5fa283ca6769058bd63e578bd09634b89a6111391943debba27d4730"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/tables.h",
+          "upstreamPath": "src/tables.h",
+          "sha256": "5658e6859189d92a7c5340069606d729552c7b6347cd6f6246372b264e9ff418"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/thread.h",
+          "upstreamPath": "src/thread.h",
+          "sha256": "0ee270700612aee5310be50e2216d07bbf1acc9c0c242f07da17e345cf132b32"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/thread_data.h",
+          "upstreamPath": "src/thread_data.h",
+          "sha256": "80c92870d6f7bc0ff05a7f423632dab24dcf3c11321143286ac8061597c46ca9"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/thread_task.c",
+          "upstreamPath": "src/thread_task.c",
+          "sha256": "3bab65a83a7690c3b634b1b8facf037e2f8c8923ce2757e57c7fe99c2db48c61"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/thread_task.h",
+          "upstreamPath": "src/thread_task.h",
+          "sha256": "df3fcc3b8b8b4597333c6dbcc6c7a3a6f9a42319bd5536e1a37c3bb0b78b979f"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/warpmv.c",
+          "upstreamPath": "src/warpmv.c",
+          "sha256": "db7eab1ea1dc6836ed9a29693ec64d581f8330ccf36eed00d6f6bffd0f4be2d4"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/warpmv.h",
+          "upstreamPath": "src/warpmv.h",
+          "sha256": "747e98bf8eb8d6de1cd1550cca1c4ed0c511385cdfc6d7710b4f4c1e7b8c363d"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/wedge.c",
+          "upstreamPath": "src/wedge.c",
+          "sha256": "b39451deb7f1b8939f3a9ec9c62463e9991a8172ce789266966543f4c13064f4"
+        },
+        {
+          "path": "Sources/CDav1d/upstream/src/wedge.h",
+          "upstreamPath": "src/wedge.h",
+          "sha256": "1c7686535aa4e088c36a9c940b9642d099037ecf198f83e755be45c1715f6593"
+        },
+        {
+          "path": "Sources/CDav1d/LICENSE.dav1d",
+          "upstreamPath": "COPYING",
+          "sha256": "dd92c3c2247c5651606fc23a5e2d6a1ebc5ace9a3e49cbde0e12f05ad1cb1ee5"
+        }
+      ],
+      "generatedFiles": [
+        {
+          "path": "Sources/CDav1d/generated/config.h",
+          "generated": "dav1d meson setup --buildtype=release -Denable_tools=false -Denable_examples=false -Denable_tests=false -Denable_docs=false -Dlogging=false -Ddefault_library=static -Dtrim_dsp=true, on arm64 macOS",
+          "sha256": "29772276392fcdf9ea99202bee5c78a5b4954e3876aebd46b4db8860d0aa0a56"
+        },
+        {
+          "path": "Sources/CDav1d/generated/vcs_version.h",
+          "generated": "dav1d meson setup --buildtype=release -Denable_tools=false -Denable_examples=false -Denable_tests=false -Denable_docs=false -Dlogging=false -Ddefault_library=static -Dtrim_dsp=true, on arm64 macOS",
+          "sha256": "8eee4e5b49f26fcbef12a6dde688ff5579ab37488a20e64ba3b8f4cce58f3e57"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/cdef_apply_8bpc.c",
+          "generated": "written for this package: meson compiles src/cdef_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "35ac69d3ceb44bd560239d60ef5df4b92b6fb940ecb7558b8ef6154f816c4769"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/cdef_apply_16bpc.c",
+          "generated": "written for this package: meson compiles src/cdef_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "34293a8c1b5dd985ceb0731ee023e87d50b22f8585fd092e92a8dfe895ba086b"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/cdef_8bpc.c",
+          "generated": "written for this package: meson compiles src/cdef_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "6704cfb0d93e0771ddb63e9254a82a4217fe20e2e4581da2b32bd8c224f5a9d0"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/cdef_16bpc.c",
+          "generated": "written for this package: meson compiles src/cdef_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "6c8e1378746d774ed68abc472a3939583f40fa0f844018c956382f95c31d89b8"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/fg_apply_8bpc.c",
+          "generated": "written for this package: meson compiles src/fg_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "946dbe32590da6bc8b1f1a7e121144b50a9dfbb9db0465c2f671deca10096a61"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/fg_apply_16bpc.c",
+          "generated": "written for this package: meson compiles src/fg_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "8ada0849b583c2d8ef3eda4d5a3c505a514eef4ee8077f471d2dc0935cd7de92"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/filmgrain_8bpc.c",
+          "generated": "written for this package: meson compiles src/filmgrain_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "9d4d7ed2d0f43119c680c23414b549ec919c650cc455b9357231a198b85bc075"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/filmgrain_16bpc.c",
+          "generated": "written for this package: meson compiles src/filmgrain_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "a3761b56e5f723d68f3abec33000a8a332e5811c26b3181b43e8b110caed94b9"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/ipred_prepare_8bpc.c",
+          "generated": "written for this package: meson compiles src/ipred_prepare_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "760e864a87cb5be0ac753da4be126e2bf0eed4c0255bfa53133ccd213c6fb827"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/ipred_prepare_16bpc.c",
+          "generated": "written for this package: meson compiles src/ipred_prepare_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "3aae3a2c1ee2a1e79a3e1486e2d4ae567d20b22905281cfbd08cfbeab9145b44"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/ipred_8bpc.c",
+          "generated": "written for this package: meson compiles src/ipred_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "1c6cb7ecbd7921f29c1ac46fb142a302ec06efda6411b2eb6e3c455b557fe09a"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/ipred_16bpc.c",
+          "generated": "written for this package: meson compiles src/ipred_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "ef56939fe9fe19ea2c5dd1cc438f0e62915293d005b46eb978b1a05cb5936461"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/itx_8bpc.c",
+          "generated": "written for this package: meson compiles src/itx_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "64fa08b1a4b367f354e2829b8836d086886b392b1e8d731fad7879edeaceafd3"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/itx_16bpc.c",
+          "generated": "written for this package: meson compiles src/itx_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "445baa464a92689180b28330924e37c8b3678e315c6be403f9dcd6d3bdd6b2af"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/lf_apply_8bpc.c",
+          "generated": "written for this package: meson compiles src/lf_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "bc81f0de7a7418f2f5e72e52858683691f2f0f8a3295848cbc78935e1a352882"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/lf_apply_16bpc.c",
+          "generated": "written for this package: meson compiles src/lf_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "926880b263eed8841a68bb6e6ff74ab97968a5dc699991a0f4614d1ec2a728d4"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/loopfilter_8bpc.c",
+          "generated": "written for this package: meson compiles src/loopfilter_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "1fdb7a6d91a7b45b00194599ff4bb2a8fb1da59bfd3fad62a7d1136e47b32426"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/loopfilter_16bpc.c",
+          "generated": "written for this package: meson compiles src/loopfilter_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "88c6922f3ca8778cf5ad7053733a0f2319b4be09d59aa096721c41d948c3f266"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/looprestoration_8bpc.c",
+          "generated": "written for this package: meson compiles src/looprestoration_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "d95661bd24025883b2b526c76af1949023df3b57d11da62a0c3df6bb52dbb5c2"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/looprestoration_16bpc.c",
+          "generated": "written for this package: meson compiles src/looprestoration_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "42b6874f69f4f36463086bb223c70b2656d69334663c13cd2676da22695b7734"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/lr_apply_8bpc.c",
+          "generated": "written for this package: meson compiles src/lr_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "aeab6b6e83ef52c593966828e9be26ae15021e41199cb9edd38735b208601115"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/lr_apply_16bpc.c",
+          "generated": "written for this package: meson compiles src/lr_apply_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "0f774b0b43b30df17e26feba48f8b0e030b160da15e4074274870a49208b375d"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/mc_8bpc.c",
+          "generated": "written for this package: meson compiles src/mc_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "19611a9c5c4a1fff27b06be84b4b0cd954e12a6a777ce678be6054f48e362163"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/mc_16bpc.c",
+          "generated": "written for this package: meson compiles src/mc_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "14ec05b071b5361783d82fcabe9487f2d4f93cc307053146ce748f41bf51b850"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/recon_8bpc.c",
+          "generated": "written for this package: meson compiles src/recon_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "cb5d75dd780d3815805452ddca581f41d18520b1675d89826017317176eea44c"
+        },
+        {
+          "path": "Sources/CDav1d/generated/bitdepth/recon_16bpc.c",
+          "generated": "written for this package: meson compiles src/recon_tmpl.c once per bit depth with -DBITDEPTH",
+          "sha256": "9be0daf98bddc634a766dd569adbedecfe912f01ab8ce508e5f47a8e7c8b6788"
+        },
+        {
+          "path": "Sources/CDav1d/include/module.modulemap",
+          "generated": "written for this package: the module Swift imports",
+          "sha256": "03fca3b5c76c9fae910b3ac570d6febb3d9db627b1671a490853fe0983dbf9c0"
+        }
+      ]
+    },
+    {
+      "name": "libogg",
+      "repository": "https://gitlab.xiph.org/xiph/ogg",
+      "version": "v1.3.6",
+      "revision": "be05b13e98b048f0b5a0f5fa8ce514d56db5f822",
+      "licence": "BSD-3-Clause",
+      "files": [
+        {
+          "path": "Sources/CVorbis/include/ogg/ogg.h",
+          "upstreamPath": "include/ogg/ogg.h",
+          "sha256": "aad86109c1fdb377738675a63e0b19859e06ada25ae5c59c290ca7263d1dc4ca"
+        },
+        {
+          "path": "Sources/CVorbis/include/ogg/os_types.h",
+          "upstreamPath": "include/ogg/os_types.h",
+          "sha256": "3bbab6a5d31e3c25c6080252b042afb87028e3ffff100e3e0285648b250b70f4"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libogg/src/bitwise.c",
+          "upstreamPath": "src/bitwise.c",
+          "sha256": "753d2ace9337bcb8c9ef23f42d630186f55f75a0d962ee79b3e7d87a614c147c"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libogg/src/framing.c",
+          "upstreamPath": "src/framing.c",
+          "sha256": "04373c7f155e0f6d8a5f355108b2908002a6ffe3895da89796619090a3313bdc"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libogg/src/crctable.h",
+          "upstreamPath": "src/crctable.h",
+          "sha256": "bbeb9f7e2ef15925400943a16ea9e3ce6aaf2f84a1e74b69b33e53a5c4693023"
+        },
+        {
+          "path": "Sources/CVorbis/LICENSE.libogg",
+          "upstreamPath": "COPYING",
+          "sha256": "d2ab5758336489da61c12cc5bb757da5339c4ae9001f9bb0562b4370249af814"
+        }
+      ],
+      "generatedFiles": [
+        {
+          "path": "Sources/CVorbis/include/ogg/config_types.h",
+          "generated": "include/ogg/config_types.h.in filled in as libogg's configure does on Darwin",
+          "sha256": "bd424c5670e21bf37fcd039d4e39a9f8f19aa5af7ee720810a07092da6557e60"
+        }
+      ]
+    },
+    {
+      "name": "libvorbis",
+      "repository": "https://gitlab.xiph.org/xiph/vorbis",
+      "version": "v1.3.7",
+      "revision": "0657aee69dec8508a0011f47f3b69d7538e9d262",
+      "licence": "BSD-3-Clause",
+      "files": [
+        {
+          "path": "Sources/CVorbis/include/vorbis/codec.h",
+          "upstreamPath": "include/vorbis/codec.h",
+          "sha256": "1d031e3cbae7defe966426e33802450a56388a1323eec1ec629e6d4095c676c5"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/analysis.c",
+          "upstreamPath": "lib/analysis.c",
+          "sha256": "cf75d75c762f27ee9f50e9be794e47551d86cbdfb00fbce962ba3280a9516e4d"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/backends.h",
+          "upstreamPath": "lib/backends.h",
+          "sha256": "1253a0cf54a10b46591bf1dac1717b3bd76abe89188217cd7fbfaa8f50745df5"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/bitrate.c",
+          "upstreamPath": "lib/bitrate.c",
+          "sha256": "fd8940a065820c247e0e115b9a10af82c09ed419f8c9a6b88eddaaed221f52b3"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/bitrate.h",
+          "upstreamPath": "lib/bitrate.h",
+          "sha256": "06bd012d67f97a5dc1de135371060a0c879a83b01c69d2cceee4ddc7cbef2676"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/block.c",
+          "upstreamPath": "lib/block.c",
+          "sha256": "7f65c7031c2b94405d2c1b5f0a73cc19efe9506e95736ba0b38d86bd42170a7e"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/codebook.c",
+          "upstreamPath": "lib/codebook.c",
+          "sha256": "662728ef6190968fd717af62b19578006357090814b15b2f03ddc7a98871b345"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/codebook.h",
+          "upstreamPath": "lib/codebook.h",
+          "sha256": "1a0bf4ebc17645910080155a83bd39b810c7e73703e97c65c5e7ccfdcb89ec55"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/codec_internal.h",
+          "upstreamPath": "lib/codec_internal.h",
+          "sha256": "3f32ac0e4e94cb0dde4800b243e1239cda9e4df1d277acf334fb48a648a08f8b"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/envelope.c",
+          "upstreamPath": "lib/envelope.c",
+          "sha256": "ae9f845d39776f7b6072543368a18037f778c56385a5cb6377dac388f44b3b51"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/envelope.h",
+          "upstreamPath": "lib/envelope.h",
+          "sha256": "4bc533e8455ad005fca72274ce10e8c7cff69251f0641d98a8a71922be0ba0ce"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/floor0.c",
+          "upstreamPath": "lib/floor0.c",
+          "sha256": "20185fa3bff19f7c162a113f8fb969f3961079454b3ffd2019e9e555b0bbc61c"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/floor1.c",
+          "upstreamPath": "lib/floor1.c",
+          "sha256": "fd4f403b56bf5538d1cc33fcf9236bca230553c143273fe17f5846ed928b6a64"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/highlevel.h",
+          "upstreamPath": "lib/highlevel.h",
+          "sha256": "22758888e37c71831d2dca16848f03443ed5b5308247c727a58c83f23294716c"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/info.c",
+          "upstreamPath": "lib/info.c",
+          "sha256": "03af6059fe7e50d0b37a0370707139227e6cd4cc74be56473cd22f0300739fca"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/lookup.c",
+          "upstreamPath": "lib/lookup.c",
+          "sha256": "4b169c62256e13a6575aaf38eb49514d8e7825c0df2429a669768b5a6d6716fa"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/lookup.h",
+          "upstreamPath": "lib/lookup.h",
+          "sha256": "1efc9bdd275e812a7cca384e0880ddc85ea94c4c845bcd41a4fe5a557b32ac86"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/lookup_data.h",
+          "upstreamPath": "lib/lookup_data.h",
+          "sha256": "cd14d76eb3380d091bbcdda5bc361e5f2f31803e71e3a2287ac4d1435ed57bd5"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/lpc.c",
+          "upstreamPath": "lib/lpc.c",
+          "sha256": "e782bd2780f354fcb0156855260c082ccdeed76dc1152ba7a6ae45b98520dfeb"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/lpc.h",
+          "upstreamPath": "lib/lpc.h",
+          "sha256": "90b11956f6fe25980613e1fce79d13a49e1109ad76e87c1f11891940df4f78f5"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/lsp.c",
+          "upstreamPath": "lib/lsp.c",
+          "sha256": "cf618a3be06feb94e39eb7a06ad0db4fd8462f8edac93faf4765b28516a9f5ef"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/lsp.h",
+          "upstreamPath": "lib/lsp.h",
+          "sha256": "588111726561c1caa8a22278eb63b7b4fa84dfbeea14d99a1d9d46b77aacda0c"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/mapping0.c",
+          "upstreamPath": "lib/mapping0.c",
+          "sha256": "d3f26fa42c4345f36885e93650ee6da07861b37ea816b131e5fafb7a7c6d19e2"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/masking.h",
+          "upstreamPath": "lib/masking.h",
+          "sha256": "627fdc3683edda9800edffe0360807d782c1236ba4ad5d05f013517c104b9147"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/mdct.c",
+          "upstreamPath": "lib/mdct.c",
+          "sha256": "e32b379d7a3d9253524abae3c41c5ac2486bf166cf65996efc4e68db1b164993"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/mdct.h",
+          "upstreamPath": "lib/mdct.h",
+          "sha256": "f8ac37e630cd3c0b8790d4de79134e1015dff3a9136beab7835ff8b2e489fe0f"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/misc.h",
+          "upstreamPath": "lib/misc.h",
+          "sha256": "f83ebd3e0327e6b12cfe11239826691a9fad3f4870b7f8444d7ba54ace289e4a"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/os.h",
+          "upstreamPath": "lib/os.h",
+          "sha256": "b9e31c7a0f46d43f6788670fd63f8f3db1584a8915f696e664ec8cf0c8fe81be"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/psy.c",
+          "upstreamPath": "lib/psy.c",
+          "sha256": "e8ccec1fba7d00961d5c67fec30b488c912f0ad7842ec7b1aeab987b97744b6e"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/psy.h",
+          "upstreamPath": "lib/psy.h",
+          "sha256": "99d1f493b63185d702868d8f6616ab69bb546ffb61afb3f47a0f637c3ff5b391"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/registry.c",
+          "upstreamPath": "lib/registry.c",
+          "sha256": "4259a70a4de23ab48a0af4ff08e0f68102052c6c7d3535c06bd7d7e2fdb82a65"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/registry.h",
+          "upstreamPath": "lib/registry.h",
+          "sha256": "29a25a4e34b3d41458b7a7e1757da9c63cea24322c39616b7fe16b3bf51ab55a"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/res0.c",
+          "upstreamPath": "lib/res0.c",
+          "sha256": "0d3daf9327dbe14460d9b11df1ea0d9de709e3326d70b607d65720323d0caf62"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/scales.h",
+          "upstreamPath": "lib/scales.h",
+          "sha256": "455637c2955912086613c0acf0451091dd22707bf1560ac9f964b975998fb545"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/sharedbook.c",
+          "upstreamPath": "lib/sharedbook.c",
+          "sha256": "a883767bf16552f5cf8686b58b86e55819dcb63487c5307fee5d45820b836a40"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/smallft.c",
+          "upstreamPath": "lib/smallft.c",
+          "sha256": "21b4cd38bc6d50991f4abca4d2619fe1fa27ee74a22bd935804f4cd62b77472a"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/smallft.h",
+          "upstreamPath": "lib/smallft.h",
+          "sha256": "6df874852a7247f181e9a8e7ead541a40893cc50c0a17f1f3e799db25c5a9e61"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/synthesis.c",
+          "upstreamPath": "lib/synthesis.c",
+          "sha256": "d5f92aaed1e7b59f3c01e0405813009cda29a61a0e6155d60980907d93c1eeb3"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/window.c",
+          "upstreamPath": "lib/window.c",
+          "sha256": "bea202730509aa12bc5f0da703be1a04a7e7dd04b2ee7a2b3a6f8b133edaacbc"
+        },
+        {
+          "path": "Sources/CVorbis/upstream/libvorbis/lib/window.h",
+          "upstreamPath": "lib/window.h",
+          "sha256": "9bb736d228deae67699012cc38f81d379e0b077432f162f2dcd1087f7669dc98"
+        },
+        {
+          "path": "Sources/CVorbis/LICENSE.libvorbis",
+          "upstreamPath": "COPYING",
+          "sha256": "ec1815db59fcd302846df949d7424876cb2e2dc5ed1606c5fb0b36787b1cf43a"
+        }
+      ],
+      "generatedFiles": [
+        {
+          "path": "Sources/CVorbis/include/module.modulemap",
+          "generated": "written for this package: the module Swift imports",
+          "sha256": "26cb183dc512a691e08310ce649330326b8c437290199d33320dbeea8b9f60cd"
+        }
+      ]
+    }
+  ]
+}
