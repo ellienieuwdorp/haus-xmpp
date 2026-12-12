@@ -135,15 +135,84 @@ jobs:
           test -n "$udid"
           echo "Simulator SDK $sdk: $udid"
           echo "udid=${udid%% *}" >> "$GITHUB_OUTPUT"
+          echo "runtime=${udid#* }" >> "$GITHUB_OUTPUT"
+      # The simulator's Siri, Apple Intelligence, media analysis, News, Fitness and App Store engagement services, which
+      # the app doesn't use, held the three-core runner's load average in the hundreds once it booted, and xcodebuild
+      # then took minutes to start the test run and minutes to end it. Their job files are listed while the runner is
+      # still idle: after boot, the lookup alone took two minutes.
+      - name: List the simulator services the tests don't use
+        env:
+          RUNTIME: ${{ steps.simulator.outputs.runtime }}
+        run: |
+          root=$(xcrun simctl list runtimes --json | python3 -I -c '
+          import json, os, sys
+          print(next(r["runtimeRoot"] for r in json.load(sys.stdin)["runtimes"] if r["identifier"] == os.environ["RUNTIME"]))
+          ')
+          find "$root/System/Library/LaunchDaemons" -name '*.plist' |
+            grep -E '/com\.apple\.[^/]*(intelligence|siri|generativeexperiences|photoanalysisd|mediaanalysisd|newsd|fitness|spotlightknowledged|amsengagementd)[^/]*$' |
+            tee "$RUNNER_TEMP/unused-services"
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
+      - name: Build for testing
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
+      # A first boot migrates data for about a minute, and xcodebuild doesn't wait for it: tests started before it ended
+      # ran several times slower. One launchctl call then unloads the listed services for this boot. It waits for each
+      # to exit, which took three minutes on the runner, so it finishes in the background while the test run starts;
+      # the runner ends it with the job.
+      - name: Boot the simulator
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcrun simctl bootstatus "$UDID" -b
+          jobs=()
+          while IFS= read -r job; do jobs+=("$job"); done < "$RUNNER_TEMP/unused-services"
+          nohup xcrun simctl spawn "$UDID" launchctl bootout system "${jobs[@]}" > /dev/null 2>&1 &
+      # The .xctestrun file carries the scheme's test settings, so the test run skips loading the project and resolving
+      # its packages.
       - name: Test
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
+          xcodebuild test-without-building -xctestrun build/DerivedData/Build/Products/HausXMPPLifecycle_*.xctestrun \
+            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" \
             -parallel-testing-enabled NO -quiet
+      # The time the test action took beyond the tests themselves is install, launch and teardown.
+      - name: Summarise test timings
+        if: ${{ !cancelled() }}
+        run: |
+          bundle="$RUNNER_TEMP/lifecycle.xcresult"
+          test -d "$bundle" || exit 0
+          xcrun xcresulttool get test-results summary --path "$bundle" --format json > "$RUNNER_TEMP/summary.json"
+          xcrun xcresulttool get test-results tests --path "$bundle" --format json > "$RUNNER_TEMP/tests.json"
+          python3 -I -c '
+          import collections, json, sys
+          summary, tests = (json.load(open(path)) for path in sys.argv[1:3])
+          cases = []
+          def walk(node):
+              if node.get("nodeType") == "Test Case":
+                  cases.append((node.get("durationInSeconds", 0.0), node["nodeIdentifier"]))
+              for child in node.get("children", []):
+                  walk(child)
+          for node in tests["testNodes"]:
+              walk(node)
+          classes = collections.Counter()
+          for seconds, identifier in cases:
+              classes[identifier.split("/")[0]] += seconds
+          action = summary["finishTime"] - summary["startTime"]
+          tested = sum(seconds for seconds, _ in cases)
+          print("### Lifecycle test timings\n")
+          print(f"Test action {action:.0f} s: tests {tested:.0f} s, install, launch and teardown {action - tested:.0f} s.\n")
+          print("| Slowest classes | s |\n|---|---|")
+          for name, seconds in classes.most_common(10):
+              print(f"| {name} | {seconds:.1f} |")
+          print("\n| Slowest tests | s |\n|---|---|")
+          for seconds, identifier in sorted(cases, reverse=True)[:15]:
+              print(f"| {identifier} | {seconds:.1f} |")
+          ' "$RUNNER_TEMP/summary.json" "$RUNNER_TEMP/tests.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
   mac-tests:
     name: Mac tests
