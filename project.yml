@@ -27,6 +27,9 @@ packages:
     path: Packages/MessagingCore
   OMEMO:
     path: Packages/OMEMO
+  # WebM and Matroska decoders for attaching such videos; the app and share extensions only.
+  MediaImport:
+    path: Packages/MediaImport
 targets:
   HausXMPP:
     type: application
@@ -55,6 +58,16 @@ targets:
       - path: Packages/OMEMOCrypto/LICENSE.libomemo-c
         buildPhase: resources
       - path: Packages/OMEMOCrypto/LICENSE.protobuf-c
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/LICENSE.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/PATENTS.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CDav1d/LICENSE.dav1d
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libvorbis
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libogg
         buildPhase: resources
     # Merged into the generated Info.plist. Without this key Core Animation caps iPhone animations at 60 Hz.
     info:
@@ -94,6 +107,7 @@ targets:
       - package: MessageStore
       - package: MessagingCore
       - package: OMEMO
+      - package: MediaImport
       - sdk: Intents.framework
       - sdk: Contacts.framework
       - sdk: ContactsUI.framework
@@ -215,6 +229,16 @@ targets:
         buildPhase: resources
       - path: Packages/OMEMOCrypto/LICENSE.protobuf-c
         buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/LICENSE.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CLibVPX/PATENTS.libvpx
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CDav1d/LICENSE.dav1d
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libvorbis
+        buildPhase: resources
+      - path: Packages/MediaImport/Sources/CVorbis/LICENSE.libogg
+        buildPhase: resources
     info:
       path: Mac/Info.plist
       properties:
@@ -237,6 +261,7 @@ targets:
       - package: MessageStore
       - package: MessagingCore
       - package: OMEMO
+      - package: MediaImport
       - sdk: Contacts.framework
       - target: XMPPNotificationServiceMac
       - target: HausShareMac
@@ -332,6 +357,7 @@ targets:
       - package: MessagingCore
       - package: OMEMO
       - package: XMPPProtocol
+      - package: MediaImport
       - sdk: Intents.framework
     settings:
       base:
@@ -366,6 +392,7 @@ targets:
       - package: MessagingCore
       - package: OMEMO
       - package: XMPPProtocol
+      - package: MediaImport
       - sdk: Intents.framework
     settings:
       base:
@@ -399,6 +426,11 @@ targets:
       # One row in every account table, for the transfer round trip.
       - path: Packages/MessageStore/Tests/MessageStoreTests/Fixtures/account-tables.sql
         buildPhase: resources
+      # A WebM video and an H.264 Matroska, shared with the MediaImport package tests.
+      - path: Packages/MediaImport/Tests/MediaImportTests/Fixtures/vp8-opus.webm
+        buildPhase: resources
+      - path: Packages/MediaImport/Tests/MediaImportTests/Fixtures/h264.mkv
+        buildPhase: resources
     dependencies:
       - target: HausXMPP
       - package: MessageStore
@@ -418,16 +450,23 @@ targets:
     deploymentTarget: '26.0'
     sources:
       - MacTests
+      - AppLifecycleTests/AttachmentStageTests.swift
       - AppLifecycleTests/ChatMediaLibraryTests.swift
       - AppLifecycleTests/ChatMediaOverviewTests.swift
       - AppLifecycleTests/ExtensionGiveWayTests.swift
       - AppLifecycleTests/MediaEditTests.swift
       - AppLifecycleTests/MediaDurationTests.swift
       - AppLifecycleTests/MessageActionMenuTests.swift
+      - AppLifecycleTests/ShareUploadTests.swift
       - AppLifecycleTests/TimelineAlbumTests.swift
       - AppLifecycleTests/TimelineMessageFocusTests.swift
       - AppLifecycleTests/TimelineMessageSearchTests.swift
       - AppLifecycleTests/TimelineScrollPolicyTests.swift
+      - AppLifecycleTests/WebMAttachmentTests.swift
+      - path: Packages/MediaImport/Tests/MediaImportTests/Fixtures/vp8-opus.webm
+        buildPhase: resources
+      - path: Packages/MediaImport/Tests/MediaImportTests/Fixtures/h264.mkv
+        buildPhase: resources
     dependencies:
       - target: HausXMPPMac
     settings:

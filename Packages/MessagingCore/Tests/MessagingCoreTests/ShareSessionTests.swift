@@ -81,6 +81,26 @@ struct ShareSessionTests {
         #expect(!ShareSession.stopsUploads(after: XMPPClientError.timedOut))
     }
 
+    @Test func anUploadMovesOnlyForwardWithinAnAttemptAndEndsOnce() {
+        let meter = ShareUploadMeter()
+        func passed(_ fraction: Double?, slot: String = "https://upload.localhost/1", message: String = "m1") -> String? {
+            meter.pass(ShareUploadProgress(accountID: account.accountID, messageID: message, slot: slot, fraction: fraction))
+                .map { "\($0.messageID) " + ($0.fraction.map { "\(Int(($0 * 100).rounded()))%" } ?? "ended") }
+        }
+        #expect(passed(0) == "m1 0%")
+        #expect(passed(0.004) == nil, "less than a whole percent more")
+        #expect(passed(0.42) == "m1 42%")
+        #expect(passed(0.3) == nil, "never back within an attempt")
+        #expect(passed(.nan) == nil)
+        #expect(passed(1.7) == "m1 100%")
+        #expect(passed(0.1, message: "m2") == "m2 10%", "each message has its own bar")
+        #expect(passed(0.05, slot: "https://upload.localhost/2") == "m1 5%", "a new slot starts over")
+        #expect(passed(nil, slot: "https://upload.localhost/2") == "m1 ended")
+        #expect(passed(0.8, slot: "https://upload.localhost/2") == nil, "nothing after its end")
+        #expect(passed(nil, slot: "https://upload.localhost/2") == nil, "an end once")
+        #expect(passed(nil, slot: "https://upload.localhost/3") == nil, "an attempt that showed nothing has nothing to end")
+    }
+
     @Test func onlyTheServersAcknowledgementReadsAsSent() {
         func message(_ state: OutgoingTransportState?) -> StoredMessage {
             var message = StoredMessage(id: "m", accountID: "a", chatID: "b", senderID: "a", body: "x", isOutgoing: true)

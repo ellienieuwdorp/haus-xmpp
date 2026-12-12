@@ -35,7 +35,14 @@ import AppKit
     private(set) var avatars: [String: PlatformImage] = [:]
 
     var isPreparing = false
+    // What preparing the files is doing, while it does, and their order to count them by.
+    private(set) var preparing: AttachmentStageFeed?
+    @ObservationIgnored private var preparingOrder: [UUID] = []
     var progress = 0.0
+    // The file being uploaded while one is, and which of the share's files it is.
+    var uploading: AttachmentStage?
+    var uploadPosition: String?
+    @ObservationIgnored var uploadingID: String?
     var deliveries: [String: Delivery] = [:]
     var outcomeNote: String?
     var failureReasons: [String: String] = [:]
@@ -82,6 +89,27 @@ import AppKit
     var selectedChats: [ShareRules.Chat] { selection.compactMap { id in chats.first { $0.id == id } } }
     var atRecipientLimit: Bool { selection.count >= ShareRules.maximumRecipients }
     var canSend: Bool { phase == .ready && hasItems && ShareRules.canSend(files: files.count, text: text, recipients: selection.count) }
+
+    // Which of several files is being prepared, such as "2 of 3".
+    func position(of stage: AttachmentStage) -> String? {
+        guard preparingOrder.count > 1, let item = stage.item, let index = preparingOrder.firstIndex(of: item) else { return nil }
+        return "\(index + 1) of \(preparingOrder.count)"
+    }
+
+    func watchPreparation(of files: [UUID]) -> AttachmentStageFeed {
+        preparing?.stop()
+        let feed = AttachmentStageFeed()
+        preparing = feed
+        preparingOrder = files
+        return feed
+    }
+
+    func endPreparation(_ feed: AttachmentStageFeed) {
+        feed.stop()
+        guard preparing === feed else { return }
+        preparing = nil
+        preparingOrder = []
+    }
 
     func unavailableReason(_ chat: ShareRules.Chat) -> String? {
         ShareRules.unavailableReason(chat, hasFiles: hasFiles, filesAccepted: filesAccepted, isBlocked: !chat.isGroup && blocklist.blocks(chat.id))

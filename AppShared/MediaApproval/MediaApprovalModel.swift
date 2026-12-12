@@ -12,7 +12,7 @@ import UIKit
         case animation(AnimatedImageFrames)
         case video(VideoEditSession, TrimPlayer)
         case file(name: String, bytes: Int?)
-        case failed
+        case failed(String)
     }
     enum Tool { case crop, draw }
 
@@ -22,9 +22,13 @@ import UIKit
     // The photo on screen as it will be sent.
     private(set) var shown: UIImage?
     private(set) var previews: [UUID: UIImage] = [:]
+    // How much of the page's WebM video is converted, while that runs.
+    private(set) var converting: (id: UUID, fraction: Double)?
     var tool: Tool?
     var caption: String { didSet { if caption != oldValue { actions.captionChanged(caption) } } }
     private(set) var sending = false
+    // What Send is preparing, while it does.
+    private(set) var preparing: AttachmentStageFeed?
     private(set) var offer: AttachmentPreparer.Shortening?
     var notice: String?
 
@@ -32,6 +36,7 @@ import UIKit
     @ObservationIgnored private let actions: MediaApprovalActions
     @ObservationIgnored private var offered: UUID?
     @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var watching: Task<Void, Never>?
     @ObservationIgnored private var previewing: Task<Void, Never>?
     @ObservationIgnored private var dispatch: Task<Void, Never>?
     @ObservationIgnored private var adding = false
@@ -61,6 +66,7 @@ import UIKit
 
     func stop() {
         loading?.cancel()
+        watching?.cancel()
         previewing?.cancel()
         dispatch?.cancel()
         closePage()
@@ -124,8 +130,12 @@ import UIKit
         video?.player.pause()
         sending = true
         if !request.showsProgress { keepOnlyPicture() }
+        let feed = AttachmentStageFeed()
+        preparing = feed
         dispatch = Task {
-            let outcome = await actions.send(items, caption)
+            let outcome = await AttachmentStage.$reporter.withValue(feed.reporter) { await actions.send(items, caption) }
+            feed.stop()
+            if preparing === feed { preparing = nil }
             sending = false
             if started, page == nil, outcome != .done { loadPage() }
             switch outcome {
@@ -148,6 +158,12 @@ import UIKit
 
     func stopSending() { dispatch?.cancel() }
 
+    // Which of several files Send is on, such as "2 of 3".
+    func position(of stage: AttachmentStage) -> String? {
+        guard items.count > 1, let item = stage.item, let index = items.firstIndex(where: { $0.id == item }) else { return nil }
+        return "\(index + 1) of \(items.count)"
+    }
+
     func answer(_ shortening: AttachmentPreparer.Shortening, accepted: Bool) {
         guard offer?.id == shortening.id else { return }
         offer = nil
@@ -168,6 +184,8 @@ import UIKit
         if case .video(_, let player) = page?.content { player.stop() }
         page = nil
         shown = nil
+        watching?.cancel()
+        converting = nil
     }
 
     private func loadPage() {
@@ -175,6 +193,7 @@ import UIKit
         closePage()
         guard let item = focused else { return }
         let limit = request.limit
+        watch(item)
         loading = Task {
             let content = await Self.content(of: item, limit: limit)
             guard !Task.isCancelled, focus == item.id else {
@@ -186,6 +205,17 @@ import UIKit
         }
     }
 
+    private func watch(_ item: MediaApprovalItem) {
+        guard case .picked(let picked) = item.original else { return }
+        watching = Task {
+            guard let source = try? await picked.get(), source.kind == .video, !Task.isCancelled else { return }
+            for await fraction in source.conversionProgress() where focus == item.id && page == nil {
+                converting = (item.id, fraction)
+            }
+            if converting?.id == item.id { converting = nil }
+        }
+    }
+
     private static func content(of item: MediaApprovalItem, limit: Int) async -> Page {
         do {
             switch item.original {
@@ -194,21 +224,30 @@ import UIKit
             case .picked(let picked):
                 let source = try await picked.get()
                 switch source.kind {
-                case .file:
-                    // The page leaves out a size that cannot be read.
-                    let size = source.fileURL.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }
-                    return .file(name: source.name, bytes: size)
+                case .file: return filePage(source)
                 case .video:
-                    let session = try await VideoEditSession.load(source, trim: item.edit?.trim, limit: limit)
-                    return .video(session, TrimPlayer(asset: session.asset, trim: session.trim))
+                    do {
+                        let session = try await VideoEditSession.load(source, trim: item.edit?.trim, limit: limit)
+                        return .video(session, TrimPlayer(asset: session.asset, trim: session.trim))
+                    } catch is MediaSource.SendsAsFile {
+                        return filePage(source)
+                    }
                 case .image:
                     if item.edit == nil, let frames = try await animation(source) { return .animation(frames) }
                     return .photo(try await PhotoEditState.load(source, edit: item.edit?.image))
                 }
             }
+        } catch AttachmentPreparer.Failure.needsApp {
+            return .failed(AttachmentPreparer.Failure.needsApp.errorDescription ?? "")
         } catch {
-            return .failed
+            return .failed(AttachmentPreparer.Failure.unreadable.errorDescription ?? "")
         }
+    }
+
+    private nonisolated static func filePage(_ source: MediaSource) -> Page {
+        // The page leaves out a size that cannot be read.
+        let size = source.fileURL.flatMap { try? $0.resourceValues(forKeys: [.fileSizeKey]).fileSize }
+        return .file(name: source.name, bytes: size)
     }
 
     // Sent as it came, so it plays here and has no tools; nil for a still.
@@ -232,13 +271,13 @@ import UIKit
     }
 
     private func loadPreview(_ item: MediaApprovalItem) async {
-        guard let image = await Self.preview(of: item) else { return }
+        guard let image = await Self.preview(of: item, limit: request.limit) else { return }
         // Edited or removed meanwhile: the page has made a newer one.
         guard !Task.isCancelled, items.first(where: { $0.id == item.id })?.edit == item.edit else { return }
         previews[item.id] = UIImage(cgImage: image)
     }
 
-    private nonisolated static func preview(of item: MediaApprovalItem) async -> CGImage? {
+    private nonisolated static func preview(of item: MediaApprovalItem, limit: Int) async -> CGImage? {
         guard case .picked(let picked) = item.original, let source = try? await picked.get() else { return nil }
         switch source.kind {
         case .file: return nil
@@ -246,7 +285,7 @@ import UIKit
             guard let images = try? await source.imageSource() else { return nil }
             return MediaEditRenderer.render(images, edit: item.edit?.image ?? ImageEdit(), maxPixels: previewPixels)
         case .video:
-            guard let asset = try? await source.videoAsset() else { return nil }
+            guard let asset = try? await source.videoAsset(limit: limit) else { return nil }
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
             generator.maximumSize = CGSize(width: previewPixels, height: previewPixels)

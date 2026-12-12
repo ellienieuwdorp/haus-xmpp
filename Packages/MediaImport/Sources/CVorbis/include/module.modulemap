@@ -1,0 +1,5 @@
+module CVorbis {
+    header "ogg/ogg.h"
+    header "vorbis/codec.h"
+    export *
+}

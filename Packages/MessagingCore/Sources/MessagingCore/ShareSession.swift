@@ -31,8 +31,9 @@ public enum ShareItemState: Sendable, Equatable {
 /// still in flight stays unconfirmed for the archive to reconcile. Cancelled PUTs leave their rows pending for the app
 /// to request new slots. Never changes trust or sends plaintext.
 public actor ShareSession {
-    /// True for a 2xx answer.
-    public typealias Upload = @Sendable (_ file: URL, _ slot: XMPPUploadSlot, _ size: Int) async throws -> Bool
+    /// True for a 2xx answer. `sent` takes the share of the body sent so far.
+    public typealias Upload = @Sendable (_ file: URL, _ slot: XMPPUploadSlot, _ size: Int,
+                                         _ sent: @escaping @Sendable (Double) -> Void) async throws -> Bool
 
     private let store: MessageStore
     private let encryption: OMEMOService
@@ -76,11 +77,14 @@ public actor ShareSession {
 
     /// Waits until `deadline` for the server to acknowledge every message. The deadline or cancelling the caller closes
     /// the stream and cancels any slot request or PUT in flight, so this returns promptly and `end()` can release the
-    /// lease.
+    /// lease. `uploading` hears each file's PUT, forward only within an attempt.
     public func send(messageIDs: [String], rooms: Set<String>, until deadline: ContinuousClock.Instant,
+                     uploading: @escaping @Sendable (ShareUploadProgress) -> Void = { _ in },
                      progress: @escaping @Sendable ([String: ShareItemState]) async -> Void = { _ in }) async -> [String: ShareItemState] {
         guard holdsLease, !ended else { return await states(messageIDs) }
-        let work = Task { await transmit(messageIDs: messageIDs, rooms: rooms, deadline: deadline, progress: progress) }
+        let work = Task {
+            await transmit(messageIDs: messageIDs, rooms: rooms, deadline: deadline, uploading: uploading, progress: progress)
+        }
         sending = work
         let watchdog = Task {
             try? await Task.sleep(until: deadline, clock: .continuous)
@@ -94,6 +98,7 @@ public actor ShareSession {
     }
 
     private func transmit(messageIDs: [String], rooms: Set<String>, deadline: ContinuousClock.Instant,
+                          uploading: @escaping @Sendable (ShareUploadProgress) -> Void,
                           progress: @escaping @Sendable ([String: ShareItemState]) async -> Void) async {
         do {
             try await withTaskCancellationHandler {
@@ -102,7 +107,7 @@ public actor ShareSession {
                 guard let client else { throw CancellationError() }
                 // Beside the uploads: a session that ends during one is in its rooms for the extension that resumes it.
                 async let joining = joinedRooms(rooms, client: client)
-                try await uploadFiles(inChatsOf: Set(messageIDs))
+                try await uploadFiles(inChatsOf: Set(messageIDs), uploading: uploading)
                 let joined = await joining
                 // Past the deadline nothing more is sealed.
                 try Task.checkCancellation()
@@ -256,7 +261,7 @@ public actor ShareSession {
 
     // Uploads every waiting file in the shared chats: a chat's messages are claimable only once every earlier file in
     // it is uploaded. Files with an app upload task, and refusals, are left to the app; nothing here fails a message.
-    private func uploadFiles(inChatsOf messageIDs: Set<String>) async throws {
+    private func uploadFiles(inChatsOf messageIDs: Set<String>, uploading: @escaping @Sendable (ShareUploadProgress) -> Void) async throws {
         let accountID = account.accountID
         let waiting = try await store.attachmentsAwaitingUpload(accountID: accountID)
         var chats: Set<String> = []
@@ -264,6 +269,7 @@ public actor ShareSession {
         let pending = waiting.filter { chats.contains($0.chatID) }
         Self.log.notice("share uploads: \(pending.count, privacy: .public) waiting in \(chats.count, privacy: .public) chats, service \(self.uploadService != nil, privacy: .public)")
         guard !pending.isEmpty, let service = uploadService, let client else { return }
+        let meter = ShareUploadMeter()
         for message in pending where message.attachment?.uploadTaskID == nil {
             try Task.checkCancellation()
             guard let attachment = message.attachment else { continue }
@@ -271,7 +277,13 @@ public actor ShareSession {
             guard let size = try? FileManager.default.attributesOfItem(atPath: staged.path)[.size] as? Int else { continue }
             do {
                 let slot = try await client.requestUploadSlot(service: service, fileExtension: attachment.uploadExtension, size: size)
-                guard try await upload(staged, slot, size) else { continue }
+                let id = message.id, tag = slot.get.absoluteString
+                let sent: @Sendable (Double?) -> Void = { fraction in
+                    meter.pass(ShareUploadProgress(accountID: accountID, messageID: id, slot: tag, fraction: fraction)).map(uploading)
+                }
+                sent(0)
+                defer { sent(nil) }
+                guard try await upload(staged, slot, size, { sent($0) }) else { continue }
                 try await store.recordAttachmentUploaded(accountID: accountID, messageID: message.id, url: slot.get.absoluteString)
                 try? FileManager.default.removeItem(at: staged)
             } catch {
@@ -291,7 +303,7 @@ public actor ShareSession {
         }
     }
 
-    public static let urlSessionUpload: Upload = { file, slot, size in
+    public static let urlSessionUpload: Upload = { file, slot, size, sent in
         var request = URLRequest(url: slot.put)
         request.httpMethod = "PUT"
         request.setValue(XMPPUploadSlot.contentType, forHTTPHeaderField: "Content-Type")
@@ -299,7 +311,22 @@ public actor ShareSession {
         for (name, value) in slot.headers { request.setValue(value, forHTTPHeaderField: name) }
         let session = URLSession(configuration: .ephemeral)
         defer { session.finishTasksAndInvalidate() }
-        let (_, response) = try await session.upload(for: request, fromFile: file)
+        let (_, response) = try await session.upload(for: request, fromFile: file, delegate: SentBytes(size: size, sent: sent))
         return (response as? HTTPURLResponse).map { (200...299).contains($0.statusCode) } ?? false
+    }
+}
+
+// Its properties never change after init.
+private final class SentBytes: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    let size: Int
+    let sent: @Sendable (Double) -> Void
+
+    init(size: Int, sent: @escaping @Sendable (Double) -> Void) { self.size = size; self.sent = sent }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+                    totalBytesExpectedToSend: Int64) {
+        let total = totalBytesExpectedToSend > 0 ? totalBytesExpectedToSend : Int64(size)
+        guard total > 0 else { return }
+        sent(Double(totalBytesSent) / Double(total))
     }
 }

@@ -35,6 +35,6 @@ actor PickedOriginal {
         let still = seconds == AttachmentPreparer.firstFrame
         let edit = still ? nil : seconds.map { MediaEdit.video(.first($0)) }
         let prepared = try await AttachmentPreparer.prepare(source, edit: edit, limit: limit, still: still)
-        return PickedMedia(prepared, source: prepared.isAnimation || source.kind == .file ? nil : source, edit: edit)
+        return PickedMedia(prepared, source: prepared.isAnimation || source.kind == .file || source.sendsAsFile ? nil : source, edit: edit)
     }
 }

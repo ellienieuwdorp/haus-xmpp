@@ -26,9 +26,10 @@ enum VideoTranscoder {
     }
 
     // The deadline bounds a stalled decoder or encoder; reading and writing stop as soon as the task is cancelled.
-    // The output starts at the start of `range`, so a trimmed clip begins at zero.
+    // The output starts at the start of `range`, so a trimmed clip begins at zero. `progress` gets the share of
+    // `plan.seconds` whose video frames are written.
     static func transcode(_ asset: AVAsset, plan: VideoSizePlan, range: CMTimeRange?, to url: URL,
-                          deadline: Duration) async throws {
+                          deadline: Duration, progress: (@Sendable (Double) -> Void)? = nil) async throws {
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
         let composition = try await self.composition(for: asset, plan: plan)
@@ -44,13 +45,15 @@ enum VideoTranscoder {
         videoOutput.alwaysCopiesSampleData = false
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: videoSettings(plan))
         videoInput.expectsMediaDataInRealTime = false
-        var pumps = [Pump(provider: reader.outputProvider(for: videoOutput), receiver: writer.inputReceiver(for: videoInput))]
+        let start = range?.start ?? .zero
+        let written = progress.map { Self.share(of: plan.seconds, from: start, to: $0) }
+        var pumps = [Pump(provider: reader.outputProvider(for: videoOutput), receiver: writer.inputReceiver(for: videoInput), written: written)]
         if !audioTracks.isEmpty, plan.audioBitRate > 0 {
             let audioOutput = AVAssetReaderAudioMixOutput(audioTracks: audioTracks, audioSettings: decodedAudio)
             audioOutput.alwaysCopiesSampleData = false
             let audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: audioSettings(plan))
             audioInput.expectsMediaDataInRealTime = false
-            pumps.append(Pump(provider: reader.outputProvider(for: audioOutput), receiver: writer.inputReceiver(for: audioInput)))
+            pumps.append(Pump(provider: reader.outputProvider(for: audioOutput), receiver: writer.inputReceiver(for: audioInput), written: nil))
         }
 
         let session = Session(reader: reader, writer: writer)
@@ -60,7 +63,7 @@ enum VideoTranscoder {
         do {
             try reader.start()
             try writer.start()
-            writer.startSession(atSourceTime: range?.start ?? .zero)
+            writer.startSession(atSourceTime: start)
             try await withThrowingTaskGroup(of: Bool.self) { group in
                 for pump in pumps { group.addTask { try await pump.run(); return true } }
                 group.addTask { try await Task.sleep(for: deadline); return false }
@@ -77,6 +80,14 @@ enum VideoTranscoder {
         } catch {
             session.cancel()
             throw error
+        }
+    }
+
+    private static func share(of seconds: Double, from start: CMTime,
+                              to progress: @escaping @Sendable (Double) -> Void) -> @Sendable (CMTime) -> Void {
+        { end in
+            guard seconds > 0, end.isNumeric else { return }
+            progress(CMTimeSubtract(end, start).seconds / seconds)
         }
     }
 
@@ -141,15 +152,18 @@ enum VideoTranscoder {
     }
 }
 
-// One track's samples from the reader into the writer.
+// One track's samples from the reader into the writer; `written` gets where each appended sample ends.
 private struct Pump: @unchecked Sendable {
     let provider: AVAssetReaderOutput.Provider<CMReadySampleBuffer<CMSampleBuffer.DynamicContent>>
     let receiver: AVAssetWriterInput.SampleBufferReceiver
+    let written: (@Sendable (CMTime) -> Void)?
 
     func run() async throws {
         while let sample = try await provider.next() {
             try Task.checkCancellation()
+            let end = sample.duration.isNumeric ? sample.presentationTimeStamp + sample.duration : sample.presentationTimeStamp
             try await receiver.append(sample)
+            written?(end)
         }
         receiver.finish()
     }

@@ -25,9 +25,12 @@ struct MediaApprovalItem: Identifiable {
         switch original {
         case .prepared(let prepared): return PickedMedia(prepared)
         case .picked(let picked):
-            let source = try await picked.get()
-            let prepared = try await AttachmentPreparer.prepare(source, edit: edit, limit: limit)
-            return PickedMedia(prepared, source: prepared.isAnimation || source.kind == .file ? nil : source, edit: edit)
+            return try await AttachmentStage.$item.withValue(id) {
+                AttachmentStage.checking()
+                let source = try await picked.get()
+                let prepared = try await AttachmentPreparer.prepare(source, edit: edit, limit: limit)
+                return PickedMedia(prepared, source: prepared.isAnimation || source.kind == .file || source.sendsAsFile ? nil : source, edit: edit)
+            }
         }
     }
 

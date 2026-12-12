@@ -43,7 +43,7 @@ struct ShareSessionLabTests {
         // The server's real slot is requested; the PUT goes to a socket that never answers, through the same URLSession call.
         let began = Flag()
         let session = ShareSession(store: store, encryption: encryption, files: files, account: account,
-                                   uploadService: XMPPUploadService(jid: "uploads.\(parts[1])", maximumFileSize: nil)) { file, _, size in
+                                   uploadService: XMPPUploadService(jid: "uploads.\(parts[1])", maximumFileSize: nil)) { file, _, size, _ in
             began.set()
             var request = URLRequest(url: hole.url)
             request.httpMethod = "PUT"

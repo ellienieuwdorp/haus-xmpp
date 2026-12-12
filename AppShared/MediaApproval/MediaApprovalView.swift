@@ -104,9 +104,11 @@ struct MediaApprovalView: View {
     }
 
     private var progress: some View {
-        VStack(spacing: 16) {
-            ProgressView().controlSize(.large).tint(.white)
-            Text("Preparing…").font(.headline).foregroundStyle(.white)
+        let stage = model.preparing?.shown ?? AttachmentStage(.checking)
+        return VStack(spacing: 20) {
+            AttachmentStageProgress(stage: stage, position: model.position(of: stage))
+                .foregroundStyle(.white).tint(.white)
+                .accessibilityIdentifier("approvalStage")
             Button("Cancel") { model.stopSending() }
                 .buttonStyle(.glass).frame(minHeight: 44)
                 .accessibilityIdentifier("approvalStop")

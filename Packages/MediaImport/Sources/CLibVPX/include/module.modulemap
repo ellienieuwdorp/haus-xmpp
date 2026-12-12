@@ -1,0 +1,5 @@
+module CLibVPX {
+    header "../upstream/vpx/vpx_decoder.h"
+    header "../upstream/vpx/vp8dx.h"
+    export *
+}

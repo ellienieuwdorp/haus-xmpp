@@ -52,6 +52,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.onOpenGroup = onOpenGroup
         controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
         controller.media = media
+        controller.uploads = media?.uploadProgress
         controller.unread = unread
         controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar,
                           onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend,

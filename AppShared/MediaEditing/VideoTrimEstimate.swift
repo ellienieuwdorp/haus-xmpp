@@ -63,7 +63,7 @@ struct VideoTrimEstimate: Equatable, Sendable {
     }
 
     static func load(_ source: MediaSource, trim: VideoTrim?, limit: Int) async throws -> VideoEditSession {
-        let asset = try await source.videoAsset()
+        let asset = try await source.videoAsset(limit: limit)
         let loaded = try await VideoTrimEstimate.load(asset, limit: limit)
         return VideoEditSession(asset: asset, duration: loaded.duration, estimate: loaded.estimate, trim: trim)
     }

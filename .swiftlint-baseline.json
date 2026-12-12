@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3429
+    3373
    ]
   ],
   "function_body_length": [
@@ -262,10 +262,6 @@
     0
    ],
    [
-    "try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chatID, senderID: account, body: \"\", isOutgoing: true, reply: reply, attachment: attachment))",
-    0
-   ],
-   [
     "try await store.recordEvent(accountID: account, event: MessageEvent(id: UUID().uuidString, chatID: message.chatID, actorID: account, targetWireID: wireID,",
     0
    ],
@@ -303,7 +299,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    2975
+    2919
    ]
   ]
  },
@@ -447,7 +443,7 @@
   "file_length": [
    [
     "",
-    1591
+    1586
    ]
   ],
   "force_unwrapping": [
@@ -471,7 +467,7 @@
    ],
    [
     "override init(frame: CGRect) {",
-    185
+    183
    ]
   ],
   "function_parameter_count": [
@@ -643,7 +639,7 @@
   "type_body_length": [
    [
     "private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizerDelegate {",
-    736
+    734
    ]
   ]
  },
@@ -2947,7 +2943,7 @@
   "file_length": [
    [
     "",
-    646
+    619
    ]
   ],
   "line_length": [

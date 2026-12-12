@@ -16,6 +16,7 @@ extension PreparedAttachment {
 enum AttachmentPreparer {
     enum Failure: LocalizedError, Equatable {
         case tooLarge(limit: Int), unreadable
+        case needsApp
         // Only the first `seconds` fit at an acceptable quality; of an animated image, `firstFrame`.
         case tooLong(seconds: Int)
         var errorDescription: String? {
@@ -23,6 +24,7 @@ enum AttachmentPreparer {
             case .tooLarge(let limit):
                 "This file is larger than the \(ByteCountFormatter.string(fromByteCount: Int64(limit), countStyle: .file)) that can be sent from this account."
             case .unreadable: "This file could not be read."
+            case .needsApp: "Open Haus to send this video."
             case .tooLong: "This video is too long to send at an acceptable quality."
             }
         }
@@ -54,17 +56,34 @@ enum AttachmentPreparer {
     private static let log = Logger(subsystem: "haus.xmpp.ios", category: "attachments")
 
     static func prepare(fileURL: URL, name: String, type: UTType?, limit: Int, keepingFirst first: Int? = nil) async throws -> PreparedAttachment {
+        AttachmentStage.checking()
         let scoped = fileURL.startAccessingSecurityScopedResource()
         defer { if scoped { fileURL.stopAccessingSecurityScopedResource() } }
         let type = type ?? UTType(filenameExtension: fileURL.pathExtension) ?? .data
         if type.conforms(to: .image) {
             return try prepareImage(try mappedCopy(of: fileURL), name: name, limit: limit, still: first == firstFrame)
         }
+        // Whatever type it came as: few systems declare one for Matroska.
+        if ConvertedVideo.isMatroska(fileURL) {
+            return try await prepareMatroska(fileURL, name: name, limit: limit, keepingFirst: first)
+        }
         if type.conforms(to: .movie) { return try await prepareVideo(fileURL, name: name, limit: limit, keepingFirst: first) }
+        return try prepareFile(fileURL, name: name, type: type, limit: limit)
+    }
+
+    static func prepareFile(_ fileURL: URL, name: String, type: UTType?, limit: Int) throws -> PreparedAttachment {
         if let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > limit { throw Failure.tooLarge(limit: limit) }
         let data = try mappedCopy(of: fileURL)
         guard data.count <= limit else { throw Failure.tooLarge(limit: limit) }
+        let type = type ?? UTType(filenameExtension: fileURL.pathExtension) ?? .data
         return PreparedAttachment(data: data, name: name, mediaType: type.preferredMIMEType ?? "application/octet-stream", width: nil, height: nil)
+    }
+
+    // Converted from a copy of our own, which goes with its converted copy once prepared.
+    private static func prepareMatroska(_ fileURL: URL, name: String, limit: Int, keepingFirst first: Int?) async throws -> PreparedAttachment {
+        let source = try MediaSourceStore.shared.keep(copyOf: fileURL, kind: .video, name: name)
+        defer { source.discard() }
+        return try await prepare(source, edit: first.map { .video(.first($0)) }, limit: limit)
     }
 
     // A copy of our own: a file someone else keeps (a file provider, another app) could shrink while mapped, which would
@@ -145,6 +164,9 @@ enum AttachmentPreparer {
         try await prepareVideo(AVURLAsset(url: url), name: name, limit: limit, range: first.map(firstSeconds))
     }
 
+    // The first attempt's share of the encode's bar; a retry after an overshoot fills the rest.
+    static let firstAttemptShare = 0.8
+
     // Takes any asset, as slow-motion library videos arrive as compositions. An overshoot gets one more try at a bitrate
     // scaled by the miss; the encoder's floor can still overshoot hard content, so a last miss offers the start that
     // fits at the rate it measured. A too-long answer counts from the start of `range`.
@@ -162,7 +184,10 @@ enum AttachmentPreparer {
             // The mapping keeps the bytes readable after the name is gone.
             defer { try? FileManager.default.removeItem(at: output) }
             do {
-                try await VideoTranscoder.transcode(asset, plan: plan, range: range, to: output, deadline: deadline)
+                try await AttachmentStage.within(attempt == 1 ? 0...firstAttemptShare : firstAttemptShare...1) {
+                    try await VideoTranscoder.transcode(asset, plan: plan, range: range, to: output, deadline: deadline,
+                                                        progress: AttachmentStage.reporter == nil ? nil : AttachmentStage.converting)
+                }
             } catch is VideoTranscoder.TimedOut {
                 throw Failure.unreadable
             }
@@ -172,6 +197,7 @@ enum AttachmentPreparer {
                 wrote \(size) of \(limit)
                 """)
             if size > 0, size <= limit {
+                AttachmentStage.converting(1)
                 let data = try mapped(output, limit: limit)
                 return PreparedAttachment(data: data, name: (name as NSString).deletingPathExtension + ".mp4", mediaType: "video/mp4",
                                           width: plan.width, height: plan.height)

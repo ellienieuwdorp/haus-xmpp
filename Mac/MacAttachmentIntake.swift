@@ -33,6 +33,8 @@ struct MacTrayItem: Identifiable {
     var editable: EditableMedia?
     // Prepared again after an edit; Send waits for it.
     var reworking = false
+    // How far its preparation is, from when it is queued until it is done.
+    var stage: AttachmentStageFeed?
 
     var isEdited: Bool { editable?.isEdited ?? false }
     var canEdit: Bool { editable != nil && prepared != nil && !reworking }
@@ -141,12 +143,20 @@ struct MacTrayItem: Identifiable {
     private static func prepare(_ item: UUID, _ job: Job, keepingFirst first: Int?, in state: MacComposerState, model: AppModel) {
         let account = model.accountID
         let outcome = Outcome()
+        // Nothing shown until the queue reaches it: the card says it waits.
+        let feed = AttachmentStageFeed()
+        if let index = state.tray.firstIndex(where: { $0.id == item }) { state.tray[index].stage = feed }
         state.preparation.enqueue(item, {
-            let picked = try await job.prepare(first)
-            outcome.picked = picked
-            return picked.prepared
+            try await AttachmentStage.$reporter.withValue(feed.reporter) {
+                AttachmentStage.checking()
+                let picked = try await job.prepare(first)
+                outcome.picked = picked
+                return picked.prepared
+            }
         }, done: { result in
+            feed.stop()
             guard let index = state.tray.firstIndex(where: { $0.id == item }) else { return }
+            if state.tray[index].stage === feed { state.tray[index].stage = nil }
             let reworked = state.tray[index].editable != nil
             switch result {
             case .success(let prepared):
@@ -263,7 +273,7 @@ extension PickedOriginal {
     // A photo or video file keeps a copy as its original; anything else prepares straight from where it is.
     static func job(file url: URL, limit: Int, store: MediaSourceStore) -> @Sendable (_ keepingFirst: Int?) async throws -> PickedMedia {
         let type = UTType(filenameExtension: url.pathExtension)
-        guard let kind = MediaSource.kind(of: type) else {
+        guard let kind = MediaSource.kind(of: type) ?? (ConvertedVideo.isMatroska(url) ? .video : nil) else {
             return { first in
                 PickedMedia(try await AttachmentPreparer.prepare(fileURL: url, name: url.lastPathComponent, type: type, limit: limit, keepingFirst: first))
             }
