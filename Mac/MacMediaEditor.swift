@@ -127,16 +127,34 @@ private struct TrimmingPlayer: NSViewRepresentable {
         let finish = onFinish, duration = session.duration
         Task { @MainActor [weak view] in
             // Trimming can begin only once the item is ready to play.
-            for await status in item.publisher(for: \.status).values where status != .unknown {
-                guard status == .readyToPlay, let view, view.canBeginTrimming else { return finish(nil) }
-                let result = await view.beginTrimming()
-                view.player?.pause()
-                guard result == .okButton else { return finish(nil) }
-                let start = item.reversePlaybackEndTime, end = item.forwardPlaybackEndTime
-                return finish(VideoTrim(start: start.isNumeric ? start.seconds : 0, end: end.isNumeric ? end.seconds : duration))
-            }
+            guard await Self.settledStatus(of: item) == .readyToPlay, let view, view.canBeginTrimming else { return finish(nil) }
+            let result = await view.beginTrimming()
+            view.player?.pause()
+            guard result == .okButton else { return finish(nil) }
+            let start = item.reversePlaybackEndTime, end = item.forwardPlaybackEndTime
+            finish(VideoTrim(start: start.isNumeric ? start.seconds : 0, end: end.isNumeric ? end.seconds : duration))
         }
         return view
+    }
+
+    // The item's status once it leaves `.unknown`, or `.failed` past the deadline. Combine's KVO publisher read as an
+    // async sequence never delivers in this sheet, so a plain observation feeds the stream; its initial callback
+    // carries a status set before it was registered.
+    private static func settledStatus(of item: AVPlayerItem, deadline: Duration = .seconds(30)) async -> AVPlayerItem.Status {
+        let (statuses, continuation) = AsyncStream.makeStream(of: AVPlayerItem.Status.self)
+        let observation = item.observe(\.status, options: [.initial, .new]) { item, _ in continuation.yield(item.status) }
+        let timeout = Task {
+            // Cancelled once the status settles; then nothing is yielded.
+            try await Task.sleep(for: deadline)
+            continuation.yield(.failed)
+        }
+        defer {
+            observation.invalidate()
+            timeout.cancel()
+            continuation.finish()
+        }
+        for await status in statuses where status != .unknown { return status }
+        return .failed
     }
 
     func updateNSView(_ view: AVPlayerView, context: Context) {}
