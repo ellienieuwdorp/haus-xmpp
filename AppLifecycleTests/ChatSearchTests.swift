@@ -48,6 +48,13 @@ final class ChatSearchTests: XCTestCase {
         XCTAssertTrue(people().isEmpty)
     }
 
+    @MainActor func testSearchCountExplainsTheWindowAndLeavesEmptyResultsToTheNotice() {
+        let limit = AppModel.timelineCeiling
+        XCTAssertNil(ConversationPresenter.searchSummary(matches: 0, loaded: limit))
+        XCTAssertEqual(ConversationPresenter.searchSummary(matches: 1, loaded: limit - 1), "1 message found")
+        XCTAssertEqual(ConversationPresenter.searchSummary(matches: 2, loaded: limit), "2 found in the last \(limit.formatted()) messages")
+    }
+
     // The Mac test host starts no model.
     #if os(iOS)
     @MainActor func testAKnownRoomsAddressNeverStartsADirectChat() async throws {

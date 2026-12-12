@@ -59,7 +59,7 @@ struct ConversationPresenter {
 
     var messages: [ChatMessage] {
         source.messages.filter { message in
-            (!starredOnly || message.isStarred) && (searchTerm.isEmpty || message.body.localizedCaseInsensitiveContains(searchTerm))
+            (!starredOnly || message.isStarred) && (searchTerm.isEmpty || message.body.localizedStandardContains(searchTerm))
         }
     }
 
@@ -78,18 +78,23 @@ struct ConversationPresenter {
         source.messages.last { $0.chatID == chatID && !$0.body.isEmpty && source.canRevise($0) }
     }
 
-    var emptyNotice: (title: String, systemImage: String)? {
-        let isEmpty = messages.isEmpty
-        return Self.emptyNotice(isEmpty: isEmpty, loadedFor: source.messagesLoadedFor, chatID: chatID, searchTerm: searchTerm, starredOnly: starredOnly,
-                                held: isEmpty ? source.heldMessages(in: chatID) : 0)
+    static func searchSummary(matches: Int, loaded: Int) -> String? {
+        guard matches > 0 else { return nil }
+        if loaded >= AppModel.timelineCeiling { return "\(matches) found in the last \(AppModel.timelineCeiling.formatted()) messages" }
+        return matches == 1 ? "1 message found" : "\(matches) messages found"
     }
 
-    // Blank, not empty, while this chat's first page is pending or the loaded page is still another chat's.
-    static func emptyNotice(isEmpty: Bool, loadedFor: String?, chatID: String, searchTerm: String,
-                            starredOnly: Bool, held: Int = 0) -> (title: String, systemImage: String)? {
-        guard isEmpty, loadedFor == chatID else { return nil }
-        if !searchTerm.isEmpty { return ("No matching messages", "magnifyingglass") }
-        if starredOnly { return ("No starred messages", "star") }
+    // The loaded page can still belong to the previous chat.
+    var emptyNotice: (title: String, systemImage: String)? {
+        guard source.messagesLoadedFor == chatID, messages.isEmpty else { return nil }
+        let limited = source.messages.count >= AppModel.timelineCeiling
+        if !searchTerm.isEmpty {
+            return (limited ? "No matches in the last \(AppModel.timelineCeiling.formatted()) messages" : "No matching messages", "magnifyingglass")
+        }
+        if starredOnly {
+            return (limited ? "Nothing starred in the last \(AppModel.timelineCeiling.formatted()) messages" : "No starred messages", "star")
+        }
+        let held = source.heldMessages(in: chatID)
         if held > 0 { return (held == 1 ? "An encrypted message is waiting" : "\(held) encrypted messages are waiting", "lock") }
         return ("No messages yet", "bubble.left")
     }

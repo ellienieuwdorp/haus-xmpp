@@ -417,21 +417,22 @@ extension ConversationPresenterTests {
     }
 
     func testOnlyALoadedEmptyChatSaysSo() {
-        func notice(loadedFor: String?, search: String = "", starred: Bool = false) -> String? {
-            ConversationPresenter.emptyNotice(isEmpty: true, loadedFor: loadedFor, chatID: "alex", searchTerm: search, starredOnly: starred)?.title
-        }
-        XCTAssertNil(notice(loadedFor: nil), "the first page is still loading")
-        XCTAssertNil(notice(loadedFor: "maya"), "the loaded page is the previous chat's")
-        XCTAssertEqual(notice(loadedFor: "alex"), "No messages yet")
-        XCTAssertEqual(notice(loadedFor: "alex", search: "ten", starred: true), "No matching messages")
-        XCTAssertNil(notice(loadedFor: nil, search: "ten"), "a search waits for the load too")
-
-        // The filters decide emptiness: a chat with messages, none of them starred or matching.
-        source.messages = [message("m", body: "Ten it is")]
+        source.messagesLoadedFor = nil
         XCTAssertNil(presenter().emptyNotice)
+        source.messagesLoadedFor = Self.peer
+        XCTAssertNil(presenter(chatID: "maya").emptyNotice)
+        XCTAssertEqual(presenter().emptyNotice?.title, "No messages yet")
+
+        source.messages = [message("m", body: "Meet Zoë García at ten")]
         XCTAssertEqual(presenter(starred: true).emptyNotice?.title, "No starred messages")
-        XCTAssertEqual(presenter(search: "eleven").emptyNotice?.title, "No matching messages")
-        XCTAssertNil(presenter(search: "ten").emptyNotice, "search ignores case")
+        XCTAssertEqual(presenter(search: "eleven", starred: true).emptyNotice?.title, "No matching messages")
+        XCTAssertNil(presenter(search: "zoe garcia").emptyNotice, "search ignores case and accents")
+    }
+
+    func testSearchExplainsTheHistoryLimit() {
+        source.messages = (0..<AppModel.timelineCeiling).map { message(String($0)) }
+        XCTAssertEqual([presenter(search: "station"), presenter(starred: true)].map { $0.emptyNotice?.title },
+                       ["No matches", "Nothing starred"].map { "\($0) in the last \(AppModel.timelineCeiling.formatted()) messages" })
     }
 
     func testAMessageStillWaitingToBeSentIsNotCalledUnencrypted() throws {

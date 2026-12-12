@@ -656,10 +656,6 @@
     0
    ],
    [
-    "Text(messages.isEmpty ? \"No results in this conversation\" : \"\\(messages.count) \\(messages.count == 1 ? \"message\" : \"messages\") found\")",
-    0
-   ],
-   [
     "if let hit = AttachmentThumbnails.cached(for: url) { image = hit } else { image = nil; image = await AttachmentThumbnails.image(for: url, mediaType: mediaType) }",
     0
    ],

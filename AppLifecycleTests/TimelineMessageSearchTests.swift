@@ -142,6 +142,23 @@ final class TimelineMessageSearchTests: XCTestCase {
         XCTAssertEqual(history.loads, 2)
     }
 
+    // Opening search while an older page is coming in: the first asks load nothing.
+    func testTheWholeWindowIsAskedForUntilNothingIsLeft() async {
+        history.onLoad = { [history] in history.mayBringMore = history.loads < 3 }
+        let search = TimelineMessageSearch(history: history, chatID: Self.chat, clock: history.clock)
+        await search.loadWholeWindow { true }
+        XCTAssertEqual(history.loads, 3)
+
+        let closed = History()
+        await TimelineMessageSearch(history: closed, chatID: Self.chat, clock: closed.clock).loadWholeWindow { closed.loads < 1 }
+        XCTAssertEqual(closed.loads, 1, "search was closed")
+
+        let switched = History()
+        switched.onLoad = { [switched] in switched.accountID = "other@example.org" }
+        await TimelineMessageSearch(history: switched, chatID: Self.chat, clock: switched.clock).loadWholeWindow { true }
+        XCTAssertEqual(switched.loads, 1, "another account's chat is never paged")
+    }
+
     func testTheSearchEndsWhenTheChatOrAccountChanges() async {
         history.pages = [["x"], ["t"]]
         history.onLoad = { [history] in history.messagesLoadedFor = "maya@example.org" }
