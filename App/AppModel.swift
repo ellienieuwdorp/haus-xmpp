@@ -522,7 +522,7 @@ final class AppModel {
             for chat in try await store.chats(accountID: account) { try await store.markChatRead(accountID: account, chatID: chat.id) }
             #if DEBUG
             try await DemoSamples.writeUnread(to: store, morning: morning)
-            try await DemoSamples.writeRequest(to: store, morning: morning)
+            try await DemoSamples.writeContacts(to: store, tracker: lastSeenTracker, morning: morning)
             // Failing them takes the store's lease as the foreground does; nothing is sent, since the outbox never runs
             // for the samples.
             if ProcessInfo.processInfo.arguments.contains("-demo-failed") {
@@ -2256,25 +2256,6 @@ final class AppModel {
             groupChats[room]?.noteFailure(error)
             encryptionAttention.groupDevices(room, problem: "Last group refresh failed: \(groupFailure(error))")
         }
-    }
-
-    func createChat(_ recipient: String) async -> String? {
-        // `Bob@Example.org` is the chat the server's `bob@example.org` replies land in.
-        let address = JID(recipient.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard !accountID.isEmpty, let address, address.localpart != nil, address.resourcepart == nil, let store else {
-            error = "Enter a contact address such as name@example.org."
-            return nil
-        }
-        let recipient = address.bare
-        guard isDemo || !isLabAccount || recipient.hasSuffix("@" + accountDomain) else {
-            error = "Lab accounts only message other accounts on the same lab server."
-            return nil
-        }
-        do {
-            try await store.createChatIfMissing(accountID: accountID, chatID: recipient, title: recipient)
-            await refresh()
-            return recipient
-        } catch { self.error = "Could not create conversation."; return nil }
     }
 
     // Stored with the message so every retry seals the same bytes. Only modern OMEMO carries it, inside the SCE

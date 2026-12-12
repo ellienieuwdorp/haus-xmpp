@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import XMPPProtocol
 
 enum LastSeen: Equatable {
@@ -39,7 +40,8 @@ struct ContactPresenceState: Equatable {
     var lastQueriedAt: Date?
 }
 
-struct LastSeenTracker {
+// New Chat observes roster changes independently of presence on individual devices.
+@Observable final class LastSeenTracker {
     static let queryInterval: TimeInterval = 60
 
     private(set) var contacts: [String: ContactPresenceState] = [:]
@@ -59,7 +61,7 @@ struct LastSeenTracker {
         case leavePending
     }
 
-    mutating func resetConnection() {
+    func resetConnection() {
         roster = [:]; rosterLoaded = false; asked = []; probed = []
         for key in contacts.keys {
             contacts[key]?.available = [:]
@@ -67,12 +69,12 @@ struct LastSeenTracker {
         }
     }
 
-    mutating func beginConnection(resumed: Bool) { probesContacts = resumed }
+    func beginConnection(resumed: Bool) { probesContacts = resumed }
 
     // Contacts without a listed chat are kept: probe answers arrive once at login, and a chat started later would
     // otherwise stay unknown until the contact's presence changes.
     @discardableResult
-    mutating func apply(_ presence: XMPPContactPresence, account: String, isContact: Bool, now: Date) -> Bool {
+    func apply(_ presence: XMPPContactPresence, account: String, isContact: Bool, now: Date) -> Bool {
         guard isContact, presence.contact != account else { return false }
         var state = contacts[presence.contact] ?? ContactPresenceState()
         let resource = presence.resource ?? ""
@@ -89,7 +91,7 @@ struct LastSeenTracker {
         return true
     }
 
-    mutating func applyRoster(_ items: [XMPPRosterItem], replacesAll: Bool) {
+    func applyRoster(_ items: [XMPPRosterItem], replacesAll: Bool) {
         if replacesAll { roster = [:]; rosterLoaded = true }
         for item in items {
             if item.subscription == .remove { roster[item.jid] = nil } else { roster[item.jid] = item }
@@ -108,7 +110,7 @@ struct LastSeenTracker {
         roster.values.filter { $0.subscription == .from || $0.subscription == .both }.map(\.jid).sorted()
     }
 
-    mutating func askStep(for contact: String, now: Date) -> AskStep {
+    func askStep(for contact: String, now: Date) -> AskStep {
         guard rosterLoaded else { return .nothing }
         if !holdsSubscription(to: contact) {
             guard roster[contact]?.askPending != true, !asked.contains(contact) else { return .nothing }
@@ -125,13 +127,13 @@ struct LastSeenTracker {
     }
 
     // `seconds == 0` means the server has no record (or the contact is online): unknown.
-    mutating func recordLastActivity(seconds: Int, of contact: String, now: Date) {
+    func recordLastActivity(seconds: Int, of contact: String, now: Date) {
         guard seconds > 0 else { return }
         contacts[contact, default: ContactPresenceState()].lastActivityAt = now.addingTimeInterval(-TimeInterval(seconds))
     }
 
     // Strangers stay pending on the server.
-    mutating func answerSubscribe(from contact: String, sharesLastSeen: Bool, inAcceptedChat: Bool) -> SubscribeAnswer {
+    func answerSubscribe(from contact: String, sharesLastSeen: Bool, inAcceptedChat: Bool) -> SubscribeAnswer {
         guard sharesLastSeen else { return .deny }
         guard inAcceptedChat || isContact(contact) else { return .leavePending }
         let askBack = rosterLoaded && !holdsSubscription(to: contact) && roster[contact]?.askPending != true && !asked.contains(contact)

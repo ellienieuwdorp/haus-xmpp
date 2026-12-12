@@ -11,7 +11,7 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     private func loaded(_ items: [XMPPRosterItem] = []) -> LastSeenTracker {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         tracker.applyRoster(items, replacesAll: true)
         return tracker
     }
@@ -19,7 +19,7 @@ final class LastSeenTrackerTests: XCTestCase {
     // MARK: Derivation
 
     func testAnyActiveResourceIsOnline() {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         tracker.apply(presence("phone", available: true, idle: start), account: me, isContact: true, now: start)
         XCTAssertEqual(tracker.lastSeen(for: alex), .lastSeen(start), "one idle resource dates the contact")
         tracker.apply(presence("laptop", available: true), account: me, isContact: true, now: start + 5)
@@ -27,14 +27,14 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     func testAllIdleUsesTheNewestIdleStart() {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         tracker.apply(presence("phone", available: true, idle: start - 600), account: me, isContact: true, now: start)
         tracker.apply(presence("laptop", available: true, idle: start - 60), account: me, isContact: true, now: start)
         XCTAssertEqual(tracker.lastSeen(for: alex), .lastSeen(start - 60))
     }
 
     func testWatchedDepartureDatesTheContact() {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         tracker.apply(presence("phone", available: true), account: me, isContact: true, now: start)
         tracker.apply(presence("laptop", available: true), account: me, isContact: true, now: start)
         tracker.apply(presence("phone", available: false), account: me, isContact: true, now: start + 10)
@@ -44,7 +44,7 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     func testAProbeAnswerForAnOfflineContactIsNotADeparture() {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         XCTAssertTrue(tracker.apply(presence(nil, available: false), account: me, isContact: true, now: start))
         XCTAssertNil(tracker.lastSeen(for: alex), "offline without a time stays unknown")
         tracker.apply(presence("phone", available: true), account: me, isContact: true, now: start)
@@ -53,7 +53,7 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     func testLastActivitySecondsAndZeroMeansUnknown() {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         tracker.recordLastActivity(seconds: 0, of: alex, now: start)
         XCTAssertNil(tracker.lastSeen(for: alex))
         tracker.recordLastActivity(seconds: 300, of: alex, now: start)
@@ -63,7 +63,7 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     func testReconnectKeepsWhatWasSeenButForgetsWhoIsAvailable() {
-        var tracker = loaded([XMPPRosterItem(jid: alex, subscription: .both)])
+        let tracker = loaded([XMPPRosterItem(jid: alex, subscription: .both)])
         tracker.apply(presence("phone", available: true), account: me, isContact: true, now: start)
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .nothing)
         tracker.resetConnection()
@@ -77,7 +77,7 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     func testAResumedSessionAsksForEachContactsPresenceAgain() {
-        var tracker = loaded([XMPPRosterItem(jid: alex, subscription: .both)])
+        let tracker = loaded([XMPPRosterItem(jid: alex, subscription: .both)])
         tracker.apply(presence("phone", available: true), account: me, isContact: true, now: start)
         for connection in 1...2 {
             tracker.resetConnection()
@@ -98,7 +98,7 @@ final class LastSeenTrackerTests: XCTestCase {
     // MARK: Filtering
 
     func testOwnAccountAndGroupsAreIgnored() {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         XCTAssertFalse(tracker.apply(presence("tablet", available: true, contact: me), account: me, isContact: true, now: start))
         XCTAssertNil(tracker.lastSeen(for: me))
         XCTAssertFalse(tracker.apply(presence("phone", available: true), account: me, isContact: false, now: start), "groups")
@@ -108,12 +108,12 @@ final class LastSeenTrackerTests: XCTestCase {
     // MARK: Asking
 
     func testNothingIsAskedBeforeTheRosterIsKnown() {
-        var tracker = LastSeenTracker()
+        let tracker = LastSeenTracker()
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .nothing)
     }
 
     func testSubscribeOncePerConnection() {
-        var tracker = loaded()
+        let tracker = loaded()
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .subscribe)
         XCTAssertEqual(tracker.askStep(for: alex, now: start + 600), .nothing)
         tracker.resetConnection()
@@ -122,14 +122,14 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     func testAPendingRequestIsNotRepeated() {
-        var tracker = loaded([XMPPRosterItem(jid: alex, subscription: .none, askPending: true)])
+        let tracker = loaded([XMPPRosterItem(jid: alex, subscription: .none, askPending: true)])
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .nothing)
         tracker.applyRoster([XMPPRosterItem(jid: alex, subscription: .from, askPending: true)], replacesAll: false)
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .nothing)
     }
 
     func testLastActivityIsQueriedAtMostOnceAMinuteWhileNothingIsAvailable() {
-        var tracker = loaded([XMPPRosterItem(jid: alex, subscription: .to)])
+        let tracker = loaded([XMPPRosterItem(jid: alex, subscription: .to)])
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .queryLastActivity)
         XCTAssertEqual(tracker.askStep(for: alex, now: start + 59), .nothing)
         XCTAssertEqual(tracker.askStep(for: alex, now: start + 60), .queryLastActivity)
@@ -138,7 +138,7 @@ final class LastSeenTrackerTests: XCTestCase {
     }
 
     func testRosterPushesUpdateAndRemove() {
-        var tracker = loaded([XMPPRosterItem(jid: alex, subscription: .none, askPending: true)])
+        let tracker = loaded([XMPPRosterItem(jid: alex, subscription: .none, askPending: true)])
         tracker.applyRoster([XMPPRosterItem(jid: alex, subscription: .both)], replacesAll: false)
         XCTAssertTrue(tracker.holdsSubscription(to: alex))
         XCTAssertEqual(tracker.sharingWith, [alex])
@@ -150,14 +150,14 @@ final class LastSeenTrackerTests: XCTestCase {
     // MARK: Subscription policy
 
     func testSharingApprovesChatContactsAndAsksBackOnce() {
-        var tracker = loaded()
+        let tracker = loaded()
         XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, inAcceptedChat: true), .approve(alsoSubscribe: true))
         XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, inAcceptedChat: true), .approve(alsoSubscribe: false))
         XCTAssertEqual(tracker.askStep(for: alex, now: start), .nothing, "asking back counts as this connection's subscribe")
     }
 
     func testSharingLeavesStrangersPending() {
-        var tracker = loaded()
+        let tracker = loaded()
         XCTAssertEqual(tracker.answerSubscribe(from: "stranger@x", sharesLastSeen: true, inAcceptedChat: false), .leavePending)
         let roster: [(XMPPRosterItem, LastSeenTracker.SubscribeAnswer)] = [
             (XMPPRosterItem(jid: alex, subscription: .from), .leavePending),
@@ -165,13 +165,13 @@ final class LastSeenTrackerTests: XCTestCase {
             (XMPPRosterItem(jid: alex, subscription: .none, askPending: true), .approve(alsoSubscribe: false)),
         ]
         for (item, answer) in roster {
-            var tracker = loaded([item])
+            let tracker = loaded([item])
             XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: true, inAcceptedChat: false), answer, "\(item)")
         }
     }
 
     func testNotSharingDeniesEveryone() {
-        var tracker = loaded()
+        let tracker = loaded()
         XCTAssertEqual(tracker.answerSubscribe(from: alex, sharesLastSeen: false, inAcceptedChat: true), .deny)
         XCTAssertEqual(tracker.answerSubscribe(from: "stranger@x", sharesLastSeen: false, inAcceptedChat: false), .deny)
     }

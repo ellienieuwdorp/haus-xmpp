@@ -83,10 +83,12 @@ private struct MacChatsPresenter: View {
             }
             .sheet(isPresented: $window.showingRestore) { RestoreTransferView(model: model).themedRoot() }
             .sheet(isPresented: $window.showingNewChat) {
-                MacNewChatSheet(model: model) { chatID in
+                NewChatView(model: model) { chatID in
                     window.showingNewChat = false
                     window.selection = chatID
                 }
+                .id(model.accountID)
+                .frame(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 520)
                 .themedRoot()
             }
             .sheet(isPresented: $window.reviewingOwnDevices) {
@@ -151,14 +153,14 @@ struct MacDetailPane: View {
                 Label(model.chats.isEmpty ? "No conversations yet" : "No chat selected", systemImage: "bubble.left.and.bubble.right")
             } description: {
                 if model.hasLoadedChats, model.chats.isEmpty {
-                    Text(model.accountID.isEmpty
-                         ? "Sign in to your XMPP account, or explore sample conversations."
-                         : "Start a conversation with New Chat (⌘N).")
+                    if model.accountID.isEmpty { Text("Sign in to your XMPP account, or explore sample conversations.") }
                 } else {
                     Text("Choose a chat in the sidebar.")
                 }
             } actions: {
-                if model.hasLoadedChats, model.chats.isEmpty, model.accountID.isEmpty {
+                if model.hasLoadedChats, model.chats.isEmpty, !model.accountID.isEmpty {
+                    Button("New Chat") { window.showingNewChat = true }.buttonStyle(.borderedProminent)
+                } else if model.hasLoadedChats, model.chats.isEmpty {
                     Button("Sign In…") { window.showingAccount = true }
                         .buttonStyle(.borderedProminent)
                     Button("Explore Sample Conversations") { Task { await model.loadDemo() } }

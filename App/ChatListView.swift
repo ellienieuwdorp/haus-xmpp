@@ -7,7 +7,6 @@ struct ChatListView: View {
     // The sheet belongs to the root, which closes it for a notification's route and the blocking screens.
     let openSettings: (SettingsPage?) -> Void
     @State private var search = ""
-    @State private var recipient = ""
     @State private var showingNewChat = false
     @State private var showingRestore = false
     @State private var newChatDetent: PresentationDetent = .medium
@@ -17,14 +16,8 @@ struct ChatListView: View {
     // A device not in here brings the card back.
     @State private var ownDevicesLater: Set<String> = []
 
-    private var searchTerm: String { search.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var sortedChats: [ChatSummary] { ChatListOrder.sorted(model.chats) }
-
-    private var visibleChats: [ChatSummary] {
-        guard !searchTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
-    }
+    private var query: ChatSearch { ChatSearch(search) }
+    private var visibleChats: [ChatSummary] { query.chats(in: model.chats) }
 
     private var accountInitial: String? {
         let local = model.accountID.split(separator: "@").first.map(String.init) ?? ""
@@ -32,7 +25,7 @@ struct ChatListView: View {
     }
 
     private var showsOwnDeviceReview: Bool {
-        searchTerm.isEmpty && model.ownDeviceReview.contains { !ownDevicesLater.contains($0.id) }
+        query.term.isEmpty && model.ownDeviceReview.contains { !ownDevicesLater.contains($0.id) }
     }
 
     private var listCaption: String? {
@@ -81,7 +74,7 @@ struct ChatListView: View {
                                     review: { reviewingOwnDevices = true },
                                     later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
                     .modifier(ReviewCardRow())
-            } else if searchTerm.isEmpty, model.asksAboutArchive {
+            } else if query.term.isEmpty, model.asksAboutArchive {
                 ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }
             let chats = visibleChats
@@ -130,9 +123,11 @@ struct ChatListView: View {
                     ContentUnavailableView {
                         Label("No conversations yet", systemImage: "bubble.left.and.bubble.right")
                     } description: {
-                        Text(model.accountID.isEmpty ? signedOutHint : "Tap the compose button to start a conversation.")
+                        if model.accountID.isEmpty { Text(signedOutHint) }
                     } actions: {
-                        if model.accountID.isEmpty {
+                        if !model.accountID.isEmpty {
+                            Button("New Chat", action: compose).filledActionStyle().controlSize(.large)
+                        } else {
                             Button("Sign In") { model.signInRequested = true }
                                 .filledActionStyle()
                                 .controlSize(.large)
@@ -148,7 +143,7 @@ struct ChatListView: View {
                     }
                 }
             } else if visibleChats.isEmpty {
-                ContentUnavailableView.search(text: searchTerm)
+                ContentUnavailableView.search(text: query.term)
             }
         }
         .navigationTitle("Chats")
@@ -189,7 +184,7 @@ struct ChatListView: View {
             ToolbarSpacer(.flexible, placement: .bottomBar)
             ToolbarItem(placement: .bottomBar) {
                 // A fixed glass circle: the bar's automatic shape is a capsule on iOS 27.
-                Button { newChatDetent = .medium; showingNewChat = true } label: {
+                Button(action: compose) {
                     // The pencil tip extends the glyph's box upward; the offset centres the square on the circle.
                     Image(systemName: "square.and.pencil").font(.title3.weight(.medium)).offset(x: 0.5, y: -1.5)
                 }
@@ -227,95 +222,14 @@ struct ChatListView: View {
         .sheet(item: $choosingMuteEnd) { request in MuteUntilSheet(model: model, request: request).themedRoot() }
     }
 
-    private var recipientTerm: String { recipient.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var suggestedChats: [ChatSummary] {
-        guard !recipientTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
-    }
-
-    private var offersNewAddress: Bool {
-        recipientTerm.contains("@") && !sortedChats.contains { $0.id.caseInsensitiveCompare(recipientTerm) == .orderedSame }
-    }
-
-    private var startChatRow: some View {
-        Button {
-            let address = recipientTerm
-            Task { if let chat = await model.createChat(address) { openFromSheet(chat) } }
-        } label: {
-            Label {
-                Text("Start chat with \(recipientTerm)").foregroundStyle(.primary).lineLimit(1)
-            } icon: {
-                Image(systemName: "plus.message.fill")
-                    .foregroundStyle(Color(uiColor: AccentTheme.current.tint))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("startChat")
-    }
-
-    private func openFromSheet(_ chatID: String) {
-        showingNewChat = false
-        recipient = ""
-        path.append(.chat(chatID))
-    }
+    private func compose() { newChatDetent = .medium; showingNewChat = true }
 
     private var newChatSheet: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack(spacing: 10) {
-                        Image(systemName: "at").foregroundStyle(.secondary)
-                        TextField("Name or address", text: $recipient)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .keyboardType(.emailAddress)
-                            .accessibilityIdentifier("newChatAddress")
-                    }
-                    if offersNewAddress {
-                        startChatRow
-                    }
-                }
-                Section {
-                    NavigationLink {
-                        GroupJoinView(model: model) { room in openFromSheet(room) }
-                    } label: {
-                        Label {
-                            Text("Join a Group by Address")
-                        } icon: {
-                            Image(systemName: "person.2")
-                                .font(.footnote.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(width: 30, height: 30)
-                                .background(Color(uiColor: AccentTheme.current.tint), in: RoundedRectangle(cornerRadius: 8))
-                        }
-                    }
-                    .disabled(!model.session.isReady)
-                    .accessibilityIdentifier("newGroup")
-                }
-                if !suggestedChats.isEmpty {
-                    Section("Suggested") {
-                        ForEach(suggestedChats) { chat in
-                            Button { openFromSheet(chat.id) } label: {
-                                HStack(spacing: 12) {
-                                    ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 40)
-                                    VStack(alignment: .leading) {
-                                        Text(chat.displayTitle).foregroundStyle(.primary).lineLimit(1)
-                                        Text(chat.id).font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-            .listStyle(.insetGrouped)
-            .navigationTitle("New Chat")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { showingNewChat = false } } }
+        NewChatView(model: model) { id in
+            showingNewChat = false
+            path.append(.chat(id))
         }
+        .id(model.accountID)
         .presentationDetents([.medium, .large], selection: $newChatDetent)
         .presentationDragIndicator(.visible)
         // Pinned so the sheet doesn't switch from glass to opaque when it reaches the top.
