@@ -25,6 +25,17 @@ final class WebMAttachmentTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
     }
 
+    func testSendingAtTheEditingCopysRateKeepsItsFrameTimes() async throws {
+        let source = try MediaSourceStore.shared.keep(copyOf: try fixture("vp8-opus", "webm"), kind: .video, name: "clip.webm")
+        defer { source.discard() }
+        let asset = try await source.videoAsset(limit: 100 << 20)
+        let shape = try await VideoTranscoder.source(of: asset, range: nil)
+        guard case .encode(let plan) = VideoSizePlan.plan(shape, limit: 100 << 20) else { return XCTFail("expected the clip to fit") }
+        let composition = try await VideoTranscoder.composition(for: asset, plan: plan)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        XCTAssertEqual(composition.sourceTrackIDForFrameTiming, try XCTUnwrap(tracks.first).trackID)
+    }
+
     func testAMatroskaWithoutADecoderGoesAsTheFileItIs() async throws {
         let file = try fixture("h264", "mkv")
         let prepared = try await AttachmentPreparer.prepare(fileURL: file, name: "h264.mkv", type: nil, limit: 100 << 20)
