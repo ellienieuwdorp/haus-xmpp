@@ -12,7 +12,7 @@ struct PreUpgradeSnapshot: Sendable {
     // The schema the last release writes, the newest a replaced build can open. A store at or below it is copied before
     // migrating. Each migration commits with its user_version, so a store above it was left by an unreleased build,
     // which no release could open again.
-    static let previousReleaseSchema = 27
+    static let previousReleaseSchema = 35
     // Only suggested: the wall clock can jump and no monotonic clock survives a restart.
     static let suggestedLifetime: TimeInterval = 14 * 24 * 60 * 60
     static let spaceMargin: Int64 = 32 << 20
