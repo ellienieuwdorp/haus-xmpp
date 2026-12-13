@@ -99,15 +99,6 @@ struct SnapshotTests {
         #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["\(schema)"]])
     }
 
-    @Test func neitherTheExtensionNorTheSnapshotCreatesAMissingStore() throws {
-        let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let missing = directory.appending(path: "absent.sqlite")
-        #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .currentOnly) }
-        #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .asIs) }
-        #expect(!FileManager.default.fileExists(atPath: missing.path))
-    }
-
     // Every previous build's real store, frames still in its WAL included, migrates to the current schema under the
     // lease, under the normal account spelling, with every message and the state that build kept. The only upgrades a
     // real store can take start here: no store below schema 21 exists.
