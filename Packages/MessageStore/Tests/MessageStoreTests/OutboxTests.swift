@@ -117,7 +117,8 @@ private func outgoing(_ id: String, account: String = "a", time: Double = 100, b
     try await owner.upsertChat(accountID: "a", chatID: "peer", title: "Peer")
     try await owner.enqueueOutgoing(outgoing("1"))
     _ = try #require(await owner.claimNextOutgoing(accountID: "a"))
-    // Another connection keeps the database busy past the busy timeout, so marking the submission cannot commit.
+    // The competing writer cannot roll back until release returns. Report the real conflict immediately.
+    try await owner.refuseBusyWrites()
     var other: OpaquePointer?
     try #require(sqlite3_open(url.path, &other) == SQLITE_OK)
     defer { sqlite3_close(other) }
@@ -137,4 +138,10 @@ private func outgoing(_ id: String, account: String = "a", time: Double = 100, b
     #expect(try await owner.messages(accountID: "a", chatID: "peer").first?.transportState == .unconfirmed)
     try await contender.close()
     try await owner.close()
+}
+
+extension MessageStore {
+    fileprivate func refuseBusyWrites() throws {
+        try connection.execute("PRAGMA busy_timeout = 0")
+    }
 }

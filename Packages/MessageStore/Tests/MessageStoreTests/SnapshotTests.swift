@@ -87,7 +87,7 @@ struct SnapshotTests {
     }
 
     // The notification extension's open: an older store (any previous build's) is refused before anything is
-    // written to it, and neither that open nor the snapshot path creates a store that is not there.
+    // written to it.
     @Test(arguments: [21, 23, 24, 25, 26, 27]) func currentOnlyRefusesAnOlderStoreWithoutWritingToIt(schema: Int) async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -97,6 +97,11 @@ struct SnapshotTests {
         #expect(throws: MessageStoreError.upgradeRequired(schema)) { _ = try MessageStore(url: url, schema: .currentOnly) }
         #expect(bytes(url) == before)
         #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["\(schema)"]])
+    }
+
+    @Test func neitherTheExtensionNorTheSnapshotCreatesAMissingStore() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
         let missing = directory.appending(path: "absent.sqlite")
         #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .currentOnly) }
         #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .asIs) }
