@@ -16,7 +16,7 @@ final class TimelinePositionTests: XCTestCase {
         window.isHidden = false
         controller.view.layoutIfNeeded()
         // UIKit says so only after its first commit, and nothing counts as seen before the chat is on screen.
-        controller.viewDidAppear(false)
+        await waitForAppearance(of: controller)
     }
 
     override func tearDown() async throws {
@@ -152,7 +152,7 @@ final class TimelinePositionTests: XCTestCase {
     private var bottomOffset: CGFloat { collectionView.contentSize.height - collectionView.bounds.height + collectionView.adjustedContentInset.bottom }
 
     // As SwiftUI pushes a chat: its rows are in before the view has a size, and the bars and the composer come last.
-    func testAChatOpensAtItsUnreadDividerAndReadsOnlyWhatIsOnScreen() throws {
+    func testAChatOpensAtItsUnreadDividerAndReadsOnlyWhatIsOnScreen() async throws {
         var displayed: [String] = []
         controller = ConversationTimelineController()
         controller.unread = unread(from: "m50", count: 51)
@@ -165,7 +165,7 @@ final class TimelinePositionTests: XCTestCase {
         XCTAssertEqual(try distance(of: "m50"), collectionView.adjustedContentInset.top, accuracy: 0.5)
         XCTAssertEqual(displayed, [], "the chat is not on screen yet")
 
-        controller.viewDidAppear(false)
+        await waitForAppearance(of: controller)
         XCTAssertTrue(controller.showsJumpToNewest, "unread messages are below")
         let read = try XCTUnwrap(displayed.last)
         let frame = try XCTUnwrap(dataSource?.indexPath(for: read).flatMap { collectionView.layoutAttributesForItem(at: $0) }).frame
@@ -195,7 +195,7 @@ final class TimelinePositionTests: XCTestCase {
     }
 
     // The divider's row is at the top, with less than the follow distance left below.
-    func testAnUpdateWithNoArrivalKeepsAListThatStoppedJustShortOfTheNewest() throws {
+    func testAnUpdateWithNoArrivalKeepsAListThatStoppedJustShortOfTheNewest() async throws {
         let unread = unread(from: "m70", count: 31)
         controller = ConversationTimelineController()
         controller.unread = unread
@@ -207,7 +207,7 @@ final class TimelinePositionTests: XCTestCase {
             window.frame.size.height += bottomOffset - collectionView.contentOffset.y - 40
             controller.view.layoutIfNeeded()
         }
-        controller.viewDidAppear(false)
+        await waitForAppearance(of: controller)
         XCTAssertEqual(bottomOffset - collectionView.contentOffset.y, 40, accuracy: 1)
         // Once the catch-up is over, the divider no longer holds the list.
         _ = unread.setReading(true, newestReceived: nil)
@@ -408,5 +408,29 @@ final class TimelinePositionTests: XCTestCase {
         controller.update(messages: messages(1...100), onToggleStar: { _ in })
         XCTAssertEqual(collectionView.contentOffset.y, top, accuracy: 0.5)
         XCTAssertEqual(dataSource?.snapshot().itemIdentifiers.first, "m1")
+    }
+}
+
+// The window forwards appearance after its first commit. A child observes the same transition as the timeline.
+private final class AppearanceProbe: UIViewController {
+    let appeared = XCTestExpectation(description: "timeline appeared")
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        appeared.fulfill()
+    }
+}
+
+extension XCTestCase {
+    @MainActor func waitForAppearance(of controller: ConversationTimelineController) async {
+        let probe = AppearanceProbe()
+        controller.addChild(probe)
+        probe.view.frame = .zero
+        controller.view.addSubview(probe.view)
+        probe.didMove(toParent: controller)
+        await fulfillment(of: [probe.appeared], timeout: 30)
+        probe.willMove(toParent: nil)
+        probe.view.removeFromSuperview()
+        probe.removeFromParent()
     }
 }

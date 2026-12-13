@@ -26,7 +26,7 @@ final class TimelineJumpTests: XCTestCase {
         window.isHidden = false
         defer { window.isHidden = true }
         controller.view.layoutIfNeeded()
-        controller.viewDidAppear(false)
+        await waitForAppearance(of: controller)
         var displayed: [String] = []
         func show(_ ids: [Int], results: Bool) {
             controller.unread = results ? nil : history.openUnread
