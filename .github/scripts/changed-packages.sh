@@ -11,29 +11,53 @@ set -euo pipefail
 
 event=${1:-}
 since=${2:-}
-all="XMPPProtocol MessageStore MessagingCore OMEMOCrypto OMEMO"
+# Derive the matrix from this checkout so a removed package never gets a job.
+# Until a new package's dependencies are known, run the full graph.
+all=()
+full=0
+for manifest in Packages/*/Package.swift; do
+  [ -f "$manifest" ] || continue
+  package=${manifest%/*}
+  package=${package#Packages/}
+  [[ $package =~ ^[A-Za-z0-9_.-]+$ ]] || { echo "Invalid package directory: $package" >&2; exit 1; }
+  all+=("$package")
+  case "$package" in
+    XMPPProtocol | MessageStore | MessagingCore | OMEMOCrypto | OMEMO | MediaImport) ;;
+    *) full=1 ;;
+  esac
+done
 
+# Count both sides of a move, even when its destination is outside Packages.
 if [ "$event" = pull_request ]; then
-  changed=$(git diff --name-only "$since...HEAD")
+  changed=$(git diff --no-renames --name-only "$since...HEAD")
 elif [ "$event" = push ] && [ -n "$since" ] && git cat-file -e "$since^{commit}" 2>/dev/null; then
-  changed=$(git diff --name-only "$since" HEAD)
+  changed=$(git diff --no-renames --name-only "$since" HEAD)
 else
-  changed=.github/workflows/swift-packages.yml
+  changed=""
+  full=1
 fi
 
 want=" "
 add() { for p in "$@"; do case "$want" in *" $p "*) ;; *) want="$want$p ";; esac; done; }
 while IFS= read -r f; do
   case "$f" in
-    .github/workflows/swift-packages.yml | .github/scripts/changed-packages.sh) add $all ;;
+    .github/workflows/swift-packages.yml | .github/scripts/changed-packages.sh) full=1 ;;
+    # Git quotes paths containing special characters. Never lose a test to quoting.
+    '"Packages/'*) full=1 ;;
+    Packages/MediaImport/*) add MediaImport ;;
     Packages/XMPPProtocol/*) add XMPPProtocol MessageStore OMEMO MessagingCore ;;
     Packages/MessageStore/*) add MessageStore OMEMO MessagingCore ;;
     Packages/OMEMOCrypto/*) add OMEMOCrypto OMEMO MessagingCore ;;
     Packages/OMEMO/*) add OMEMO MessagingCore ;;
     Packages/MessagingCore/*) add MessagingCore ;;
+    Packages/*) full=1 ;;
   esac
 done <<< "$changed"
 
 json=""
-for p in $all; do case "$want" in *" $p "*) json="$json${json:+,}\"$p\"" ;; esac; done
+for p in ${all[@]+"${all[@]}"}; do
+  if [[ $full == 1 || $want == *" $p "* ]]; then
+    json="$json${json:+,}\"$p\""
+  fi
+done
 echo "[$json]"
