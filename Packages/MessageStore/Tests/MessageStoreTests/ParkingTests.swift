@@ -24,7 +24,11 @@ import Testing
         free(resolved)
         var found: [Int32: String] = [:]
         var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        for descriptor in 0..<getdtablesize() where fcntl(descriptor, F_GETPATH, &path) != -1 {
+        // The soft limit can exceed 100,000. Enumerate open descriptors, falling back to the full range
+        // when the process cannot list its descriptor directory.
+        let open = try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").compactMap { Int32($0) }
+        let descriptors = open?.isEmpty == false ? open : nil
+        for descriptor in descriptors ?? Array(0..<getdtablesize()) where fcntl(descriptor, F_GETPATH, &path) != -1 {
             let name = String(decoding: path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             if name.hasPrefix(prefix) { found[descriptor] = String(name.dropFirst(prefix.count)) }
         }
