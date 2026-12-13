@@ -50,25 +50,3 @@ import XCTest
         XCTAssertEqual(shortening.confirmation, "Send First 3:40")
     }
 }
-
-func noisyJPEG(width: Int, height: Int) -> Data? {
-    guard let provider = CGDataProvider(data: Data(noiseBytes(width * height * 4)) as CFData),
-          let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                              provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
-    return AttachmentPreparer.jpegData(image, quality: 1)
-}
-
-// A fixed xorshift sequence: fast enough for megabytes in a Debug build, and the same photo every run.
-private func noiseBytes(_ count: Int) -> [UInt8] {
-    var state: UInt64 = 0x9E37_79B9_7F4A_7C15
-    var bytes = [UInt8](repeating: 0, count: count)
-    bytes.withUnsafeMutableBytes { raw in
-        let words = raw.bindMemory(to: UInt64.self)
-        for index in words.indices {
-            state ^= state << 13; state ^= state >> 7; state ^= state << 17
-            words[index] = state
-        }
-    }
-    return bytes
-}
