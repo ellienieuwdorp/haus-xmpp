@@ -88,8 +88,17 @@ jobs:
           slop=Tools/slop-check/.build/release/slop-check
           if [ -x "$slop" ]; then touch "$slop"; fi
       - name: Test slop-check
-        # Its own scratch path: a debug build in the release build's directory makes the next release build start over.
-        run: swift test --package-path Tools/slop-check --scratch-path Tools/slop-check/.build/tests
+        # The exact key covers the toolchain, dependencies, checker and tests. A partial restore must build.
+        # Keep debug builds separate so the next release build can reuse its own products.
+        env:
+          EXACT_HIT: ${{ steps.slop-cache.outputs.cache-hit }}
+        run: |
+          scratch=Tools/slop-check/.build/tests
+          args=(--package-path Tools/slop-check --scratch-path "$scratch")
+          if [[ "$EXACT_HIT" == true && -x "$scratch/debug/SlopCheckCoreTests.xctest/Contents/MacOS/SlopCheckCoreTests" ]]; then
+            args+=(--skip-build)
+          fi
+          swift test "${args[@]}"
       - name: Check
         run: Tools/check.sh full
       # The base's own copy of the guard runs, so a pull request cannot loosen the guard that judges it. With the
