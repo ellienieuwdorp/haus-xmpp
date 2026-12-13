@@ -137,27 +137,13 @@ jobs:
           echo "udid=${udid%% *}" >> "$GITHUB_OUTPUT"
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
-      - name: Build for testing
-        env:
-          UDID: ${{ steps.simulator.outputs.udid }}
-        run: |
-          xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
-      # Let first-boot migrations finish before launching the test host. The generated plan already
-      # contains the scheme's settings, so the test action can skip project and package resolution.
-      - name: Boot the simulator
-        env:
-          UDID: ${{ steps.simulator.outputs.udid }}
-        run: xcrun simctl bootstatus "$UDID" -b
       - name: Test
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          plans=(build/DerivedData/Build/Products/HausXMPPLifecycle_*.xctestrun)
-          [[ ${#plans[@]} == 1 && -f "${plans[0]}" ]]
-          xcodebuild test-without-building -xctestrun "${plans[0]}" \
-            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" \
-            -parallel-testing-enabled NO -quiet
+          xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
+            -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" -parallel-testing-enabled NO -quiet
       - name: Report lifecycle timings
         if: ${{ !cancelled() }}
         run: |
