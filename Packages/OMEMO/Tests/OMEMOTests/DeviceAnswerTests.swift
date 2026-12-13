@@ -207,8 +207,14 @@ private struct AnsweringTransport: OMEMOGroupTransport {
             await transport.answers.fail(4_242, refused)
             keys = try await recipients(f, transport)
             XCTAssertEqual(keys, [bob])
-            let overview = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
-            XCTAssertEqual(overview.unavailableDevices, [f.bob: 1])
+            // The server can also return item-not-found for the listed device.
+            for failure: XMPPIQError? in [refused, nil] {
+                await transport.answers.fail(4_242, failure)
+                let overview = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
+                XCTAssertEqual(overview.unavailableDevices, [f.bob: 1])
+                XCTAssertEqual(overview.devices.filter { $0.jid == f.bob && $0.active }.map(\.deviceID), [bob])
+                XCTAssertFalse(overview.devices.contains { $0.deviceID == 4_242 })
+            }
             for error: any Error in [timeout, busy] {
                 await transport.answers.fail(4_242, error)
                 keys = try await recipients(f, transport)

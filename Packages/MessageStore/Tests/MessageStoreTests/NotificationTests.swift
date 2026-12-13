@@ -238,18 +238,3 @@ private func message(_ id: String, chat: String, sender: String? = nil, at: Time
         #expect(batch.candidates.map(\.content) == [.unreadable(messageID: incoming.id)])
     }
 }
-
-@Test func staleNotificationMessagesAreMissingOrRetracted() async throws {
-    try await notificationFixture { store, _ in
-        try await store.upsertChat(accountID: "a", chatID: "peer", title: "Peer")
-        try await store.saveEncryptionState(accountID: "a", expectedRevision: nil, data: Data([1]))
-        let kept = StoredMessage(id: "kept", accountID: "a", chatID: "peer", senderID: "peer", body: "x", encryptionProfile: "modern", wireID: "w1", wireIDAuthenticated: true)
-        let unsent = StoredMessage(id: "unsent", accountID: "a", chatID: "peer", senderID: "peer", body: "y", encryptionProfile: "modern", wireID: "w2", wireIDAuthenticated: true)
-        try await store.commitEncryptedIncoming(accountID: "a", sender: "peer", digest: "1", expectedRevision: 1, state: Data([2]), message: kept)
-        try await store.commitEncryptedIncoming(accountID: "a", sender: "peer", digest: "2", expectedRevision: 2, state: Data([3]), message: unsent)
-        try await store.commitEncryptedIncoming(accountID: "a", sender: "peer", digest: "3", expectedRevision: 3, state: Data([4]), message: nil,
-            event: MessageEvent(id: "r", chatID: "peer", actorID: "peer", targetWireID: "w2", kind: .retraction, payload: "{}", updatedAt: Date()))
-        #expect(try await store.staleNotificationMessageIDs(accountID: "a", messageIDs: ["kept", "unsent", "gone"]) == ["unsent", "gone"])
-        #expect(try await store.pendingNotifications(accountID: "a").candidates.map(\.key) == [.message("kept")])
-    }
-}

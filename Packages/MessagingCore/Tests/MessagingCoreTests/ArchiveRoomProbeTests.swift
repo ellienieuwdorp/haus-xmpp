@@ -76,23 +76,11 @@ struct ArchiveRoomProbeTests {
         return operations
     }
 
-    @Test func aRoomWhoseNewestEntryIsItsCheckpointIsNotWalked() async throws {
-        try await fixture { store in
-            try await checkpoints(store, rooms: [room: "room-9"])
-            let log = Log()
-            let outcome = try await ArchiveSynchronizer(store: store).synchronize(
-                account: account, operations: operations(log, rooms: [room], newest: { _ in newest("room-9") }))
-            #expect(outcome.isComplete)
-            #expect(Set(await log.events) == ["refresh:\(room)", "probe:\(room)", "ack:9", "fetch:own:after(own-1)"])
-            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: room)?.cursor == "room-9")
-        }
-    }
-
     @Test func aRoomThatMovedIsWalkedAfterTheOwnArchive() async throws {
         try await fixture { store in
             try await checkpoints(store, rooms: [room: "room-9", other: "busy-3"])
             let log = Log()
-            let operations = operations(log, rooms: [other, room], newest: { probed in newest(probed == room ? "room-9" : "busy-4") },
+            let operations = operations(log, rooms: [other, room], newest: { probed in probed == room ? newest("room-9") : newest("busy-4", sequence: 8) },
                                         fetch: { bound, selected in
                                             selected == other && bound == .after("busy-3") ? page("busy-4", sequence: 4) : emptyPage
                                         })
@@ -100,10 +88,13 @@ struct ArchiveRoomProbeTests {
             #expect(outcome.isComplete)
             let events = await log.events
             let walk = try #require(events.firstIndex(of: "fetch:\(other):after(busy-3)"))
-            // Both rooms were refreshed and probed before the walk; only the room that moved is walked.
-            #expect(Set(events[..<walk]).isSuperset(of: ["fetch:own:after(own-1)", "refresh:\(room)", "refresh:\(other)"]))
-            #expect(Array(events[walk...]) == ["fetch:\(other):after(busy-3)", "durable:busy-4", "ack:4"])
-            #expect(!events.contains { $0.hasPrefix("fetch:\(room)") })
+            // The quiet room may finish probing while the busy room is already walking.
+            let quiet = ["refresh:\(room)", "probe:\(room)", "ack:9"]
+            #expect(events.filter { quiet.contains($0) }.sorted() == quiet.sorted())
+            #expect(events[..<walk].filter { !quiet.contains($0) }.sorted() ==
+                    ["fetch:own:after(own-1)", "refresh:\(other)", "probe:\(other)", "ack:8"].sorted())
+            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: room)?.cursor == "room-9")
+            #expect(events[walk...].filter { !quiet.contains($0) } == ["fetch:\(other):after(busy-3)", "durable:busy-4", "ack:4"])
             #expect(try await store.archiveCheckpoint(accountID: account, archiveID: other)?.cursor == "busy-4")
         }
     }
@@ -113,25 +104,15 @@ struct ArchiveRoomProbeTests {
             try await checkpoints(store, rooms: [room: "room-9"])
             let log = Log()
             let operations = operations(log, rooms: [room], newest: { _ in throw XMPPIQError.stanza(condition: "forbidden") },
-                                        refresh: { _ in throw XMPPGroupError.incompleteMembership })
+                                        fetch: { _, selected in
+                                            if selected == room { throw XMPPIQError.stanza(condition: "forbidden") }
+                                            return emptyPage
+                                        })
             let outcome = try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations)
             #expect(outcome.unfinishedRooms == [room])
+            #expect(await log.contains("fetch:\(room):after(room-9)"))
             #expect(await log.contains("refresh:\(room)"))
             #expect(await !log.contains("disconnect"))
-        }
-    }
-
-    @Test func aRoomNeverWalkedIsWalkedFromItsNewestPageOnceItHoldsAnything() async throws {
-        try await fixture { store in
-            try await checkpoints(store, rooms: [:])
-            let log = Log()
-            let operations = operations(log, rooms: [room], newest: { _ in newest("room-1") },
-                                        fetch: { bound, selected in selected == room && bound == .before(nil) ? page("room-1", sequence: 2) : emptyPage })
-            try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations)
-            let events = await log.events
-            let walk = try #require(events.firstIndex(of: "fetch:\(room):before(nil)"))
-            #expect(Array(events[walk...]) == ["fetch:\(room):before(nil)", "durable:room-1", "ack:2", "fetch:\(room):after(room-1)"])
-            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: room)?.cursor == "room-1")
         }
     }
 
@@ -152,6 +133,10 @@ struct ArchiveRoomProbeTests {
             let later = operations(log, rooms: [room], newest: { _ in newest("room-1") },
                                    fetch: { bound, selected in selected == room && bound == .before(nil) ? page("room-1", sequence: 2) : emptyPage })
             try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: later)
+            let events = await log.events
+            let walk = try #require(events.firstIndex(of: "fetch:\(room):before(nil)"))
+            #expect(Array(events[walk...]) == ["fetch:\(room):before(nil)", "durable:room-1", "ack:2", "fetch:\(room):after(room-1)"])
+            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: room)?.cursor == "room-1")
             #expect(try await store.unreadCounts(accountID: account) == [room: 1])
         }
     }

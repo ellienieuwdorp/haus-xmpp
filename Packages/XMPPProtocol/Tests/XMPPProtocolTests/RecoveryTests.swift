@@ -200,8 +200,13 @@ func enabledManager(_ store: SnapshotStore) async throws -> StreamManagement {
 
 @Test func recordStillCapsReplayableEntriesButAdmitsIQsBeyondThem() async throws {
     let store = SnapshotStore()
-    let sm = try await enabledManager(store)
-    for index in 0..<2_000 { try await sm.record("<message id='\(index)'/>") }
+    let journal = (1...1_999).map { XMPPStreamJournalEntry(sequence: UInt64($0), xml: "<presence/>", messageID: nil) }
+    await store.seed(.init(revision: 1, accountID: "a@example.org", fullJID: "a@example.org/r", streamID: "resume", expiresAt: nil,
+                           inboundHandled: 0, outboundSent: 1_999, outboundAcknowledged: 0, journal: journal))
+    let sm = StreamManagement(store)
+    _ = try #require(try await sm.restore(accountID: "a@example.org"))
+    _ = try await sm.acknowledge(0, resumed: true)
+    try await sm.record("<message id='2000'/>")
     await #expect(throws: XMPPStreamManagementError.journalFull) { try await sm.record("<presence/>") }
     try await sm.record("<iq type='get' id='q'/>")
     #expect(await store.value?.journal.count == 2_001)

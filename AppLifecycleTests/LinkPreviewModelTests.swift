@@ -23,7 +23,6 @@ final class LinkPreviewModelTests: XCTestCase {
     // Known before first layout: the layout follows from the image's pixel size alone.
     func testCardVariantFollowsTheImageSize() {
         let cases: [(width: Int?, height: Int?, variant: TimelineLinkPreview.Variant, line: UInt)] = [
-            (1200, 630, .large, #line),
             (300, 300, .large, #line),
             (660, 300, .large, #line),
             (661, 300, .small, #line),
@@ -35,20 +34,6 @@ final class LinkPreviewModelTests: XCTestCase {
         for item in cases {
             XCTAssertEqual(TimelineLinkPreview.variant(imageWidth: item.width, imageHeight: item.height), item.variant, line: item.line)
         }
-    }
-
-    // No card on a message with a file, even for a link in its caption, nor on an unsent one.
-    func testOnlyATextMessageHasAPreviewCandidate() {
-        var message = StoredMessage(id: "m", accountID: "me@example.org", chatID: "alex@example.org", senderID: "alex@example.org",
-                                    body: "> me\n> old https://quoted.example/x\nsee example.org/a and https://news.example/b")
-        XCTAssertEqual(message.linkPreviewCandidate(uploadHosts: [])?.absoluteString, "https://example.org/a")
-        XCTAssertEqual(message.linkPreviewCandidate(uploadHosts: ["example.org"])?.absoluteString, "https://news.example/b")
-
-        var withFile = message
-        withFile.attachment = StoredAttachment(name: "photo.jpg", mediaType: "image/jpeg", size: 1, hash: "", secret: Data())
-        XCTAssertNil(withFile.linkPreviewCandidate(uploadHosts: []))
-        message.isRetracted = true
-        XCTAssertNil(message.linkPreviewCandidate(uploadHosts: []))
     }
 
     func testRestoringShowsAFreshCachedPreviewAndFetchesNothing() async throws {

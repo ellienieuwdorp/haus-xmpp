@@ -1,29 +1,11 @@
 import Foundation
 import Testing
-import Darwin
-import CSQLite
 @testable import MessageStore
 
 private func unreadableStoreURL() throws -> URL {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory.appending(path: "messages.sqlite")
-}
-
-private func sqliteRows(_ url: URL, _ sql: String) -> [[String]] {
-    var db: OpaquePointer?
-    guard sqlite3_open(url.path, &db) == SQLITE_OK else { return [] }
-    defer { sqlite3_close(db) }
-    var statement: OpaquePointer?
-    guard sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK else { return [] }
-    defer { sqlite3_finalize(statement) }
-    var rows: [[String]] = []
-    while sqlite3_step(statement) == SQLITE_ROW {
-        rows.append((0..<sqlite3_column_count(statement)).map { column in
-            sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "NULL"
-        })
-    }
-    return rows
 }
 
 private let account = "alice@localhost"
@@ -175,15 +157,19 @@ private func placeholder(_ key: UnreadableMessage.Key, reason: UnreadableReason 
 
     // The 1,000-row trim still runs after a placeholder insert, and only within the account.
     try await store.recordArchiveRejection(accountID: "carol@localhost", archiveID: "carol@localhost", messageID: "kept", reason: "foreignSender")
-    for index in 0..<1_000 {
-        try await store.recordArchiveRejection(accountID: account, archiveID: account, messageID: "bulk\(index)", reason: "foreignSender")
-    }
+    try #require(sqliteExecute(url: url, sql: """
+        WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < 998)
+        INSERT INTO archive_rejections(account_id, archive_id, message_id, reason)
+        SELECT '\(account)', '\(account)', 'bulk' || i, 'foreignSender' FROM n ORDER BY i
+        """))
+    try await store.recordArchiveRejection(accountID: account, archiveID: account, messageID: "bulk999", reason: "foreignSender")
+    #expect(try await !store.hasArchiveRejection(accountID: account, archiveID: account, messageID: "p1"))
+    #expect(try await store.hasArchiveRejection(accountID: account, archiveID: account, messageID: "bulk0"))
     let last = placeholder(.archive(archive: account, id: "p3"), reason: .malformedContent)
     try await store.recordArchiveRejection(accountID: account, archiveID: account, messageID: "p3", reason: "malformedEncryptedContent", placeholder: last)
-    #expect(try await !store.hasArchiveRejection(accountID: account, archiveID: account, messageID: "p1"))
     #expect(try await !store.hasArchiveRejection(accountID: account, archiveID: account, messageID: "bulk0"))
     #expect(try await store.hasArchiveRejection(accountID: account, archiveID: account, messageID: "p3"))
-    #expect(sqliteRows(url, "SELECT COUNT(*) FROM archive_rejections WHERE account_id='\(account)'") == [["1000"]])
+    #expect(sqliteRows(url: url, sql: "SELECT COUNT(*) FROM archive_rejections WHERE account_id='\(account)'") == [["1000"]])
     #expect(try await store.hasArchiveRejection(accountID: "carol@localhost", archiveID: "carol@localhost", messageID: "kept"))
     // Trimming receipts never removes placeholder rows.
     #expect(try await store.message(accountID: account, messageID: withRow.id)?.unreadableReason == .unsupportedEncryption)

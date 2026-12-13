@@ -38,7 +38,6 @@ struct ContactLinkTests {
         try await old.close()
         #expect(sqliteExecute(url: url, sql: "DROP TABLE contact_links; PRAGMA user_version=26"))
 
-        // The second open is already current and changes nothing.
         for _ in 0..<2 {
             let store = try MessageStore(url: url)
             #expect(try await store.chats(accountID: "a").map(\.id) == ["bob@x"])
@@ -69,7 +68,6 @@ struct ContactLinkTests {
         try await withEncryptedStore(account: "a") { store, _ async throws in
             let first = try await store.saveContactLink(link())
             #expect(first.replaced == nil && unsaved(first.saved) == link() && first.saved.generation > 0)
-            // The same address in another account is a separate link.
             try await store.saveContactLink(link(account: "b", identifier: "contact-2", name: "Other Bob"))
             #expect(try await store.contactLink(accountID: "b", jid: "bob@x")?.contactIdentifier == "contact-2")
             // Relinking hands back the link it replaced, so its photo can go, and is a new generation.
@@ -79,7 +77,6 @@ struct ContactLinkTests {
             #expect(try await store.contactLinks(accountID: "a") == [second.saved])
             #expect(try await store.isAvatarHashInUse(accountID: "a", hash: photo))
             #expect(try await !store.isAvatarHashInUse(accountID: "b", hash: photo))
-            // Unlinking one account leaves the other's.
             #expect(try await store.removeContactLink(accountID: "a", jid: "bob@x") == second.saved)
             #expect(try await store.contactLink(accountID: "a", jid: "bob@x") == nil)
             #expect(try await !store.isAvatarHashInUse(accountID: "a", hash: photo))
@@ -136,7 +133,6 @@ struct ContactLinkTests {
                                                                                   generation: saved.generation))
             #expect(!off.usesContactPhoto && !off.isReachable && off.usableContactIdentifier == nil && off.displayName == "Bob Renamed")
 
-            // A switch for a link that was replaced changes nothing.
             let relinked = try await store.saveContactLink(link(identifier: "contact-2")).saved
             #expect(try await store.setContactLinkUsesContactPhoto(true, accountID: "a", jid: "bob@x", generation: saved.generation) == nil)
             #expect(try await store.contactLink(accountID: "a", jid: "bob@x") == relinked)
@@ -154,20 +150,6 @@ struct ContactLinkTests {
             await #expect(throws: MessageStoreError.invalidValue) { try await store.saveContactLink(link(imageHash: "../escape")) }
             #expect(try await store.contactLinks(accountID: "a").isEmpty)
         }
-    }
-
-    // Links go with the account's other local rows.
-    @Test func erasingTheAccountRemovesItsLinks() async throws {
-        let directory = FileManager.default.temporaryDirectory.appending(path: "contact-links-\(UUID())")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = try MessageStore(url: directory.appending(path: "messages.sqlite"))
-        try await store.saveContactLink(link())
-        try await store.saveContactLink(link(account: "b"))
-        try await store.eraseLocalAccount(accountID: "a")
-        #expect(try await store.contactLinks(accountID: "a").isEmpty)
-        #expect(try await store.contactLinks(accountID: "b").map(\.jid) == ["bob@x"])
-        try await store.close()
     }
 
     // A transfer's copy loses every account's links, and names the photos only they used; a copy from before

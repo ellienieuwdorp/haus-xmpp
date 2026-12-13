@@ -9,9 +9,14 @@ import Testing
 
     // What is wrong with the store at `url` against `AccountTable`, each as the change that fixes it.
     static func undeclaredTables(at url: URL) -> [String] {
-        let tables = sqliteRows(url: url, sql: "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map { $0[0] }
+        let rows = sqliteRows(url: url, sql: """
+            SELECT m.name, EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name='account_id')
+            FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name
+            """)
+        let tables = Set(rows.map { $0[0] })
         var problems: [String] = []
-        for table in tables {
+        for row in rows {
+            let table = row[0]
             if AccountTable(rawValue: table) == nil {
                 let name = table.split(separator: "_").enumerated().map { $0.offset == 0 ? String($0.element) : $0.element.capitalized }.joined()
                 problems.append("""
@@ -21,7 +26,7 @@ import Testing
                     Packages/MessageStore/Tests/MessageStoreTests/Fixtures/account-tables.sql.
                     """)
             }
-            if sqliteRows(url: url, sql: "SELECT 1 FROM pragma_table_info('\(table)') WHERE name='account_id'").isEmpty {
+            if row[1] != "1" {
                 problems.append("""
                     Table `\(table)` has no account_id column. Give it one: erasing an account, storedAccountIDs and the AccountTable \
                     policies find an account's rows by that column.
@@ -146,10 +151,15 @@ import Testing
     // An account with encryption state is refused; without it, every table loses the account's row.
     @Test func erasingAnAccountEmptiesEveryTable() async throws {
         try await Self.withSeededStore { store, url in
+            let before = Self.counts(url, account: Self.alice)
             let other = Self.counts(url, account: Self.bob)
             await #expect(throws: MessageStoreError.invalidTransition) { try await store.eraseLocalAccount(accountID: Self.alice) }
+            #expect(Self.counts(url, account: Self.alice) == before)
             #expect(sqliteExecute(url: url, sql: "DELETE FROM encryption_state WHERE account_id='\(Self.alice)'"))
+            #expect(try await store.storedAccountIDs() == [Self.alice, Self.bob])
             try await store.eraseLocalAccount(accountID: Self.alice)
+            #expect(try await store.storedAccountIDs() == [Self.bob])
+            #expect(try await store.chats(accountID: Self.alice).isEmpty)
             #expect(Self.counts(url, account: Self.alice).values.allSatisfy { $0 == 0 }, "\(Self.counts(url, account: Self.alice))")
             #expect(Self.counts(url, account: Self.bob) == other)
         }

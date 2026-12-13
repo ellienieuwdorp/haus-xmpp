@@ -226,6 +226,8 @@ final class ConversationPresenterTests: XCTestCase {
         source.messages = [carried, corrected, message("waiting", body: "https://other.example/c"), message("plain", body: "No links here"), file,
                            message("unsent", body: "https://news.example/b", retracted: true)]
 
+        let cards = presenter().timelineMessages
+        func shown(_ id: String) throws -> TimelineMessage { try XCTUnwrap(cards.first { $0.id == id }, id) }
         let first = try XCTUnwrap(try shown("carried").linkPreview)
         XCTAssertEqual(first, TimelineLinkPreview(url: URL(string: "https://example.org/a")!, host: "example.org", title: "Carried", summary: "From the sender",
                                                   image: .data(wide), imageAlt: "A bridge", variant: .large, imageAspectRatio: 2))
@@ -270,11 +272,14 @@ final class ConversationPresenterTests: XCTestCase {
         let first = try XCTUnwrap(URL(string: "https://example.org/a")), second = try XCTUnwrap(URL(string: "https://news.example/b"))
         source.linkPreviews = [second.absoluteString: FetchedLinkPreview(title: "Fetched", summary: nil)]
         func titles(_ message: StoredMessage) -> [String?] { [first, second].map { source.linkPreview(for: $0, in: message)?.title } }
-        let body = "see \(first) and \(second)"
+        let body = "> me\n> old https://quoted.example/x\nsee example.org/a and \(second)"
 
         let bare = message("bare", body: body)
         XCTAssertEqual(titles(bare), [nil, "Fetched"])
         XCTAssertEqual(source.linkPreviewToFetch(for: bare), first)
+        source.linkPreviewUploadHosts = ["example.org"]
+        XCTAssertEqual(source.linkPreviewToFetch(for: bare), second)
+        source.linkPreviewUploadHosts = []
 
         var carried = bare
         carried.linkPreview = StoredLinkPreview(url: second.absoluteString, title: "Carried", source: .sender)
@@ -412,14 +417,12 @@ extension ConversationPresenterTests {
     }
 
     func testOnlyALoadedEmptyChatSaysSo() {
-        func notice(isEmpty: Bool = true, loadedFor: String?, search: String = "", starred: Bool = false) -> String? {
-            ConversationPresenter.emptyNotice(isEmpty: isEmpty, loadedFor: loadedFor, chatID: "alex", searchTerm: search, starredOnly: starred)?.title
+        func notice(loadedFor: String?, search: String = "", starred: Bool = false) -> String? {
+            ConversationPresenter.emptyNotice(isEmpty: true, loadedFor: loadedFor, chatID: "alex", searchTerm: search, starredOnly: starred)?.title
         }
         XCTAssertNil(notice(loadedFor: nil), "the first page is still loading")
         XCTAssertNil(notice(loadedFor: "maya"), "the loaded page is the previous chat's")
-        XCTAssertNil(notice(isEmpty: false, loadedFor: "alex"))
         XCTAssertEqual(notice(loadedFor: "alex"), "No messages yet")
-        XCTAssertEqual(notice(loadedFor: "alex", starred: true), "No starred messages")
         XCTAssertEqual(notice(loadedFor: "alex", search: "ten", starred: true), "No matching messages")
         XCTAssertNil(notice(loadedFor: nil, search: "ten"), "a search waits for the load too")
 

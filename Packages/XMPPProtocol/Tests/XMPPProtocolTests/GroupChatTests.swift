@@ -18,9 +18,12 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     func discovery(_ features: [String]) throws -> XMPPProtocol.XMLNode {
         try groupNode("<iq from='\(groupRoom)'><query xmlns='\(GroupChatWire.disco)'>" + features.map { "<feature var='\($0)'/>" }.joined() + "</query></iq>")
     }
-    try GroupChatWire.checkFeatures(discovery(["muc_nonanonymous", "muc_membersonly", "urn:xmpp:sid:0"]), room: groupRoom)
-    for features in [["muc_nonanonymous"], ["muc_semianonymous", "muc_membersonly"], ["muc_nonanonymous", "muc_membersonly", "muc_open"]] {
-        #expect(throws: (any Error).self) { try GroupChatWire.checkFeatures(discovery(features), room: groupRoom) }
+    let required = ["muc_nonanonymous", "muc_membersonly", "urn:xmpp:sid:0"]
+    #expect(try !GroupChatWire.checkFeatures(discovery(required), room: groupRoom))
+    #expect(try GroupChatWire.checkFeatures(discovery(required + [GroupChatWire.selfPingOptimization]), room: groupRoom))
+    let missing = required.map { omitted in required.filter { $0 != omitted } }
+    for features in missing + [required + ["muc_semianonymous"], required + ["muc_open"]] {
+        #expect(throws: XMPPGroupError.unsupportedRoom) { try GroupChatWire.checkFeatures(discovery(features), room: groupRoom) }
     }
     for affiliation in ["member", "admin", "owner"] {
         let reply = try groupNode("<iq from='\(groupRoom)'><query xmlns='\(GroupChatWire.admin)'><item affiliation='\(affiliation)' jid='offline@example.test'/></query></iq>")
@@ -318,15 +321,6 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     var unvalidated = confirmed
     unvalidated.validatedRevision = nil
     #expect(RetainedGroupRoom(room: groupRoom, state: unvalidated, account: groupAlice) == nil)
-}
-
-@Test func discoveryNotesWhetherTheRoomAnswersSelfPingsItself() throws {
-    func discovery(_ features: [String]) throws -> XMPPProtocol.XMLNode {
-        try groupNode("<iq from='\(groupRoom)'><query xmlns='\(GroupChatWire.disco)'>" + features.map { "<feature var='\($0)'/>" }.joined() + "</query></iq>")
-    }
-    let required = ["muc_nonanonymous", "muc_membersonly", "urn:xmpp:sid:0"]
-    #expect(try !GroupChatWire.checkFeatures(discovery(required), room: groupRoom))
-    #expect(try GroupChatWire.checkFeatures(discovery(required + [GroupChatWire.selfPingOptimization]), room: groupRoom))
 }
 
 @Test func onlyTheRoomItselfMayRemoveAMembersMessage() throws {

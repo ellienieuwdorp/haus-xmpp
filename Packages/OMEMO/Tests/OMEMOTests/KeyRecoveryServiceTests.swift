@@ -113,10 +113,17 @@ final class KeyRecoveryServiceTests: XCTestCase {
         XCTAssertEqual(aliceView.devices.first { $0.jid == f.bob && $0.deviceID == newID }?.trust, .undecided)
     }
 
+    private func initializeBob(_ f: ServiceFixture) async throws -> UInt32 {
+        try await f.bStore.acquireTransportOwnership()
+        try await f.b.initialize(account: f.bob, transport: f.bTransport)
+        return try await f.b.overview(account: f.bob, peer: f.bob).localDeviceID
+    }
+
     // While the old ID stays listed, the dead device is never offered for review, in a chat or the own-device refresh.
     func testARetiredDeviceStillListedIsSkippedByRefresh() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let oldID = try await retainOneMessageForBob(f)
+        try await f.initialize(.modern, trust: false)
+        let oldID = try await f.b.overview(account: f.bob, peer: f.alice).localDeviceID
         let protection = try StateProtection(key: replacementKey)
         let recovered = OMEMOService(store: f.bStore, protection: protection)
         let lost = try await OMEMOService.unreadableStates(store: f.bStore, protection: protection)
@@ -138,7 +145,7 @@ final class KeyRecoveryServiceTests: XCTestCase {
     // and each retires only its own old ID.
     func testAnotherAccountsLostStateIsDiscardedAndGetsItsIdentityOnItsNextConnection() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let oldID = try await retainOneMessageForBob(f)
+        let oldID = try await initializeBob(f)
         let carol = "carol@localhost"
         let carolTransport = TestTransport(account: carol, server: f.server)
         try await f.b.initialize(account: carol, transport: carolTransport)
@@ -170,7 +177,7 @@ final class KeyRecoveryServiceTests: XCTestCase {
     // A row without a recorded device ID is discarded all the same, but nothing can be retired automatically.
     func testARowWithoutARecordedDeviceIDRetiresNothing() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let oldID = try await retainOneMessageForBob(f)
+        let oldID = try await initializeBob(f)
         XCTAssertTrue(execute(f.directory.appendingPathComponent("bob.sqlite"), "UPDATE encryption_state SET device_id=NULL"))
         let protection = try StateProtection(key: replacementKey)
         let lost = try await OMEMOService.unreadableStates(store: f.bStore, protection: protection)
@@ -183,19 +190,11 @@ final class KeyRecoveryServiceTests: XCTestCase {
         XCTAssertTrue(listed.contains(oldID))
     }
 
-    func testRecordLocalDeviceIDsFillsRowsThatPredateTheColumn() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let oldID = try await retainOneMessageForBob(f)
-        XCTAssertTrue(execute(f.directory.appendingPathComponent("bob.sqlite"), "UPDATE encryption_state SET device_id=NULL"))
-        expectNil(try await f.bStore.encryptionState(accountID: f.bob)?.deviceID)
-        try await OMEMOService(store: f.bStore, protection: f.protection).recordLocalDeviceIDs()
-        expectEqual(try await f.bStore.encryptionState(accountID: f.bob)?.deviceID, oldID)
-    }
-
     func testRecordLocalDeviceIDsSkipsARowThatOpensButDoesNotDecode() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let oldID = try await retainOneMessageForBob(f)
+        let oldID = try await initializeBob(f)
         XCTAssertTrue(execute(f.directory.appendingPathComponent("bob.sqlite"), "UPDATE encryption_state SET device_id=NULL"))
+        expectNil(try await f.bStore.encryptionState(accountID: f.bob)?.deviceID)
         let carol = "carol@localhost"
         try await f.bStore.saveEncryptionState(accountID: carol, expectedRevision: nil, data: try f.protection.seal(Data("{}".utf8), account: carol))
         // Not key loss: the key opens both rows.
@@ -209,7 +208,7 @@ final class KeyRecoveryServiceTests: XCTestCase {
     // Setup succeeds once the new device is listed; the next connection removes the put-back dead ID again.
     func testARetiredDevicePutBackDoesNotFailSetupAndIsRemovedAgain() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let oldID = try await retainOneMessageForBob(f)
+        let oldID = try await initializeBob(f)
         let protection = try StateProtection(key: replacementKey)
         let recovered = OMEMOService(store: f.bStore, protection: protection)
         let lost = try await OMEMOService.unreadableStates(store: f.bStore, protection: protection)
@@ -232,7 +231,8 @@ final class KeyRecoveryServiceTests: XCTestCase {
     // instead of trading device-list publications, and the device is reviewed like any other.
     func testAnOldInstallationStillUsingTheRetiredIDReclaimsItAndTheListsSettle() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let oldID = try await retainOneMessageForBob(f)
+        try await f.initialize(.modern, trust: false)
+        let oldID = try await f.b.overview(account: f.bob, peer: f.alice).localDeviceID
         // Bob's store copied to a machine whose Keychain has a different wrapping key.
         let copyURL = f.directory.appendingPathComponent("bob-copy.sqlite")
         XCTAssertTrue(execute(f.directory.appendingPathComponent("bob.sqlite"), "VACUUM INTO '\(copyURL.path)'"))

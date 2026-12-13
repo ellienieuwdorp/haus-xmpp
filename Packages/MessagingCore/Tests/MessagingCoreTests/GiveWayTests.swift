@@ -82,15 +82,6 @@ struct GiveWayTests {
         #expect(giveWay.request == fresh)
     }
 
-    // The final presentation has begun: the run ends on its own, and the app's next lease poll gets the lease.
-    @Test func aRingAfterTheFinalPresentationBeganIsIgnored() {
-        let clock = TestClock(), app = FakeAppFiles(clock: clock), giveWay = giveWay(app, on: clock)
-        giveWay.close()
-        app.ask()
-        giveWay.check()
-        #expect(giveWay.request == nil)
-    }
-
     // MARK: Safe points
 
     // The ring lands right after the own archive committed, before the direct presentation. The run skips that
@@ -216,6 +207,7 @@ struct GiveWayTests {
             try await run.clock.sleeper(until: .seconds(1))
             app.ask()
             giveWay.check()
+            #expect(giveWay.request == nil)
             run.clock.advance(by: .seconds(1))
             try await bounded { try await work.value }
             #expect(await run.posting.added.map(\.body) == ["Room"])

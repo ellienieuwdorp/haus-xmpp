@@ -82,7 +82,7 @@ struct UploadDiscoveryTests {
     }
 
     @Test func theDomainItselfCanBeTheService() async throws {
-        let network = Network(listed: ["silent.localhost"], info: ["localhost": .features(Self.service(limit: nil)), "silent.localhost": .silent])
+        let network = Network(listed: [], info: ["localhost": .features(Self.service(limit: nil))])
         let (outcome, _) = try await discover(network, timeout: .milliseconds(300))
         #expect(try outcome.get() == XMPPUploadService(jid: "localhost", maximumFileSize: nil))
     }

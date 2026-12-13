@@ -263,8 +263,11 @@ final class ServiceTests: XCTestCase {
         let envelope = try await f.a.outgoingEnvelope(account: f.alice, messageID: outgoing.id)
         expectEqual(envelope.profile, .legacy)
         expectFalse(envelope.keys.contains { $0.deviceID == 4242 || $0.deviceID == 777 || $0.deviceID == 778 })
-        expectTrue(try await f.b.receive(account: f.bob, message: f.message(envelope), transport: f.bTransport))
-        expectEqual(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body), [outgoing.body])
+        let bare = XMPPEncryptedMessage(id: "stanza-id", from: f.alice + "/phone", to: f.bob, originID: nil, envelope: envelope)
+        expectTrue(try await f.b.receive(account: f.bob, message: bare, transport: f.bTransport))
+        let messages = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
+        expectEqual(messages.map(\.body), [outgoing.body])
+        expectEqual(messages.first?.wireID, "stanza-id")
     }
 
     func testModernDirectRoundTripPersistsAndDeduplicates() async throws {
@@ -401,18 +404,6 @@ final class ServiceTests: XCTestCase {
         do { try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport); XCTFail("Sealed send may not ignore changed recipient") } catch {}
     }
 
-    func testListedDeviceWithoutBundleIsSkippedNotFatal() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern)
-        let before = try await f.a.overview(account: f.alice, peer: f.bob)
-        let active = before.devices.filter { $0.jid == f.bob && $0.active }.map(\.deviceID)
-        await f.server.publish(f.bob, active + [4_242], .modern)
-        let updated = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport)
-        expectEqual(Set(updated.devices.filter { $0.jid == f.bob && $0.active }.map(\.deviceID)), Set(active))
-        expectFalse(updated.devices.contains { $0.deviceID == 4_242 })
-        expectEqual(updated.unavailableDevices[f.bob], 1)
-    }
-
     func testEmptyProbeDoesNotPinAVersionThePeerNeverPublished() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.aStore.acquireTransportOwnership()
@@ -423,29 +414,22 @@ final class ServiceTests: XCTestCase {
         let modern = await f.server.devices(f.bob, .modern)
         await f.server.publish(f.bob, [], .legacy)
         await f.server.publish(f.bob, [], .modern)
+        expectFalse(try await f.a.overview(account: f.alice, peer: f.bob).isPeerKnown)
+        do {
+            _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: OfflineTransport())
+            XCTFail("Offline refresh completed")
+        } catch { expectEqual(error as? OMEMOError, .unavailable) }
+        expectFalse(try await f.a.overview(account: f.alice, peer: f.bob).isPeerKnown)
         let unreachable = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport)
         expectTrue(unreachable.devices.filter { $0.jid == f.bob }.isEmpty)
+        expectTrue(unreachable.isPeerKnown)
+        let reopened = OMEMOService(store: f.aStore, protection: f.protection)
+        expectTrue(try await reopened.overview(account: f.alice, peer: f.bob).isPeerKnown)
         await f.server.publish(f.bob, legacy, .legacy)
         await f.server.publish(f.bob, modern, .modern)
         let recovered = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport)
         expectEqual(recovered.profile, .legacy)
         expectFalse(recovered.devices.filter { $0.jid == f.bob && $0.active }.isEmpty)
-    }
-
-    func testPeerIsKnownOnlyAfterACompletedRefresh() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        let carol = "carol@localhost"
-        try await f.aStore.acquireTransportOwnership()
-        try await f.a.initialize(account: f.alice, transport: f.aTransport)
-        expectFalse(try await f.a.overview(account: f.alice, peer: carol).isPeerKnown)
-        do { _ = try await f.a.refreshDevices(account: f.alice, peer: carol, transport: OfflineTransport()); XCTFail("Offline refresh completed") } catch {}
-        expectFalse(try await f.a.overview(account: f.alice, peer: carol).isPeerKnown)
-        // Carol publishes nothing: a completed answer, so "no devices" is now a stored fact.
-        let empty = try await f.a.refreshDevices(account: f.alice, peer: carol, transport: f.aTransport)
-        expectTrue(empty.isPeerKnown)
-        expectTrue(empty.devices.filter { $0.jid == carol }.isEmpty)
-        let reopened = OMEMOService(store: f.aStore, protection: f.protection)
-        expectTrue(try await reopened.overview(account: f.alice, peer: carol).isPeerKnown)
     }
 
     func testOwnSecondDeviceReceivesSameCiphertextAsPeer() async throws {
@@ -521,8 +505,12 @@ final class ServiceTests: XCTestCase {
             let before = try await f.engines(f.aStore, account: f.alice)
             let foreign = try replacementBundle(profile, deviceID: local)
             await f.server.publish(f.alice, foreign)
-            do { try await f.a.initialize(account: f.alice, transport: f.aTransport); XCTFail("Initialized over another \(profile) identity") }
-            catch { expectEqual(error as? OMEMOError, .identityChanged) }
+            let log = TransportLog()
+            do {
+                try await f.a.initialize(account: f.alice, transport: CountingTransport(base: f.aTransport, log: log))
+                XCTFail("Initialized over another \(profile) identity")
+            } catch { expectEqual(error as? OMEMOError, .identityChanged) }
+            expectEqual(await log.calls, await log.fetches)
             expectEqual(try await f.server.bundle(f.alice, local, profile), foreign)
             expectEqual(try await f.engines(f.aStore, account: f.alice), before)
         }
@@ -1148,17 +1136,6 @@ final class ServiceTests: XCTestCase {
         expectTrue(try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).isEmpty)
     }
 
-    func testLegacyMessageWithoutOriginIDIsReactableByStanzaID() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.legacy)
-        let outgoing = try await f.queue()
-        try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
-        let envelope = try await f.a.outgoingEnvelope(account: f.alice, messageID: outgoing.id)
-        let bare = XMPPEncryptedMessage(id: "stanza-id", from: f.alice + "/phone", to: f.bob, originID: nil, envelope: envelope)
-        expectTrue(try await f.b.receive(account: f.bob, message: bare, transport: f.bTransport))
-        expectEqual(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).first?.wireID, "stanza-id")
-    }
-
     func testLegacyReactionQueuesExactPlainStanzaAndPermitsOnlyIdenticalReplay() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.legacy)
@@ -1346,20 +1323,23 @@ final class ServiceTests: XCTestCase {
         try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
         let message = f.message(try await f.a.outgoingEnvelope(account: f.alice, messageID: outgoing.id))
         _ = try await f.b.overview(account: f.bob, peer: f.alice)
-        // Another connection holds the write lock: reads still work (WAL), every write fails after the busy timeout.
-        var blocker: OpaquePointer?
+        // Abort the message transaction after the ratchet write, then refuse its fallback retention as well.
+        var db: OpaquePointer?
         let path = f.directory.appendingPathComponent("bob.sqlite").path
-        XCTAssertEqual(sqlite3_open_v2(path, &blocker, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
-        XCTAssertEqual(sqlite3_exec(blocker, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
+        defer { sqlite3_close(db) }
+        XCTAssertEqual(sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        let faults = """
+            CREATE TRIGGER fail_message BEFORE INSERT ON messages BEGIN SELECT RAISE(ABORT, 'message'); END;
+            CREATE TRIGGER fail_retention BEFORE INSERT ON pending_encrypted_inbox BEGIN SELECT RAISE(ABORT, 'retention'); END;
+            """
+        XCTAssertEqual(sqlite3_exec(db, faults, nil, nil, nil), SQLITE_OK)
         do {
             _ = try await f.b.receive(account: f.bob, message: message, transport: f.bTransport)
-            XCTFail("Commit succeeded under a foreign write lock")
+            XCTFail("Commit succeeded despite both refused writes")
         } catch {
-            XCTAssertTrue(error is MessageStoreError, "\(error)")
-            XCTAssertNil(error as? OMEMOError)
+            XCTAssertEqual(error as? MessageStoreError, .database(code: SQLITE_CONSTRAINT, message: "message"))
         }
-        sqlite3_exec(blocker, "ROLLBACK", nil, nil, nil)
-        sqlite3_close(blocker)
+        XCTAssertEqual(sqlite3_exec(db, "DROP TRIGGER fail_message; DROP TRIGGER fail_retention", nil, nil, nil), SQLITE_OK)
         // Nothing durable: no placeholder, no retained row, so the caller must not acknowledge and tears the stream down.
         let reopenedStore = try f.openStore("bob.sqlite")
         let reopened = OMEMOService(store: reopenedStore, protection: f.protection)
@@ -1513,10 +1493,11 @@ final class ServiceTests: XCTestCase {
             try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
         }
         let quota = MessageStore.pendingLimits.perStranger
+        var batch: [StoredMessage] = []
+        for index in 0...quota { batch.append(try await f.queue("Message \(index)")) }
+        try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
         var kept: Set<String> = []
-        for index in 0...quota {
-            let outgoing = try await f.queue("Message \(index)")
-            try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
+        for (index, outgoing) in batch.enumerated() {
             let message = f.message(try await f.a.outgoingEnvelope(account: f.alice, messageID: outgoing.id), id: "m\(index)", fallbackBody: true)
             guard index == quota else {
                 do { _ = try await f.b.receive(account: f.bob, message: message, transport: f.bTransport); XCTFail("Trust undecided") }

@@ -28,31 +28,6 @@ final class BackgroundUploadTests: XCTestCase {
         XCTAssertNil(UploadTag(taskDescription: "17"))
     }
 
-    // The lab failure: reconcile runs while the PUT is still in the session, and its completion lands afterwards.
-    func testACompletionArrivingAfterReconcileIsAdoptedNotUploadedAgain() {
-        let attempt = tag("m1", "https://u/1")
-        let rows = [row("m1", url: attempt.url, taskID: 4)]
-        let atReconcile = UploadPlan.make(account: account, rows: rows, tasks: [UploadTaskState(taskID: 4, tag: attempt, phase: .live)],
-                                          outcomes: [], detectsStranded: true)
-        XCTAssertEqual(atReconcile, UploadPlan.Result(resume: [4]), "the running PUT is left to finish")
-
-        let afterwards = UploadPlan.make(account: account, rows: rows, tasks: [], outcomes: [outcome(attempt, succeeded: true)], detectsStranded: false)
-        XCTAssertEqual(afterwards, UploadPlan.Result(uploaded: ["m1": attempt.url], settled: [attempt]))
-    }
-
-    // A relaunch whose session has not yet listed the old PUT gives the row a new slot; the old PUT's success still
-    // wins, at its own URL, and the new attempt stops.
-    func testALateSuccessOfAnEarlierAttemptWinsAndStopsTheNewOne() {
-        let old = tag("m1", "https://u/1"), new = tag("m1", "https://u/2")
-        let stranded = UploadPlan.make(account: account, rows: [row("m1", url: old.url, taskID: 4)], tasks: [], outcomes: [], detectsStranded: true)
-        XCTAssertEqual(stranded, UploadPlan.Result(stranded: ["m1"]))
-
-        let late = UploadPlan.make(account: account, rows: [row("m1", url: new.url, taskID: 1)],
-                                   tasks: [UploadTaskState(taskID: 1, tag: new, phase: .live)],
-                                   outcomes: [outcome(old, succeeded: true)], detectsStranded: false)
-        XCTAssertEqual(late, UploadPlan.Result(uploaded: ["m1": old.url], cancel: [1], settled: [old]))
-    }
-
     func testOnlyTheRowsOwnAttemptCountsAFailure() {
         let old = tag("m1", "https://u/1"), new = tag("m1", "https://u/2")
         let stale = UploadPlan.make(account: account, rows: [row("m1", url: new.url, taskID: 1)],
@@ -188,6 +163,8 @@ final class BackgroundUploadTests: XCTestCase {
 
         let atReconcile = await settler.settle(account: account, detectsStranded: true, now: finishedAt)
         XCTAssertEqual(atReconcile, UploadSettler.Settlement())
+        let live = await tasks.applied
+        XCTAssertEqual(live.resume, [4])
         let waiting = try await store.attachmentsAwaitingUpload(accountID: account)
         XCTAssertEqual(waiting.map(\.attachment?.uploadTaskID), [4], "the row keeps its running attempt, so the upload pass skips it")
 
@@ -211,7 +188,8 @@ final class BackgroundUploadTests: XCTestCase {
         try await store.setAttachmentUploadTask(accountID: account, messageID: "m1", taskID: 4, url: old.url)
         let tasks = FakeTasks([])
         let settler = UploadSettler(store: store, tasks: tasks, journal: journal)
-        _ = await settler.settle(account: account, detectsStranded: true, now: finishedAt)
+        let stranded = await settler.settle(account: account, detectsStranded: true, now: finishedAt)
+        XCTAssertEqual(stranded, UploadSettler.Settlement())
         let cleared = try await store.message(accountID: account, messageID: "m1")
         XCTAssertNil(cleared?.attachment?.uploadTaskID, "nothing in the session or journal: a new slot")
 
@@ -224,6 +202,8 @@ final class BackgroundUploadTests: XCTestCase {
         XCTAssertEqual(message?.attachment?.url, old.url)
         let applied = await tasks.applied
         XCTAssertEqual(applied.cancel, [1])
+        XCTAssertTrue(applied.resume.isEmpty)
+        XCTAssertTrue(journal.outcomes(account: account).isEmpty)
     }
 
     func testConcurrentSettlesCountAFailureOnce() async throws {

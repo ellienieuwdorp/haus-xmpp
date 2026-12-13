@@ -85,11 +85,6 @@ private func item(_ chat: String, id: String, by: String) -> String {
     #expect(query.messages.first?.encryptedMessage?.archiveStanzaID == "arch-1")
 }
 
-@Test func capsAdvertiseDisplayedSyncNotifications() {
-    #expect(EntityCapabilities.features.contains("urn:xmpp:mds:displayed:0+notify"))
-    #expect(EntityCapabilities.discoInfoQuery(node: nil).contains("<feature var='urn:xmpp:mds:displayed:0+notify'/>"))
-}
-
 // The node is private (whitelist): a response that fails to decode is logged by shape only, never with the contact
 // and room JIDs or stanza-ids its attributes carry.
 @Test func malformedDisplayedSyncIsLoggedWithoutAttributes() throws {
@@ -98,5 +93,4 @@ private func item(_ chat: String, id: String, by: String) -> String {
     #expect(throws: XMPPIQError.malformedResponse) { try DisplayedSync.items(fromResult: result) }
     let logged = XMPPClient.shape(result)
     #expect(logged == "iq#1[pubsub#1[items#2[item#1[displayed#1[stanza-id]],item#1[displayed#1[stanza-id]]]]]")
-    for value in ["romeo", "orchard", "capulet", "juliet", "secret", "room-7", "bookmarks"] { #expect(!logged.contains(value)) }
 }

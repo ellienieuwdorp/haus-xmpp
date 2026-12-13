@@ -105,25 +105,6 @@ final class OwnPublicationTests: XCTestCase {
         XCTAssertEqual(notes, ["gated work ran", "gated work ran"])
     }
 
-    // Another identity under our ID is refused even when the device list was read concurrently with it, and nothing
-    // is written.
-    func testAnotherIdentityUnderOurListedIDWritesNothing() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.a.initialize(account: f.alice, transport: f.aTransport)
-        let local = try await f.a.overview(account: f.alice, peer: f.alice).localDeviceID
-        let engine = try OMEMOEngine(profile: .modern, deviceID: local).bundle()
-        await f.server.publish(f.alice, XMPPOMEMOBundle(profile: .modern, deviceID: local, identityKey: engine.identityKey,
-                                                        signedPreKeyID: engine.signedPreKeyID, signedPreKey: engine.signedPreKey,
-                                                        signedPreKeySignature: engine.signedPreKeySignature, preKeys: engine.preKeys))
-        let log = TransportLog()
-        do {
-            try await f.a.initialize(account: f.alice, transport: CountingTransport(base: f.aTransport, log: log))
-            XCTFail("Initialized over another identity")
-        } catch { XCTAssertEqual(error as? OMEMOError, .identityChanged) }
-        let published = await publications(log)
-        XCTAssertEqual(published, [])
-    }
-
     // Receiving goes on without a finished identity check, and the prekeys it uses up ask for a new bundle.
     func testAFlushWithoutACheckedIdentityNeverReplacesAnotherIdentitysBundle() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }

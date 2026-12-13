@@ -218,14 +218,15 @@ import MessagingCore
             lease.held = held
             center.abort = { lease.aborts += 1; return lease.held }
             let (gate, open) = AsyncStream<Void>.makeStream()
+            let entered = expectation(description: "handler entered")
             center.handler = { _, _ in
+                entered.fulfill()
                 for await _ in gate { break }
                 return .markedRead
             }
             let markRead = try request(.markRead)
             let running = Task { await center.perform(markRead) }
-            while !time.log.contains("task-begin") { await Task.yield() }
-            try await Task.sleep(for: .milliseconds(50))
+            await fulfillment(of: [entered], timeout: 5)
             time.expire()
             XCTAssertEqual(lease.aborts, 1, "lease held: \(held)")
             XCTAssertEqual(time.log, held ? ["task-begin", "expire"] : ["task-begin", "expire", "task-end"],
@@ -262,7 +263,7 @@ import MessagingCore
         XCTAssertEqual(notices, 1)
 
         let noModel = NotificationActionCenter(time: FakeBackgroundTime(), reportRejectedReply: { notices += 1 })
-        let unhandled = await noModel.perform(try request(.reply("Hi")), waitingForHandler: .milliseconds(100))
+        let unhandled = await noModel.perform(try request(.reply("Hi")), waitingForHandler: .zero)
         XCTAssertEqual(unhandled, .rejected)
         XCTAssertEqual(notices, 2)
     }

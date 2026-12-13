@@ -350,7 +350,7 @@
   },
   "Packages/MessageStore/Tests/MessageStoreTests/PendingLimitTests.swift" : {
     "comment.density" : [
-      "16"
+      "15"
     ]
   },
   "Packages/MessageStore/Tests/MessageStoreTests/ReadStateTests.swift" : {
@@ -360,7 +360,7 @@
   },
   "Packages/MessageStore/Tests/MessageStoreTests/SnapshotTests.swift" : {
     "comment.density" : [
-      "17"
+      "16"
     ]
   },
   "Packages/MessagingCore/Sources/MessagingCore/ArchiveSynchronizer.swift" : {
@@ -516,11 +516,6 @@
   "Packages/XMPPProtocol/Tests/XMPPProtocolTests/DisplayedSyncTests.swift" : {
     "comment.density" : [
       "12"
-    ]
-  },
-  "Packages/XMPPProtocol/Tests/XMPPProtocolTests/EntityCapabilitiesTests.swift" : {
-    "comment.density" : [
-      "4"
     ]
   },
   "Packages/XMPPProtocol/Tests/XMPPProtocolTests/LinkDetectionTests.swift" : {

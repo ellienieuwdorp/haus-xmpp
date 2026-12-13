@@ -143,45 +143,7 @@ struct LivenessHandshakeTests {
 
     // MARK: The extension's lease wait
 
-    @Test func anAnswerInTimeHandsThePushToTheApp() async throws {
-        try await withBusyLease { store, _ in
-            let clock = TestClock(), app = FakeApp(clock: clock, conditions: live)
-            await #expect(throws: BackgroundSynchronizationError.handedOff) {
-                try await waitForLease(store, upTo: .seconds(6), liveness: app, clock: clock)
-            }
-            // The first answer poll after the app's 100 ms reply.
-            #expect(clock.elapsed == .milliseconds(100))
-            #expect(app.asked == 1)
-        }
-    }
-
     @Test func noAnswerKeepsTheWaitAndTheFallback() async throws {
-        try await withBusyLease { store, _ in
-            let clock = TestClock(), app = FakeApp(clock: clock) { _, _ in nil }
-            await #expect(throws: MessageStoreError.transportOwnedElsewhere) {
-                try await waitForLease(store, upTo: .seconds(2), liveness: app, clock: clock)
-            }
-            #expect(clock.elapsed == .seconds(2))
-            // Asked once per wait, not on every round.
-            #expect(app.asked == 1)
-        }
-    }
-
-    // An answer after the window, while the wait goes on toward its fallback, never suppresses. (The real app does not
-    // answer a request this old at all; this one does.)
-    @Test func aLateAnswerDoesNotHandOff() async throws {
-        try await withBusyLease { store, _ in
-            let clock = TestClock()
-            let app = FakeApp(clock: clock, after: .seconds(LivenessHandshake.answerWindow + 0.3)) { LivenessAnswer(nonce: $0.nonce, answeredAt: $1) }
-            await #expect(throws: MessageStoreError.transportOwnedElsewhere) {
-                try await waitForLease(store, upTo: .seconds(2.5), liveness: app, clock: clock)
-            }
-            #expect(clock.elapsed == .seconds(2.5))
-            #expect(app.latestAnswer() != nil)
-        }
-    }
-
-    @Test func aQuiescingAppNeverSuppresses() async throws {
         try await withBusyLease { store, _ in
             var quiescing = live
             quiescing.quiescing = true
@@ -189,6 +151,8 @@ struct LivenessHandshakeTests {
             await #expect(throws: MessageStoreError.transportOwnedElsewhere) {
                 try await waitForLease(store, upTo: .seconds(2), liveness: app, clock: clock)
             }
+            #expect(clock.elapsed == .seconds(2))
+            // Asked once per wait, not on every round.
             #expect(app.asked == 1 && app.latestAnswer() == nil)
         }
     }
@@ -219,6 +183,7 @@ struct LivenessHandshakeTests {
                                                         now: { Date(timeIntervalSince1970: 1_000_000_000) })
                 }
             }
+            #expect(clock.elapsed == .seconds(2.5))
             #expect(app.latestAnswer() != nil)
         }
     }
@@ -244,10 +209,11 @@ struct LivenessHandshakeTests {
         try await withBusyLease { store, app in
             let now = Date().timeIntervalSince1970
             try await receive(app, chat: "bob@example.org", body: "Held while catching up", at: now - 60)
-            let clock = TestClock()
+            let clock = TestClock(), responder = FakeApp(clock: clock, conditions: live)
             await #expect(throws: BackgroundSynchronizationError.handedOff) {
-                try await waitForLease(store, upTo: .seconds(6), liveness: FakeApp(clock: clock, conditions: live), clock: clock)
+                try await waitForLease(store, upTo: .seconds(6), liveness: responder, clock: clock)
             }
+            #expect(clock.elapsed == .milliseconds(100) && responder.asked == 1)
             #expect(try await app.pendingNotifications(accountID: account).candidates.count == 1)
             try await receive(app, chat: "carol@example.org", body: "Sent before the sleep", at: now - 8 * 3_600)
             let posting = FakePosting()

@@ -28,7 +28,8 @@ final class AttachmentDownloadTests: XCTestCase {
 
     func testABodyLongerThanTheDeclaredSizeIsCancelledAndNotOfferedAgain() async throws {
         let plain = Data(repeating: 7, count: 1_000)
-        let body = Data(repeating: 7, count: 8 * 1024 * 1024)
+        let body = Data(repeating: 7, count: 3 * 64 * 1024)
+        XCTAssertFalse(AttachmentDownloadState.mismatch.canRequest)
         for announces in [false, true] {
             let route = StubServer.serve(.init(body: body, announcesLength: announces, holdsBody: true))
             let destination = directory.appending(path: "file.bin")
@@ -37,7 +38,6 @@ final class AttachmentDownloadTests: XCTestCase {
                                                         automatic: automatic, knownSender: true, to: destination)
                 // A tap would fail the same way: the bubble offers no retry.
                 XCTAssertEqual(outcome, .state(.mismatch), "announced length: \(announces), automatic: \(automatic)")
-                XCTAssertFalse(AttachmentDownloadState.mismatch.canRequest)
             }
             XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
             XCTAssertLessThan(StubServer.delivered(route), body.count, "The transfers stop near the cap, not at the end of the body")
@@ -45,7 +45,7 @@ final class AttachmentDownloadTests: XCTestCase {
     }
 
     func testAnAnnouncedLengthAboveTheHardLimitIsRefusedBeforeTheBody() async throws {
-        let route = StubServer.serve(.init(body: Data(repeating: 1, count: 4 * 1024 * 1024), announcedLength: AttachmentDownloadPolicy.hardLimit + 1,
+        let route = StubServer.serve(.init(body: Data(repeating: 1, count: 128 * 1024), announcedLength: AttachmentDownloadPolicy.hardLimit + 1,
                                            holdsBody: true))
         let destination = directory.appending(path: "file.bin")
         // A tap on a file of unknown size: no HEAD, the GET's own Content-Length is checked against the hard limit.
@@ -53,7 +53,7 @@ final class AttachmentDownloadTests: XCTestCase {
                                                 knownSender: true, to: destination)
         XCTAssertEqual(outcome, .state(.tooLarge))
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.path))
-        XCTAssertLessThan(StubServer.delivered(route), 4 * 1024 * 1024)
+        XCTAssertLessThan(StubServer.delivered(route), 128 * 1024)
     }
 
     func testAutomaticDownloadsWaitForATapOnConstrainedAndExpensiveNetworks() async throws {
@@ -241,7 +241,7 @@ final class AttachmentDownloadTests: XCTestCase {
     }
 
     private func file(_ index: Int, declaresSize: Bool = true, pause: useconds_t = 0) -> (plain: Data, url: URL, attachment: StoredAttachment) {
-        let plain = Data(repeating: UInt8(index), count: 256 * 1024)
+        let plain = Data(repeating: UInt8(index), count: 64 * 1024)
         let url = StubServer.serve(.init(body: plain, pause: pause))
         let stored = StoredAttachment(name: "\(index).bin", mediaType: "application/octet-stream", size: declaresSize ? plain.count : 0,
                                       hash: declaresSize ? Data.sha256(plain).hexString : "", secret: Data(), url: url.absoluteString)

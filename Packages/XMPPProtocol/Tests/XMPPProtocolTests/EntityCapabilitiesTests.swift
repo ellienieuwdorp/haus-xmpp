@@ -31,8 +31,10 @@ private func parsed(_ xml: String) throws -> XMPPProtocol.XMLNode { try XMLNode.
     #expect(Set(features).count == features.count)
     let required = ["http://jabber.org/protocol/caps", "urn:xmpp:avatar:metadata+notify", XMPPChatState.namespace, "jabber:iq:last",
                     "urn:xmpp:reactions:0", "urn:xmpp:reply:0", "urn:xmpp:fallback:0", "urn:xmpp:sfs:0", "urn:xmpp:esfs:0",
-                    "urn:xmpp:eme:0", "urn:xmpp:sid:0", "urn:xmpp:idle:1"]
+                    "urn:xmpp:eme:0", "urn:xmpp:sid:0", "urn:xmpp:idle:1", "urn:xmpp:mds:displayed:0+notify"]
         + XMPPOMEMOProfile.allCases.map { $0.devicesNode + "+notify" }
     for feature in required { #expect(features.contains(feature), "\(feature)") }
-    #expect(!EntityCapabilities.discoInfoQuery(node: nil).contains(" node="))
+    let plain = try parsed(EntityCapabilities.discoInfoQuery(node: nil))
+    #expect(plain.attributes["node"] == nil)
+    #expect(plain.children("feature", namespace: query.namespace).compactMap { $0.attributes["var"] } == features)
 }

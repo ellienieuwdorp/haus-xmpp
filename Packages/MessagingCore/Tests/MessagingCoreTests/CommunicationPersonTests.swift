@@ -2,13 +2,9 @@ import Foundation
 import MessageStore
 import Testing
 @testable import MessagingCore
-#if canImport(Intents)
-import Intents
-#endif
 
 private let account = "me@example.org"
 
-// A direct chat's incoming message with its link state as the store reports it: the contact only while reachable.
 private func candidate(chatTitle: String? = "peer@example.org", contact: String? = nil) -> NotificationCandidate {
     let message = StoredMessage(id: "m1", accountID: account, chatID: "peer@example.org", senderID: "peer@example.org", body: "Hi",
                                 sentAt: Date(timeIntervalSince1970: 1), encryptionProfile: "modern")
@@ -33,7 +29,6 @@ private func communication(_ candidate: NotificationCandidate, previews: Bool = 
 // Every link state the store can report, with previews on and off. The store already folds the app's Contacts access
 // into `isReachable` (full access, or limited access that includes the contact); the builder only passes it on.
 @Test func theContactIdentifierReachesTheSystemOnlyForAReachableLinkWithPreviewsOn() throws {
-    // No link: the JID as an IM-address handle, nothing about Contacts.
     var fields = CommunicationPerson.fields(try #require(communication(candidate())).sender, accountID: account)
     #expect(fields == .init(handle: "peer@example.org", displayName: "peer", contactIdentifier: nil,
                             customIdentifier: CommunicationPerson.identifier(accountID: account, jid: "peer@example.org"), isMe: false,
@@ -41,7 +36,6 @@ private func communication(_ candidate: NotificationCandidate, previews: Bool = 
     // A link the app cannot read (made without access, deleted, or outside the limited set): the cached name only.
     fields = CommunicationPerson.fields(try #require(communication(candidate(chatTitle: "Peer Example"))).sender, accountID: account)
     #expect(fields.displayName == "Peer Example" && fields.contactIdentifier == nil)
-    // A reachable link: the contact too.
     fields = CommunicationPerson.fields(try #require(communication(candidate(chatTitle: "Peer Example", contact: "C-1"))).sender, accountID: account)
     #expect(fields.displayName == "Peer Example" && fields.contactIdentifier == "C-1" && fields.suggestsInstantMessageAddress)
     // Previews off: no person at all, so no name, handle or contact reaches the system.
@@ -72,13 +66,6 @@ private func communication(_ candidate: NotificationCandidate, previews: Bool = 
 }
 
 #if canImport(Intents)
-@Test func theIntentPersonUsesTheBuilderFields() {
-    let person = CommunicationPerson.person(.init(handle: "peer@example.org", displayName: "Peer", avatarHash: nil), accountID: account, image: nil)
-    #expect(person.personHandle?.value == "peer@example.org" && person.personHandle?.type == .unknown)
-    #expect(person.customIdentifier == CommunicationPerson.identifier(accountID: account, jid: "peer@example.org"))
-    #expect(person.suggestionType == .instantMessageAddress && person.contactIdentifier == nil)
-}
-
 @Test func unlinkingDeletesTheConversationsDonations() async {
     actor Seen { var groups: [String] = []; func add(_ group: String) { groups.append(group) } }
     let seen = Seen()

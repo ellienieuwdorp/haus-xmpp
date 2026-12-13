@@ -71,12 +71,6 @@ struct TransferArchiveTests {
         #expect(reported == written.totalBytes)
         // The secret never appears in the file as written.
         #expect(try Data(contentsOf: url).range(of: Data("synthetic".utf8)) == nil)
-    }
-
-    @Test func anotherCodeIsRefusedBeforeAnythingIsDecrypted() throws {
-        let directory = try scratch()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let (url, _, _) = try archive(in: directory, code: .generate())
         #expect(throws: TransferArchiveError.wrongCode) { try TransferArchive.open(url, code: .generate(), supportedSchema: schema) }
     }
 
@@ -141,16 +135,17 @@ struct TransferArchiveTests {
     @Test func namesThatCouldLeaveTheTargetFolderAreRefused() throws {
         let directory = try scratch()
         defer { try? FileManager.default.removeItem(at: directory) }
+        let payload = try TransferArchive.describe(name: "payload", source: .data(Data([0])))
         for name in ["../escape", "/var/mobile/abs", "messaging//double", "messaging/./here", "a\\b", ""] {
-            #expect(throws: TransferArchiveError.self, "\(name)") {
-                let entry = TransferManifest.Entry(name: name, size: 1, sha256: String(repeating: "0", count: 64))
+            #expect(throws: TransferArchiveError.invalidManifest("name"), "\(name)") {
+                let entry = TransferManifest.Entry(name: name, size: 1, sha256: payload.sha256)
                 try TransferArchive.write(manifest([entry]), sources: [name: .data(Data([0]))], to: directory.appending(path: "x"), code: .generate())
             }
         }
         // A file that is also another entry's folder could not be extracted either.
         let data = Data([1])
         let entries = try ["messaging/a", "messaging/a/b"].map { try TransferArchive.describe(name: $0, source: .data(data)) }
-        #expect(throws: TransferArchiveError.self) {
+        #expect(throws: TransferArchiveError.invalidManifest("messaging/a is a file and a folder")) {
             try TransferArchive.write(manifest(entries), sources: ["messaging/a": .data(data), "messaging/a/b": .data(data)],
                                       to: directory.appending(path: "y"), code: .generate())
         }

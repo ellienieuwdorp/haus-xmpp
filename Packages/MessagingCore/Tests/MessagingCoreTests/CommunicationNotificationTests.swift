@@ -17,7 +17,7 @@ private let me = NotificationCommunication.Person(handle: "me@example.org", disp
     #expect(sender.personHandle?.value == "peer@example.org" && sender.personHandle?.type == .unknown)
     #expect(sender.displayName == "Peer" && sender.image != nil)
     #expect(sender.customIdentifier == CommunicationPerson.identifier(accountID: "me@example.org", jid: "peer@example.org"))
-    #expect(sender.suggestionType == .instantMessageAddress && !sender.isMe)
+    #expect(sender.suggestionType == .instantMessageAddress && sender.contactIdentifier == nil && !sender.isMe)
     #expect(intent.conversationIdentifier == "thread-1")
     #expect(intent.speakableGroupName == nil && intent.recipients == nil && intent.content == nil)
     #expect(asked == ["abc"])

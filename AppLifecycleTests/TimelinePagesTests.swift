@@ -61,12 +61,12 @@ final class TimelinePrefetchTests: XCTestCase {
         let store = try MessageStore(url: directory.appending(path: "messages.sqlite"))
         for chat in [shown, hidden] {
             try await store.upsertChat(accountID: account, chatID: chat, title: chat)
-            for index in 1...250 {
+            for index in 1...(chat == shown ? 250 : 1) {
                 try await store.insertMessage(StoredMessage(id: "\(chat) \(index)", accountID: account, chatID: chat, senderID: chat, body: "\(index)",
                                                             sentAt: Date(timeIntervalSince1970: Double(index))))
             }
-            try await store.markRead(accountID: account, chatID: chat, throughMessageID: "\(chat) 100")
         }
+        try await store.markRead(accountID: account, chatID: shown, throughMessageID: "\(shown) 100")
         try await store.upsertChat(accountID: account, chatID: unlisted, title: unlisted)
         let model = AppModel.synthetic(account: account)
         model.store = store
