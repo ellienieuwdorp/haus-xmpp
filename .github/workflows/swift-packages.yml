@@ -15,9 +15,9 @@ name: Swift packages
 on:
   push:
     branches: [main]
-    paths: ['Packages/**', '.github/workflows/swift-packages.yml', '.github/scripts/changed-packages.sh']
+    paths: ['Packages/**', '.github/workflows/swift-packages.yml', '.github/scripts/changed-packages.sh', '.github/scripts/test-changed-packages.py']
   pull_request:
-    paths: ['Packages/**', '.github/workflows/swift-packages.yml', '.github/scripts/changed-packages.sh']
+    paths: ['Packages/**', '.github/workflows/swift-packages.yml', '.github/scripts/changed-packages.sh', '.github/scripts/test-changed-packages.py']
   workflow_dispatch:
 
 permissions: {}
@@ -42,6 +42,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test package selection
+        run: python3 -I .github/scripts/test-changed-packages.py
       - name: Pick packages
         id: pick
         env:
@@ -79,5 +81,8 @@ jobs:
       - name: Verify vendored libomemo-c and protobuf-c
         if: matrix.package == 'OMEMOCrypto'
         run: python3 -I Packages/OMEMOCrypto/Scripts/verify_vendor.py
+      - name: Verify vendored media decoders
+        if: matrix.package == 'MediaImport'
+        run: python3 -I Packages/MediaImport/Scripts/verify_vendor.py
       - name: Test
         run: swift test --package-path "Packages/$PACKAGE" --parallel
