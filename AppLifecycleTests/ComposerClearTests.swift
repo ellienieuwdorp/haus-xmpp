@@ -133,16 +133,6 @@ final class ComposerClearTests: XCTestCase {
         assertEmpty()
     }
 
-    func testTypingAfterTheClearStartsAFreshDraft() async {
-        field.insertText("first")
-        await settle()
-        state.clearDraft()
-        field.insertText("second")
-        await settle()
-        XCTAssertEqual(state.draft, "second")
-        XCTAssertEqual(field.text, "second")
-    }
-
     func testAFailureStillPutsTheTextBack() async {
         field.insertText("see you tomorrow")
         await settle()
@@ -167,12 +157,14 @@ final class ComposerClearTests: XCTestCase {
         XCTAssertEqual(state.draft, "see you tomorrow!")
     }
 
-    func testAFailureLeavesNewTypingAlone() async {
+    func testTypingAfterTheClearStartsAFreshDraftThatSurvivesFailure() async {
         field.insertText("see you tomorrow")
         await settle()
         state.clearDraft()
         field.insertText("and")
         await settle()
+        XCTAssertEqual(state.draft, "and")
+        XCTAssertEqual(field.text, "and")
         state.restoreDraft("see you tomorrow")
         await settle()
         XCTAssertEqual(state.draft, "and")

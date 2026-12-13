@@ -6,7 +6,9 @@ import XCTest
 
 @MainActor final class AttachmentPreparationTests: XCTestCase {
     func testAPhotoStepsDownUntilItFits() throws {
-        let noise = try XCTUnwrap(noiseImage(width: 2200, height: 1400))
+        // The long side crosses the resize threshold. A narrow strip keeps every JPEG pass small.
+        let jpeg = try XCTUnwrap(noisyJPEG(width: 2200, height: 384))
+        let noise = try XCTUnwrap(CGImageSourceCreateWithData(jpeg as CFData, nil))
         let full = try AttachmentPreparer.prepareImage(noise, name: "IMG_1.HEIC", limit: .max)
         XCTAssertEqual(full.width, 2048)
         let squeezed = try AttachmentPreparer.prepareImage(noise, name: "IMG_1.HEIC", limit: full.data.count / 2)
@@ -47,15 +49,14 @@ import XCTest
         XCTAssertEqual(shortening.message, "This video is too long to send at an acceptable quality. Send the first 3:40?")
         XCTAssertEqual(shortening.confirmation, "Send First 3:40")
     }
+}
 
-    private func noiseImage(width: Int, height: Int) -> CGImageSource? {
-        guard let provider = CGDataProvider(data: Data(noiseBytes(width * height * 4)) as CFData),
-              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent),
-              let jpeg = AttachmentPreparer.jpegData(image, quality: 1) else { return nil }
-        return CGImageSourceCreateWithData(jpeg as CFData, nil)
-    }
+func noisyJPEG(width: Int, height: Int) -> Data? {
+    guard let provider = CGDataProvider(data: Data(noiseBytes(width * height * 4)) as CFData),
+          let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                              provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+    return AttachmentPreparer.jpegData(image, quality: 1)
 }
 
 // A fixed xorshift sequence: fast enough for megabytes in a Debug build, and the same photo every run.
