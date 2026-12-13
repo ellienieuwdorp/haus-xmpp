@@ -137,13 +137,46 @@ jobs:
           echo "udid=${udid%% *}" >> "$GITHUB_OUTPUT"
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
+      - name: Build for testing
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
+      # Let first-boot migrations finish before launching the test host. The generated plan already
+      # contains the scheme's settings, so the test action can skip project and package resolution.
+      - name: Boot the simulator
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: xcrun simctl bootstatus "$UDID" -b
       - name: Test
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
-          xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
-            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
+          plans=(build/DerivedData/Build/Products/HausXMPPLifecycle_*.xctestrun)
+          [[ ${#plans[@]} == 1 && -f "${plans[0]}" ]]
+          xcodebuild test-without-building -xctestrun "${plans[0]}" \
+            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" \
             -parallel-testing-enabled NO -quiet
+      - name: Report lifecycle timings
+        if: ${{ !cancelled() }}
+        run: |
+          bundle="$RUNNER_TEMP/lifecycle.xcresult"
+          test -d "$bundle" || exit 0
+          xcrun xcresulttool get test-results tests --path "$bundle" --format json | python3 -I -c '
+          import json, sys
+          nodes = json.load(sys.stdin)["testNodes"]
+          cases = []
+          while nodes:
+              node = nodes.pop()
+              if node["nodeType"] == "Test Case":
+                  cases.append((node["durationInSeconds"], node["nodeIdentifier"]))
+              else:
+                  nodes.extend(node.get("children", []))
+          print(f"{len(cases)} cases, {sum(t for t, _ in cases):.1f}s in test cases")
+          for seconds, name in sorted(cases, reverse=True)[:10]:
+              print(f"{seconds:6.2f}s  {name}")
+          '
 
   mac-tests:
     name: Mac tests
