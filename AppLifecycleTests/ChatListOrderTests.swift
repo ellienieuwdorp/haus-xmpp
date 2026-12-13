@@ -43,6 +43,7 @@ final class ChatListOrderTests: XCTestCase {
         XCTAssertNil(ChatListOrder.neighbour(of: nil, in: [], forward: true))
     }
 
+    @MainActor
     func testRowTimesAreShortOnScreenAndLongForVoiceOver() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Europe/Amsterdam"))
