@@ -26,9 +26,8 @@ private let all = "access_model,persist_items,max_items"
 private let bundle = PEPPublication(node: "bundles", item: "<item id='7'/>", access: .open, holdsMany: true)
 private let list = PEPPublication(node: "devices", item: "<item id='current'/>", access: .open)
 
-@Test(arguments: ["conflict", "resource-constraint", "bad-request"])
-func aRefusedPublishConfiguresTheNodeAndPublishesOnceMore(condition: String) async throws {
-    let server = Server([condition])
+@Test func aRefusedPublishConfiguresTheNodeAndPublishesOnceMore() async throws {
+    let server = Server(["conflict"])
     try await bundle.publish { try await server.receive($0) }
     #expect(await server.log == ["publish \(all)", "configure \(all)", "publish access_model"])
     let last = try #require(await server.requests.last)
@@ -67,12 +66,6 @@ func aRefusedPublishConfiguresTheNodeAndPublishesOnceMore(condition: String) asy
     #expect(await single.log.last == "publish access_model")
 }
 
-@Test func aListPublishedAfterARefusalIsReadAgain() async throws {
-    let server = Server(["conflict"])
-    try await list.publish(latestItem: { "<item id='newer'/>" }, send: { try await server.receive($0) })
-    #expect(await server.requests.map { $0.contains("newer") } == [false, false, true])
-}
-
 @Suite(.serialized)
 struct PEPPublicationWireTests {
     private func online(_ client: XMPPClient, on server: LoopbackServer) async throws {
@@ -105,10 +98,12 @@ struct PEPPublicationWireTests {
         try await online(client, on: server)
         async let published: Void = client.publishOMEMODevices([3, 7], replacing: [3, 5, 7], profile: .legacy)
         #expect(try devices(in: await answer(server, refusing: "conflict")) == [3, 7])
-        _ = try await answer(server)
+        let configuration = try await answer(server)
+        #expect(configuration.children.first?.children.first?.name == "configure")
         let list = try OMEMOWire.devicesXML([3, 5, 9], profile: .legacy)
         let items = "<items node='\(XMPPOMEMOProfile.legacy.devicesNode)'><item id='current'>\(list)</item></items>"
-        _ = try await answer(server, "<pubsub xmlns='\(OMEMOWire.pubsub)'>\(items)</pubsub>")
+        let fetch = try await answer(server, "<pubsub xmlns='\(OMEMOWire.pubsub)'>\(items)</pubsub>")
+        #expect(fetch.children.first?.children.first?.name == "items")
         #expect(try devices(in: await answer(server)) == [3, 9])
         try await published
         await client.disconnect()

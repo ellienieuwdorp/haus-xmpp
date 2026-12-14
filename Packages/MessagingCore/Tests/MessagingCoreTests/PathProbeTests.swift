@@ -45,18 +45,7 @@ import XMPPProtocol
         clock.advance(by: .seconds(1))
         try await eventually("the next probe") { await probe.started == 2 }
         engine.resetConnection()
-    }
-
-    // An account switch begins with the reset.
-    @Test func aResetEndsARunningProbe() async throws {
-        let clock = TestClock(), probe = Probe()
-        let engine = try engine(clock, probe)
-        engine.networkPathChanged(usable: true)
-        try await clock.sleeper(until: .seconds(1))
-        clock.advance(by: .seconds(1))
-        try await eventually("the probe") { await probe.started == 1 }
-        engine.resetConnection()
-        try await eventually("its end") { await probe.cancelled == 1 }
+        try await eventually("reset cancels the second probe") { await probe.cancelled == 2 }
         engine.networkPathChanged(usable: true)
         #expect(engine.pathProbe == nil, "no stream to ask")
     }

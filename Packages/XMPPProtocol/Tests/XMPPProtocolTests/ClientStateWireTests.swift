@@ -99,32 +99,25 @@ struct ClientStateWireTests {
 
     // MARK: The app in front, and its scene going to the background
 
-    @Test func aFreshStreamInFrontSendsPlainPresenceOnly() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        let mark = try await bindFresh(client, on: server)
-        #expect(try await announced(client, on: server, since: mark) == Self.available)
-    }
-
     @Test func goingToTheBackgroundSendsIdlePresenceThenInactive() async throws {
         let server = try await LoopbackServer.start()
         let client = server.client()
-        _ = try await bindFresh(client, on: server)
+        let mark = try await bindFresh(client, on: server)
         try await drain(server, ["presence"])
-        let mark = await server.mark()
+        #expect(await server.written(since: mark) == Self.available)
         try await client.setAvailability(.away(since: Self.since), clientActive: false)
-        #expect(try await announced(client, on: server, since: mark) == Self.idle + Self.inactive)
+        #expect(try await announced(client, on: server, since: mark) == Self.available + Self.idle + Self.inactive)
     }
 
     @Test func returningToTheFrontSendsActiveThenPlainPresence() async throws {
         let server = try await LoopbackServer.start()
         let client = server.client()
         try await client.setAvailability(.away(since: Self.since), clientActive: false)
-        _ = try await bindFresh(client, on: server)
+        let mark = try await bindFresh(client, on: server)
         try await drain(server, ["presence", "inactive"])
-        let mark = await server.mark()
+        #expect(await server.written(since: mark) == Self.idle + Self.inactive)
         try await client.setAvailability(.active, clientActive: true)
-        #expect(try await announced(client, on: server, since: mark) == Self.active + Self.available)
+        #expect(try await announced(client, on: server, since: mark) == Self.idle + Self.inactive + Self.active + Self.available)
     }
 
     @Test func clientStateAloneWritesOnlyTheNonza() async throws {
@@ -139,14 +132,6 @@ struct ClientStateWireTests {
     }
 
     // MARK: The extension and notification actions, which connect away
-
-    @Test func aFreshStreamAwaySendsIdlePresenceThenInactive() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        try await client.setAvailability(.away(since: Self.since), clientActive: false)
-        let mark = try await bindFresh(client, on: server)
-        #expect(try await announced(client, on: server, since: mark) == Self.idle + Self.inactive)
-    }
 
     @Test func aFreshStreamAwayWithoutLastSeenOmitsTheIdleTime() async throws {
         let server = try await LoopbackServer.start()

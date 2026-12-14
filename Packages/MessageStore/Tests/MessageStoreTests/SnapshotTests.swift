@@ -86,23 +86,6 @@ struct SnapshotTests {
         #expect(throws: MessageStoreError.snapshotMismatch("schema 23 != 21")) { try MessageStore.verifySnapshot(at: copy, matches: summary) }
     }
 
-    // The notification extension's open: an older store (any previous build's) is refused before anything is
-    // written to it, and neither that open nor the snapshot path creates a store that is not there.
-    @Test(arguments: [21, 23, 24, 25, 26, 27]) func currentOnlyRefusesAnOlderStoreWithoutWritingToIt(schema: Int) async throws {
-        let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let url = directory.appending(path: "messages.sqlite")
-        sqlite3_close(try await previousBuildStore(at: url, schema: schema, walMessages: 0))
-        let before = bytes(url)
-        #expect(throws: MessageStoreError.upgradeRequired(schema)) { _ = try MessageStore(url: url, schema: .currentOnly) }
-        #expect(bytes(url) == before)
-        #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["\(schema)"]])
-        let missing = directory.appending(path: "absent.sqlite")
-        #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .currentOnly) }
-        #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .asIs) }
-        #expect(!FileManager.default.fileExists(atPath: missing.path))
-    }
-
     // Every previous build's real store, frames still in its WAL included, migrates to the current schema under the
     // lease, under the normal account spelling, with every message and the state that build kept. The only upgrades a
     // real store can take start here: no store below schema 21 exists.
@@ -111,6 +94,11 @@ struct SnapshotTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(path: "messages.sqlite")
         sqlite3_close(try await previousBuildStore(at: url, schema: schema, walMessages: 2))
+        // The extension must refuse this same file without writing before the app upgrades it.
+        let before = bytes(url)
+        #expect(throws: MessageStoreError.upgradeRequired(schema)) { _ = try MessageStore(url: url, schema: .currentOnly) }
+        #expect(bytes(url) == before)
+        #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["\(schema)"]])
         let store = try MessageStore(url: url, schema: .asIs)
         await #expect(throws: MessageStoreError.transportOwnershipRequired) { try await store.upgradeSchema() }
         try await store.acquireTransportOwnership()

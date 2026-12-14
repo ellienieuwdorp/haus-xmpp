@@ -8,7 +8,6 @@ private actor Recorder {
     var ids: [String] = []
     func record(_ id: String) { ids.append(id) }
 }
-private enum Simulated: Error { case lostSocket }
 
 struct OutboxSenderTests {
     private func fixture() async throws -> (MessageStore, URL) {
@@ -57,16 +56,6 @@ struct OutboxSenderTests {
         #expect(await recorder.ids == ["wire-1", "wire-2"])
     }
 
-    @Test func finalTrustRejectionWithoutTransportKeepsQueued() async throws {
-        let (store, _) = try await fixture()
-        let sender = OutboxSender(store: store)
-        await #expect(throws: OutboxSendFailure.self) {
-            try await sender.drain(accountID: "alice", messageIDs: ["wire-1"]) { _ in throw OutboxSendFailure.notAttempted }
-        }
-        #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .queued)
-    }
-
-    // The client checks a room before it journals or writes anything, so its refusal is never an uncertain send.
     @Test func aRefusedGroupSendIsPreparedAgainAndSentOnce() async throws {
         let (store, _) = try await fixture()
         let sender = OutboxSender(store: store), prepared = Recorder(), written = Recorder()
@@ -100,15 +89,6 @@ struct OutboxSenderTests {
             try await OutboxSender(store: store).drain(accountID: "alice") { try await client.sendMessage(to: "bob@example.org", body: $0.body, id: $0.id) }
         }
         #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .queued)
-    }
-
-    @Test func socketFailureRemainsUnconfirmed() async throws {
-        let (store, _) = try await fixture()
-        let sender = OutboxSender(store: store)
-        await #expect(throws: Simulated.self) {
-            try await sender.drain(accountID: "alice") { _ in throw Simulated.lostSocket }
-        }
-        #expect(try await store.messages(accountID: "alice", chatID: "bob").first?.transportState == .unconfirmed)
     }
 
     @Test func cancellationBeforeTransportKeepsQueued() async throws {

@@ -6,11 +6,11 @@ import XCTest
 
 // What a preparing file reports: Checking, then one Converting bar across every re-encode that never goes back.
 final class AttachmentStageTests: XCTestCase {
-    func testAWebMIsCheckedThenConvertedOnOneBarAcrossBothPasses() async throws {
+    func testWebMAndMP4EachReportCheckingThenOneConversionBar() async throws {
         let source = try MediaSourceStore.shared.keep(copyOf: try fixture("vp8-opus", "webm"), kind: .file, name: "clip.webm")
         defer { source.discard() }
         let reports = Reports()
-        _ = try await AttachmentStage.$reporter.withValue(reports.reporter) {
+        let mp4 = try await AttachmentStage.$reporter.withValue(reports.reporter) {
             try await AttachmentPreparer.prepare(source, edit: nil, limit: 100 << 20)
         }
         let stages = reports.stages
@@ -20,13 +20,11 @@ final class AttachmentStageTests: XCTestCase {
         XCTAssertEqual(bar, bar.sorted(), "the bar never goes back")
         XCTAssertTrue(bar.contains { $0 < 0.5 } && bar.contains { $0 > 0.5 }, "the conversion and the encode each fill part of it")
         XCTAssertEqual(bar.last, 1)
+        try await checkMP4Progress(mp4.data)
     }
 
-    func testAnMP4IsCheckedThenConverted() async throws {
-        let webm = try MediaSourceStore.shared.keep(copyOf: try fixture("vp8-opus", "webm"), kind: .file, name: "clip.webm")
-        let mp4 = try await AttachmentPreparer.prepare(webm, edit: nil, limit: 100 << 20)
-        webm.discard()
-        let source = try MediaSourceStore.shared.keep(mp4.data, kind: .video, name: "clip", fileExtension: "mp4")
+    private func checkMP4Progress(_ data: Data) async throws {
+        let source = try MediaSourceStore.shared.keep(data, kind: .video, name: "clip", fileExtension: "mp4")
         defer { source.discard() }
         let reports = Reports()
         _ = try await AttachmentStage.$reporter.withValue(reports.reporter) {

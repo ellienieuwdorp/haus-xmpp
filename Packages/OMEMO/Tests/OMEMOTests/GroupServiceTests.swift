@@ -40,45 +40,6 @@ struct GroupTransport: OMEMOGroupTransport {
 }
 
 @MainActor final class GroupServiceTests: XCTestCase {
-    func testGroupMessageAuthenticatesRoomAndSenderAndRejectsDirectSubstitution() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern)
-        let room = RoomFixture(), roomID = "private@conference.localhost"
-        let at = GroupTransport(base: f.aTransport, room: room), bt = GroupTransport(base: f.bTransport, room: room)
-        let outgoing = StoredMessage(id: "group-one", accountID: f.alice, chatID: roomID, senderID: f.alice, body: "Private group", isOutgoing: true)
-        try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
-        _ = try await f.aStore.enqueueOutgoing(outgoing)
-        try await f.a.prepareGroupMessage(account: f.alice, messageID: outgoing.id, room: roomID, transport: at)
-        let prepared = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: outgoing.id, room: roomID, transport: at)
-        XCTAssertEqual(prepared.members, [f.alice, f.bob])
-        let replay = try await f.a.canReplay(account: f.alice, xml: XMPPClient.encryptedMessageXML(to: roomID, envelope: prepared.envelope, id: outgoing.id))
-        XCTAssertFalse(replay)
-        do {
-            _ = try await f.b.receive(account: f.bob, message: f.message(prepared.envelope), transport: f.bTransport)
-            XCTFail("A group ciphertext must not authenticate as a DM")
-        } catch { XCTAssertEqual(error as? OMEMOError, .undecryptable) }
-        // The substituted copy is a quiet placeholder in the DM, never content; the room copy still decrypts below.
-        let substituted = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
-        XCTAssertEqual(substituted.map(\.unreadableReason), [.decryptFailed])
-        let incoming = try XMPPEncryptedGroupMessage(id: outgoing.id, room: roomID, occupant: roomID + "/nickname", sender: f.alice, envelope: prepared.envelope)
-        let inserted = try await f.b.receiveGroup(account: f.bob, message: incoming, transport: bt)
-        XCTAssertTrue(inserted)
-        let messages = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
-        XCTAssertEqual(messages.count, 1)
-        XCTAssertEqual(messages.first?.senderID, f.alice)
-        XCTAssertEqual(messages.first?.body, outgoing.body)
-        // The room copy alerts once, as a room message from its authenticated sender; the DM substitute is unreadable.
-        let alerts = try await f.bStore.pendingNotifications(accountID: f.bob)
-        let group = alerts.candidates.filter(\.isGroup)
-        XCTAssertEqual(group.map(\.chatID), [roomID])
-        XCTAssertEqual(group.first?.senderID, f.alice)
-        let duplicate = try await f.b.receiveGroup(account: f.bob, message: incoming, transport: bt)
-        XCTAssertFalse(duplicate)
-        let control = try await f.bStore.claimNextUpdate(accountID: f.bob)
-        XCTAssertEqual(control?.update.chatID, f.alice)
-        XCTAssertEqual(control?.update.kind, .keyTransport)
-    }
-
     func testAllThreeMembersReceiveAndUntrustedGroupRemainsDiscoverable() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
@@ -226,21 +187,33 @@ struct GroupTransport: OMEMOGroupTransport {
         try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
         _ = try await f.aStore.enqueueOutgoing(message)
         await room.setMembers([f.alice, f.bob, "offline@localhost"])
-        do { try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() }
-        catch { XCTAssertEqual(error as? OMEMOError, .membersWithoutKeys(["offline@localhost"])) }
+        do {
+            try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport)
+            XCTFail("The group membership or trust prevents sending")
+        } catch { XCTAssertEqual(error as? OMEMOError, .membersWithoutKeys(["offline@localhost"])) }
         let absent = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: message.id)
         XCTAssertNil(absent)
-        await room.setMembers([f.alice, f.bob])
         let devices = try await f.a.overview(account: f.alice, peer: f.bob).devices
         let bob = try XCTUnwrap(devices.first { $0.jid == f.bob && $0.active })
         try await f.a.setTrust(account: f.alice, deviceID: bob.id, trust: .rejected)
-        do { try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() }
-        catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
+        // A missing key takes precedence even when another device needs a trust decision.
+        do {
+            try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport)
+            XCTFail("The group membership or trust prevents sending")
+        } catch { XCTAssertEqual(error as? OMEMOError, .membersWithoutKeys(["offline@localhost"])) }
+        await room.setMembers([f.alice, f.bob])
+        do {
+            try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport)
+            XCTFail("The group membership or trust prevents sending")
+        } catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
         try await f.a.setTrust(account: f.alice, deviceID: bob.id, trust: .accepted)
         try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport)
         let before = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: message.id)
         await room.setMembers([f.alice])
-        do { _ = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() } catch {}
+        do {
+            _ = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: message.id, room: roomID, transport: transport)
+            XCTFail("The group membership or trust prevents sending")
+        } catch { XCTAssertEqual(error as? OMEMOError, .noDevices) }
         let after = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: message.id)
         XCTAssertEqual(before, after)
     }
@@ -562,8 +535,7 @@ struct GroupTransport: OMEMOGroupTransport {
 }
 
 extension GroupServiceTests {
-    // Rooms are modern only, so the preview always rides with the room message.
-    func testGroupMessageCarriesItsPreview() async throws {
+    func testGroupMessageAuthenticatesRoomAndSenderAndRejectsDirectSubstitution() async throws {
         let preview = StoredLinkPreview(url: "https://example.org/news", title: "Council approves", imageData: Data([0xFF, 0xD8]),
                                         imageType: "image/jpeg", source: .own)
         var received = preview; received.source = .sender
@@ -579,10 +551,34 @@ extension GroupServiceTests {
         let mine = try await f.aStore.message(accountID: f.alice, messageID: outgoing.id)
         XCTAssertEqual(mine?.linkPreview, preview)
         let prepared = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: outgoing.id, room: roomID, transport: at)
-        let incoming = try XMPPEncryptedGroupMessage(id: outgoing.id, room: roomID, occupant: roomID + "/alice", sender: f.alice, envelope: prepared.envelope)
+        XCTAssertEqual(prepared.members, [f.alice, f.bob])
+        let replay = try await f.a.canReplay(account: f.alice, xml: XMPPClient.encryptedMessageXML(to: roomID, envelope: prepared.envelope, id: outgoing.id))
+        XCTAssertFalse(replay)
+        do {
+            _ = try await f.b.receive(account: f.bob, message: f.message(prepared.envelope), transport: f.bTransport)
+            XCTFail("A group ciphertext must not authenticate as a DM")
+        } catch { XCTAssertEqual(error as? OMEMOError, .undecryptable) }
+        // The substituted copy is a quiet placeholder in the DM, never content; the room copy still decrypts below.
+        let substituted = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
+        XCTAssertNil(substituted.first?.linkPreview)
+        XCTAssertEqual(substituted.map(\.unreadableReason), [.decryptFailed])
+        let incoming = try XMPPEncryptedGroupMessage(id: outgoing.id, room: roomID, occupant: roomID + "/nickname", sender: f.alice, envelope: prepared.envelope)
         let inserted = try await f.b.receiveGroup(account: f.bob, message: incoming, transport: bt)
         XCTAssertTrue(inserted)
-        let stored = try await f.bStore.messages(accountID: f.bob, chatID: roomID).first
-        XCTAssertEqual(stored?.linkPreview, received)
+        let messages = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
+        XCTAssertEqual(messages.count, 1)
+        XCTAssertEqual(messages.first?.senderID, f.alice)
+        XCTAssertEqual(messages.first?.body, outgoing.body)
+        XCTAssertEqual(messages.first?.linkPreview, received)
+        // The room copy alerts once, as a room message from its authenticated sender; the DM substitute is unreadable.
+        let alerts = try await f.bStore.pendingNotifications(accountID: f.bob)
+        let group = alerts.candidates.filter(\.isGroup)
+        XCTAssertEqual(group.map(\.chatID), [roomID])
+        XCTAssertEqual(group.first?.senderID, f.alice)
+        let duplicate = try await f.b.receiveGroup(account: f.bob, message: incoming, transport: bt)
+        XCTAssertFalse(duplicate)
+        let control = try await f.bStore.claimNextUpdate(accountID: f.bob)
+        XCTAssertEqual(control?.update.chatID, f.alice)
+        XCTAssertEqual(control?.update.kind, .keyTransport)
     }
 }

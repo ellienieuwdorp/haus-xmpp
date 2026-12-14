@@ -126,6 +126,15 @@ struct NotificationPresenterTests {
             try await NotificationPresenter(posting: posting).present(store: store, accountID: account, progress: quiet)
             let total = await posting.added.count
             #expect(quiet.isCommitted && quiet.report.posted == 0 && total == 2)
+            #expect(await posting.delivered.count == 2)
+            // Another device read the first message (XEP-0490 or an own marker moves the same pointer).
+            #expect(try await store.markRead(accountID: account, chatID: first.chatID, throughMessageID: first.id))
+            let cleanup = NotificationRunProgress()
+            try await NotificationPresenter(posting: posting).present(store: store, accountID: account, progress: cleanup)
+            let remaining = Set(await posting.delivered.map(\.identifier))
+            #expect(!remaining.contains(NotificationIdentity.message(accountID: account, messageID: first.id)))
+            #expect(remaining.contains(NotificationIdentity.message(accountID: account, messageID: second.id)))
+            #expect(cleanup.report.removedStale == 1)
         }
     }
 
@@ -212,6 +221,12 @@ struct NotificationPresenterTests {
                                          body: "Synthetic", sentAt: Date(timeIntervalSince1970: 1), encryptionProfile: "modern")
             try await store.commitEncryptedIncoming(accountID: account, sender: "bob@example.org", digest: "held", expectedRevision: revision,
                                                     state: Data([9]), message: approved)
+            // The app also cleans up reviews outside a run, for this account alone.
+            let other = try #require(NotificationReference.retained(accountID: "other@example.org"))
+            let delivered = await posting.delivered.filter { $0.reference?.kind == .retained }
+                + [DeliveredNotification(identifier: "other-review", categoryIdentifier: NotificationIdentity.messageCategory, destination: nil, reference: other)]
+            let stale = try await RetainedNotificationCleanup.staleIdentifiers(store: store, accountID: account, delivered: delivered)
+            #expect(stale == [review[0].identifier])
             // A delivered placeholder whose row no longer exists (for example after the account was reset).
             let gone = try #require(NotificationReference.placeholder(accountID: account, messageID: "unreadable-" + String(repeating: "a", count: 64)))
             let goneID = NotificationIdentity.message(accountID: account, messageID: try #require(gone.messageID))
@@ -222,30 +237,6 @@ struct NotificationPresenterTests {
             #expect(!remaining.contains(review[0].identifier) && remaining.contains(review[1].identifier) && !remaining.contains(goneID))
             #expect(remaining.contains(NotificationIdentity.message(accountID: account, messageID: approved.id)))
             #expect(progress.report.removedStale == 2)
-        }
-    }
-
-    // The app's cleanup asks the same question without a run: only this account's review notifications whose
-    // ciphertext is gone are stale.
-    @Test func retainedCleanupKeepsPendingReviewsAndOtherAccounts() async throws {
-        try await withStore { store in
-            let revision = try #require(try await store.encryptionStateRevision(accountID: account))
-            for (digest, at) in [("held", 1.0), ("still", 2.0)] {
-                try await store.retainEncryptedIncoming(accountID: account, sender: "bob@example.org", digest: digest, wire: Data([1]), reason: .trustPending,
-                    notification: PendingNotificationContext(chatID: "bob@example.org", sentAt: Date(timeIntervalSince1970: at)))
-            }
-            let posting = FakePosting()
-            try await NotificationPresenter(posting: posting).present(store: store, accountID: account, progress: NotificationRunProgress())
-            let review = await posting.added
-            let approved = StoredMessage(id: UUID().uuidString, accountID: account, chatID: "bob@example.org", senderID: "bob@example.org",
-                                         body: "Synthetic", sentAt: Date(timeIntervalSince1970: 1), encryptionProfile: "modern")
-            try await store.commitEncryptedIncoming(accountID: account, sender: "bob@example.org", digest: "held", expectedRevision: revision,
-                                                    state: Data([9]), message: approved)
-            let other = try #require(NotificationReference.retained(accountID: "other@example.org"))
-            let delivered = await posting.delivered.filter { $0.reference?.kind == .retained }
-                + [DeliveredNotification(identifier: "other-review", categoryIdentifier: NotificationIdentity.messageCategory, destination: nil, reference: other)]
-            let stale = try await RetainedNotificationCleanup.staleIdentifiers(store: store, accountID: account, delivered: delivered)
-            #expect(stale == [review[0].identifier])
         }
     }
 
@@ -287,24 +278,6 @@ struct NotificationPresenterTests {
             let notice = try #require(await posting.added.first)
             #expect(notice.title.isEmpty && notice.body == NotificationPlanner.returnedBody && !notice.playsSound && notice.destination == nil)
             #expect(await posting.delivered.map(\.identifier) == [notice.identifier])
-        }
-    }
-
-    @Test func messagesReadElsewhereLeaveNotificationCenterAtTheEndOfARun() async throws {
-        try await withStore { store in
-            let first = try await receive(store, body: "One", at: 1)
-            let second = try await receive(store, body: "Two", at: 2)
-            let posting = FakePosting()
-            try await NotificationPresenter(posting: posting).present(store: store, accountID: account, progress: NotificationRunProgress())
-            #expect(await posting.delivered.count == 2)
-            // Another device read the first message (XEP-0490 or an own marker moves the same pointer).
-            #expect(try await store.markRead(accountID: account, chatID: first.chatID, throughMessageID: first.id))
-            let progress = NotificationRunProgress()
-            try await NotificationPresenter(posting: posting).present(store: store, accountID: account, progress: progress)
-            let remaining = Set(await posting.delivered.map(\.identifier))
-            #expect(!remaining.contains(NotificationIdentity.message(accountID: account, messageID: first.id)))
-            #expect(remaining.contains(NotificationIdentity.message(accountID: account, messageID: second.id)))
-            #expect(progress.report.removedStale == 1)
         }
     }
 

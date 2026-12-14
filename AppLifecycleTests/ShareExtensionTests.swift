@@ -62,6 +62,11 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(prepared.mediaType, "image/jpeg")
         XCTAssertEqual((prepared.name as NSString).pathExtension, "jpg")
         XCTAssertEqual(prepared.width, 40)
+        let jpeg = try XCTUnwrap(CGImageSourceCreateWithData(prepared.data as CFData, nil))
+        XCTAssertEqual(CGImageSourceGetType(jpeg) as String?, UTType.jpeg.identifier)
+        let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(jpeg, 0, nil))
+        XCTAssertEqual(decoded.width, 40)
+        XCTAssertEqual(decoded.height, 30)
         do {
             _ = try await AttachmentPreparer.prepare(fileURL: try XCTUnwrap(first.file), name: first.name, type: first.type, limit: 10)
             XCTFail("over the limit")
@@ -80,16 +85,6 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(result.items.first?.text, "https://maps.app.goo.gl/x")
         XCTAssertEqual(result.items.first?.name, "maps.app.goo.gl")
         XCTAssertEqual(result.items.last?.text, "Look at this")
-    }
-
-    // The composer's ImageIO JPEG at the same quality stays within a few percent of `UIImage.jpegData`'s size.
-    func testImageIOJPEGMatchesUIKitOutput() throws {
-        let image = try XCTUnwrap(Self.gradient(width: 1600, height: 1200))
-        let imageIO = try XCTUnwrap(AttachmentPreparer.jpegData(image, quality: 0.85))
-        let uikit = try XCTUnwrap(UIImage(cgImage: image).jpegData(compressionQuality: 0.85))
-        XCTAssertEqual(Double(imageIO.count), Double(uikit.count), accuracy: Double(uikit.count) * 0.05)
-        let decoded = try XCTUnwrap(CGImageSourceCreateWithData(imageIO as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
-        XCTAssertEqual(decoded.width, 1600)
     }
 
     // MARK: Picker

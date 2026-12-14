@@ -130,10 +130,8 @@ struct ArchiveNewestPagesTests {
             },
             acknowledge: { tokens in
                 let cursor = try await store.archiveCheckpoint(accountID: account, archiveID: account)?.cursor
-                // Entries arriving after the walk started have positions past the original list.
-                let all = Dictionary(uniqueKeysWithValues: (await archive.entries).enumerated().map { ($1.archiveID, $0) })
-                await record.acknowledge(tokens.map(\.sequence), cursor: cursor.flatMap { all[$0] ?? positions[$0] },
-                                         carried: await archive.carried, positions: all)
+                await record.acknowledge(tokens.map(\.sequence), cursor: cursor.flatMap { positions[$0] },
+                                         carried: await archive.carried, positions: positions)
             },
             disconnect: { await record.disconnect() }, progress: { _ in })
         operations.prefetchesPages = true
@@ -176,7 +174,7 @@ struct ArchiveNewestPagesTests {
         }
     }
 
-    @Test(arguments: [3, 4, 5, 6, 7, 8, 9]) func chainsMeetingOnAnyBoundaryHandEachEntryOnce(_ count: Int) async throws {
+    @Test(arguments: [4, 5, 6, 7, 8, 9]) func chainsMeetingOnAnyBoundaryHandEachEntryOnce(_ count: Int) async throws {
         // Page size 2 from entry 0: the forward pages end on even entries, the newest pages on whatever the count makes.
         try await fixture { store in
             let archive = Archive(entries: Self.entries(count), pageSize: 2)

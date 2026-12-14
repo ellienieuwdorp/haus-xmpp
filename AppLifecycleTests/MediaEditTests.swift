@@ -80,12 +80,12 @@ final class MediaEditTests: XCTestCase {
 
     func testAnEditedPhotoStillStepsDownUntilItFits() async throws {
         let store = MediaSourceStore(folder: folder)
-        let photo = try XCTUnwrap(Self.noiseJPEG(width: 2600, height: 1600))
+        let photo = try XCTUnwrap(noisyJPEG(width: 2600, height: 400))
         let source = try store.keep(photo, kind: .image, name: "IMG_2.HEIC", fileExtension: "jpg")
         let edit = MediaEdit.image(ImageEdit(quarterTurns: 1, crop: CGRect(x: 0, y: 0, width: 0.9, height: 0.9)))
         let full = try await AttachmentPreparer.prepare(source, edit: edit, limit: .max)
         XCTAssertEqual(full.height, 2048, "turned, the crop is taller than wide and capped at the longest side")
-        XCTAssertEqual(Double(try XCTUnwrap(full.width)), 1600 * 0.9 / (2600 * 0.9) * 2048, accuracy: 2)
+        XCTAssertEqual(Double(try XCTUnwrap(full.width)), 400 * 0.9 / (2600 * 0.9) * 2048, accuracy: 2)
         let squeezed = try await AttachmentPreparer.prepare(source, edit: edit, limit: full.data.count / 2)
         XCTAssertLessThanOrEqual(squeezed.data.count, full.data.count / 2)
         XCTAssertLessThan(try XCTUnwrap(squeezed.height), 2048)
@@ -230,20 +230,26 @@ final class MediaEditTests: XCTestCase {
         context.fill(CGRect(x: 0, y: height / 2, width: width / 2, height: height / 2))
         return context.makeImage()
     }
+}
 
-    private static func noiseJPEG(width: Int, height: Int) -> Data? {
-        var state: UInt64 = 0x9E37_79B9_7F4A_7C15
-        var bytes = [UInt8](repeating: 0, count: width * height * 4)
-        bytes.withUnsafeMutableBytes { raw in
-            for index in raw.bindMemory(to: UInt64.self).indices {
-                state ^= state << 13; state ^= state >> 7; state ^= state << 17
-                raw.bindMemory(to: UInt64.self)[index] = state
-            }
+func noisyJPEG(width: Int, height: Int) -> Data? {
+    guard let provider = CGDataProvider(data: Data(noiseBytes(width * height * 4)) as CFData),
+          let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                              provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+    return AttachmentPreparer.jpegData(image, quality: 1)
+}
+
+// A fixed xorshift sequence: fast enough for megabytes in a Debug build, and the same photo every run.
+private func noiseBytes(_ count: Int) -> [UInt8] {
+    var state: UInt64 = 0x9E37_79B9_7F4A_7C15
+    var bytes = [UInt8](repeating: 0, count: count)
+    bytes.withUnsafeMutableBytes { raw in
+        let words = raw.bindMemory(to: UInt64.self)
+        for index in words.indices {
+            state ^= state << 13; state ^= state >> 7; state ^= state << 17
+            words[index] = state
         }
-        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
-              let image = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
-                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
-        return AttachmentPreparer.jpegData(image, quality: 1)
     }
+    return bytes
 }

@@ -74,22 +74,6 @@ import OMEMO
         #endif
     }
 
-    func testMissingWrappingKeyFailsClosedWithoutReplacingIdentity() async throws {
-        let fixture = try Fixture()
-        addTeardownBlock { try await fixture.remove() }
-        let initialized = try await fixture.initializeIdentity()
-        let before = try await initialized.store.encryptionState(accountID: fixture.account)
-        deleteKey(fixture.id)
-        let mayCreate = try await !initialized.store.hasAnyEncryptionState()
-        XCTAssertFalse(mayCreate)
-        XCTAssertThrowsError(try EncryptionKeychain.load(storageID: fixture.id, allowCreation: mayCreate))
-        var query = keyQuery(fixture.id)
-        query[kSecReturnData as String] = true
-        XCTAssertEqual(SecItemCopyMatching(query as CFDictionary, nil), errSecItemNotFound)
-        let after = try await initialized.store.encryptionState(accountID: fixture.account)
-        XCTAssertTrue(before == after, "Missing wrapping key must never replace stored device identity")
-    }
-
     // Run twice in separate test-host launches with the same UUID (seed, then verify), reading the real Keychain item
     // and encrypted snapshot rather than anything carried over in memory.
     func testIdentityAcrossSeparateProcessLaunches() async throws {

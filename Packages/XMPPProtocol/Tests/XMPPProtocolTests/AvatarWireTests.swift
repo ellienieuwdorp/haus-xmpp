@@ -10,7 +10,7 @@ private func node(_ xml: String) throws -> XMPPProtocol.XMLNode {
 }
 
 private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4])
-private let pngHash = AvatarWire.hash(png)
+private let pngHash = "ed0fb1b1f907145c943d9b21f96ce826e358d977"
 
 private func metadataResult(_ infos: String) -> String {
     "<iq type='result' from='b@example.test' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:avatar:metadata'><item id='\(pngHash)'><metadata xmlns='urn:xmpp:avatar:metadata'>\(infos)</metadata></item></items></pubsub></iq>"

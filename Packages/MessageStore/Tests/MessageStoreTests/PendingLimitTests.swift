@@ -82,23 +82,31 @@ private func offer(_ store: MessageStore, _ sender: String, count: Int, chat: St
         #expect(row?.unreadableReason == (placeholder ? .retentionLimit : nil))
         #expect(row?.body ?? "" == "")
     }
-    // A known sender's quota (the account's own devices).
-    #expect(try await offer(store, account, count: limits.perKnownSender, chat: "bob@localhost") == limits.perKnownSender)
-    #expect(try await offer(store, account, count: 1, chat: "bob@localhost", tag: "over") == 0)
-    try await expectFinal(account, "\(account)-over0", placeholder: true)
-    // Past the stranger ceiling a first-time stranger is not kept, while known senders still are.
-    #expect(limits.perKnownSender >= limits.strangerCeiling)
+    // At the stranger ceiling a first-time stranger is refused, while an own device still has room.
+    try #require(limits.perKnownSender > limits.strangerCeiling)
+    let chat = "bob@localhost"
+    try #require(try await offer(store, account, count: limits.strangerCeiling, chat: chat) == limits.strangerCeiling)
     #expect(try await offer(store, "stranger@localhost", count: 1) == 0)
     try await expectFinal("stranger@localhost", "stranger@localhost-0", placeholder: true)
-    // The account ceiling refuses even a known sender; a non-bubble only consumes its identity.
-    var known = 0
-    while try await store.pendingEncryptedIncoming(accountID: account).count < limits.perAccount {
-        let sender = "known-\(known)@localhost"
-        try await write(store, StoredMessage(id: "wrote-\(known)", accountID: account, chatID: sender, senderID: account, body: "Hi", isOutgoing: true))
-        _ = try await offer(store, sender, count: min(limits.perKnownSender, limits.perAccount - (try await store.pendingEncryptedIncoming(accountID: account).count)))
-        known += 1
+    let rest = limits.perKnownSender - limits.strangerCeiling
+    try #require(try await offer(store, account, count: rest, chat: chat, tag: "rest") == rest)
+    #expect(try await offer(store, account, count: 1, chat: chat, tag: "over") == 0)
+    try await expectFinal(account, "\(account)-over0", placeholder: true)
+    // Fill the account, then use a known sender with no pending rows to isolate the account ceiling.
+    for filled in stride(from: limits.perKnownSender, to: limits.perAccount, by: limits.perKnownSender) {
+        let sender = "known-\(filled)@localhost"
+        try await write(store, StoredMessage(id: "wrote-\(filled)", accountID: account, chatID: sender, senderID: account, body: "Hi", isOutgoing: true))
+        let count = min(limits.perKnownSender, limits.perAccount - filled)
+        try #require(try await offer(store, sender, count: count) == count)
+        if filled == limits.perKnownSender {
+            #expect(try await offer(store, sender, count: 1, tag: "over") == 0)
+            try await expectFinal(sender, "\(sender)-over0", placeholder: true)
+        }
     }
-    let sender = "known-0@localhost"
+    let sender = "other@localhost"
+    try await write(store, StoredMessage(id: "wrote-other", accountID: account, chatID: sender, senderID: account, body: "Hi", isOutgoing: true))
+    #expect(try await offer(store, sender, count: 1) == 0)
+    try await expectFinal(sender, "\(sender)-0", placeholder: true)
     #expect(try await !store.retainEncryptedIncoming(accountID: account, sender: sender, digest: "update", wire: Data([1]),
                                                      overflow: overflow(sender, "update", bubble: false)))
     try await expectFinal(sender, "update", placeholder: false)

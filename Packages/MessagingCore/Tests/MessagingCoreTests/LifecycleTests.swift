@@ -139,14 +139,6 @@ struct LifecycleTransitionTests {
         #expect(LifecycleTransition.between(.away, .away) == off)
     }
 
-    @Test func transportOnResumesAndLetsTheNewStreamAnnounceItself() {
-        #expect(LifecycleTransition.between(.away, .inFront) == LifecycleTransition(resumesTransport: true, clientActive: true))
-        // Launched at login with no window: connect, but no CSI to send yet and no presence change on a stream
-        // that does not exist.
-        #expect(LifecycleTransition.between(.away, signals(window: false, reading: false, present: false))
-                == LifecycleTransition(resumesTransport: true))
-    }
-
     @Test func activationRepeatsTheReturnWorkAndNothingElseDoes() {
         let back = LifecycleTransition(resumesTransport: true, clientActive: true)
         #expect(LifecycleTransition.between(.inFront, .inFront, activated: true) == back)
@@ -160,13 +152,6 @@ struct LifecycleTransitionTests {
         #expect(LifecycleTransition.between(hidden, signals(reading: false)) == LifecycleTransition(clientActive: true))
         #expect(LifecycleTransition.between(hidden, .inFront, activated: true) == LifecycleTransition(resumesTransport: true, clientActive: true))
         #expect(LifecycleTransition.between(hidden, hidden) == LifecycleTransition(), "nothing to repeat while hidden")
-    }
-
-    @Test func readingChangesNoTransportOrPresence() {
-        let elsewhere = signals(reading: false)
-        // Focus moving to another app or window and back: no CSI, no presence, no reconnect or refresh.
-        #expect(LifecycleTransition.between(.inFront, elsewhere) == LifecycleTransition())
-        #expect(LifecycleTransition.between(elsewhere, .inFront) == LifecycleTransition())
     }
 
     @Test func presenceFollowsTheUserWhileTheStreamStaysAndCarriesTheWindowsCSI() {

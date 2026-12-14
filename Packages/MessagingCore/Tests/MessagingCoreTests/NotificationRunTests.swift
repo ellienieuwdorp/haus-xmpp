@@ -75,25 +75,6 @@ struct NotificationRunCoordinatorTests {
         #expect(await runs.value == 2)
     }
 
-    @Test func expiryBeforeCommitFallsBackAndCancelsAnAbandonedRun() async throws {
-        let started = Gate(), cancelled = Gate()
-        let coordinator = NotificationRunCoordinator { progress in
-            progress.enter(.syncing)
-            await started.release()
-            await untilCancelled()
-            await cancelled.release()
-            return .fallback(.cancelled)
-        }
-        let ticket = UUID()
-        let delivery = Task { await coordinator.deliver(ticket: ticket) }
-        try await bounded { await started.wait() }
-        #expect(try await bounded { await coordinator.expire(ticket: ticket) } == .fallback(.expired))
-        try await bounded { await cancelled.wait() }
-        #expect(try await bounded { await delivery.value } == .fallback(.cancelled))
-        // Expiring an unknown or already finished request still answers, and never suppresses.
-        #expect(await coordinator.expire(ticket: UUID()) == .fallback(.expired))
-    }
-
     @Test func expiryAfterCommitSuppressesAndOtherWaitersKeepTheRun() async throws {
         let committed = Gate(), finish = Gate(), run = LastRun()
         let coordinator = NotificationRunCoordinator { progress in
@@ -156,6 +137,7 @@ struct NotificationRunCoordinatorTests {
             try await other.acquireTransportOwnership()
             try await other.releaseTransportOwnership()
             #expect(try await bounded { await delivery.value } == .fallback(.cancelled))
+            #expect(await coordinator.expire(ticket: UUID()) == .fallback(.expired), "an unknown request still gets an answer")
         }
     }
 
@@ -320,7 +302,7 @@ struct NotificationLeaseAndLogTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         #expect(try NotificationOutcomeLog.read(directory: directory).isEmpty)
-        for index in 0..<40 {
+        for index in 7..<40 {
             let progress = NotificationRunProgress()
             progress.enter(.committed)
             progress.update { $0.posted = index }

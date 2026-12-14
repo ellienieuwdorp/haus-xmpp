@@ -20,6 +20,7 @@ final class TimelineCellSemanticsTests: XCTestCase {
         window.rootViewController = controller
         window.isHidden = false
         controller.view.layoutIfNeeded()
+        await waitForAppearance(of: controller)
     }
 
     override func tearDown() async throws {

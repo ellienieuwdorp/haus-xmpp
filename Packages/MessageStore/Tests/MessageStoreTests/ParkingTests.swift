@@ -24,7 +24,11 @@ import Testing
         free(resolved)
         var found: [Int32: String] = [:]
         var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
-        for descriptor in 0..<getdtablesize() where fcntl(descriptor, F_GETPATH, &path) != -1 {
+        // The soft limit can exceed 100,000. Enumerate open descriptors, falling back to the full range
+        // when the process cannot list its descriptor directory.
+        let open = try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").compactMap { Int32($0) }
+        let descriptors = open?.isEmpty == false ? open : nil
+        for descriptor in descriptors ?? Array(0..<getdtablesize()) where fcntl(descriptor, F_GETPATH, &path) != -1 {
             let name = String(decoding: path.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             if name.hasPrefix(prefix) { found[descriptor] = String(name.dropFirst(prefix.count)) }
         }
@@ -59,6 +63,9 @@ import Testing
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try await seeded(url)
         try await store.acquireTransportOwnership()
+        await #expect(throws: MessageStoreError.parkingRefused) { try await store.park() }
+        #expect(await store.holdsTransportOwnership)
+        #expect(try await store.chats(accountID: account).count == 1)
         try await store.releaseTransportOwnership()
         let open = storeDescriptors(in: directory)
         #expect(open.isSuperset(of: ["messages.sqlite", "messages.sqlite-shm"]), "the probe sees an idle WAL connection: \(open)")
@@ -74,20 +81,6 @@ import Testing
         #expect(!transportLockIsFree(url), "the lease locks the inode it always locked")
         try await store.close()
         #expect(storeDescriptors(in: directory).isEmpty)
-    }
-
-    @Test func parkingRefusesWhileTheLeaseIsHeld() async throws {
-        let (directory, url) = try temporaryStore()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = try await seeded(url)
-        try await store.acquireTransportOwnership()
-        await #expect(throws: MessageStoreError.parkingRefused) { try await store.park() }
-        #expect(await store.holdsTransportOwnership)
-        #expect(try await store.chats(accountID: account).count == 1)
-        try await store.releaseTransportOwnership()
-        try await store.park()
-        #expect(storeDescriptors(in: directory).isEmpty)
-        try await store.close()
     }
 
     @Test func reopeningRefusesAReplacedFileAndAnOlderSchema() async throws {

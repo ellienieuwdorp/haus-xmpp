@@ -63,3 +63,12 @@ private func message(_ id: String, account: String = "a", body: String = "hello"
     #expect(after.first { $0.id == "alex@example.org" }?.title == "Alex")
     #expect(after.first { $0.id == "sam@example.org" }?.title == "sam@example.org")
 }
+
+@Test func neitherTheExtensionNorTheSnapshotCreatesAMissingStore() throws {
+    let missing = try databaseURL()
+    defer { try? FileManager.default.removeItem(at: missing.deletingLastPathComponent()) }
+    #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .currentOnly) }
+    #expect(!FileManager.default.fileExists(atPath: missing.path))
+    #expect(throws: (any Error).self) { _ = try MessageStore(url: missing, schema: .asIs) }
+    #expect(!FileManager.default.fileExists(atPath: missing.path))
+}

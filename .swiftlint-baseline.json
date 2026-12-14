@@ -1828,10 +1828,6 @@
    [
     "let start = ContinuousClock.now",
     0
-   ],
-   [
-    "try await Task.sleep(for: .milliseconds(50))",
-    0
    ]
   ],
   "redundant_nil_coalescing": [
@@ -1851,7 +1847,7 @@
   "file_length": [
    [
     "",
-    685
+    677
    ]
   ],
   "force_unwrapping": [
@@ -1923,7 +1919,7 @@
   "type_body_length": [
    [
     "@MainActor final class PreUpgradeSnapshotTests: XCTestCase {",
-    676
+    668
    ]
   ]
  },
@@ -3745,22 +3741,6 @@
    ]
   ]
  },
- "Packages/MessageStore/Tests/MessageStoreTests/EraseLocalAccountTests.swift": {
-  "line_length": [
-   [
-    "Dictionary(uniqueKeysWithValues: tables.map { ($0, sqliteRows(url: url, sql: \"SELECT COUNT(*) FROM \\\"\\($0)\\\" WHERE account_id='\\(account)'\")[0][0]) })",
-    0
-   ],
-   [
-    "attachment: StoredAttachment(name: \"a.jpg\", mediaType: \"image/jpeg\", size: 1, hash: \"00\", secret: Data([0]))))",
-    0
-   ],
-   [
-    "let tables = sqliteRows(url: url, sql: \"SELECT m.name FROM sqlite_master m JOIN pragma_table_info(m.name) p WHERE m.type='table' AND p.name='account_id'\").map { $0[0] }",
-    0
-   ]
-  ]
- },
  "Packages/MessageStore/Tests/MessageStoreTests/GroupReferenceTests.swift": {
   "line_length": [
    [
@@ -3816,14 +3796,6 @@
  "Packages/MessageStore/Tests/MessageStoreTests/NotificationTests.swift": {
   "line_length": [
    [
-    "let kept = StoredMessage(id: \"kept\", accountID: \"a\", chatID: \"peer\", senderID: \"peer\", body: \"x\", encryptionProfile: \"modern\", wireID: \"w1\", wireIDAuthenticated: true)",
-    0
-   ],
-   [
-    "let unsent = StoredMessage(id: \"unsent\", accountID: \"a\", chatID: \"peer\", senderID: \"peer\", body: \"y\", encryptionProfile: \"modern\", wireID: \"w2\", wireIDAuthenticated: true)",
-    0
-   ],
-   [
     "message: nil, event: MessageEvent(id: \"r\", chatID: \"peer\", actorID: \"peer\", targetWireID: \"w2\", kind: .retraction, payload: \"{}\", updatedAt: Date()))",
     0
    ]
@@ -3837,10 +3809,6 @@
    ]
   ],
   "line_length": [
-   [
-    "_ = try await offer(store, sender, count: min(limits.perKnownSender, limits.perAccount - (try await store.pendingEncryptedIncoming(accountID: account).count)))",
-    0
-   ],
    [
     "return RetentionOverflow(chatID: chatID, placeholder: bubble ? UnreadableMessage(accountID: account, chatID: chatID, senderID: sender, isOutgoing: sender == account,",
     0
@@ -4277,14 +4245,10 @@
   "file_length": [
    [
     "",
-    542
+    523
    ]
   ],
   "line_length": [
-   [
-    "#expect(try await processor.process(.streamManagementBarrier(XMPPInboundToken(session: UUID(), sequence: UInt64(sequence + 1)))) == .acknowledged,",
-    0
-   ],
    [
     "#expect(try await store.archiveBackfillCursor(accountID: account, archiveID: account) == ArchiveBackfillCursor(revision: 1, oldestID: \"s1\", complete: true))",
     0
@@ -4298,19 +4262,7 @@
     0
    ],
    [
-    "#expect(try await store.messages(accountID: account, chatID: bob).compactMap(\\.unreadableReason) == [.retentionLimit, .retentionLimit], \"\\(entry.limit)\")",
-    0
-   ],
-   [
     ".encryptedGroupMessage(try XMPPEncryptedGroupMessage(id: \"room\", room: room, occupant: room + \"/bob\", sender: bob, envelope: group, hasFallbackBody: true)),",
-    0
-   ],
-   [
-    "_ = try await store.insertMessage(StoredMessage(id: \"wrote-\\(sender)\", accountID: account, chatID: sender, senderID: account, body: \"Hi\", isOutgoing: true))",
-    0
-   ],
-   [
-    "_ = try await store.insertMessage(StoredMessage(id: \"wrote-bob\", accountID: account, chatID: bob, senderID: account, body: \"Hi\", isOutgoing: true))",
     0
    ],
    [
@@ -4334,10 +4286,6 @@
     0
    ],
    [
-    "for index in 0..<rows { try await store.retainEncryptedIncoming(accountID: account, sender: sender, digest: \"\\(sender)-\\(index)\", wire: Data([1])) }",
-    0
-   ],
-   [
     "let another = XMPPOMEMOEnvelope(profile: direct.profile, senderDeviceID: direct.senderDeviceID, keys: direct.keys, iv: direct.iv, payload: Data([7, 7, 7]))",
     0
    ],
@@ -4353,7 +4301,7 @@
   "type_body_length": [
    [
     "struct ArchiveSynchronizerTests {",
-    514
+    495
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -4973,18 +4921,6 @@
     "expectedCipherHash: Data(hex: received.cipherHash!), expectedPlainHash: Data(hex: received.hash)), plain)",
     0
    ]
-  ],
-  "line_length": [
-   [
-    "for device in try await f.b.overview(account: f.bob, peer: f.alice).devices where device.active { try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted) }",
-    0
-   ]
-  ],
-  "no_empty_block": [
-   [
-    "do { _ = try await f.b.receive(account: f.bob, message: incoming, transport: f.bTransport) } catch {}",
-    0
-   ]
   ]
  },
  "Packages/OMEMO/Tests/OMEMOTests/AttachmentTests.swift": {
@@ -5089,7 +5025,7 @@
   "file_length": [
    [
     "",
-    540
+    537
    ]
   ],
   "line_length": [
@@ -5136,10 +5072,6 @@
     0
    ],
    [
-    "do { _ = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() } catch {}",
-    0
-   ],
-   [
     "do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: unreadable); XCTFail(\"Room was unreadable\") } catch {}",
     0
    ]
@@ -5147,26 +5079,12 @@
   "type_body_length": [
    [
     "@MainActor final class GroupServiceTests: XCTestCase {",
-    475
+    450
    ]
   ],
   "unneeded_throws_rethrows": [
    [
     "func expectHeld(_ id: String, _ reason: String) async throws {",
-    0
-   ]
-  ],
-  "xctfail_message": [
-   [
-    "do { _ = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() } catch {}",
-    0
-   ],
-   [
-    "do { try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() }",
-    0
-   ],
-   [
-    "do { try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport); XCTFail() }",
     0
    ]
   ]
@@ -5291,7 +5209,7 @@
   "file_length": [
    [
     "",
-    1398
+    1383
    ]
   ],
   "force_unwrapping": [
@@ -5416,10 +5334,6 @@
     0
    ],
    [
-    "do { _ = try await f.a.refreshDevices(account: f.alice, peer: carol, transport: OfflineTransport()); XCTFail(\"Offline refresh completed\") } catch {}",
-    0
-   ],
-   [
     "do { _ = try await f.b.receive(account: f.bob, message: f.message(envelope, fallbackBody: true), transport: f.bTransport, sentAt: stamp); XCTFail(\"Trust missing\") } catch {}",
     0
    ],
@@ -5451,7 +5365,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1170
+    1155
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -6124,28 +6038,6 @@
   ]
  },
  "Packages/XMPPProtocol/Tests/XMPPProtocolTests/BindIdentityTests.swift": {
-  "force_cast": [
-   [
-    "identity = value as! SecIdentity",
-    0
-   ]
-  ],
-  "force_unwrapping": [
-   [
-    "sec_protocol_options_set_local_identity(tls.securityProtocolOptions, sec_identity_create(identity)!)",
-    0
-   ]
-  ],
-  "line_length": [
-   [
-    "let first = (items as? [[String: Any]])?.first, let value = first[kSecImportItemIdentity as String] else { throw CocoaError(.fileReadCorruptFile) }",
-    0
-   ],
-   [
-    "try \"subjectAltName=DNS:localhost\\nbasicConstraints=CA:FALSE\\nextendedKeyUsage=serverAuth\\n\".write(to: directory.appending(path: \"leaf.ext\"), atomically: true, encoding: .utf8)",
-    0
-   ]
-  ],
   "no_empty_block": [
    [
     "let drain = Task { for await _ in client.events {} }",

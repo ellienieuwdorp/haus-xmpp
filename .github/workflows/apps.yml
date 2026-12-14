@@ -143,7 +143,26 @@ jobs:
         run: |
           xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
-            -parallel-testing-enabled NO -quiet
+            -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" -parallel-testing-enabled NO -quiet
+      - name: Report lifecycle timings
+        if: ${{ !cancelled() }}
+        run: |
+          bundle="$RUNNER_TEMP/lifecycle.xcresult"
+          test -d "$bundle" || exit 0
+          xcrun xcresulttool get test-results tests --path "$bundle" --format json | python3 -I -c '
+          import json, sys
+          nodes = json.load(sys.stdin)["testNodes"]
+          cases = []
+          while nodes:
+              node = nodes.pop()
+              if node["nodeType"] == "Test Case":
+                  cases.append((node["durationInSeconds"], node["nodeIdentifier"]))
+              else:
+                  nodes.extend(node.get("children", []))
+          print(f"{len(cases)} cases, {sum(t for t, _ in cases):.1f}s in test cases")
+          for seconds, name in sorted(cases, reverse=True)[:10]:
+              print(f"{seconds:6.2f}s  {name}")
+          '
 
   mac-tests:
     name: Mac tests

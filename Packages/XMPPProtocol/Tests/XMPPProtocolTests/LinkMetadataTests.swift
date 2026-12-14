@@ -24,14 +24,14 @@ private let rdf = LinkMetadata.rdfNamespace, og = LinkMetadata.openGraphNamespac
 private let link = "https://example.org/news/42?ref=a&b=c"
 private let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
 
-// Decodes `<content/>` children the way the SCE layer does: strictly, as authenticated content.
-private func content(_ children: String, body: String = "Read this \(xmlEscaped(link))", strict: Bool = true,
-                     languages: [String] = ["en-US"]) throws -> MessageContent {
-    let node = try XMLNode.parse(standalone: Data("<content xmlns='urn:xmpp:sce:1'><body xmlns='jabber:client'>\(body)</body>\(children)</content>".utf8))
-    var decoded = try MessageContent.decode(node, strict: strict)
-    if strict { decoded.linkMetadata = LinkMetadata.decode(in: node, body: decoded.body, preferredLanguages: languages) }
-    return decoded
+private func contentNode(_ children: String, body: String) throws -> XMPPProtocol.XMLNode {
+    try XMLNode.parse(standalone: Data("<content xmlns='urn:xmpp:sce:1'><body xmlns='jabber:client'>\(body)</body>\(children)</content>".utf8))
 }
+
+private func content(_ children: String, body: String = "Read this \(xmlEscaped(link))") throws -> MessageContent {
+    try MessageContent.decode(contentNode(children, body: body), strict: true)
+}
+
 private func description(about: String = xmlEscaped(link), _ children: String = "<title xmlns='\(og)'>Bridge</title>") -> String {
     "<Description xmlns='\(rdf)' xmlns:rdf='\(rdf)' rdf:about='\(about)'>\(children)</Description>"
 }
@@ -70,7 +70,6 @@ private func description(about: String = xmlEscaped(link), _ children: String = 
     let other = "https://other.example/a"
     let oversizeImage = Data(repeating: 7, count: LinkMetadata.maximumImageBytes + 1).base64EncodedString()
     let cases: [(String, String)] = [
-        ("more than four", String(repeating: good, count: 5)),
         ("about not in the body", good + description(about: other)),
         ("about only bare", good + "<Description xmlns='\(rdf)' about='\(xmlEscaped(link))'><title xmlns='\(og)'>x</title></Description>"),
         ("bare about differs", "<Description xmlns='\(rdf)' xmlns:rdf='\(rdf)' rdf:about='\(xmlEscaped(link))' about='\(other)'><title xmlns='\(og)'>x</title></Description>"),
@@ -80,7 +79,7 @@ private func description(about: String = xmlEscaped(link), _ children: String = 
         ("two titles", description("<title xmlns='\(og)'>a</title><title xmlns='\(og)'>b</title>")),
         ("broken base64", description("<title xmlns='\(og)'>a</title><image xmlns='\(og)'>data:image/png;base64,***</image>")),
         ("image over the cap", description("<image xmlns='\(og)'>data:image/jpeg;base64,\(oversizeImage)</image>")),
-        ("too many children", description(String(repeating: "<url xmlns='\(og)'>x</url>", count: 17))),
+        ("too many children", description("<title xmlns='\(og)'>Bridge</title>" + String(repeating: "<url xmlns='\(og)'>x</url>", count: 16))),
     ]
     for (name, children) in cases {
         let decoded = try content(children)
@@ -104,11 +103,21 @@ private func description(about: String = xmlEscaped(link), _ children: String = 
 
 // Several languages for one link: the reader's language, else the first given.
 @Test func prefersTheReadersLanguage() throws {
-    let both = description("<title xmlns='\(og)'>Brug</title>").replacingOccurrences(of: "rdf:about", with: "xml:lang='nl' rdf:about")
-        + description("<title xmlns='\(og)'>Bridge</title>").replacingOccurrences(of: "rdf:about", with: "xml:lang='en' rdf:about")
-    #expect(try content(both, languages: ["en-GB", "nl"]).linkMetadata.map(\.title) == ["Bridge"])
-    #expect(try content(both, languages: ["nl-NL"]).linkMetadata.map(\.title) == ["Brug"])
-    #expect(try content(both, languages: ["de"]).linkMetadata.map(\.title) == ["Brug"])
+    func title(_ text: String, language: String) -> String {
+        description("<title xmlns='\(og)'>\(text)</title>").replacingOccurrences(of: "rdf:about", with: "xml:lang='\(language)' rdf:about")
+    }
+    let both = title("Brug", language: "nl") + title("Bridge", language: "en")
+    let node = try contentNode(both, body: xmlEscaped(link))
+    func titles(_ languages: [String]) -> [String?] {
+        LinkMetadata.decode(in: node, body: link, preferredLanguages: languages).map(\.title)
+    }
+    #expect(titles(["en-GB", "nl"]) == ["Bridge"])
+    #expect(titles(["nl-NL"]) == ["Brug"])
+    #expect(titles(["de"]) == ["Brug"])
+    let four = both + title("Pont", language: "fr") + title("Ponte", language: "it")
+    #expect(try content(four).linkMetadata.count == 1)
+    let over = try content(four + title("Puente", language: "es"))
+    #expect(over.linkMetadata.isEmpty && over.body == "Read this \(link)")
 }
 
 // Only text messages carry metadata, and the encoder writes only what a receiver would keep.

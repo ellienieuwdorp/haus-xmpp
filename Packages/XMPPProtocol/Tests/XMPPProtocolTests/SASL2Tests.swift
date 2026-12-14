@@ -81,8 +81,8 @@ struct SASL2Tests {
 
     static func snapshot(streamID: String = "s1") -> XMPPStreamManagementSnapshot {
         XMPPStreamManagementSnapshot(revision: 1, accountID: "user@localhost", fullJID: boundJID, streamID: streamID,
-                                     expiresAt: now.addingTimeInterval(300), inboundHandled: 7, outboundSent: 0, outboundAcknowledged: 0,
-                                     journal: [], resumeTimeoutSeconds: 300)
+                                     expiresAt: nil, inboundHandled: 7, outboundSent: 0, outboundAcknowledged: 0,
+                                     journal: [])
     }
 
     // HMAC-SHA-256 over "Initiator" and "Responder" keyed with `token`'s secret, computed with Python's hmac module.

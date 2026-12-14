@@ -43,9 +43,9 @@ import XMPPProtocol
             pause: { _ in await log.mark("pause") })
     }
 
-    private func run(_ operations: ConnectionSetup.Operations, _ log: Log, memory: ConnectionSetup.Memory = .init()) async throws {
+    private func run(_ operations: ConnectionSetup.Operations, _ log: Log, memory: ConnectionSetup.Memory = .init(), carbonsInline: Bool = false) async throws {
         try await bounded {
-            await ConnectionSetup(identityExists: true, memory: memory).run(operations: operations) { await log.record($0) }
+            await ConnectionSetup(identityExists: true, memory: memory, carbonsInline: carbonsInline).run(operations: operations) { await log.record($0) }
         }
     }
 
@@ -55,10 +55,20 @@ import XMPPProtocol
         operations.enableCarbons = { await log.mark("carbons"); await asked.release() }
         operations.features = { await asked.wait(); await log.mark("features"); return Self.both }
         try await run(operations, log)
-        let marks = await log.marks.filter { ["carbons", "features"].contains($0) }, events = await log.events
-        #expect(marks == ["carbons", "features"])
+        let marks = await log.marks, events = await log.events
+        #expect(marks.filter { ["carbons", "features"].contains($0) } == ["carbons", "features"])
+        #expect(marks.contains("initialize") && marks.contains("walk"))
         #expect(Array(events.prefix(2)) == [.step(ConnectionSetup.featuresStep), .step(ConnectionSetup.carbonsStep)])
         #expect(events.last == .settled)
+    }
+
+    @Test func carbonsEnabledInTheBindAreNotAskedForAgain() async throws {
+        let log = Log()
+        try await run(operations(log), log, carbonsInline: true)
+        let marks = await log.marks
+        #expect(marks.contains("features") && marks.contains("initialize") && marks.contains("walk"))
+        #expect(!marks.contains("carbons"))
+        #expect(await log.events.last == .settled)
     }
 
     // Unlisted, the request was a guess.

@@ -8,7 +8,7 @@ private func stanza(_ xml: String) throws -> XMPPProtocol.XMLNode {
     guard case .element(let node) = frames.last else { throw XMPPIQError.malformedResponse }
     return node
 }
-private let ns = XMPPChatState.namespace
+private let ns = "http://jabber.org/protocol/chatstates"
 private let account = "me@example.test"
 
 @Test func everyStateNameParsesAndAmbiguityOrForeignTypesDoNot() throws {

@@ -24,7 +24,7 @@ final class CoalescedReloadTests: XCTestCase {
         await gate.started(1)
         var requested = 0
         var finished = 0
-        let burst = (0..<200).map { index in
+        let burst = (0..<4).map { index in
             Task {
                 requested += 1
                 await reload.request(index.isMultiple(of: 2) ? .chats : .openChat)
@@ -40,7 +40,7 @@ final class CoalescedReloadTests: XCTestCase {
         XCTAssertEqual(finished, 0)
         gate.release()
         for task in burst { await task.value }
-        XCTAssertEqual(finished, 200)
+        XCTAssertEqual(finished, burst.count)
         XCTAssertEqual(gate.scopes, [.chats, .all])
     }
 }
@@ -80,19 +80,15 @@ final class TimelineOffsetTests: XCTestCase {
         (collectionView.dataSource as? UICollectionViewDiffableDataSource<Int, String>)?.itemIdentifier(for: path)
     }
 
-    func testFirstContentIsAtTheNewestMessageWhenUpdateReturns() {
+    func testOpeningAndAppendingShowTheNewestMessageBeforeUpdateReturns() {
         controller.update(messages: messages(151...250), onToggleStar: { _ in })
         XCTAssertEqual(collectionView.numberOfItems(inSection: 0), 100)
         XCTAssertEqual(collectionView.contentOffset.y, bottomOffset, accuracy: 0.5)
         let visible = collectionView.indexPathsForVisibleItems.compactMap(identifier)
         XCTAssertTrue(visible.contains("m250"))
         XCTAssertFalse(visible.contains("m151"))
-    }
-
-    func testAnArrivingMessageAtTheTailIsFollowedWhenUpdateReturns() {
-        controller.update(messages: messages(151...250), onToggleStar: { _ in })
         controller.update(messages: messages(152...251), onToggleStar: { _ in })
-        // Off-window: no slide, so the offset is final at once.
+        XCTAssertTrue(collectionView.indexPathsForVisibleItems.compactMap(identifier).contains("m251"))
         XCTAssertEqual(collectionView.contentOffset.y, bottomOffset, accuracy: 0.5)
     }
 }

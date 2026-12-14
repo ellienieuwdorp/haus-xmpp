@@ -96,6 +96,7 @@ private func shown(_ store: MessageStore, _ id: String) async throws -> StoredMe
     // The unsend removes n1's pending alert.
     try await store.commitEncryptedIncoming(accountID: "self", sender: "peer", digest: "d4", expectedRevision: 4, state: Data([5]), message: nil,
                                             event: try event("r", actor: "peer", target: "w1", kind: .retraction))
+    #expect(try await store.staleNotificationMessageIDs(accountID: "self", messageIDs: ["n1", "n2", "gone"]) == ["n1", "gone"])
     let batch = try await store.pendingNotifications(accountID: "self")
     guard case let .message(latest)? = batch.candidates.map(\.content).first else { Issue.record("no candidate"); return }
     #expect(batch.candidates.count == 1 && batch.claimed == [.message("n2")])

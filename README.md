@@ -71,7 +71,7 @@ Settings > Sign in takes a full address like `name@example.org`. The app finds t
 
 ## Tests
 
-The protocol, storage and encryption code lives in Swift packages under `Packages/`, each with its own tests:
+The protocol, storage, encryption and media import code lives in Swift packages under `Packages/`, each with its own tests.
 
 ```sh
 swift test --package-path Packages/XMPPProtocol
@@ -79,10 +79,14 @@ swift test --package-path Packages/MessageStore
 swift test --package-path Packages/MessagingCore
 swift test --package-path Packages/OMEMOCrypto
 swift test --package-path Packages/OMEMO --parallel
+swift test --package-path Packages/MediaImport --parallel
 python3 Packages/OMEMOCrypto/Scripts/verify_vendor.py   # checks the vendored crypto against its pinned hashes
+python3 -I Packages/MediaImport/Scripts/verify_vendor.py
 ```
 
 The OMEMO suite uses XCTest, which runs one class at a time unless you pass `--parallel`. The other packages use Swift Testing, which already runs in parallel.
+
+Run `python3 -I .github/scripts/test-changed-packages.py` to check CI package selection. When local dependencies change, update the dependent packages in `.github/scripts/changed-packages.sh`. A package missing from its dependency map triggers the full suite.
 
 Suites named `…LabTests` need a live test server and disposable accounts, set in the `HAUS_LAB_*` environment variables listed at the top of each suite; without them they're skipped. Some also need fixtures that aren't in this repository (a second slixmpp client, a Prosody container for `prosodyctl`, a server with an unresponsive MUC component).
 

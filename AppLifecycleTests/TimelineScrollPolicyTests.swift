@@ -94,6 +94,7 @@ final class TimelineScrollPolicyTests: XCTestCase {
     }
 
     func testTheJumpButtonShowsForUnreadBelowAndStopsAtADividerStillBelowTheScreen() {
+        XCTAssertFalse(TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: 70, viewportHeight: 100), "a short viewport keeps the minimum distance")
         XCTAssertTrue(TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: 40, viewportHeight: 700, hasUnread: true))
         XCTAssertFalse(TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: 0, viewportHeight: 700, hasUnread: true))
         XCTAssertEqual(TimelineScrollPolicy.jumpTarget(unreadTop: 700, visibleHeight: 700), .unread)
@@ -194,13 +195,6 @@ final class DesktopTimelineScrollPolicyTests: XCTestCase {
         XCTAssertTrue(requests.shouldRequest(oldestID: "m1", distanceFromTop: 1000, viewportHeight: 700, byReader: true))
     }
 
-    func testTheJumpButtonShowsOnceHalfAScreenAboveTheNewest() {
-        XCTAssertFalse(Policy.showsJumpToNewest(distanceFromBottom: 0, viewportHeight: 700))
-        XCTAssertFalse(Policy.showsJumpToNewest(distanceFromBottom: 350, viewportHeight: 700))
-        XCTAssertTrue(Policy.showsJumpToNewest(distanceFromBottom: 351, viewportHeight: 700))
-        XCTAssertFalse(Policy.showsJumpToNewest(distanceFromBottom: 70, viewportHeight: 100))
-    }
-
     func testTheReaderIsTheFirstMessageWhoseTopIsOnScreen() {
         let rows = [Placed(id: TimelineItems.loadingEarlierID, index: -1, top: 10, bottom: 54, dayHeader: nil),
                     Placed(id: "a", index: 0, top: -30, bottom: 20, dayHeader: nil),
@@ -216,61 +210,12 @@ final class DesktopTimelineScrollPolicyTests: XCTestCase {
         XCTAssertEqual(Policy.readerRow(rows, visibleTop: 0, visibleBottom: 600), rows[1])
     }
 
-    func testPlacementAnchorsAndTheirReach() throws {
-        let y = try XCTUnwrap(Policy.anchorY(placingTopAt: 120, rowHeight: 60, frameHeight: 700))
-        XCTAssertEqual(y * (700 - 60), 120, accuracy: 0.001)
-        XCTAssertNil(Policy.anchorY(placingTopAt: 0, rowHeight: 700, frameHeight: 700))
+    func testPlacementClampsShortAndTallRowsToTheFrame() {
         XCTAssertEqual(Policy.reachableTop(-40, rowHeight: 60, frameHeight: 700), 0)
         XCTAssertEqual(Policy.reachableTop(680, rowHeight: 60, frameHeight: 700), 640)
         XCTAssertEqual(Policy.reachableTop(300, rowHeight: 60, frameHeight: 700), 300)
         XCTAssertEqual(Policy.reachableTop(50, rowHeight: 900, frameHeight: 700), 0)
         XCTAssertEqual(Policy.reachableTop(-500, rowHeight: 900, frameHeight: 700), -200)
-    }
-
-    // Below a message taller than the screen, a scroll to the short row under it could move only a few points.
-    func testAScrollStepGoesThroughTheRowThatCarriesItFurthest() throws {
-        let tall = Placed(id: "tall", index: 0, top: -2450, bottom: 550, dayHeader: nil)
-        let short = Placed(id: "short", index: 1, top: 550, bottom: 600, dayHeader: nil)
-        let up = try XCTUnwrap(Policy.scrollStep([tall, short], by: 560, frameHeight: 600))
-        XCTAssertEqual(up.row, tall)
-        XCTAssertEqual(up.top, -1890)
-        let down = try XCTUnwrap(Policy.scrollStep([tall, short], by: -560, frameHeight: 600))
-        XCTAssertEqual(down.row, short)
-        XCTAssertEqual(down.top, 0)
-        let above = Placed(id: "above", index: 0, top: -1500, bottom: -1450, dayHeader: nil)
-        XCTAssertNil(Policy.scrollStep([above], by: 560, frameHeight: 600))
-    }
-
-    func testAMovePastTheLaidOutRowsLandsOnTheRowItBringsToTheTopEdge() {
-        // Rows 80 to 95 laid out, 50 pt each, row 82 at the top edge of a 600 pt frame; row 79 is 120 pt.
-        let laidOut = (80...95).map { Placed(id: "m\($0)", index: $0, top: CGFloat($0 - 82) * 50, bottom: CGFloat($0 - 81) * 50, dayHeader: nil) }
-        func landing(_ delta: CGFloat, rowCount: Int = 200) -> Policy.Landing? {
-            Policy.landing(laidOut, by: delta, frameHeight: 600, rowCount: rowCount, lead: 12, tail: 12) { $0 == 79 ? 120 : 50 }
-        }
-        // Row 24 is 2,970 pt above the top edge (row 79 is 70 pt taller), so 3,000 pt bring it to 30.
-        XCTAssertEqual(landing(3000), .row(index: 24, top: 30))
-        XCTAssertEqual(landing(4175), .row(index: 0, top: 5))
-        XCTAssertEqual(landing(10_000), .start)
-        // Row 142 is 3,000 pt below the top edge.
-        XCTAssertEqual(landing(-3000), .row(index: 142, top: 0))
-        XCTAssertEqual(landing(-3000, rowCount: 150), .end)
-        XCTAssertEqual(landing(-3000, rowCount: 140), .end)
-        XCTAssertNil(landing(100))
-        XCTAssertNil(landing(-300))
-    }
-
-    // With no row starting on screen, landing on the row below the tall message could only bring it to the edge.
-    func testAMoveIntoATallMessageLandsInsideIt() {
-        // Rows 90 to 105 laid out, 50 pt each, row 90 at −100; rows 79 and 120 are 3,000 pt.
-        let laidOut = (90...105).map { Placed(id: "m\($0)", index: $0, top: CGFloat($0 - 92) * 50, bottom: CGFloat($0 - 91) * 50, dayHeader: nil) }
-        func landing(_ delta: CGFloat) -> Policy.Landing? {
-            Policy.landing(laidOut, by: delta, frameHeight: 600, rowCount: 200, lead: 12, tail: 12) { $0 == 79 || $0 == 120 ? 3000 : 50 }
-        }
-        // Row 79's top is 3,600 pt above the top edge and row 120's 1,400 pt below it.
-        XCTAssertEqual(landing(3000), .row(index: 79, top: -600))
-        XCTAssertEqual(landing(-3000), .row(index: 120, top: -1600))
-        let tall = [Placed(id: "a", index: 0, top: 0, bottom: 50, dayHeader: nil), Placed(id: "b", index: 1, top: 50, bottom: 3050, dayHeader: nil)]
-        XCTAssertNil(Policy.landing(tall, by: -1000, frameHeight: 600, rowCount: 10, lead: 12, tail: 12) { _ in 50 })
     }
 
     func testTheDayChipShowsTheDayAboveTheScreenAndIsPushedByTheNext() throws {

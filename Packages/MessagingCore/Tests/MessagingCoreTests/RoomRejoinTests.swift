@@ -45,39 +45,27 @@ import XMPPProtocol
     }
 
     // A pass in series would wait for each held join before starting the next and never see them all in flight.
-    @Test func everyRoomJoinsAtOnceAndOneRoomsFailureEndsNoOther() async throws {
+    @Test func eightRoomsJoinAtOnceAndOneRoomsFailureEndsNoOther() async throws {
         let recorder = Recorder()
         let engine = try engine(recorder)
         let rooms = Rooms(holding: true)
-        let operations = SessionEngine.RoomRejoins(confirm: { _ in true }, join: { room, nickname in
+        let operations = SessionEngine.RoomRejoins(confirm: { room in await rooms.confirm(room); return true }, join: { room, nickname in
             await rooms.join(room, nickname)
             if room.hasPrefix("r2@") { throw XMPPGroupError.unsupportedRoom }
             return false
         })
-        let pass = Task { try await engine.rejoin(Self.rooms(3), account: "alice@localhost", token: engine.generation, operations) }
-        try await eventually("three joins in flight") { await rooms.inFlight == 3 }
+        let targets = Self.rooms(11)
+        let pass = Task { try await engine.rejoin(targets, account: "alice@localhost", token: engine.generation, operations) }
+        try await eventually("eight joins in flight") { await rooms.inFlight >= 8 }
         await rooms.release()
         let joined = try await bounded { try await pass.value }
-        #expect(joined == ["r1@rooms.localhost", "r3@rooms.localhost"])
-        #expect(Set(recorder.rejoining) == Set(Self.rooms(3).keys))
+        let successful = Set(targets.keys).subtracting(["r2@rooms.localhost"])
+        #expect(await rooms.mostInFlight == 8)
+        #expect(joined == successful)
+        #expect(Set(recorder.rejoining) == Set(targets.keys))
         #expect(recorder.failed == ["r2@rooms.localhost"])
-        #expect(recorder.rejoined == ["r1@rooms.localhost": false, "r3@rooms.localhost": false])
+        #expect(recorder.rejoined == Dictionary(uniqueKeysWithValues: successful.map { ($0, false) }))
         #expect(await rooms.confirms.isEmpty)
-    }
-
-    @Test func atMostEightRoomsJoinAtOnce() async throws {
-        let recorder = Recorder()
-        let engine = try engine(recorder)
-        let rooms = Rooms(holding: true)
-        let operations = SessionEngine.RoomRejoins(confirm: { _ in true }, join: { room, nickname in
-            await rooms.join(room, nickname)
-            return false
-        })
-        let pass = Task { try await engine.rejoin(Self.rooms(11), account: "alice@localhost", token: engine.generation, operations) }
-        try await eventually("eight joins in flight") { await rooms.inFlight == SessionEngine.concurrentRejoins }
-        await rooms.release()
-        #expect(try await bounded { try await pass.value }.count == 11)
-        #expect(await rooms.mostInFlight == SessionEngine.concurrentRejoins)
     }
 
     // The self-ping confirms a restored room under the nickname we would join with; a room that no longer counts us, or

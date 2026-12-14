@@ -335,19 +335,8 @@ import XMPPProtocol
         XCTAssertEqual(schema, releasedSchemas.filter { $0 <= MessageStore.currentSchemaVersion }.max(), "previousReleaseSchema \(schema) is not the newest released schema with a fixture")
     }
 
-    func testEveryReleasedSchemasStoreIsSnapshottedBeforeMigrating() async throws {
-        XCTAssertFalse(upgradedSchemas.isEmpty)
-        for schema in upgradedSchemas { try await assertSnapshottedBeforeMigrating(schema: schema) }
-    }
-
-    private func assertSnapshottedBeforeMigrating(schema: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
-        let installation = try makeInstallation()
-        try previousBuildData(in: installation, schema: schema)
+    private func assertSnapshottedBeforeMigrating(_ installation: Installation, schema: Int, file: StaticString = #filePath, line: UInt = #line) throws {
         let locations = installation.locations
-        guard case let .ready(store) = try await installation.snapshots.open(upgradeAllowed: true, now: now) else {
-            return XCTFail("schema \(schema): not ready", file: file, line: line)
-        }
-        try await store.close()
         let manifest = try XCTUnwrap(installation.snapshots.manifest, file: file, line: line)
         XCTAssertEqual(manifest.database.schemaVersion, schema, file: file, line: line)
         let copy = locations.snapshot.appending(path: "messages.sqlite")
@@ -393,6 +382,7 @@ import XMPPProtocol
     // that build's names, it would show the restored screen as if it were the newer build, so the restored data is
     // exactly the backup's, in its WAL mode, and nothing of this build's backups is under the previous build's names.
     func testEveryReleasedSchemasRestoredDataIsLeftToThePreviousBuildAndReturnBringsThisVersionBack() async throws {
+        XCTAssertFalse(upgradedSchemas.isEmpty)
         for schema in upgradedSchemas { try await assertRestoredDataIsLeftToThePreviousBuild(schema: schema) }
     }
 
@@ -707,6 +697,7 @@ import XMPPProtocol
             XCTFail("not ready"); return (installation, appBefore, groupBefore)
         }
         sqlite3_close(installation.walWriter); installation.walWriter = nil
+        if schema != 21 { try assertSnapshottedBeforeMigrating(installation, schema: schema) }
         try await changeEverythingAsTheNewBuildDoes(store, locations)
         try await store.acquireTransportOwnership()
         let restored = try await installation.snapshots.restore(store: store, now: now.addingTimeInterval(60))

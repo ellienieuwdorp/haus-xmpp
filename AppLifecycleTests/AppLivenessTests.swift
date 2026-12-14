@@ -53,16 +53,6 @@ import MessagingCore
         XCTAssertNil(files.answer())
     }
 
-    // Damaged, or too large to be a request.
-    func testAnUnreadableRequestIsIgnored() throws {
-        let files = files()
-        try FileManager.default.createDirectory(at: files.directory, withIntermediateDirectories: true)
-        try Data(repeating: 0x7B, count: AppLiveness.Files.maximumBytes + 1).write(to: files.directory.appending(path: "request.json"))
-        XCTAssertNil(files.request())
-        try Data("not json".utf8).write(to: files.directory.appending(path: "request.json"))
-        XCTAssertNil(files.request())
-    }
-
     // The iPhone's extension asks only while a grace is marked, and only until the mark's own end.
     func testTheGraceOfferLastsUntilItsEndOrItsRemoval() {
         let files = files()

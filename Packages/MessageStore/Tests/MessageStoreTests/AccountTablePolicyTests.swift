@@ -9,9 +9,14 @@ import Testing
 
     // What is wrong with the store at `url` against `AccountTable`, each as the change that fixes it.
     static func undeclaredTables(at url: URL) -> [String] {
-        let tables = sqliteRows(url: url, sql: "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").map { $0[0] }
+        let rows = sqliteRows(url: url, sql: """
+            SELECT m.name, EXISTS(SELECT 1 FROM pragma_table_info(m.name) WHERE name='account_id')
+            FROM sqlite_master m WHERE m.type='table' AND m.name NOT LIKE 'sqlite_%' ORDER BY m.name
+            """)
+        let tables = Set(rows.map { $0[0] })
         var problems: [String] = []
-        for table in tables {
+        for row in rows {
+            let table = row[0]
             if AccountTable(rawValue: table) == nil {
                 let name = table.split(separator: "_").enumerated().map { $0.offset == 0 ? String($0.element) : $0.element.capitalized }.joined()
                 problems.append("""
@@ -21,7 +26,7 @@ import Testing
                     Packages/MessageStore/Tests/MessageStoreTests/Fixtures/account-tables.sql.
                     """)
             }
-            if sqliteRows(url: url, sql: "SELECT 1 FROM pragma_table_info('\(table)') WHERE name='account_id'").isEmpty {
+            if row[1] != "1" {
                 problems.append("""
                     Table `\(table)` has no account_id column. Give it one: erasing an account, storedAccountIDs and the AccountTable \
                     policies find an account's rows by that column.
@@ -41,9 +46,15 @@ import Testing
     }
 
     private static func counts(_ url: URL, account: String) -> [AccountTable: Int] {
-        Dictionary(uniqueKeysWithValues: AccountTable.allCases.map { table in
-            (table, Int(sqliteRows(url: url, sql: "SELECT count(*) FROM \"\(table.rawValue)\" WHERE account_id='\(account)'").first?.first ?? "") ?? -1)
-        })
+        // A single SQLite connection sees the whole account in one read transaction.
+        let query = AccountTable.allCases.map { "SELECT '\($0.rawValue)', count(*) FROM \"\($0.rawValue)\" WHERE account_id='\(account)'" }
+        let rows = sqliteRows(url: url, sql: query.joined(separator: " UNION ALL "))
+        var counts: [AccountTable: Int] = [:]
+        for row in rows {
+            if let table = AccountTable(rawValue: row[0]) { counts[table] = Int(row[1]) }
+        }
+        #expect(counts.count == AccountTable.allCases.count)
+        return counts
     }
 
     // A migrated store seeded for both accounts, holding the transport lease.
@@ -61,14 +72,9 @@ import Testing
         } catch { try? await store.close(); throw error }
     }
 
-    @Test func everyTableIsDeclared() async throws {
+    @Test func everyTableIsDeclaredAndSeeded() async throws {
         try await Self.withSeededStore { _, url in
             for problem in Self.undeclaredTables(at: url) { Issue.record(Comment(rawValue: problem)) }
-        }
-    }
-
-    @Test func theFixtureHasARowInEveryTable() async throws {
-        try await Self.withSeededStore { _, url in
             #expect(sqliteRows(url: url, sql: "PRAGMA foreign_key_check") == [])
             for account in [Self.alice, Self.bob] {
                 for (table, count) in Self.counts(url, account: account) where count != 1 {
@@ -78,7 +84,7 @@ import Testing
         }
     }
 
-    // The proof that `everyTableIsDeclared` catches a migration nobody declared: one table keyed by account, one not.
+    // The proof that `everyTableIsDeclaredAndSeeded` catches a migration nobody declared: one table keyed by account, one not.
     @Test func anUndeclaredTableIsNamedWithWhatToDeclare() async throws {
         try await Self.withSeededStore { _, url in
             #expect(sqliteExecute(url: url, sql: "CREATE TABLE message_drafts (account_id TEXT NOT NULL, chat_id TEXT NOT NULL, body TEXT NOT NULL); CREATE TABLE draft_parts (draft INTEGER, body TEXT)"))
@@ -92,18 +98,11 @@ import Testing
     }
 
     // A pre-upgrade snapshot and a transfer's source copy are the whole store.
-    @Test func aSnapshotCopiesEveryTable() async throws {
+    @Test func aSnapshotCopiesEveryTableBeforeTransferDropsDeviceLocalRows() async throws {
         try await Self.withSeededStore { store, url in
             let copy = url.deletingLastPathComponent().appending(path: "copy.sqlite")
             _ = try await store.writeSnapshot(to: copy)
             for account in [Self.alice, Self.bob] { #expect(Self.counts(copy, account: account) == Self.counts(url, account: account)) }
-        }
-    }
-
-    @Test func aTransferCopyKeepsWhatItCopiesAndLosesWhatItOmits() async throws {
-        try await Self.withSeededStore { store, url in
-            let copy = url.deletingLastPathComponent().appending(path: "copy.sqlite")
-            _ = try await store.writeSnapshot(to: copy)
             _ = try MessageStore.removeDeviceLocalRows(fromSnapshotAt: copy)
             for account in [Self.alice, Self.bob] {
                 let after = Self.counts(copy, account: account)
@@ -130,15 +129,7 @@ import Testing
                 }
             }
             #expect(Self.counts(url, account: Self.bob) == other, "another account's rows stay")
-        }
-    }
-
-    // Sign-out takes every delivered and pending notification off the system; what still waited to alert goes too, so
-    // signing in later brings back no banner from before. The messages and retained ciphertext stay.
-    @Test func signOutDropsWhatWaitedToAlert() async throws {
-        try await Self.withSeededStore { store, url in
-            try await store.removeRowsAtSignOut(accountID: Self.alice)
-            let after = Self.counts(url, account: Self.alice)
+            // Independent of the declared policy, a new sign-in must never inherit an alert.
             for table in [AccountTable.notificationCandidates, .pendingNotificationCandidates, .reactionNotificationCandidates, .reactionNotificationsPosted] {
                 #expect(after[table] == 0, "sign-out leaves `\(table.rawValue)`")
             }
@@ -160,10 +151,15 @@ import Testing
     // An account with encryption state is refused; without it, every table loses the account's row.
     @Test func erasingAnAccountEmptiesEveryTable() async throws {
         try await Self.withSeededStore { store, url in
+            let before = Self.counts(url, account: Self.alice)
             let other = Self.counts(url, account: Self.bob)
             await #expect(throws: MessageStoreError.invalidTransition) { try await store.eraseLocalAccount(accountID: Self.alice) }
+            #expect(Self.counts(url, account: Self.alice) == before)
             #expect(sqliteExecute(url: url, sql: "DELETE FROM encryption_state WHERE account_id='\(Self.alice)'"))
+            #expect(try await store.storedAccountIDs() == [Self.alice, Self.bob])
             try await store.eraseLocalAccount(accountID: Self.alice)
+            #expect(try await store.storedAccountIDs() == [Self.bob])
+            #expect(try await store.chats(accountID: Self.alice).isEmpty)
             #expect(Self.counts(url, account: Self.alice).values.allSatisfy { $0 == 0 }, "\(Self.counts(url, account: Self.alice))")
             #expect(Self.counts(url, account: Self.bob) == other)
         }

@@ -43,9 +43,8 @@ final class AttachmentServiceTests: XCTestCase {
         XCTAssertTrue(replayable, "An unacked file message in the journal still permits resumption")
         // Bob decodes the metadata and the sealed key; the bytes stay on the upload server.
         let incoming = XMPPEncryptedMessage(id: message.id, from: f.alice + "/phone", to: f.bob, originID: message.id, envelope: envelope)
-        do { _ = try await f.b.receive(account: f.bob, message: incoming, transport: f.bTransport) } catch {}
-        for device in try await f.b.overview(account: f.bob, peer: f.alice).devices where device.active { try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted) }
-        try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport)
+        let inserted = try await f.b.receive(account: f.bob, message: incoming, transport: f.bTransport)
+        XCTAssertTrue(inserted)
         let messages = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
         let stored = try XCTUnwrap(messages.first)
         XCTAssertEqual(stored.body, "")

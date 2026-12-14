@@ -42,12 +42,14 @@ struct OutboxAcknowledgementTests {
         let wire = Wire()
         await #expect(throws: OutboxSendFailure.notAttempted) {
             try await OutboxDrain.acknowledging(request: { await wire.requestAcknowledgement() }) { _ in
-                try await OutboxSender(store: store).drain(accountID: "alice") { _ in throw OutboxSendFailure.notAttempted }
+                try await OutboxSender(store: store).drain(accountID: "alice", messageIDs: ["one"]) { _ in throw OutboxSendFailure.notAttempted }
             }
         }
         try await OutboxDrain.acknowledging(request: { await wire.requestAcknowledgement() }) { _ in }
         #expect(await wire.log.isEmpty)
-        #expect(try await store.queuedOutgoing(accountID: "alice").map(\.id) == ["one"])
+        let queued = try await store.queuedOutgoing(accountID: "alice")
+        #expect(queued.map(\.id) == ["one"])
+        #expect(queued.first?.transportState == .queued)
     }
 
     // A write that failed may still have reached the server, so what went before it is acknowledged all the same.
@@ -64,5 +66,7 @@ struct OutboxAcknowledgementTests {
             }
         }
         #expect(await wire.log == ["one", "two", "<r/>"])
+        let states = try await store.messages(accountID: "alice", chatID: "bob").map(\.transportState)
+        #expect(states == [.unconfirmed, .unconfirmed])
     }
 }

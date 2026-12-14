@@ -56,9 +56,4 @@ struct BlockedSenderNotificationTests {
         #expect(filtered.claimed == batch.claimed)
         #expect(batch.excludingBlocked(XMPPBlocklist(["rooms.example.org/x"])).candidates.count == 2)
     }
-
-    @Test func theBadgeLeavesOutBlockedChats() {
-        #expect(NotificationBadge.count(unread: ["bob@example.org": 2, "spam@example.org": 5], settings: [:],
-                                        blocklist: XMPPBlocklist(["spam@example.org"])) == 2)
-    }
 }
