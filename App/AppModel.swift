@@ -75,8 +75,7 @@ final class AppModel {
             if accountID != oldValue {
                 engine.account = accountID
                 timelinePages.removeAll()
-                pushWanted = accountID.isEmpty || !preferences.bool(forKey: "pushOff." + accountID)
-                pushStatus = .off
+                notificationSetup.select(account: accountID)
                 loadBlocklist()
                 // At once: the previous account's fetches stop and record nothing.
                 useLinkPreviewAccount()
@@ -97,13 +96,14 @@ final class AppModel {
     private(set) var isSending = false
     private(set) var receivedCount = 0
     var error: String?
-    private(set) var pushStatus = PushStatus.off
-    private(set) var pushWanted = true
-    // Bumped by every Settings toggle, so a setup still in flight cannot enable what was just turned off.
-    @ObservationIgnored private var pushIntent = 0
-    // Each setup waits for the previous, so two never generate or register at once; a connection reset cancels it and
-    // forgetAccount joins it.
-    @ObservationIgnored private var pushTask: Task<Void, Never>?
+    @ObservationIgnored private lazy var notificationSetup = NotificationSetup(model: self, engine: engine)
+    private(set) var pushStatus: PushStatus { get { notificationSetup.pushStatus } set { notificationSetup.pushStatus = newValue } }
+    var pushWanted: Bool { notificationSetup.pushWanted }
+    var mayPostNotifications: Bool { notificationSetup.mayPostNotifications }
+    #if os(macOS)
+    var notificationAuthorization: UNAuthorizationStatus { notificationSetup.notificationAuthorization }
+    var notificationAlertStyle: UNAlertStyle { notificationSetup.notificationAlertStyle }
+    #endif
     private(set) var notificationRoute: NotificationChatRoute?
     @ObservationIgnored var onNotificationRoute: (@MainActor () -> Void)?
     var requestedRoute: ChatRoute?
@@ -222,20 +222,12 @@ final class AppModel {
     @ObservationIgnored private var groupRejoinsFinished: UUID?
     // Runs once; a notification action on a background launch joins it.
     @ObservationIgnored private var preparation: Task<Void, Never>?
-    @ObservationIgnored private(set) var mayPostNotifications = false
-    #if os(macOS)
-    private(set) var notificationAuthorization = UNAuthorizationStatus.notDetermined
-    private(set) var notificationAlertStyle = UNAlertStyle.none
-    // Every caller that comes while the prompt is on screen waits for it.
-    @ObservationIgnored private var permissionRequest: Task<Void, Never>?
-    #endif
     @ObservationIgnored private lazy var foregroundNotifications = ForegroundNotifications(model: self, engine: engine)
     @ObservationIgnored private(set) lazy var notificationActions = NotificationActionRunner(model: self, engine: engine,
                                                                                              notifications: foregroundNotifications)
     var actionSession: NotificationActionSession? { notificationActions.session }
     var runsNotificationAction: Bool { actionSession != nil }
     private var drainPasses: Int { engine.drainPasses }
-    @ObservationIgnored private var pushTokenTask: Task<Void, Never>?
     @ObservationIgnored private var notificationTapTask: Task<Void, Never>?
     // One XEP-0490 publication at a time; a read made meanwhile asks for one more.
     @ObservationIgnored var readPublication = (running: false, again: false, fetched: UUID?.none)
@@ -322,15 +314,9 @@ final class AppModel {
     private func prepareOnce() async {
         // A launch into the background (a notification action) must not connect: the scene is not in front.
         applyLifecycle(lifecycleAtLaunch())
-        refreshNotificationPermission()
+        notificationSetup.refreshNotificationPermission()
         if testSessionID == nil {
-            let tokens = PushRegistration.unsolicitedTokens()
-            pushTokenTask = Task { [weak self] in
-                for await token in tokens {
-                    guard !Task.isCancelled else { return }
-                    await self?.receivePushToken(token)
-                }
-            }
+            notificationSetup.listenForTokens()
             startLivenessResponder()
             startOutboxRingListener()
         }
@@ -734,26 +720,7 @@ final class AppModel {
             await CommunicationHistory.deleteAll()
         }
         await finishEnqueues()
-        // Wait for a setup in flight so its register or enable cannot land after this revocation and disable. Sign-out
-        // cannot happen while the permission prompt is on screen.
-        pushTask?.cancel()
-        await pushTask?.value
-        var turnedOff: PushRegistrationState?
-        if testSessionID == nil {
-            do {
-                turnedOff = try PushRegistrationState.turningOff(accountID: account, saved: try PushRegistrationState.load(accountID: account),
-                                                                 enabled: enabled)
-                try turnedOff?.save()
-            } catch { self.error = "Signed out locally, but remote notification cleanup still needs attention." }
-        }
-        if turnedOff != nil, let connection, isConnected, generation == token {
-            activeEncryptionOperations += 1
-            defer { activeEncryptionOperations -= 1 }
-            do { try await settlePushCleanup(client: connection, account: account, token: token) }
-            catch {
-                if generation == token { self.error = "Signed out locally. Remote notification cleanup could not be confirmed." }
-            }
-        }
+        await notificationSetup.signOut(account: account, enabled: enabled, client: connection, token: token)
         guard generation == token else { return scope }
         await quiesceTransport(signingOut: true)
         if let localFailure = localFailure ?? forgetFastToken(of: account) { self.error = localFailure }
@@ -839,7 +806,7 @@ final class AppModel {
                     self.returnedToForegroundForUpgrade()
                     // A suspended app does not get the contacts change notification.
                     self.contactLinks.refreshSoon()
-                    self.refreshNotificationPermission()
+                    self.notificationSetup.refreshNotificationPermission()
                 }
                 self.resumeConnecting(transition, userReturned: signals.userReturned(from: old, activated: activated))
                 if !kept, transition.presence == nil, let active = transition.clientActive, let client = self.client {
@@ -1335,6 +1302,23 @@ final class AppModel {
         try await engine.acquireOwnership(store, token: token)
     }
 
+    func enableNotifications() async { await notificationSetup.enableNotifications() }
+    func disableNotifications() async { await notificationSetup.disableNotifications() }
+    #if os(macOS)
+    func requestNotificationPermission() async { await notificationSetup.requestNotificationPermission() }
+    func allowNotifications() async { await notificationSetup.allowNotifications() }
+    #endif
+    private func startPushSetup(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) {
+        notificationSetup.startPushSetup(client: client, session: session, token: token, interactive: interactive)
+    }
+
+    // The extension reads the subscription from the saved record, so it is saved first.
+    func savePush(_ push: XMPPPushConfiguration?, in session: NotificationAccount) throws {
+        let saved = session.replacingPush(push)
+        try saved.save()
+        sessionAccount = saved
+    }
+
     private func selectAccount(_ account: String) {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
         guard account != accountID else { engine.accountSelected(); preferences.set(account, forKey: "lastAccount"); return }
@@ -1426,9 +1410,7 @@ final class AppModel {
     // The engine has rotated the generation and cancelled its tasks; what was shown for the connection goes.
     func sessionEngineDidReset() {
         caughtUp = false
-        // Its transport work counts as an encryption operation, which a quiesce waits for; a permission prompt still on
-        // screen does not.
-        pushTask?.cancel()
+        notificationSetup.cancel()
         catchUp = nil
         backfillingArchive = nil
         opportunisticBackfillDone = false
@@ -3109,6 +3091,15 @@ final class AppModel {
         Task { await PlatformApplication.setBadgeCount(count, dockTileOnly: dockTileOnly) }
     }
 
+    #if os(macOS)
+    // Shows the same count again where `badgeUsesDockTile` now puts it.
+    func moveAppBadge() {
+        guard let badge = appBadge else { return }
+        appBadge = nil
+        setAppBadge(badge)
+    }
+    #endif
+
     // The Mac labels its Dock tile until notifications are asked, and in a test session, whose counts must not reach the
     // app's real badge; otherwise the extension sets the same badge too.
     private var badgeUsesDockTile: Bool {
@@ -3149,6 +3140,12 @@ extension AppModel {
     }
 
     #if DEBUG
+    #if os(macOS)
+    func debugShowNotificationPermission(_ status: UNAuthorizationStatus, alertStyle: UNAlertStyle) {
+        notificationSetup.debugShowNotificationPermission(status, alertStyle: alertStyle)
+    }
+    #endif
+
     func debugLeaseReport() async -> String {
         let held = await store?.holdsTransportOwnership
         let stored = held.map { $0 ? "held" : "free" } ?? "closed"
@@ -3199,24 +3196,92 @@ extension AppModel {
     #endif
 }
 
-extension AppModel {
+// The permission to post notifications, and the selected account's push subscription.
+@MainActor @Observable final class NotificationSetup {
+    @ObservationIgnored private weak var model: AppModel?
+    @ObservationIgnored private let engine: SessionEngine
+    var pushStatus = PushStatus.off
+    private(set) var pushWanted = true
+    // Bumped by every Settings toggle, so a setup still in flight cannot enable what was just turned off.
+    @ObservationIgnored private var pushIntent = 0
+    // Each setup waits for the previous, so two never generate or register at once; a connection reset cancels it and
+    // `signOut` joins it.
+    @ObservationIgnored private var pushTask: Task<Void, Never>?
+    @ObservationIgnored private var pushTokenTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var mayPostNotifications = false
+    #if os(macOS)
+    private(set) var notificationAuthorization = UNAuthorizationStatus.notDetermined
+    private(set) var notificationAlertStyle = UNAlertStyle.none
+    // Every caller that comes while the prompt is on screen waits for it.
+    @ObservationIgnored private var permissionRequest: Task<Void, Never>?
+    #endif
+
+    init(model: AppModel, engine: SessionEngine) {
+        self.model = model
+        self.engine = engine
+    }
+
+    func select(account: String) {
+        guard let model else { return }
+        pushWanted = account.isEmpty || !model.preferences.bool(forKey: "pushOff." + account)
+        pushStatus = .off
+    }
+
+    // Its transport work counts as an encryption operation, which a quiesce waits for; a permission prompt still on
+    // screen does not.
+    func cancel() { pushTask?.cancel() }
+
+    // Waits for a setup in flight so its register or enable cannot land after this revocation and disable. Sign-out
+    // cannot happen while the permission prompt is on screen.
+    func signOut(account: String, enabled: XMPPPushConfiguration?, client: XMPPClient?, token: UUID) async {
+        guard let model else { return }
+        pushTask?.cancel()
+        await pushTask?.value
+        var turnedOff: PushRegistrationState?
+        if model.testSessionID == nil {
+            do {
+                turnedOff = try PushRegistrationState.turningOff(accountID: account, saved: try PushRegistrationState.load(accountID: account),
+                                                                 enabled: enabled)
+                try turnedOff?.save()
+            } catch { model.error = "Signed out locally, but remote notification cleanup still needs attention." }
+        }
+        if turnedOff != nil, let client, model.isConnected, engine.generation == token {
+            engine.activeOperations += 1
+            defer { engine.activeOperations -= 1 }
+            do { try await settlePushCleanup(client: client, account: account, token: token) }
+            catch {
+                if engine.generation == token { model.error = "Signed out locally. Remote notification cleanup could not be confirmed." }
+            }
+        }
+    }
+
+    func listenForTokens() {
+        let tokens = PushRegistration.unsolicitedTokens()
+        pushTokenTask = Task { [weak self] in
+            for await token in tokens {
+                guard !Task.isCancelled else { return }
+                await self?.receivePushToken(token)
+            }
+        }
+    }
+
     func enableNotifications() async {
-        guard !accountID.isEmpty, testSessionID == nil, !isDemo else { return }
-        setPushWanted(true, account: accountID)
+        guard let model, !model.accountID.isEmpty, model.testSessionID == nil, !model.isDemo else { return }
+        setPushWanted(true, account: model.accountID)
         pushIntent += 1
         if pushStatus != .on { pushStatus = .settingUp }
-        let token = generation
-        guard let client, let session = sessionAccount, isConnected else {
+        let token = engine.generation
+        guard let client = engine.client, let session = model.sessionAccount, model.isConnected else {
             // The next connection finishes the setup; asked here, permission needs no prompt then.
             #if os(macOS)
             await requestNotificationPermission()
             #else
             if await Self.notificationAuthorization() == .notDetermined {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                await Self.askForAuthorization()
                 refreshNotificationPermission()
             }
             #endif
-            if generation == token, pushWanted { pushStatus = .settingUp }
+            if engine.generation == token, pushWanted { pushStatus = .settingUp }
             return
         }
         startPushSetup(client: client, session: session, token: token, interactive: true)
@@ -3226,14 +3291,14 @@ extension AppModel {
     #if os(macOS)
     // Callers that come while the prompt is up wait for its answer, so one sign-in shows one prompt.
     func requestNotificationPermission() async {
-        guard testSessionID == nil, !isDemo, !accountID.isEmpty else { return }
+        guard let model, model.testSessionID == nil, !model.isDemo, !model.accountID.isEmpty else { return }
         #if DEBUG
         if MacUnobtrusive.isOn || MacDebugNotificationLog.mode != nil { return }
         #endif
         if let permissionRequest { await permissionRequest.value; return }
         let request = Task { @MainActor in
             guard await Self.notificationAuthorization() == .notDetermined else { return }
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+            await Self.askForAuthorization()
         }
         permissionRequest = request
         await request.value
@@ -3242,55 +3307,54 @@ extension AppModel {
     }
 
     func allowNotifications() async {
+        guard let model else { return }
         await requestNotificationPermission()
         await pushTask?.value
         let authorization = await Self.notificationAuthorization()
         guard PushStatus.resumesSetup(after: authorization, status: pushStatus, wanted: pushWanted, offered: PushService.isOffered),
-              let client, let session = sessionAccount, isConnected else { return }
-        startPushSetup(client: client, session: session, token: generation, interactive: false)
+              let client = engine.client, let session = model.sessionAccount, model.isConnected else { return }
+        startPushSetup(client: client, session: session, token: engine.generation, interactive: false)
         await pushTask?.value
     }
     #endif
 
     // Offline or on a failure, the revocation and disable wait in the saved registration state for the next connection.
     func disableNotifications() async {
-        guard !accountID.isEmpty, testSessionID == nil, !isDemo else { return }
-        let account = accountID
+        guard let model, !model.accountID.isEmpty, model.testSessionID == nil, !model.isDemo else { return }
+        let account = model.accountID
         setPushWanted(false, account: account)
         pushIntent += 1
         pushStatus = .off
-        let token = generation
+        let token = engine.generation
         do {
             guard try stagePushTurnOff(account: account) else { return }
-            guard let client, isConnected, hasTransportOwnership, transportWanted, !quiescing, generation == token else { return }
-            activeEncryptionOperations += 1
-            defer { activeEncryptionOperations -= 1 }
+            guard let client = engine.client, model.isConnected, engine.hasTransportOwnership, model.transportWanted, !engine.quiescing,
+                  engine.generation == token else { return }
+            engine.activeOperations += 1
+            defer { engine.activeOperations -= 1 }
             try await settlePushCleanup(client: client, account: account, token: token)
         } catch {
-            if generation == token, accountID == account { Self.syncLog.error("push revocation will retry on reconnect") }
+            if engine.generation == token, model.accountID == account { AppModel.syncLog.error("push revocation will retry on reconnect") }
         }
     }
 
     // Taking the subscription out of the saved account makes the extension's guard decline from then on.
     @discardableResult private func stagePushTurnOff(account: String) throws -> Bool {
-        let enabled = sessionAccount?.accountID == account ? sessionAccount?.push : nil
+        guard let model else { return false }
+        let enabled = model.sessionAccount?.accountID == account ? model.sessionAccount?.push : nil
         guard let state = try PushRegistrationState.turningOff(accountID: account, saved: try PushRegistrationState.load(accountID: account),
                                                                enabled: enabled) else { return false }
         try state.save()
-        if let session = sessionAccount, session.accountID == account, session.push != nil {
-            let saved = session.replacingPush(nil)
-            try saved.save()
-            sessionAccount = saved
-        }
+        if let session = model.sessionAccount, session.accountID == account, session.push != nil { try model.savePush(nil, in: session) }
         return true
     }
 
     // A reconnect during the permission prompt waits for the answer, then sets up without asking again.
-    private func startPushSetup(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) {
+    func startPushSetup(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) {
         let previous = pushTask
         pushTask = Task { [weak self] in
             await previous?.value
-            guard let self, self.generation == token, !Task.isCancelled else { return }
+            guard let self, self.engine.generation == token, !Task.isCancelled else { return }
             await self.reconcilePush(client: client, session: session, token: token, interactive: interactive)
         }
     }
@@ -3298,81 +3362,83 @@ extension AppModel {
     // Only a manual sign-in or a Settings tap (`interactive`) may show the permission prompt. Only the transport work
     // counts as an encryption operation, so a background transition never waits for an unanswered prompt or APNs.
     private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {
-        guard testSessionID == nil, !isDemo, hasTransportOwnership, transportWanted, !quiescing, generation == token else { return }
+        guard let model, model.testSessionID == nil, !model.isDemo, engine.hasTransportOwnership, model.transportWanted, !engine.quiescing,
+              engine.generation == token else { return }
         let account = session.accountID, intent = pushIntent
         do {
-            let supported: Bool
-            do {
-                activeEncryptionOperations += 1
-                defer { activeEncryptionOperations -= 1 }
-                // A build that offers no push keeps no subscription: one a run that offered it left behind is turned
-                // off.
-                if !PushService.isOffered, sessionAccount?.accountID == account, sessionAccount?.push != nil {
-                    try stagePushTurnOff(account: account)
-                }
-                try await settlePushCleanup(client: client, account: account, token: token)
-                guard generation == token, pushIntent == intent else { return }
-                guard pushWanted, PushService.isOffered else { pushStatus = .off; return }
-                supported = try await client.supportsPushNotifications()
-            }
-            guard generation == token, pushIntent == intent else { return }
+            guard let supported = try await pushSupport(client: client, account: account, token: token, intent: intent),
+                  engine.generation == token, pushIntent == intent else { return }
             guard supported else { pushStatus = .unsupported; return }
-            var authorization = await Self.notificationAuthorization()
-            if authorization == .notDetermined, interactive {
-                if pushStatus != .on { pushStatus = .settingUp }
-                #if os(macOS)
-                await requestNotificationPermission()
-                #else
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-                refreshNotificationPermission()
-                #endif
-                authorization = await Self.notificationAuthorization()
-            }
-            guard generation == token, pushIntent == intent else { return }
-            #if os(macOS)
-            let (_, alertStyle) = await Self.notificationPermission()
-            guard generation == token, pushIntent == intent else { return }
-            if let stop = PushStatus.gate(for: authorization, alertStyle: alertStyle, interactive: false) {
-                if sessionAccount?.accountID == account, sessionAccount?.push != nil {
-                    activeEncryptionOperations += 1
-                    defer { activeEncryptionOperations -= 1 }
-                    try stagePushTurnOff(account: account)
-                    try await settlePushCleanup(client: client, account: account, token: token)
-                    guard generation == token, pushIntent == intent else { return }
-                }
-                pushStatus = stop
-                return
-            }
-            #else
-            if let stop = PushStatus.gate(for: authorization, interactive: false) { pushStatus = stop; return }
-            #endif
+            guard try await permissionAllowsPush(client: client, account: account, token: token, intent: intent, interactive: interactive) else { return }
             if pushStatus != .on { pushStatus = .settingUp }
             let deviceToken = try await PushRegistration.request()
             refreshNotificationPermission()
-            guard generation == token, pushIntent == intent, pushWanted, transportWanted, !quiescing, hasTransportOwnership,
-                  accountID == account else { return }
-            activeEncryptionOperations += 1
-            defer { activeEncryptionOperations -= 1 }
+            guard engine.generation == token, pushIntent == intent, pushWanted, model.transportWanted, !engine.quiescing, engine.hasTransportOwnership,
+                  model.accountID == account else { return }
+            engine.activeOperations += 1
+            defer { engine.activeOperations -= 1 }
             let push = try await currentSubscription(client: client, account: account, token: token)
-            guard generation == token, pushIntent == intent, var latest = sessionAccount, latest.accountID == account else { return }
-            if latest.push != push {
-                latest = latest.replacingPush(push)
-                // Save before enabling: an immediately arriving push can safely find its account.
-                try latest.save()
-                sessionAccount = latest
-            }
+            guard engine.generation == token, pushIntent == intent, let latest = model.sessionAccount, latest.accountID == account else { return }
+            // Save before enabling: an immediately arriving push can safely find its account.
+            if latest.push != push { try model.savePush(push, in: latest) }
             try stagePushToken(deviceToken, account: account, configuration: push)
             try await sendPendingPushRegistration(client: client, account: account, token: token)
-            guard generation == token, pushIntent == intent else { return }
+            guard engine.generation == token, pushIntent == intent else { return }
             try await client.enablePush(push)
-            guard generation == token, pushIntent == intent else { return }
+            guard engine.generation == token, pushIntent == intent else { return }
             pushStatus = .on
             writePushDiagnostics(push: push, deviceToken: deviceToken)
         } catch {
-            guard generation == token, pushIntent == intent else { return }
+            guard engine.generation == token, pushIntent == intent else { return }
             pushStatus = PushStatus.settled(after: error, wanted: pushWanted)
-            Self.syncLog.error("push setup stopped: \(String(describing: self.pushStatus), privacy: .public)")
+            AppModel.syncLog.error("push setup stopped: \(String(describing: self.pushStatus), privacy: .public)")
         }
+    }
+
+    // Settles what an earlier setup left first. Nil when push is not wanted, or the setup is no longer the current one.
+    private func pushSupport(client: XMPPClient, account: String, token: UUID, intent: Int) async throws -> Bool? {
+        engine.activeOperations += 1
+        defer { engine.activeOperations -= 1 }
+        // A build that offers no push keeps no subscription: one a run that offered it left behind is turned off.
+        if !PushService.isOffered, let session = model?.sessionAccount, session.accountID == account, session.push != nil {
+            try stagePushTurnOff(account: account)
+        }
+        try await settlePushCleanup(client: client, account: account, token: token)
+        guard engine.generation == token, pushIntent == intent else { return nil }
+        guard pushWanted, PushService.isOffered else { pushStatus = .off; return nil }
+        return try await client.supportsPushNotifications()
+    }
+
+    // False once a missing permission stopped the setup, or another setup replaced it.
+    private func permissionAllowsPush(client: XMPPClient, account: String, token: UUID, intent: Int, interactive: Bool) async throws -> Bool {
+        var authorization = await Self.notificationAuthorization()
+        if authorization == .notDetermined, interactive {
+            if pushStatus != .on { pushStatus = .settingUp }
+            #if os(macOS)
+            await requestNotificationPermission()
+            #else
+            await Self.askForAuthorization()
+            refreshNotificationPermission()
+            #endif
+            authorization = await Self.notificationAuthorization()
+        }
+        guard engine.generation == token, pushIntent == intent else { return false }
+        #if os(macOS)
+        let (_, alertStyle) = await Self.notificationPermission()
+        guard engine.generation == token, pushIntent == intent else { return false }
+        guard let stop = PushStatus.gate(for: authorization, alertStyle: alertStyle, interactive: false) else { return true }
+        if let session = model?.sessionAccount, session.accountID == account, session.push != nil {
+            engine.activeOperations += 1
+            defer { engine.activeOperations -= 1 }
+            try stagePushTurnOff(account: account)
+            try await settlePushCleanup(client: client, account: account, token: token)
+            guard engine.generation == token, pushIntent == intent else { return false }
+        }
+        #else
+        guard let stop = PushStatus.gate(for: authorization, interactive: false) else { return true }
+        #endif
+        pushStatus = stop
+        return false
     }
 
     // A subscription saved at another push service is disabled at the account server before a new one replaces it, so
@@ -3381,7 +3447,7 @@ extension AppModel {
         let service = PushService.serviceJID
         let saved = try PushRegistrationState.load(accountID: account)
         // A subscription enabled before the registration journal existed lives only in the saved account.
-        let enabled = saved?.configuration ?? (sessionAccount?.accountID == account ? sessionAccount?.push : nil)
+        let enabled = saved?.configuration ?? (model?.sessionAccount?.accountID == account ? model?.sessionAccount?.push : nil)
         switch PushSubscription.plan(saved: enabled, serviceJID: service) {
         case .keep(let push):
             return push
@@ -3389,7 +3455,7 @@ extension AppModel {
             try await retire(old, client: client, account: account, journal: saved?.journal, token: token)
             fallthrough
         case .create:
-            guard generation == token else { throw CancellationError() }
+            guard engine.generation == token else { throw CancellationError() }
             let push = try PushSubscription.generate(serviceJID: service)
             try PushRegistrationState(accountID: account, configuration: push, journal: PushRegistrationJournal()).save()
             return push
@@ -3402,18 +3468,15 @@ extension AppModel {
                         token: UUID) async throws {
         if var journal, journal.acknowledgedRevision > 0 || journal.pending != nil {
             if let revoke = try? journal.stageRevocation() {
+                // A courtesy: the old gateway hears nothing more from this subscription either way.
                 _ = try? await client.updatePushRegistration(revoke, configuration: old, environment: PushService.environment ?? .sandbox)
             }
         }
-        guard generation == token else { throw CancellationError() }
+        guard engine.generation == token else { throw CancellationError() }
         do { try await client.disablePush(serviceJID: old.serviceJID, node: old.node) }
-        catch where PushCleanup.disableSettles(error) { }
-        guard generation == token else { throw CancellationError() }
-        if var session = sessionAccount, session.accountID == account, session.push == old {
-            session = session.replacingPush(nil)
-            try session.save()
-            sessionAccount = session
-        }
+        catch where PushCleanup.disableSettles(error) { /* nothing left to disable */ }
+        guard engine.generation == token, let model else { throw CancellationError() }
+        if let session = model.sessionAccount, session.accountID == account, session.push == old { try model.savePush(nil, in: session) }
     }
 
     // Each step is stored separately and cleared only when confirmed or when `PushCleanup` says nothing is left, so a
@@ -3426,7 +3489,7 @@ extension AppModel {
                 try await sendPendingPushRegistration(client: client, account: account, token: token)
             } catch {
                 let retired = state.configuration.serviceJID.lowercased() != PushService.serviceJID
-                if generation == token, PushCleanup.revocationSettles(error, retired: retired),
+                if engine.generation == token, PushCleanup.revocationSettles(error, retired: retired),
                    var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
                    let pending = latest.journal.pending, pending.action == .revoke {
                     latest.journal.abandonPending(pending)
@@ -3434,14 +3497,14 @@ extension AppModel {
                 } else { failure = error }
             }
         }
-        guard generation == token else { throw CancellationError() }
+        guard engine.generation == token else { throw CancellationError() }
         // The disable goes ahead even when the revocation must be retried: it is what stops the account server
         // publishing.
         if state.disablePending {
             do {
                 do { try await client.disablePush(serviceJID: state.configuration.serviceJID, node: state.configuration.node) }
-                catch where PushCleanup.disableSettles(error) { }
-                guard generation == token else { throw CancellationError() }
+                catch where PushCleanup.disableSettles(error) { /* nothing left to disable */ }
+                guard engine.generation == token else { throw CancellationError() }
                 if var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
                    latest.disablePending {
                     latest.disablePending = false
@@ -3453,8 +3516,9 @@ extension AppModel {
     }
 
     private func setPushWanted(_ wanted: Bool, account: String) {
-        if wanted { preferences.removeObject(forKey: "pushOff." + account) } else { preferences.set(true, forKey: "pushOff." + account) }
-        if account == accountID { pushWanted = wanted }
+        guard let model else { return }
+        if wanted { model.preferences.removeObject(forKey: "pushOff." + account) } else { model.preferences.set(true, forKey: "pushOff." + account) }
+        if account == model.accountID { pushWanted = wanted }
     }
 
     private func writePushDiagnostics(push: XMPPPushConfiguration, deviceToken: Data) {
@@ -3467,7 +3531,7 @@ extension AppModel {
             var privateFile = directory.appending(path: "push-registration.json")
             var values = URLResourceValues(); values.isExcludedFromBackup = true
             try privateFile.setResourceValues(values)
-        } catch {}
+        } catch { /* a debugging aid: the setup goes on without it */ }
         #endif
     }
 
@@ -3481,17 +3545,17 @@ extension AppModel {
     }
 
     private func receivePushToken(_ deviceToken: Data) async {
-        guard testSessionID == nil, pushWanted, let session = sessionAccount, let push = session.push else { return }
-        let token = generation, intent = pushIntent
+        guard let model, model.testSessionID == nil, pushWanted, let session = model.sessionAccount, let push = session.push else { return }
+        let token = engine.generation, intent = pushIntent
         // A turn-off in Settings during this refresh wins: nothing below may enable or report on it.
-        func current() -> Bool { generation == token && pushIntent == intent && pushWanted }
+        func current() -> Bool { engine.generation == token && pushIntent == intent && pushWanted }
         do {
             // A callback while offline still becomes durable work for this account's next authenticated connection.
             // Logout clears sessionAccount before any suspension.
             try stagePushToken(deviceToken, account: session.accountID, configuration: push)
-            guard transportWanted, !quiescing, hasTransportOwnership, isConnected, let client else { return }
-            activeEncryptionOperations += 1
-            defer { activeEncryptionOperations -= 1 }
+            guard model.transportWanted, !engine.quiescing, engine.hasTransportOwnership, model.isConnected, let client = engine.client else { return }
+            engine.activeOperations += 1
+            defer { engine.activeOperations -= 1 }
             try await sendPendingPushRegistration(client: client, account: session.accountID, token: token)
             guard current() else { return }
             try await client.enablePush(push)
@@ -3504,19 +3568,20 @@ extension AppModel {
     private func sendPendingPushRegistration(client: XMPPClient, account: String, token: UUID) async throws {
         guard let environment = PushService.environment else { throw XMPPNotificationError.invalidConfiguration }
         for attempt in 0..<2 {
-            guard generation == token, accountID == account else { throw CancellationError() }
+            guard engine.generation == token, model?.accountID == account else { throw CancellationError() }
             guard let state = try PushRegistrationState.load(accountID: account), let operation = state.journal.pending else { return }
             do {
                 let result = try await client.updatePushRegistration(operation, configuration: state.configuration, environment: environment,
                                                                      topic: PushService.topic)
-                guard generation == token, accountID == account else { throw CancellationError() }
-                guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration else { throw CancellationError() }
+                guard engine.generation == token, model?.accountID == account else { throw CancellationError() }
+                guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration
+                else { throw CancellationError() }
                 guard latest.journal.acknowledge(result, for: operation) else { throw CancellationError() }
                 try latest.save()
                 return
             } catch XMPPIQError.stanza(condition: "conflict") where attempt == 0 {
                 let remote = try await client.pushRegistrationStatus(configuration: state.configuration)
-                guard generation == token, accountID == account else { throw CancellationError() }
+                guard engine.generation == token, model?.accountID == account else { throw CancellationError() }
                 guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
                       latest.journal.pending == operation else { throw CancellationError() }
                 try latest.journal.rebasePending(after: remote)
@@ -3524,15 +3589,15 @@ extension AppModel {
             }
         }
     }
+}
 
-    fileprivate func refreshNotificationPermission() {
-        guard postsNotificationsInThisSession else { return }
+extension NotificationSetup {
+    func refreshNotificationPermission() {
+        guard model?.postsNotificationsInThisSession == true else { return }
         Task { [weak self] in
             #if DEBUG
             // Simulator lab runs only: the lab account has no staging push, which is what normally asks.
-            if ProcessInfo.processInfo.arguments.contains("-request-notification-permission") {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-            }
+            if ProcessInfo.processInfo.arguments.contains("-request-notification-permission") { await Self.askForAuthorization() }
             #endif
             #if os(iOS)
             let status = await Self.notificationAuthorization()
@@ -3540,22 +3605,19 @@ extension AppModel {
             self.mayPostNotifications = [.authorized, .provisional, .ephemeral].contains(status)
             #else
             let (status, alertStyle) = await Self.notificationPermission()
-            guard let self else { return }
+            guard let self, let model = self.model else { return }
             self.mayPostNotifications = [.authorized, .provisional].contains(status)
             let asked = self.notificationAuthorization != .notDetermined
             let changed = (self.notificationAuthorization, self.notificationAlertStyle) != (status, alertStyle)
             self.notificationAuthorization = status
             self.notificationAlertStyle = alertStyle
-            if asked != (status != .notDetermined), let badge = self.appBadge {
-                self.appBadge = nil
-                self.setAppBadge(badge)
-            }
+            if asked != (status != .notDetermined) { model.moveAppBadge() }
             // Banners allowed or taken away in System Settings while connected: push follows at once.
             let alertsAllowed = PushStatus.gate(for: status, alertStyle: alertStyle, interactive: false) == nil
             if changed, status != .notDetermined, self.pushWanted, PushService.isOffered,
                alertsAllowed ? self.pushStatus == .notAllowed : [.on, .settingUp].contains(self.pushStatus),
-               let client = self.client, let session = self.sessionAccount, self.isConnected {
-                self.startPushSetup(client: client, session: session, token: self.generation, interactive: false)
+               let client = self.engine.client, let session = model.sessionAccount, model.isConnected {
+                self.startPushSetup(client: client, session: session, token: self.engine.generation, interactive: false)
             }
             #if DEBUG
             if MacDebugNotificationLog.mode == .log { self.mayPostNotifications = true }
@@ -3564,6 +3626,11 @@ extension AppModel {
             // Turning it back on is picked up by the next connection.
             if status == .denied, [.on, .settingUp].contains(self.pushStatus) { self.pushStatus = .notAllowed }
         }
+    }
+
+    private static func askForAuthorization() async {
+        // Whatever it answers, an error too, the caller reads the authorization next.
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
     }
 
     private nonisolated static func notificationAuthorization() async -> UNAuthorizationStatus {
@@ -3577,13 +3644,11 @@ extension AppModel {
     }
     #endif
 
-    #if DEBUG
-    #if os(macOS)
+    #if DEBUG && os(macOS)
     func debugShowNotificationPermission(_ status: UNAuthorizationStatus, alertStyle: UNAlertStyle) {
         notificationAuthorization = status
         notificationAlertStyle = alertStyle
     }
-    #endif
     #endif
 }
 

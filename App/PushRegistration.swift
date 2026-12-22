@@ -24,7 +24,7 @@ final class PushRegistration: NSObject, UNUserNotificationCenterDelegate {
 
     static func request() async throws -> Data {
         #if os(macOS)
-        // The caller has read the authorization, and asked for it where it may (`AppModel.reconcilePush`). Asking
+        // The caller has read the authorization, and asked for it where it may (`NotificationSetup`). Asking
         // here would put the prompt for banners on screen over the quiet delivery macOS grants without one.
         guard PushService.isOffered else { throw Failure.unavailable }
         #else
