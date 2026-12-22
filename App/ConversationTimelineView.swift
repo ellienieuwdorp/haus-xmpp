@@ -40,10 +40,10 @@ struct ConversationTimeline: UIViewControllerRepresentable {
 
     // The chat's older, newer and newest messages, or a search's.
     func paging(_ model: AppModel) -> Self {
-        let ofResults = listing.id.isResults
+        let ofResults = listing.id.isResults, first = messages.first?.id, last = messages.last?.id
         var view = self
-        view.onReachTop = { Task { await model.loadOlderMessages(ofResults: ofResults) } }
-        view.onReachBottom = { Task { await model.loadNewerMessages(ofResults: ofResults) } }
+        view.onReachTop = { Task { await model.loadOlderMessages(ofResults: ofResults, before: first) } }
+        view.onReachBottom = { Task { await model.loadNewerMessages(ofResults: ofResults, after: last) } }
         view.onShowNewest = { Task { await model.showNewestMessages(ofResults: ofResults) } }
         return view
     }

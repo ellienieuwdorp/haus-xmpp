@@ -69,6 +69,17 @@ final class TimelineHistoryTests: XCTestCase {
         XCTAssertEqual(model.timelineListing.id, opened, "one list throughout, in which the reader keeps their place")
     }
 
+    // A list still taking the last page in would otherwise be left without its reader's message.
+    func testAListThatHasNotShownTheLastPageGetsNoOther() async throws {
+        let shown = try XCTUnwrap(model.messages.first?.id)
+        for _ in 0..<8 { await model.loadOlderMessages(before: shown) }
+        XCTAssertEqual(model.messages.map(\.id), ids.suffix(200))
+        await model.showMessages(around: "m0300")
+        let last = try XCTUnwrap(model.messages.last?.id)
+        for _ in 0..<8 { await model.loadNewerMessages(after: last) }
+        XCTAssertEqual(model.messages.map(\.id), Array(ids[200..<600]))
+    }
+
     func testAHitFarBackIsFoundCountedAndOpenedInItsPlace() async {
         model.filterTimeline(.init(term: "creme brulee"), in: Self.chat)
         let far = await results()

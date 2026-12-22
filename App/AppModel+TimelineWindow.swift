@@ -2,9 +2,11 @@ import Foundation
 import MessageStore
 
 extension AppModel {
-    // Answers whether older messages came or may still come: the store's first, then the server's archive.
+    // Answers whether older messages may still come: the store's first, then the server's archive. A list that has not shown
+    // the last page yet, so whose oldest message `first` is not, gets no other: that could take its reader's away.
     @discardableResult
-    func loadOlderMessages(ofResults: Bool = false) async -> Bool {
+    func loadOlderMessages(ofResults: Bool = false, before first: String? = nil) async -> Bool {
+        guard first == nil || first == listed(ofResults).first?.id else { return true }
         if ofResults { return await timelineFilter.loadOlder() }
         guard openChatID != nil else { return false }
         guard timelineWindow.step == nil else { return true }
@@ -13,11 +15,14 @@ extension AppModel {
         return true
     }
 
-    func loadNewerMessages(ofResults: Bool = false) async {
+    func loadNewerMessages(ofResults: Bool = false, after last: String? = nil) async {
+        guard last == nil || last == listed(ofResults).last?.id else { return }
         if ofResults { return await timelineFilter.loadNewer() }
         guard openChatID != nil, timelineWindow.step == nil, timelineWindow.listing.hasNewer else { return }
         await moveTimeline(.newer)
     }
+
+    private func listed(_ ofResults: Bool) -> [ChatMessage] { ofResults ? timelineFilter.results?.page.messages ?? [] : messages }
 
     // The first unread message while that is still ahead, then the newest.
     func showNewestMessages(ofResults: Bool = false) async {

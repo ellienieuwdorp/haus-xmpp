@@ -183,7 +183,7 @@ import SwiftUI
         // Never applied from inside this callback: the page comes back from the store in a later turn.
         let asked = listing.id
         Task {
-            let more = await model.loadOlderMessages(ofResults: asked.isResults)
+            let more = await model.loadOlderMessages(ofResults: asked.isResults, before: rows.first?.message.id)
             if listing.id == asked { olderRequests.finished(oldestID: rows.first?.message.id, mayBringMore: more) }
         }
     }
@@ -195,7 +195,7 @@ import SwiftUI
               table.distanceFromBottom < TimelineScrollPolicy.olderHistoryLead(viewportHeight: table.frameHeight) else { return }
         loadingNewer = true
         Task {
-            await model.loadNewerMessages(ofResults: listing.id.isResults)
+            await model.loadNewerMessages(ofResults: listing.id.isResults, after: rows.last?.newest.id)
             loadingNewer = false
         }
     }
