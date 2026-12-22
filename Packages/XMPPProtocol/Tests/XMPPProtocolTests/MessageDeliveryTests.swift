@@ -18,7 +18,8 @@ struct MessageDeliveryTests {
     }
 
     private static func plainReaction(_ id: String, extra: String) -> String {
-        "<message from='bob@localhost/phone' type='chat' id='\(id)'><reactions xmlns='urn:xmpp:reactions:0' id='target'><reaction>👍</reaction></reactions>\(extra)</message>"
+        "<message from='bob@localhost/phone' type='chat' id='\(id)'><reactions xmlns='urn:xmpp:reactions:0' id='target'>"
+            + "<reaction>👍</reaction></reactions>\(extra)</message>"
     }
 
     private static func delay(_ from: String, _ stamp: String) -> String { "<delay xmlns='urn:xmpp:delay' from='\(from)' stamp='\(stamp)'/>" }

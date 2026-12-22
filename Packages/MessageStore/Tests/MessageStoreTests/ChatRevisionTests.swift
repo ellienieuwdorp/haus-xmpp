@@ -48,7 +48,8 @@ private func page(_ store: MessageStore, _ chat: String) async throws -> OpenCha
     try await withEncryptedStore(account: account, chats: [(peer, "Peer")]) { store, _ in
         try await store.upsertChat(accountID: other, chatID: peer, title: "Peer")
         let file = StoredAttachment(name: "a", mediaType: "application/pdf", size: 1, hash: String(repeating: "0", count: 64), secret: Data([0]))
-        let preview = StoredLinkPreview(url: "https://example.org", title: "Title", summary: nil, imageData: nil, imageType: nil, imageAlt: nil, source: .sender)
+        let preview = StoredLinkPreview(url: "https://example.org", title: "Title", summary: nil, imageData: nil, imageType: nil,
+                                        imageAlt: nil, source: .sender)
         let stored = [message("plain", at: 1), message("file", at: 2, attachment: file), message("link", at: 3, preview: preview)]
         for message in stored { try await store.insertMessage(message) }
         for id in ["plain", "file", "link"] { try await store.insertMessage(message(id, at: 4, account: other, attachment: id == "plain" ? file : nil)) }

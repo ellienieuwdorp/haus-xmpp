@@ -31,7 +31,8 @@ struct RoomPrivateMessageTests {
             .replacingOccurrences(of: "<message to='\(alice)'", with: "<message xmlns='jabber:client' from='\(from)' to='\(alice)/r'")
     }
     private static func carbon(_ direction: String, _ message: String) -> String {
-        "<message from='\(alice)' to='\(alice)/r'><\(direction) xmlns='urn:xmpp:carbons:2'><forwarded xmlns='urn:xmpp:forward:0'>\(message)</forwarded></\(direction)></message>"
+        "<message from='\(alice)' to='\(alice)/r'><\(direction) xmlns='urn:xmpp:carbons:2'>"
+            + "<forwarded xmlns='urn:xmpp:forward:0'>\(message)</forwarded></\(direction)></message>"
     }
     private static let end = message("end", from: bob + "/phone", "<body>end</body>")
 

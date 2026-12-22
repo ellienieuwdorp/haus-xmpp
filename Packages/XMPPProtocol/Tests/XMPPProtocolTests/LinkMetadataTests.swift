@@ -94,7 +94,8 @@ private func description(about: String = xmlEscaped(link), _ children: String = 
 // properties, and Descriptions with nothing to show.
 @Test func unsupportedPartsAreIgnored() throws {
     let second = "https://second.example/b"
-    let decoded = try content(description(about: second, "<title xmlns='\(og)'>Two</title><image xmlns='\(og)'>https://cdn.example/x.jpg</image><url xmlns='\(og)'>https://evil.example/</url>")
+    let decoded = try content(description(about: second, "<title xmlns='\(og)'>Two</title>"
+        + "<image xmlns='\(og)'>https://cdn.example/x.jpg</image><url xmlns='\(og)'>https://evil.example/</url>")
                               + description("<image xmlns='\(og)'>cid:sha1+abc@bob.xmpp.org</image><site_name xmlns='\(og)'>Spoof</site_name>")
                               + description(about: "https://third.example/c", "<image xmlns='\(og)'>data:image/svg+xml;base64,PHN2Zz4=</image>"),
                               body: "\(xmlEscaped(link)) and \(second) and https://third.example/c")

@@ -88,7 +88,8 @@ public struct MessageContent: Sendable, Equatable {
         var xml = ""
         if let retraction {
             xml += "<retract xmlns='urn:xmpp:message-retract:1' id='\(xmlEscaped(retraction))'/>"
-            xml += "<fallback xmlns='urn:xmpp:fallback:0' for='urn:xmpp:message-retract:1'/><body xmlns='jabber:client'>\(xmlEscaped(Self.retractionFallback))</body>"
+            xml += "<fallback xmlns='urn:xmpp:fallback:0' for='urn:xmpp:message-retract:1'/>"
+            xml += "<body xmlns='jabber:client'>\(xmlEscaped(Self.retractionFallback))</body>"
         }
         if let correction { xml += "<replace xmlns='urn:xmpp:message-correct:0' id='\(xmlEscaped(correction))'/>" }
         if let reply {
@@ -101,13 +102,17 @@ public struct MessageContent: Sendable, Equatable {
         }
         if let reply, let id = reply.id {
             xml += "<reply xmlns='urn:xmpp:reply:0' to='\(xmlEscaped(reply.to))' id='\(xmlEscaped(id))'/>"
-            if !reply.quote.isEmpty { xml += "<fallback xmlns='urn:xmpp:fallback:0' for='urn:xmpp:reply:0'><body start='0' end='\(reply.quote.unicodeScalars.count)'/></fallback>" }
+            if !reply.quote.isEmpty {
+                xml += "<fallback xmlns='urn:xmpp:fallback:0' for='urn:xmpp:reply:0'>"
+                    + "<body start='0' end='\(reply.quote.unicodeScalars.count)'/></fallback>"
+            }
         }
         xml += sendableLinkMetadata.map { $0.xml() }.joined()
         if let fileSharing, let fallback = fileFallback {
             xml += try fileSharing.xml()
             let start = text.unicodeScalars.count
-            xml += "<fallback xmlns='urn:xmpp:fallback:0' for='\(FileSharing.namespace)'><body start='\(start)' end='\(start + fallback.unicodeScalars.count)'/></fallback>"
+            xml += "<fallback xmlns='urn:xmpp:fallback:0' for='\(FileSharing.namespace)'>"
+                + "<body start='\(start)' end='\(start + fallback.unicodeScalars.count)'/></fallback>"
         }
         if let reaction {
             let values = try Self.normalizedReactions(reaction.reactions)

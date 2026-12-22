@@ -53,8 +53,9 @@ jobs:
           packages=$(.github/scripts/changed-packages.sh "$EVENT" "$SINCE")
           echo "packages=$packages" | tee -a "$GITHUB_OUTPUT"
 
+  # One job for all of them: each package waited for a macOS runner of its own longer than its tests ran.
   test:
-    name: ${{ matrix.package }}
+    name: Package tests
     needs: changes
     if: needs.changes.outputs.packages != '[]'
     # GitHub's macOS arm64 image with Xcode 27 (https://github.com/actions/runner-images). It also carries newer betas
@@ -63,13 +64,9 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        package: ${{ fromJSON(needs.changes.outputs.packages) }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
-      PACKAGE: ${{ matrix.package }}
+      PACKAGES: ${{ join(fromJSON(needs.changes.outputs.packages), ' ') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,10 +76,18 @@ jobs:
           xcodebuild -version
           swift --version
       - name: Verify vendored libomemo-c and protobuf-c
-        if: matrix.package == 'OMEMOCrypto'
+        if: contains(fromJSON(needs.changes.outputs.packages), 'OMEMOCrypto')
         run: python3 -I Packages/OMEMOCrypto/Scripts/verify_vendor.py
       - name: Verify vendored media decoders
-        if: matrix.package == 'MediaImport'
+        if: contains(fromJSON(needs.changes.outputs.packages), 'MediaImport')
         run: python3 -I Packages/MediaImport/Scripts/verify_vendor.py
       - name: Test
-        run: swift test --package-path "Packages/$PACKAGE" --parallel
+        # Every package runs, so one pass reports every failure.
+        run: |
+          failed=()
+          for package in $PACKAGES; do
+            echo "::group::$package"
+            swift test --package-path "Packages/$package" --parallel || failed+=("$package")
+            echo "::endgroup::"
+          done
+          if [ ${#failed[@]} -gt 0 ]; then echo "::error::Failed: ${failed[*]}"; exit 1; fi

@@ -21,7 +21,8 @@ private func stanza(_ xml: String) throws -> XMPPProtocol.XMLNode {
     #expect(XMPPClient.parsedReaction(node) == nil)
     let retraction = try #require(XMPPClient.decodeOutgoingRetractionXML(xml, from: "alice@localhost"))
     #expect(retraction.id == "r-1" && retraction.targetID == "orig-1" && retraction.to == "bob@localhost")
-    #expect(XMPPClient.decodeOutgoingRetractionXML(xml.replacingOccurrences(of: "<retract", with: "<retract xmlns='urn:xmpp:other'"), from: "alice@localhost") == nil)
+    #expect(XMPPClient.decodeOutgoingRetractionXML(xml.replacingOccurrences(of: "<retract", with: "<retract xmlns='urn:xmpp:other'"),
+                                                   from: "alice@localhost") == nil)
 }
 
 @Test func correctionRidesWithItsBodyAndContradictionsAreRejectedWhenAuthenticated() throws {
@@ -30,12 +31,14 @@ private func stanza(_ xml: String) throws -> XMPPProtocol.XMLNode {
     let content = try MessageContent.decode(node, strict: true)
     #expect(content.correction == "orig-1" && content.body == "fixed text" && content.retraction == nil)
     // A retraction next to other content is tampering in an authenticated payload and dropped otherwise.
-    let contradiction = "<message from='a@x'><retract xmlns='urn:xmpp:message-retract:1' id='o'/><reactions xmlns='urn:xmpp:reactions:0' id='o'><reaction>👍</reaction></reactions></message>"
+    let contradiction = "<message from='a@x'><retract xmlns='urn:xmpp:message-retract:1' id='o'/>"
+        + "<reactions xmlns='urn:xmpp:reactions:0' id='o'><reaction>👍</reaction></reactions></message>"
     #expect(throws: XMPPClientError.self) { try MessageContent.decode(stanza(contradiction), strict: true) }
     let lenient = try MessageContent.decode(stanza(contradiction), strict: false)
     #expect(lenient.retraction == "o" && lenient.reaction == nil)
     // A replace without a body is not a correction; two replaces are ambiguous.
-    #expect(try MessageContent.decode(stanza("<message from='a@x'><replace xmlns='urn:xmpp:message-correct:0' id='o'/></message>"), strict: false).correction == nil)
+    #expect(try MessageContent.decode(stanza("<message from='a@x'><replace xmlns='urn:xmpp:message-correct:0' id='o'/>"
+        + "</message>"), strict: false).correction == nil)
     #expect(throws: XMPPClientError.self) {
         try MessageContent.decode(stanza("<message from='a@x'><body>b</body><replace xmlns='urn:xmpp:message-correct:0' id='o'/><replace xmlns='urn:xmpp:message-correct:0' id='p'/></message>"), strict: true)
     }
@@ -55,6 +58,8 @@ private func stanza(_ xml: String) throws -> XMPPProtocol.XMLNode {
     #expect(try XMPPClient.decodeOutgoingEncryptedMessageXML(plain, from: "alice@localhost").replaces == nil)
     #expect(throws: XMPPClientError.self) { try XMPPClient.encryptedMessageXML(to: "bob@localhost", envelope: envelope, id: "c-1", replaces: "with space") }
     // Two references are ambiguous and ignored, never chosen by order.
-    let twice = xml.replacingOccurrences(of: "<replace xmlns='urn:xmpp:message-correct:0' id='orig-1'/>", with: "<replace xmlns='urn:xmpp:message-correct:0' id='orig-1'/><replace xmlns='urn:xmpp:message-correct:0' id='orig-2'/>")
+    let twice = xml.replacingOccurrences(of: "<replace xmlns='urn:xmpp:message-correct:0' id='orig-1'/>",
+                                         with: "<replace xmlns='urn:xmpp:message-correct:0' id='orig-1'/>"
+                                            + "<replace xmlns='urn:xmpp:message-correct:0' id='orig-2'/>")
     #expect(try XMPPClient.decodeOutgoingEncryptedMessageXML(twice, from: "alice@localhost").replaces == nil)
 }

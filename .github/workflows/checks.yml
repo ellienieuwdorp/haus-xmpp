@@ -1,5 +1,6 @@
 # Static checks: Tools/check.sh full (SwiftLint and slop-check against their baselines, import boundaries, public
 # hygiene), a guard that the baselines and the checks only get stricter, and a secret scan. Only slop-check is built.
+# Nothing here needs Xcode, so it runs on Linux and leaves the scarce macOS runners to the builds and tests.
 #
 # Security properties, for anyone changing this file:
 # - The job runs on a GitHub-hosted runner, a fresh VM per job; no job may target a self-hosted runner.
@@ -28,19 +29,19 @@ concurrency:
 jobs:
   check:
     name: Static checks
-    # GitHub's macOS arm64 image with Xcode 27 (https://github.com/actions/runner-images). It also carries newer betas
-    # and release candidates; DEVELOPER_DIR pins the image's default, released Xcode 27.
-    runs-on: xcode-27
-    timeout-minutes: 30
+    # Not ubuntu-latest: SwiftLint's Linux build needs libxml2.so.2, which Ubuntu 26.04 no longer has. Its static build
+    # skips every custom rule. The image carries a Swift toolchain, whose SourceKit the custom rules need.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
+      LINUX_SOURCEKIT_LIB_PATH: /usr/share/swift/usr/lib
       # Keep SWIFTLINT_VERSION in step with PINNED_VERSION in Tools/lint-ratchet.py.
       SWIFTLINT_VERSION: 0.65.1
-      SWIFTLINT_SHA256: c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0
+      SWIFTLINT_SHA256: caeed6f4a679c35539ffaf124f6c4ab4a8416917f7d8796279dc52b74026059d
       GITLEAKS_VERSION: 8.30.1
-      GITLEAKS_SHA256: b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,7 +50,6 @@ jobs:
       - name: Show the toolchain
         id: toolchain
         run: |
-          xcodebuild -version
           swift --version
           echo "hash=$(swift --version 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
       # A pull request is checked out as its merge commit, whose first parent is the base branch as merged.
@@ -62,11 +62,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/swiftlint.zip" \
-            "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/portable_swiftlint.zip"
+            "https://github.com/realm/SwiftLint/releases/download/$SWIFTLINT_VERSION/swiftlint_linux_amd64.zip"
           echo "$SWIFTLINT_SHA256  $RUNNER_TEMP/swiftlint.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/swiftlint.zip" swiftlint -d "$RUNNER_TEMP/bin"
           curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/gitleaks.tar.gz" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_darwin_arm64.tar.gz"
+            "https://github.com/gitleaks/gitleaks/releases/download/v$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | shasum -a 256 -c -
           tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/bin" gitleaks
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -95,7 +95,7 @@ jobs:
         run: |
           scratch=Tools/slop-check/.build/tests
           args=(--package-path Tools/slop-check --scratch-path "$scratch")
-          if [[ "$EXACT_HIT" == true && -x "$scratch/debug/SlopCheckCoreTests.xctest/Contents/MacOS/SlopCheckCoreTests" ]]; then
+          if [[ "$EXACT_HIT" == true ]]; then
             args+=(--skip-build)
           fi
           swift test "${args[@]}"

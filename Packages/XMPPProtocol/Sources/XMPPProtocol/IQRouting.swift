@@ -57,7 +57,7 @@ extension XMPPClient {
     public nonisolated static func decodeOutgoingRetractionXML(_ xml: String, from account: String) -> XMPPRetraction? {
         guard OMEMOWire.bareJID(account) == account else { return nil }
         var parser = XMLStreamFramer()
-        guard let frames = try? parser.feed(Data(("<stream:stream xmlns:stream='http://etherx.jabber.org/streams' xmlns='jabber:client'>" + xml + "</stream:stream>").utf8)) else { return nil }
+        guard let frames = try? parser.feed(clientStream(xml)) else { return nil }
         let elements = frames.compactMap { frame -> XMLNode? in if case .element(let node) = frame { node } else { nil } }
         guard elements.count == 1, let original = elements.first, original.attributes["from"] == nil || original.attributes["from"] == account else { return nil }
         var attributes = original.attributes; attributes["from"] = account
@@ -70,7 +70,7 @@ extension XMPPClient {
     public nonisolated static func decodeOutgoingEncryptedMessageXML(_ xml: String, from account: String) throws -> XMPPEncryptedMessage {
         guard OMEMOWire.bareJID(account) == account else { throw XMPPClientError.invalidConfiguration }
         var parser = XMLStreamFramer()
-        let frames = try parser.feed(Data(("<stream:stream xmlns:stream='http://etherx.jabber.org/streams' xmlns='jabber:client'>" + xml + "</stream:stream>").utf8))
+        let frames = try parser.feed(clientStream(xml))
         let elements = frames.compactMap { frame -> XMLNode? in if case .element(let node) = frame { node } else { nil } }
         guard elements.count == 1, let original = elements.first,
               original.name == "message", original.namespace == "jabber:client",
@@ -86,7 +86,7 @@ extension XMPPClient {
     public nonisolated static func decodeOutgoingReactionXML(_ xml: String, from account: String) -> XMPPReaction? {
         guard OMEMOWire.bareJID(account) == account else { return nil }
         var parser = XMLStreamFramer()
-        guard let frames = try? parser.feed(Data(("<stream:stream xmlns:stream='http://etherx.jabber.org/streams' xmlns='jabber:client'>" + xml + "</stream:stream>").utf8)) else { return nil }
+        guard let frames = try? parser.feed(clientStream(xml)) else { return nil }
         let elements = frames.compactMap { frame -> XMLNode? in if case .element(let node) = frame { node } else { nil } }
         guard elements.count == 1, let original = elements.first, original.attributes["from"] == nil || original.attributes["from"] == account else { return nil }
         var attributes = original.attributes; attributes["from"] = account
@@ -98,11 +98,15 @@ extension XMPPClient {
     public nonisolated static func decodeOutgoingReceiptXML(_ xml: String, from account: String) -> XMPPReceipt? {
         guard OMEMOWire.bareJID(account) == account else { return nil }
         var parser = XMLStreamFramer()
-        guard let frames = try? parser.feed(Data(("<stream:stream xmlns:stream='http://etherx.jabber.org/streams' xmlns='jabber:client'>" + xml + "</stream:stream>").utf8)) else { return nil }
+        guard let frames = try? parser.feed(clientStream(xml)) else { return nil }
         let elements = frames.compactMap { frame -> XMLNode? in if case .element(let node) = frame { node } else { nil } }
         guard elements.count == 1, let original = elements.first, original.attributes["from"] == nil || original.attributes["from"] == account else { return nil }
         var attributes = original.attributes; attributes["from"] = account
         return parsedReceipt(XMLNode(name: original.name, namespace: original.namespace, attributes: attributes, text: original.text, children: original.children,
                                 attributePrefixes: original.attributePrefixes))
     }
+}
+
+private func clientStream(_ xml: String) -> Data {
+    Data(("<stream:stream xmlns:stream='http://etherx.jabber.org/streams' xmlns='jabber:client'>" + xml + "</stream:stream>").utf8)
 }

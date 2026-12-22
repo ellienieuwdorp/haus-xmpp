@@ -229,8 +229,8 @@ private func seedAccountA(_ store: MessageStore) async throws -> [String: ChatSe
     own.linkPreview = StoredLinkPreview(url: "https://example.org/a", title: "A", source: .own)
     try await store.insertMessage(own)
     try await store.enqueueMessageUpdate(accountID: "a", id: "lpc-c", kind: .correction, chatID: "linkPreviewCorrected", targetMessageID: "lpc-1",
-                                         body: "See https://example.org/b", linkPreview: StoredLinkPreview(url: "https://example.org/b", title: "B", source: .own),
-                                         createdAt: at(1915))
+                                         body: "See https://example.org/b",
+                                         linkPreview: StoredLinkPreview(url: "https://example.org/b", title: "B", source: .own), createdAt: at(1915))
 
     // 22. linkPreviewRetracted: our own previewed message, unsent.
     try await chat("linkPreviewRetracted")

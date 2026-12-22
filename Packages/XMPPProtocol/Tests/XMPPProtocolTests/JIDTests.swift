@@ -32,7 +32,8 @@ import Testing
 @Test func forwardedAddressesAreNormalisedButOtherAttributesAreNot() throws {
     var parser = XMLStreamFramer()
     let xml = "<message from='Me@Example.Test' to='Me@Example.Test/Phone'><sent xmlns='urn:xmpp:carbons:2'><forwarded xmlns='urn:xmpp:forward:0'>"
-        + "<message xmlns='jabber:client' from='Me@Example.Test/Laptop' to='Bob@Example.Test' id='X'><reply xmlns='urn:xmpp:reply:0' to='Bob@Example.Test' id='Y'/></message>"
+        + "<message xmlns='jabber:client' from='Me@Example.Test/Laptop' to='Bob@Example.Test' id='X'>"
+        + "<reply xmlns='urn:xmpp:reply:0' to='Bob@Example.Test' id='Y'/></message>"
         + "</forwarded></sent></message>"
     let frames = try parser.feed(Data(("<stream:stream xmlns:stream='http://etherx.jabber.org/streams' xmlns='jabber:client'>" + xml).utf8))
     guard case .element(let node) = frames.last else { Issue.record("no stanza"); return }

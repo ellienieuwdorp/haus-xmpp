@@ -81,7 +81,8 @@ final class StartTLSFramer: NWProtocolFramerImplementation {
         guard let domain = framer.options[Self.domainKey] as? String else {
             framer.markFailed(error: .posix(.EINVAL)); return .willMarkReady
         }
-        var opening = "<?xml version='1.0'?><stream:stream to='\(xmlEscaped(domain))' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>"
+        var opening = "<?xml version='1.0'?>"
+            + "<stream:stream to='\(xmlEscaped(domain))' xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' version='1.0'>"
         // Written ahead, `<starttls/>` is read after the server sent its features, which must still offer it.
         if framer.options[Self.aheadKey] as? Bool == true {
             opening += Self.startTLS

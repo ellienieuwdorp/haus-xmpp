@@ -72,9 +72,12 @@ private func previewed(_ id: String, body: String = "Read \(link)", _ preview: S
         #expect(try await store.saveLinkPreviewCacheEntry(entry("https://a.example/", at: 10, path: "link-previews/a1.jpg")) == nil)
         #expect(try await store.saveLinkPreviewCacheEntry(entry("https://a.example/", at: 20, path: "link-previews/a2.jpg")) == "link-previews/a1.jpg")
         #expect(try await store.saveLinkPreviewCacheEntry(entry("https://a.example/", at: 25, path: "link-previews/a2.jpg")) == nil)
-        #expect(try await store.linkPreviewCacheEntry(accountID: account, url: "https://a.example/") == entry("https://a.example/", at: 25, path: "link-previews/a2.jpg"))
+        #expect(try await store.linkPreviewCacheEntry(accountID: account, url: "https://a.example/")
+            == entry("https://a.example/", at: 25, path: "link-previews/a2.jpg"))
         for path in ["attachments/x.jpg", "link-previews/../cache/x.jpg", "/link-previews/x.jpg", "link-previews/"] {
-            await #expect(throws: MessageStoreError.invalidValue, "\(path)") { try await store.saveLinkPreviewCacheEntry(entry("https://b.example/", at: 1, path: path)) }
+            await #expect(throws: MessageStoreError.invalidValue, "\(path)") {
+                try await store.saveLinkPreviewCacheEntry(entry("https://b.example/", at: 1, path: path))
+            }
         }
 
         try await store.saveLinkPreviewCacheEntry(entry("https://old.example/", at: 5, path: "link-previews/old.jpg"))

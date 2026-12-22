@@ -9,7 +9,8 @@ private let key = Data(repeating: 0x11, count: 32), iv = Data(repeating: 0x22, c
 private let plainHash = Data.sha256(Data("plain".utf8)), cipherHash = Data.sha256(Data("cipher".utf8))
 private func sharing(encrypted: Bool = true) -> MessageContent.FileSharing {
     MessageContent.FileSharing(name: "beach & <sun>.jpg", mediaType: "image/jpeg", size: 1234, width: 800, height: 600, hash: plainHash,
-                               url: "https://uploads.localhost:5281/abc/beach.jpg", key: encrypted ? key : nil, iv: encrypted ? iv : nil, cipherHash: encrypted ? cipherHash : nil)
+                               url: "https://uploads.localhost:5281/abc/beach.jpg", key: encrypted ? key : nil, iv: encrypted ? iv : nil,
+                               cipherHash: encrypted ? cipherHash : nil)
 }
 
 @Test func encryptedFileRoundTripsWithCaptionAndFallbackStripped() throws {
@@ -68,7 +69,8 @@ private func sharing(encrypted: Bool = true) -> MessageContent.FileSharing {
         <field var='max-file-size'><value>26214400</value></field></x></query>
         """.utf8))
     #expect(XMPPUploadService.decode(jid: "uploads.localhost", info: info) == XMPPUploadService(jid: "uploads.localhost", maximumFileSize: 26_214_400))
-    let bare = try XMPPProtocol.XMLNode.parse(standalone: Data("<query xmlns='http://jabber.org/protocol/disco#info'><feature var='urn:xmpp:mam:2'/></query>".utf8))
+    let bare = try XMPPProtocol.XMLNode.parse(standalone: Data(
+        "<query xmlns='http://jabber.org/protocol/disco#info'><feature var='urn:xmpp:mam:2'/></query>".utf8))
     #expect(XMPPUploadService.decode(jid: "rooms.localhost", info: bare) == nil)
     let response = try XMPPProtocol.XMLNode.parse(standalone: Data("""
         <iq xmlns='jabber:client' type='result' id='1'><slot xmlns='urn:xmpp:http:upload:0'>
@@ -79,7 +81,8 @@ private func sharing(encrypted: Bool = true) -> MessageContent.FileSharing {
     #expect(slot.put.absoluteString == "https://uploads.localhost:5281/put/x.jpg")
     #expect(slot.get.absoluteString == "https://uploads.localhost:5281/get/x.jpg")
     #expect(slot.headers == ["Authorization": "Basic abc"])
-    let insecure = try XMPPProtocol.XMLNode.parse(standalone: Data("<iq xmlns='jabber:client' type='result' id='1'><slot xmlns='urn:xmpp:http:upload:0'><put url='http://u/x'/><get url='https://u/x'/></slot></iq>".utf8))
+    let insecure = try XMPPProtocol.XMLNode.parse(standalone: Data(
+        "<iq xmlns='jabber:client' type='result' id='1'><slot xmlns='urn:xmpp:http:upload:0'><put url='http://u/x'/><get url='https://u/x'/></slot></iq>".utf8))
     #expect(throws: (any Error).self) { try XMPPUploadSlot.decode(insecure) }
 }
 

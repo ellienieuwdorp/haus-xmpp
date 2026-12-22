@@ -336,8 +336,9 @@ func archived(from: String = "a@example.org", query: String = "query", id: Strin
 @Test func archiveRecordsUnrelatedInnerActorsAndNestedWrappersAsRejectedContent() throws {
     var query = ArchiveQuery(queryID: "query", accountBareJID: "a@example.org", accountFullJID: "a@example.org/r", limit: 100)
     // Inner actors and nested wrappers are content: recorded as rejections, never unwrapped or shown.
-    try query.receive(recoveryNode(archived(inner: "<message xmlns='jabber:client' from='evil@example.org' to='victim@example.org'><body>forged</body></message>")))
-    try query.receive(recoveryNode(archived(id: "archive-2", inner: "<message xmlns='jabber:client' from='b@example.org/r' to='a@example.org/r'><received xmlns='urn:xmpp:carbons:2'/><body>forged</body></message>")))
+    try query.receive(recoveryNode(archived(inner: "<message xmlns='jabber:client' from='evil@example.org' to='v@example.org'><body>forged</body></message>")))
+    try query.receive(recoveryNode(archived(id: "archive-2", inner: "<message xmlns='jabber:client' from='b@example.org/r' to='a@example.org/r'>"
+        + "<received xmlns='urn:xmpp:carbons:2'/><body>forged</body></message>")))
     #expect(query.messages.map(\.rejectedContent) == [.foreignSender, .unsupportedDirectContent])
     #expect(query.messages.map(\.rejectedPeer) == [nil, "b@example.org"])
     #expect(query.messages.allSatisfy { $0.message == nil && $0.encryptedMessage == nil && $0.rejectionArchive == "a@example.org" })

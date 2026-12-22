@@ -20,7 +20,8 @@ private func metadataResult(_ infos: String) -> String {
     let infos = "<info id='\(pngHash)' type='image/svg+xml' bytes='12'/><info id='\(pngHash)' url='https://x/y.png' type='image/png' bytes='12'/><info id='\(pngHash.uppercased())' type='image/PNG' bytes='12' width='64' height='64'/>"
     #expect(try XMPPClient.decodeAvatarMetadata(node(metadataResult(infos))) == XMPPAvatarMetadata(id: pngHash, type: "image/png", bytes: 12))
     #expect(try XMPPClient.decodeAvatarMetadata(node(metadataResult(""))) == nil)
-    let empty = "<iq type='result' from='b@example.test' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:avatar:metadata'/></pubsub></iq>"
+    let empty = "<iq type='result' from='b@example.test' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+        + "<items node='urn:xmpp:avatar:metadata'/></pubsub></iq>"
     #expect(try XMPPClient.decodeAvatarMetadata(node(empty)) == nil)
     let oversized = "<info id='\(pngHash)' type='image/png' bytes='\(AvatarWire.maximumBytes + 1)'/>"
     #expect(try XMPPClient.decodeAvatarMetadata(node(metadataResult(oversized))) == nil)
@@ -38,7 +39,8 @@ private func metadataResult(_ infos: String) -> String {
     #expect(throws: XMPPIQError.malformedResponse) { try XMPPClient.decodeAvatarData(node(result(id: pngHash, base64: tampered)), id: pngHash) }
     #expect(throws: XMPPIQError.malformedResponse) { try XMPPClient.decodeAvatarData(node(result(id: "0" + pngHash.dropFirst(), base64: encoded)), id: pngHash) }
     #expect(throws: XMPPIQError.malformedResponse) { try XMPPClient.decodeAvatarData(node(result(id: pngHash, base64: "")), id: pngHash) }
-    let missing = "<iq type='result' from='b@example.test' id='2'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:avatar:data'/></pubsub></iq>"
+    let missing = "<iq type='result' from='b@example.test' id='2'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+        + "<items node='urn:xmpp:avatar:data'/></pubsub></iq>"
     #expect(throws: XMPPIQError.stanza(condition: "item-not-found")) { try XMPPClient.decodeAvatarData(node(missing), id: pngHash) }
 }
 

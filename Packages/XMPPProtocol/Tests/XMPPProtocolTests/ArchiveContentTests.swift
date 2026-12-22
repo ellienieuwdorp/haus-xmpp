@@ -11,13 +11,17 @@ private func probeQuery(limit: Int = 10) -> ArchiveQuery {
     ArchiveQuery(queryID: "q", accountBareJID: account, accountFullJID: account + "/ios", limit: limit)
 }
 private func probe(_ id: String, _ inner: String, wrapperFrom: String? = nil, wrapperTo: String = "alice@localhost/ios", queryID: String = "q",
-                   forwardedExtra: String = "", resultExtra: String = "", delay: String = "<delay xmlns='urn:xmpp:delay' stamp='2026-09-01T10:00:00Z'/>") -> String {
+                   forwardedExtra: String = "", resultExtra: String = "",
+                   delay: String = "<delay xmlns='urn:xmpp:delay' stamp='2026-09-01T10:00:00Z'/>") -> String {
     let from = wrapperFrom.map { " from='\($0)'" } ?? ""
     return "<message xmlns='jabber:client'\(from) to='\(wrapperTo)'><result xmlns='urn:xmpp:mam:2' queryid='\(queryID)' id='\(id)'><forwarded xmlns='urn:xmpp:forward:0'>\(delay)\(forwardedExtra)\(inner)</forwarded>\(resultExtra)</result></message>"
 }
-private let serverNotice = "<message xmlns='jabber:client' from='localhost' to='alice@localhost' type='normal' id='n1'><body>Maintenance tonight</body></message>"
-private let emeOnly = "<message xmlns='jabber:client' from='bob@localhost/x' to='alice@localhost' type='chat' id='m2'><encryption xmlns='urn:xmpp:eme:0' namespace='urn:xmpp:openpgp:0'/><body>locked</body></message>"
-private let unknownOMEMO = "<message xmlns='jabber:client' from='bob@localhost/x' to='alice@localhost' type='chat' id='m3'><encrypted xmlns='urn:xmpp:omemo:1'><header sid='1'/></encrypted></message>"
+private let serverNotice = "<message xmlns='jabber:client' from='localhost' to='alice@localhost' type='normal' id='n1'>"
+    + "<body>Maintenance tonight</body></message>"
+private let emeOnly = "<message xmlns='jabber:client' from='bob@localhost/x' to='alice@localhost' type='chat' id='m2'>"
+    + "<encryption xmlns='urn:xmpp:eme:0' namespace='urn:xmpp:openpgp:0'/><body>locked</body></message>"
+private let unknownOMEMO = "<message xmlns='jabber:client' from='bob@localhost/x' to='alice@localhost' type='chat' id='m3'>"
+    + "<encrypted xmlns='urn:xmpp:omemo:1'><header sid='1'/></encrypted></message>"
 private let malformedKey = "<message xmlns='jabber:client' from='bob@localhost/x' to='alice@localhost' type='chat' id='m4'><encrypted xmlns='eu.siacs.conversations.axolotl'><header sid='7'><key rid='9'>@@notbase64@@</key><iv>AAAAAAAAAAAAAAAA</iv></header><payload>AAAA</payload></encrypted></message>"
 private let plain = "<message xmlns='jabber:client' from='bob@localhost/x' to='alice@localhost' type='chat' id='p'><body>hello</body></message>"
 
@@ -33,7 +37,8 @@ private let plain = "<message xmlns='jabber:client' from='bob@localhost/x' to='a
     // Nothing from a rejected entry reaches the application: no plaintext, no envelope, no event.
     #expect(query.messages.allSatisfy { $0.message == nil && $0.encryptedMessage == nil && $0.reaction == nil && $0.receipt == nil && $0.retraction == nil })
     #expect(query.messages.map(\.archiveID) == ["1", "2", "3", "4"])
-    let fin = try recoveryNode("<iq type='result'><fin xmlns='urn:xmpp:mam:2' complete='true'><set xmlns='http://jabber.org/protocol/rsm'><first>1</first><last>4</last></set></fin></iq>")
+    let fin = try recoveryNode("<iq type='result'><fin xmlns='urn:xmpp:mam:2' complete='true'>"
+        + "<set xmlns='http://jabber.org/protocol/rsm'><first>1</first><last>4</last></set></fin></iq>")
     #expect(try query.finish(fin).lastID == "4")
 }
 
@@ -52,13 +57,15 @@ private let plain = "<message xmlns='jabber:client' from='bob@localhost/x' to='a
 
 @Test func archiveRejectsOwnSendWithUnsupportedContentAsOutgoing() throws {
     var query = probeQuery()
-    let ownEME = "<message xmlns='jabber:client' from='alice@localhost/phone' to='bob@localhost' type='chat' id='o1'><encryption xmlns='urn:xmpp:eme:0' namespace='urn:xmpp:openpgp:0'/><body>locked</body></message>"
+    let ownEME = "<message xmlns='jabber:client' from='alice@localhost/phone' to='bob@localhost' type='chat' id='o1'>"
+        + "<encryption xmlns='urn:xmpp:eme:0' namespace='urn:xmpp:openpgp:0'/><body>locked</body></message>"
     try query.receive(recoveryNode(probe("own", ownEME)))
     let entry = try #require(query.messages.first)
     #expect(entry.rejectedContent == .unsupportedDirectContent && entry.rejectedOutgoing && entry.rejectedPeer == "bob@localhost")
     // A second known-namespace envelope is ambiguous content, not a wrapper failure.
     let doubled = "<message xmlns='jabber:client' from='alice@localhost/phone' to='bob@localhost' type='chat' id='o2'>"
-        + "<encrypted xmlns='urn:xmpp:omemo:2'><header sid='1'/></encrypted><encrypted xmlns='eu.siacs.conversations.axolotl'><header sid='1'/></encrypted></message>"
+        + "<encrypted xmlns='urn:xmpp:omemo:2'><header sid='1'/></encrypted><encrypted xmlns='eu.siacs.conversations.axolotl'>"
+        + "<header sid='1'/></encrypted></message>"
     try query.receive(recoveryNode(probe("own-2", doubled)))
     #expect(query.messages.last?.rejectedContent == .unsupportedDirectContent && query.messages.last?.rejectedOutgoing == true)
 }

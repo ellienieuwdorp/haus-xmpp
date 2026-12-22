@@ -182,7 +182,8 @@ actor LoopbackServer {
     }
 
     static var header: String {
-        "<?xml version='1.0'?><stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' id='\(UUID().uuidString)' from='\(domain)' version='1.0'>"
+        "<?xml version='1.0'?>"
+            + "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' id='\(UUID().uuidString)' from='\(domain)' version='1.0'>"
     }
 
     private static func makeIdentity() throws -> (SecIdentity, Data) {

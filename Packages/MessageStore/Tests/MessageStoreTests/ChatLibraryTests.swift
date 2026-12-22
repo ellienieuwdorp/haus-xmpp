@@ -170,7 +170,8 @@ private func ids(_ page: ChatLibraryPage) -> [String] { page.items.map(\.id) }
             WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < \(photos - 1))
             INSERT INTO attachments(account_id,message_id,name,media_type,size,hash,secret) SELECT '\(account)','p'||i,'p.jpg','image/jpeg',1,'',x'01' FROM n;
             WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i < \(texts - 1))
-            INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing) SELECT '\(account)','t'||i,'\(peer)','\(peer)','ftp://example',10000+i,0 FROM n;
+            INSERT INTO messages(account_id,id,chat_id,sender_id,body,sent_at,outgoing)
+            SELECT '\(account)','t'||i,'\(peer)','\(peer)','ftp://example',10000+i,0 FROM n;
             """))
         let capped = try await store.chatLibrary(accountID: account, chatID: peer, kind: .media, limit: 10_000)
         #expect(capped.items.count == MessageStore.chatLibraryLimit && capped.older == ChatLibraryCursor(capped.items[0]))

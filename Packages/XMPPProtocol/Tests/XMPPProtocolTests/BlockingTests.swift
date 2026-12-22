@@ -36,7 +36,8 @@ private let account = "me@example.test"
             == "<block xmlns='urn:xmpp:blocking'><item jid='romeo@montague.net'/></block>")
     // XEP-0377 Example 5: the report on the item.
     #expect(try BlockingWire.blockXML("romeo@example.net", report: XMPPBlockReport(reason: .abuse))
-            == "<block xmlns='urn:xmpp:blocking'><item jid='romeo@example.net'><report xmlns='urn:xmpp:reporting:1' reason='urn:xmpp:reporting:abuse'/></item></block>")
+            == "<block xmlns='urn:xmpp:blocking'><item jid='romeo@example.net'>"
+                + "<report xmlns='urn:xmpp:reporting:1' reason='urn:xmpp:reporting:abuse'/></item></block>")
     // Example 6: copies of the reported messages' stanza IDs inside the report.
     let report = XMPPBlockReport(reason: .spam, messages: [XMPPStanzaReference(id: "28482-98726-73623", by: "juliet@example.com"),
                                                            XMPPStanzaReference(id: "a'b", by: "juliet@example.com")])
@@ -147,7 +148,8 @@ struct BlockingSessionTests {
         let request = try await server.next()
         #expect(request.attributes["type"] == "get" && request.attributes["to"] == nil
                 && request.child("blocklist", namespace: BlockingWire.namespace) != nil)
-        try await server.send("<iq type='result' id='\(request.attributes["id"] ?? "")'><blocklist xmlns='urn:xmpp:blocking'><item jid='Mallory@Localhost'/></blocklist></iq>"
+        try await server.send("<iq type='result' id='\(request.attributes["id"] ?? "")'><blocklist xmlns='urn:xmpp:blocking'>"
+            + "<item jid='Mallory@Localhost'/></blocklist></iq>"
             + push.replacingOccurrences(of: "early", with: "push1"))
         #expect(try await fetched == XMPPBlocklist(["mallory@localhost"]))
         // The result comes first, then the push, in stream order; the push is acknowledged.
