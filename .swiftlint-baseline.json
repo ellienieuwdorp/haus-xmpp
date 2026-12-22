@@ -109,7 +109,7 @@
    ],
    [
     "func loadDemo() async {",
-    14
+    13
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3355
+    3327
    ]
   ],
   "function_body_length": [
@@ -138,10 +138,6 @@
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
     66
-   ],
-   [
-    "func loadDemo() async {",
-    69
    ],
    [
     "func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {",
@@ -186,10 +182,6 @@
     0
    ],
    [
-    "body: \"History message \\(index)\" + (index.isMultiple(of: 7) ? \", with a second sentence so some bubbles wrap onto another line.\" : \"\") + lines,",
-    0
-   ],
-   [
     "case .combinedTooLong: \"Your text and the quoted message are too long together. Shorten your text or remove the reply; your text is still in the composer.\"",
     0
    ],
@@ -226,10 +218,6 @@
     0
    ],
    [
-    "if isGroup(message.chatID) { return message.encryptionProfile == \"modern\" && canSend(to: message.chatID) && reactableGroupMessages.contains(message.id) }",
-    0
-   ],
-   [
     "let endpoint = savedEndpoint ?? Self.retainingSavedState(previous: sessionAccount, replacement: NotificationAccount(accountID: username + \"@\" + requestedDomain,",
     0
    ],
@@ -238,15 +226,7 @@
     0
    ],
    [
-    "openChatID = chatID; timelineWindow = AppModel.timelinePage; messages = []; messagesLoadedFor = nil; messageReactions = [:]; messageReceipts = [:]; attachmentFiles = [:]",
-    0
-   ],
-   [
     "self.error = \"This chat switched to an older encryption version, so a file you sent as a reply goes without it. Reply again with a caption to quote the message.\"",
-    0
-   ],
-   [
-    "sentAt: Date(timeIntervalSince1970: 1_789_300_000 + Double(index) * 60), isOutgoing: index.isMultiple(of: 3),",
     0
    ],
    [
@@ -255,10 +235,6 @@
    ],
    [
     "targetWireID: wireID, reactions: mine.contains(emoji) ? [] : [emoji],",
-    0
-   ],
-   [
-    "try await store.insertMessage(StoredMessage(id: \"sample-history-\\(index)\", accountID: account, chatID: chatID, senderID: index.isMultiple(of: 3) ? account : chatID,",
     0
    ],
    [
@@ -299,7 +275,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    2901
+    2873
    ]
   ]
  },
@@ -429,7 +405,7 @@
   "file_length": [
    [
     "",
-    1586
+    1566
    ]
   ],
   "force_unwrapping": [
@@ -492,15 +468,7 @@
     0
    ],
    [
-    "private var collectionView: UICollectionView!",
-    0
-   ],
-   [
     "private var composerHeight: NSLayoutConstraint!",
-    0
-   ],
-   [
-    "private var dataSource: UICollectionViewDiffableDataSource<Int, String>!",
     0
    ],
    [
@@ -598,14 +566,6 @@
     0
    ],
    [
-    "func update(messages incoming: [TimelineMessage], typing: TimelineTyping? = nil, loadingEarlier: Bool = false, accent: String = \"\", onToggleStar: @escaping (String) -> Void, onRetryMessage: @escaping (String) -> Void = { _ in }, onReply: @escaping (String) -> Void = { _ in }, onReaction: @escaping (String, String) -> Void = { _, _ in },",
-    0
-   ],
-   [
-    "heldUpdate = { [weak self] in self?.update(messages: incoming, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar, onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend,",
-    0
-   ],
-   [
     "mediaSpinner.centerXAnchor.constraint(equalTo: attachmentArea.centerXAnchor), mediaSpinner.centerYAnchor.constraint(equalTo: attachmentArea.centerYAnchor),",
     0
    ],
@@ -633,7 +593,7 @@
   "file_length": [
    [
     "",
-    547
+    546
    ]
   ],
   "line_length": [
@@ -643,10 +603,6 @@
    ],
    [
     "if let hit = AttachmentThumbnails.cached(for: url) { image = hit } else { image = nil; image = await AttachmentThumbnails.image(for: url, mediaType: mediaType) }",
-    0
-   ],
-   [
-    "loadingEarlier: presenter.loadingEarlier, topBannerHeight: bannerHeight, composer: showingSearch ? nil : AnyView(composer), onToggleStar: { id in Task { await model.toggleStar(id) } }, onRetryMessage: { retryMessageID = $0 }, onReply: { id in",
     0
    ]
   ]
@@ -2829,7 +2785,7 @@
   "file_length": [
    [
     "",
-    1549
+    1542
    ]
   ],
   "function_body_length": [
@@ -2905,7 +2861,7 @@
   "type_body_length": [
    [
     "@MainActor final class MacTimelineTableController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, @preconcurrency NSAccessibilityCustomRotorItemSearchDelegate {",
-    1362
+    1358
    ]
   ]
  },
