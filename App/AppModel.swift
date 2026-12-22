@@ -90,11 +90,9 @@ final class AppModel {
     private(set) var session: SessionState = .offline(reason: nil)
     var isConnected: Bool { session.isConnected }
     var encryptionReady: Bool { session.isReady }
-    var isSettlingConnection: Bool { wantsConnection && !session.isReady && !connectionNeedsAttention }
     var connectionNeedsAttention: Bool { session.needsAttention }
     var signInRequested = false
-    // Why the last attempt to connect failed, the app's own retries included. Shown on the sign-in page.
-    var signInProblem: SignInProblem?
+    var signInOutcome = SignInOutcome()
     var conversationIntent: ConversationIntent?
     private(set) var isSending = false
     private(set) var receivedCount = 0
@@ -618,7 +616,7 @@ final class AppModel {
             guard generation == token, accountID == endpoint.accountID, let current = sessionAccount,
                   current.accountID == endpoint.accountID else { await connection.disconnect(); return false }
             // Only after authentication succeeds may a manually entered password replace saved credentials.
-            signInProblem = nil
+            signInOutcome = SignInOutcome()
             let connected = current.connected(connectedSession)
             sessionAccount = connected
             do { try connected.save() }
@@ -1670,7 +1668,7 @@ final class AppModel {
         accountID = account
         (groupChats, conversationIntent) = ([:], nil)
         reactableGroupMessages = []
-        avatars = [:]; avatarChecked = []; signInProblem = nil
+        avatars = [:]; avatarChecked = []; signInOutcome = SignInOutcome()
         contactLinks.reset()
         peerNames = PeerNames()
         chats = []

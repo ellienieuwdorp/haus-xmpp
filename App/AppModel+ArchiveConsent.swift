@@ -79,6 +79,7 @@ extension AppModel {
     func showSampleReviews(account: String) async {
         let arguments = ProcessInfo.processInfo.arguments
         if arguments.contains("-demo-own-device") { ownDevices = OwnDeviceReview.sampleDevices(account: account) }
+        if arguments.contains("-demo-sign-in-paused") { signInPaused = true }
         if arguments.contains("-demo-archive") { await archiveConsent.check { XMPPArchivePreferences(standard: .never) } }
     }
     #endif

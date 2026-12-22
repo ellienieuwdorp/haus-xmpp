@@ -30,6 +30,9 @@ struct MacChatList: View {
 
     var body: some View {
         List(selection: $window.selection) {
+            if window.chatSearch.isEmpty, model.showsSignInPaused {
+                SignInPausedCard(model: model).modifier(ReviewCardRow())
+            }
             // Account-level, so it sits above every chat: one decision here reaches all of them.
             if showsOwnDeviceReview {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,

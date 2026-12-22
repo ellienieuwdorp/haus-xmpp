@@ -34,7 +34,7 @@ extension AppModel {
 
     // The answer promises this process keeps the lease and presents what was pushed, for the extension's account.
     private var livenessConditions: LivenessConditions {
-        LivenessConditions(wantsConnection: wantsConnection && !reconnection.isPaused && testSessionID == nil, quiescing: quiescing,
+        LivenessConditions(wantsConnection: expectsConnection && testSessionID == nil, quiescing: quiescing,
                            ownsLease: hasTransportOwnership,
                            servesExtensionAccount: sessionAccount.map { saved in
                                (try? NotificationAccount.load())?.accountID == saved.accountID
@@ -220,7 +220,7 @@ extension AppModel {
 
     // `leaseTaken` promises the extension that the foreground claim presents what it left: only a foreground connect asks.
     private var asksGiveWay: Bool {
-        testSessionID == nil && transportWanted && !quiescing && engine.backgroundPhase == .foreground
+        testSessionID == nil && transportWanted && !quiescing && !signInPaused && engine.backgroundPhase == .foreground
     }
 
     func leaseBusy() {

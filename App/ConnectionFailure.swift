@@ -10,6 +10,10 @@ struct SignInProblem: Equatable {
 }
 
 extension AppModel {
+    var isSettlingConnection: Bool {
+        wantsConnection && !session.isReady && !connectionNeedsAttention && (!signInPaused || session.isConnecting)
+    }
+
     // A retry that fails as before changes nothing.
     func signInFailed(_ text: String, manual: Bool) {
         if manual || signInProblem?.text != text { signInProblem = SignInProblem(text: text) }
@@ -27,6 +31,9 @@ extension AppModel {
         if Self.isAuthenticationFailure(error) || error is XMPPIdentityError {
             authenticationRejected = true
             signInRequested = true
+            signInPaused = false
+        } else if case XMPPClientError.authenticationDowngrade = error {
+            pauseSignIn(announced: !manual)
         }
         signInFailed(message, manual: manual)
         return true
@@ -77,7 +84,7 @@ extension AppModel {
 
     nonisolated static func isAuthenticationFailure(_ error: any Error) -> Bool {
         switch error as? XMPPClientError {
-        case .authenticationFailed, .serverUnverified, .authenticationUnavailable, .authenticationDowngrade: true
+        case .authenticationFailed, .serverUnverified, .authenticationUnavailable: true
         default: false
         }
     }

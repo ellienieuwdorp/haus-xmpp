@@ -82,8 +82,7 @@
   },
   "App/ChatListView.swift" : {
     "unsafe.discarded-try" : [
-      "Task { try? await Task.sleep(for: pinCommitDelay); await model.markChatRead(chat.id) }",
-      "try? await Task.sleep(for: pinCommitDelay)"
+      "Task { try? await Task.sleep(for: pinCommitDelay); await model.markChatRead(chat.id) }"
     ]
   },
   "App/ContactDirectory.swift" : {
