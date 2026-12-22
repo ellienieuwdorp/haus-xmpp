@@ -272,6 +272,52 @@ private struct EarlierState: Decodable { let devices: [EarlierDevice] }
         XCTAssertEqual(released.blockedChats, [:])
     }
 
+    // A change that never reached the socket is sealed again for a device trusted since; one that may have been written
+    // keeps its exact ciphertext.
+    func testAQueuedUpdateReachesADeviceTrustedSince() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await start(f)
+        let sent = try await f.queue("Original")
+        _ = try await sealedFor(f, sent.id)
+        let update = try await f.a.queueCorrection(account: f.alice, chatID: f.bob, messageID: sent.id, body: "Edited")
+        func sealed() async throws -> Set<UInt32> {
+            let prepared = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport)
+            XCTAssertTrue(prepared.messageIDs.contains(update))
+            return Set(try await f.a.outgoingUpdateEnvelope(account: f.alice, updateID: update).keys.map(\.deviceID))
+        }
+        let before = try await sealed()
+        let second = try await addSecondBobDevice(f)
+        let after = try await sealed()
+        XCTAssertEqual(after, before.union([second]))
+        let claimed = try await f.aStore.claimNextUpdate(accountID: f.alice, updateIDs: [update])
+        let claim = try XCTUnwrap(claimed)
+        try await f.aStore.finishUpdateSubmission(accountID: f.alice, updateID: update, attemptID: claim.attemptID)
+        let prepared = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport)
+        XCTAssertFalse(prepared.messageIDs.contains(update))
+        let wire = try await f.aStore.updateWire(accountID: f.alice, updateID: update)
+        XCTAssertEqual(wire, claim.wire)
+    }
+
+    // Reading the archive opens a run of messages at once, and a stranger's stay sealed there too.
+    func testAStrangersArchivedMessageWaitsForTheRequest() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await start(f, isRequest: true)
+        _ = try await f.b.refreshDevices(account: f.bob, peer: f.alice, profile: .modern, transport: f.bTransport)
+        let id = try await f.queue("From the archive").id
+        _ = try await sealedFor(f, id)
+        let message = f.message(try await f.a.outgoingEnvelope(account: f.alice, messageID: id), id: id, fallbackBody: true)
+        let engines = try await f.engines(f.bStore, account: f.bob)
+        try await f.b.receiveArchived(account: f.bob, messages: [ArchivedEncryptedMessage(message: message, sentAt: nil)], transport: f.bTransport)
+        let untouched = try await f.engines(f.bStore, account: f.bob)
+        XCTAssertEqual(untouched, engines)
+        let held = try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).map(\.reason)
+        XCTAssertEqual(held, [.trustPending])
+        try await f.bStore.acceptRequests(accountID: f.bob, chatIDs: [f.alice])
+        try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport)
+        let shown = try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body)
+        XCTAssertEqual(shown, ["From the archive"])
+    }
+
     // The empty message that repairs a session is opened for a member of a group both are in, or their group messages
     // would stay unreadable; not for someone met in a group this account has left or was put out of.
     func testAnEmptyMessageIsAnsweredOnlyForAMemberOfAJoinedGroup() async throws {
