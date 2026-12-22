@@ -86,6 +86,34 @@ extension AccountEncryptionState {
     #expect(try state.see(extra, .legacy).trust == .undecided)
 }
 
+// The verified chat refreshes one version only, so the other one's record still looks listed.
+@Test func aDeviceHiddenInTheVerifiedVersionWaitsInTheOtherToo() throws {
+    var state = AccountEncryptionState(engines: [:])
+    let real = try state.see(Identity(deviceID: 1), .legacy), extra = try Identity(deviceID: 2), shown = try Identity(deviceID: 3)
+    try state.see(extra, .legacy)
+    try state.see(extra, .modern)
+    try state.see(shown, .modern)
+    try state.see(shown, .legacy)
+    let hidden = try #require(state.devices.firstIndex { $0.deviceID == 2 && $0.profile == .legacy })
+    state.devices[hidden].active = false
+    state.decide(.verified, about: real)
+    state = try state.reopened()
+    #expect(try state.see(extra, .legacy).trust == .undecided)
+    #expect(try state.see(extra, .modern).trust == .undecided)
+    #expect(state.devices.filter { $0.deviceID == 3 }.map(\.trust) == [.automatic, .automatic], "It was listed beside the verified one")
+}
+
+@Test(arguments: [DeviceTrust.verified, .rejected])
+func acceptingADeviceThatDoesNotWaitKeepsNewOnesWaiting(_ earlier: DeviceTrust) throws {
+    var state = AccountEncryptionState(engines: [:])
+    let device = try state.see(Identity(deviceID: 1), .modern)
+    state.decide(.verified, about: device)
+    state.decide(earlier, about: device)
+    state.decide(.accepted, about: try #require(state.devices.last))
+    #expect(state.devices.last?.trust == .accepted)
+    #expect(try state.see(Identity(deviceID: 2), .modern).trust == .undecided)
+}
+
 // Both versions' records of one device are decided together, the second after the first changed it.
 @Test func acceptingADeviceAlreadyTrustedKeepsNewOnesWaiting() throws {
     var state = AccountEncryptionState(engines: [:])
