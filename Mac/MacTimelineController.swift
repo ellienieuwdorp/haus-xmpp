@@ -163,7 +163,8 @@ import SwiftUI
     }
 
     func scrolled(byReader: Bool, moving: Bool) {
-        if byReader {
+        // VoiceOver moves the list without a gesture.
+        if byReader || !table.adjusting && NSWorkspace.shared.isVoiceOverEnabled {
             requestOlderIfNeeded(byReader: true)
             requestNewerIfNeeded()
         }

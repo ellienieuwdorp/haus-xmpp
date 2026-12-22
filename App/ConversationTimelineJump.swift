@@ -112,15 +112,28 @@ extension ConversationTimelineController {
         unread?.landed()
         let target = TimelineScrollPolicy.jumpTarget(unreadTop: unreadTop, visibleHeight: viewport.visibleHeight)
         let divider = target == .unread ? unreadRow : nil
-        guard divider != nil || !listing.hasNewer else { return onShowNewest() }
+        guard divider != nil || !listing.hasNewer else {
+            jump.focusesList = true
+            return onShowNewest()
+        }
         if divider == nil { unread?.wentToNewest() }
         place {
             if let divider { scroll(to: divider) } else { scrollToBottom() }
             followsBottom = divider == nil || viewport.distanceFromBottom < 1 && !listing.hasNewer
         }
-        // VoiceOver's focus was on the button, which may go.
-        guard UIAccessibility.isVoiceOverRunning, let id = divider?.id ?? rows.last?.message.id,
-              let path = dataSource.indexPath(for: id) else { return }
+        focusVoiceOver(on: divider?.id ?? rows.last?.message.id)
+    }
+
+    // The list the button asked for took the place of the one it was in.
+    func focusReplacedList() {
+        guard jump.focusesList else { return }
+        jump.focusesList = false
+        if case .message(let id) = listing.place { focusVoiceOver(on: id) } else { focusVoiceOver(on: rows.last?.message.id) }
+    }
+
+    // VoiceOver's focus was on the button, which may go.
+    private func focusVoiceOver(on id: String?) {
+        guard UIAccessibility.isVoiceOverRunning, let path = id.flatMap(dataSource.indexPath) else { return }
         UIAccessibility.post(notification: .layoutChanged, argument: collectionView.cellForItem(at: path))
     }
 }

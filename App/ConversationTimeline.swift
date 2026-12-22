@@ -267,6 +267,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
             if typingLeft { collectionView.fadeOutCell(at: dataSource.indexPath(for: TimelineItems.typingID)) }
             apply(snapshot, plan, keeping: anchor, opensAnew: opensAnew)
         }
+        if replaces { focusReplacedList() }
     }
 
     // The system pop recognizer takes no failure requirement from ours (each ends up waiting for the other), so it is
@@ -447,7 +448,7 @@ extension ConversationTimelineController {
     }
 
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        (jump.scrollTarget, heldRow) = (nil, nil)
+        (jump.scrollTarget, jump.focusesList, heldRow) = (nil, false, nil)
         unread?.landed()
         dateChipIdle?.cancel()
         (dateChipWaitsForLift, dateChipActive) = (false, true)
@@ -715,8 +716,6 @@ extension ConversationTimelineController {
         let top = collectionView.adjustedContentInset.top, visibleTop = collectionView.contentOffset.y + top
         return visibleAnchor { _, frame in frame.minY >= visibleTop - 0.5 }.map { TimelineAnchor(id: $0.id, distanceFromTop: $0.distanceFromTop - top) }
     }
-
-    var unreadRow: TimelineAnchor? { rows.last(where: \.showsUnreadDivider).map { TimelineAnchor(id: $0.message.id, distanceFromTop: 0) } }
 
     var unreadTop: CGFloat? { unreadRow.flatMap(offset(of:)).map { $0 - collectionView.contentOffset.y } }
 

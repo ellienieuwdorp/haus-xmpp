@@ -43,6 +43,10 @@ struct TimelineFilterPlace {
     }
 }
 
+extension ConversationTimelineController {
+    var unreadRow: TimelineAnchor? { rows.last(where: \.showsUnreadDivider).map { TimelineAnchor(id: $0.message.id, distanceFromTop: 0) } }
+}
+
 // Above the chat's first unread message and in its cell, between the day header and the bubble.
 @MainActor
 final class UnreadDividerView: UIView {

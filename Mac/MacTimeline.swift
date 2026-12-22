@@ -195,7 +195,7 @@ final class MacTimelineTableView: NSTableView, @preconcurrency NSAccessibilityEl
     // Kept through content changes and resizes, which move the newest message under a reader who stays where they are.
     private var followsEnd = true { didSet { if followsEnd != oldValue { timeline?.followsNewest(followsEnd) } } }
     // The scrolls the timeline makes itself are not the reader's.
-    private var adjusting = false
+    private(set) var adjusting = false
     // Where a resize puts the reader back as the window, the sidebar or the composer change the frame.
     private var restingPlace: (id: String, top: CGFloat)?
     private var clipSize = CGSize.zero

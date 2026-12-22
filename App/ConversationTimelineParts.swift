@@ -217,6 +217,8 @@ struct TimelineQuoteJump {
     // Set while the scroll to the message animates.
     var scrollTarget: String?
     var highlightedID: String?
+    // Set from the jump button until the list it asks for is on screen.
+    var focusesList = false
     var highlightEnd: Task<Void, Never>? { didSet { oldValue?.cancel() } }
 }
 
