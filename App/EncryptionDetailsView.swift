@@ -10,7 +10,7 @@ struct EncryptionDetailsView: View {
 
     var body: some View {
         GroupedList {
-            if let overview = model.encryptionOverview(for: chatID) {
+            if let overview = model.shownOverview(for: chatID) {
                 if overview.hasIncompatibleDevices {
                     Section { Label(otherVersionNotice(overview), systemImage: "info.circle").font(.subheadline) }
                 }
@@ -25,7 +25,10 @@ struct EncryptionDetailsView: View {
                 }
                 Section {
                     devices(overview.devices.filter { $0.jid == chatID && $0.jid != model.accountID && $0.profile == overview.profile }, owner: chatID)
-                } header: { Text("\(name)’s devices") } footer: { Text("Approve each device before your messages reach it.") }
+                } header: { Text("\(name)’s devices") } footer: {
+                    Text(overview.devices.contains { $0.jid == chatID && $0.trust == .verified }
+                        ? "New devices wait for your approval." : "New devices are trusted automatically until you verify one.")
+                }
                 Section("Your other devices") { devices(overview.devices.filter { $0.jid == model.accountID && $0.profile == overview.profile }, owner: model.accountID) }
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
@@ -40,8 +43,7 @@ struct EncryptionDetailsView: View {
                     }
                     .disabled(!model.session.isReady)
                 } header: { Text("This \(ThisDevice.noun)") } footer: {
-                    Text(model.encryptionDiagnostics.isEmpty ? "Changing the version means reviewing its devices again." : "Changing the version means reviewing its devices again.\n\n\(model.encryptionDiagnostics)")
-                        .textSelection(.enabled)
+                    Text(model.encryptionDiagnostics).textSelection(.enabled)
                 }
             } else {
                 // The store read takes milliseconds; a refresh problem shows in the footer once the list is there.
@@ -113,18 +115,24 @@ struct DeviceBadge {
 }
 
 extension EncryptionDevice {
-    // Tests read "Review required" and "Accepted · not verified".
+    // Tests read "Review required", "Trusted automatically" and "Accepted · not verified".
     var reviewStatus: String {
         if !active { return "No longer advertised" }
         if identityChanged && trust == .undecided { return "Identity changed · review required" }
         switch trust {
         case .undecided: return "Review required"
+        case .automatic: return ["Trusted automatically", addedAt.map { "added \(Self.shortDate($0))" }].compactMap(\.self).joined(separator: " · ")
         case .accepted: return "Accepted · not verified"
         case .verified: return "Verified"
         case .rejected: return "Blocked"
         }
     }
     var badge: DeviceBadge { trust.badge }
+
+    private static func shortDate(_ date: Date) -> String {
+        let day = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        return date.formatted(Calendar.current.isDate(date, equalTo: .now, toGranularity: .year) ? day : day.year())
+    }
 
     // An OMEMO device is only an ID and a key, so it is never drawn as a phone or a computer.
     static let symbol = "laptopcomputer.and.iphone"
@@ -135,6 +143,7 @@ extension DeviceTrust {
     var badge: DeviceBadge {
         switch self {
         case .verified: DeviceBadge(text: "Verified", symbol: "checkmark.shield", color: .green)
+        case .automatic: DeviceBadge(text: "Trusted automatically", symbol: "lock", color: .secondary)
         case .accepted: DeviceBadge(text: "Accepted", symbol: "lock", color: .secondary)
         case .rejected: DeviceBadge(text: "Blocked", symbol: "hand.raised", color: .red)
         case .undecided: DeviceBadge(text: "Needs review", symbol: "exclamationmark.shield", color: .orange)
@@ -232,7 +241,7 @@ struct DeviceFingerprintSheet: View {
                             .frame(width: 64, height: 64)
                             .background(device.badge.color.opacity(0.15), in: Circle())
                         Text("Compare fingerprints").font(.title2.bold()).padding(.top, 6)
-                        Text(name.map { "Ask \($0) to read theirs out loud." } ?? "Compare with the fingerprint shown on that device.")
+                        Text(guidance)
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         if device.identityChanged {
                             // The symbol sits inline so wrapped lines stay centred under the heading.
@@ -256,12 +265,7 @@ struct DeviceFingerprintSheet: View {
                     .prominentActionStyle()
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0)).listRowSeparator(.hidden)
-                    Button { review(.accepted) } label: {
-                        Text("Accept without verifying").frame(maxWidth: .infinity)
-                    }
-                    .secondaryActionStyle()
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+                    if device.trust != .automatic || name == nil { acceptButton }
                 }
                 .fontWeight(.semibold).controlSize(.large)
                 .disabled(!device.active)
@@ -302,6 +306,22 @@ struct DeviceFingerprintSheet: View {
         .macSheetSize(width: 460, height: 620)
     }
 
+    // A contact's device trusted automatically has nothing left to accept; an own one still has its notice.
+    private var acceptButton: some View {
+        Button { review(.accepted) } label: { Text("Accept without verifying").frame(maxWidth: .infinity) }
+            .secondaryActionStyle()
+            .frame(maxWidth: .infinity)
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets()).listRowSeparator(.hidden)
+    }
+
+    // Verifying changes what happens to the owner's next device, so it says so before the tap.
+    private var guidance: String {
+        let compare = name.map { "Ask \($0) to read theirs out loud." } ?? "Compare with the fingerprint shown on that device."
+        guard device.trust != .verified else { return compare }
+        let consequence = name.map { "Once verified, new devices of \($0) wait for your approval." }
+        return "\(compare) \(consequence ?? "Once verified, new devices on your account wait for your approval.")"
+    }
+
     @ViewBuilder private var repairSection: some View {
         if allowsMaintenance && device.active && device.trust.permitsEncryption {
             Section {
@@ -313,7 +333,7 @@ struct DeviceFingerprintSheet: View {
                             dismiss()
                             Task { await model.repairDeviceSession(device, chatID: chatID) }
                         }
-                    } message: { Text("This starts a fresh session with the approved fingerprint. It cannot recover messages whose original keys are no longer available.") }
+                    } message: { Text("This starts a fresh session with this fingerprint. Messages whose original keys are gone stay unreadable.") }
             } footer: { Text("Use this if messages from this device cannot be opened.") }
         }
     }

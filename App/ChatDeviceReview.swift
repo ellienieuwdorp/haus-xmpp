@@ -25,7 +25,16 @@ enum ChatDeviceReview {
         return current.trust
     }
 
-    // A waiting record flagged `identityChanged` kept its device ID but not its key.
+    // A first contact's devices arrive together, so none of them stands out.
+    static func newDevices(_ devices: [EncryptionDevice], of owner: String, now: Date) -> [EncryptionDevice] {
+        let owned = devices.filter { $0.jid == owner }
+        guard let first = owned.map({ $0.addedAt ?? .distantPast }).min() else { return [] }
+        return owned.filter { device in
+            guard device.active, device.trust == .automatic, let added = device.addedAt else { return false }
+            return now.timeIntervalSince(added) < 7 * 24 * 60 * 60 && added.timeIntervalSince(first) > 60 * 60
+        }
+    }
+
     static func identityChanged(_ waiting: [EncryptionDevice]) -> Bool { waiting.contains(where: \.identityChanged) }
 
     static func headline(sendingWaits: Bool, isGroup: Bool, ownDevicesOnly: Bool, identityChanged: Bool, title: String) -> String {
@@ -38,15 +47,15 @@ enum ChatDeviceReview {
     }
 
     // Legitimate reinstalls publish a new device ID, so a new key under a known one reads as unusual.
-    static func explanation(sendingWaits: Bool, identityChanged: Bool) -> String {
+    static func explanation(sendingWaits: Bool, identityChanged: Bool, isGroup: Bool) -> String {
         if identityChanged {
             return sendingWaits
                 ? "That’s unusual: a reinstall adds a new device instead. Compare fingerprints before sending."
                 : "That’s unusual: a reinstall adds a new device instead. Compare fingerprints to read its messages."
         }
-        return sendingWaits
-            ? "Check its fingerprint before sending. Until then, nothing you write here leaves this \(ThisDevice.noun)."
-            : "They come from a device you haven’t reviewed yet. Check its fingerprint to read them."
+        guard sendingWaits else { return "They come from a device you haven’t reviewed yet. Check its fingerprint to read them." }
+        let reason = isGroup ? "Check its fingerprint before sending." : "New devices wait here because you verified an earlier one."
+        return "\(reason) Until you decide, nothing you write here leaves this \(ThisDevice.noun)."
     }
 
     static let identityChangeNote = "Its identity changed. That’s unusual: a reinstall adds a new device instead."

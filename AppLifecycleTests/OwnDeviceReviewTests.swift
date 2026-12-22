@@ -24,6 +24,18 @@ final class OwnDeviceReviewTests: XCTestCase {
         XCTAssertEqual(OwnDeviceReview.headline(candidates), "2 devices on your account need review")
     }
 
+    // A device trusted automatically is a notice: it never joins those that hold messages, and "It’s Mine" ends it.
+    func testATrustedNewDeviceIsANoticeUntilItIsAcknowledged() throws {
+        let candidates = OwnDeviceReview.candidates([device(5, .legacy, trust: .automatic), device(5, .modern, trust: .automatic),
+                                                     device(9, .modern, identity: 1, changed: true)])
+        XCTAssertEqual(candidates.map(\.waits), [false, true])
+        let notice = try XCTUnwrap(candidates.first)
+        XCTAssertNil(OwnDeviceReview.outcome(of: notice, in: notice.records), "removal stays on offer")
+        let acknowledged = [device(5, .legacy, trust: .accepted), device(5, .modern, trust: .accepted)]
+        XCTAssertEqual(OwnDeviceReview.outcome(of: notice, in: acknowledged), .decided(.accepted))
+        XCTAssertTrue(OwnDeviceReview.candidates(acknowledged).isEmpty)
+    }
+
     func testDifferentIdentitiesUnderOneDeviceIDAreReviewedSeparately() {
         let candidates = OwnDeviceReview.candidates([device(5, .legacy), device(5, .modern, identity: 1)])
         XCTAssertEqual(candidates.count, 2)

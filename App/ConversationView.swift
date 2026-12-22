@@ -396,7 +396,7 @@ struct ConversationView: View {
         return ReviewCard(symbol: "exclamationmark.shield",
                           title: ChatDeviceReview.headline(sendingWaits: sendingWaits, isGroup: isGroup, ownDevicesOnly: model.encryptionReviewIsOwnDevice,
                                                            identityChanged: identityChanged, title: title),
-                          message: ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: identityChanged),
+                          message: ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: identityChanged, isGroup: isGroup),
                           primary: .init(title: "Review device", identifier: "deviceReview.open") { showDetails(encryptionRoute) },
                           secondary: .init(title: "Later", identifier: "deviceReview.later") { reviewDismissed = true })
             .accessibilityIdentifier("deviceReview.card")

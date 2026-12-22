@@ -79,7 +79,7 @@ struct MacDeviceReviewBanner: View {
             Text(ChatDeviceReview.headline(sendingWaits: sendingWaits, isGroup: isGroup, ownDevicesOnly: ownDevicesOnly,
                                            identityChanged: ChatDeviceReview.identityChanged(waiting), title: title))
                 .font(.callout.weight(.semibold))
-            Text(ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: ChatDeviceReview.identityChanged(waiting)))
+            Text(ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: ChatDeviceReview.identityChanged(waiting), isGroup: isGroup))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }

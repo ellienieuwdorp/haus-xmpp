@@ -16,7 +16,7 @@ final class ReceiptUITests: XCTestCase {
         let marker = "Please confirm \(UUID().uuidString.prefix(4))"
         composer.tap(); composer.typeText(marker); app.buttons["sendMessage"].tap()
         app.openEncryptionDetails()
-        app.acceptPendingDevices()
+        app.waitForTrustedDevices()
         app.closeEncryptionDetails()
         let outgoing = app.textViews.containing(NSPredicate(format: "value == %@", marker)).matching(NSPredicate(format: "label BEGINSWITH %@", "You:")).firstMatch
         XCTAssertTrue(outgoing.waitForExistence(timeout: 10))

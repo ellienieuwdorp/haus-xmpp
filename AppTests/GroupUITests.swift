@@ -47,7 +47,7 @@ final class GroupUITests: XCTestCase {
         app.openEncryptionDetails()
         XCTAssertTrue(app.navigationBars["Group details"].waitForExistence(timeout: 10))
         capture(app, "Group members awaiting device review")
-        app.acceptPendingDevices(group: true) { capture(app, "Group fingerprint review") }
+        app.waitForTrustedDevices(group: true)
         app.closeEncryptionDetails()
         let echoed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: bubbles)
         wait(for: [echoed], timeout: 35)

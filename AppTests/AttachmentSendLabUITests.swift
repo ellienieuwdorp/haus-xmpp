@@ -8,7 +8,7 @@ final class AttachmentSendLabUITests: XCTestCase {
         app.connectToLab()
         _ = app.startChat(with: lab.peer)
         app.openEncryptionDetails()
-        app.acceptPendingDevices()
+        app.waitForTrustedDevices()
         app.closeEncryptionDetails()
         app.pickPhotos(4)
         let captionField = app.textViews["approvalCaption"]

@@ -110,35 +110,11 @@ extension XCUIApplication {
         for _ in 0..<5 { if rows.firstMatch.isHittable { break }; swipeDown() }
     }
 
-    // One fingerprint at a time through the same review a person uses. Accepted is not verified.
-    func acceptPendingDevices(group: Bool = false, onReview: () -> Void = {}) {
-        let page = navigationBars[group ? "Group details" : "Devices & Encryption"]
+    // Nothing asks for approval: every device of the lab's accounts is new, and none is verified.
+    func waitForTrustedDevices(group: Bool = false) {
         let rows = encryptionDeviceRows(group: group)
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20))
-        let pending = rows.matching(NSPredicate(format: "label CONTAINS %@", "Review required")).firstMatch
-        let accept = buttons["Accept without verifying"]
-        var quietScreens = 0
-        for _ in 0..<40 {
-            guard pending.exists else {
-                // A group's member list can run past the screen: look further down twice before calling it done.
-                guard group, quietScreens < 2 else { break }
-                quietScreens += 1
-                swipeUp()
-                continue
-            }
-            quietScreens = 0
-            for _ in 0..<5 { if pending.isHittable { break }; swipeUp() }
-            // A row sliding under the navigation bar still reports hittable, but the bar takes the tap.
-            if pending.frame.midY < page.frame.maxY + 8 { swipeDown() }
-            pending.tap()
-            // The list reloads after a version change or an acceptance; a tap that lands mid-reload is retried once.
-            if !accept.waitForExistence(timeout: 5) { pending.tap() }
-            XCTAssertTrue(accept.waitForExistence(timeout: 10))
-            onReview()
-            accept.tap()
-            XCTAssertTrue(page.waitForExistence(timeout: 15))
-        }
-        XCTAssertFalse(pending.exists, "every device was reviewed")
+        XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "Review required")).firstMatch.exists)
     }
 
     private func encryptionDeviceRows(group: Bool) -> XCUIElementQuery {

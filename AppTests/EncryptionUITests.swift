@@ -1,7 +1,7 @@
 import XCTest
 
 final class EncryptionUITests: XCTestCase {
-    @MainActor func testReviewDevicesEncryptedRoundTripAndPersistentIdentity() throws {
+    @MainActor func testEncryptedRoundTripWithoutReviewAndPersistentIdentity() throws {
         continueAfterFailure = false
         let lab = try LabFixture(orSkip: "Requires disposable local OMEMO echo peer")
         let peer = lab.peer
@@ -14,13 +14,10 @@ final class EncryptionUITests: XCTestCase {
         app.buttons["sendMessage"].tap()
         let bubbles = app.textViews.containing(NSPredicate(format: "value == %@", marker))
         XCTAssertTrue(bubbles.firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(bubbles.firstMatch.label.contains("Waiting to send"))
         app.openEncryptionDetails()
         XCTAssertTrue(app.navigationBars["Devices & Encryption"].waitForExistence(timeout: 5))
-        capture(app, "Encryption devices awaiting review")
-        // Every acceptance is an explicit UI action against the displayed fixture fingerprint.
-        app.acceptPendingDevices { capture(app, "Fingerprint review") }
-        capture(app, "Accepted encryption devices")
+        app.waitForTrustedDevices()
+        capture(app, "Automatically trusted devices")
         app.closeEncryptionDetails()
         let response = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: bubbles)
         wait(for: [response], timeout: 30)
@@ -31,7 +28,7 @@ final class EncryptionUITests: XCTestCase {
         XCTAssertTrue(chat.waitForExistence(timeout: 10)); chat.tap()
         XCTAssertEqual(bubbles.count, 2)
         app.openEncryptionDetails()
-        XCTAssertTrue(app.staticTexts["Accepted · not verified"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Trusted automatically")).firstMatch.waitForExistence(timeout: 5))
         app.closeEncryptionDetails()
         app.navigationBars.buttons["BackButton"].tap()
         app.connectToLab()

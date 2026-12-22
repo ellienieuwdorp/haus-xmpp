@@ -11,7 +11,7 @@ final class RevisionUITests: XCTestCase {
         // Returning from a pushed page with the keyboard up can leave the composer behind it.
         app.openEncryptionDetails()
         app.selectModernOMEMO()
-        app.acceptPendingDevices()
+        app.waitForTrustedDevices()
         app.closeEncryptionDetails()
 
         let marker = "Draft \(UUID().uuidString.prefix(4))"

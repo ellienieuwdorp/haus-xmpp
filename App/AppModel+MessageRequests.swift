@@ -27,9 +27,14 @@ extension AppModel {
         if !missing.isEmpty { stored = try await store.chats(accountID: account) }
         guard accountID == account else { return stored }
         let contacts = stored.filter { $0.request != nil && lastSeenTracker.isContact($0.id) }.map(\.id)
-        guard !contacts.isEmpty else { return stored }
-        try await store.acceptRequests(accountID: account, chatIDs: contacts)
-        return try await store.chats(accountID: account)
+        if !contacts.isEmpty {
+            try await store.acceptRequests(accountID: account, chatIDs: contacts)
+            stored = try await store.chats(accountID: account)
+            guard accountID == account else { return stored }
+        }
+        let joined = Self.sendersJoined(stored.filter { $0.request == nil }.map(\.id), shown: chats, retained: retained, rooms: rooms)
+        if !joined.isEmpty { Task { await openHeldMessages(from: joined) } }
+        return stored
     }
 
     func acceptRequest(_ chatID: String) async {

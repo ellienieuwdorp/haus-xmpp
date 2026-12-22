@@ -31,7 +31,7 @@ final class ShareExtensionLabUITests: XCTestCase {
             let first = "Share setup \(UUID().uuidString.prefix(6))"
             send(first, in: app)
             app.openEncryptionDetails()
-            app.acceptPendingDevices()
+            app.waitForTrustedDevices()
             app.closeEncryptionDetails()
             wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"),
                                                  object: app.textViews.containing(NSPredicate(format: "value == %@", first)))], timeout: 40)

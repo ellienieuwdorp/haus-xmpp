@@ -1,0 +1,47 @@
+import Foundation
+import OMEMO
+import XMPPProtocol
+
+extension AppModel {
+    // The samples have no encryption store; `-demo-devices` (Debug) gives Alex's chat devices to show.
+    func shownOverview(for chatID: String) -> EncryptionOverview? {
+        #if DEBUG
+        if isDemo, chatID == DemoSamples.alex, ProcessInfo.processInfo.arguments.contains("-demo-devices") {
+            return OwnDeviceReview.sampleOverview(account: accountID, peer: chatID)
+        }
+        #endif
+        return encryptionOverview(for: chatID)
+    }
+}
+
+#if DEBUG
+extension OwnDeviceReview {
+    static let sampleRoom = "trail@rooms.preview.local"
+
+    static func sampleNotice(account: String) -> [EncryptionDevice] {
+        [device(account, 48213, 0, .automatic, .legacy), device(account, 48213, 0, .automatic)]
+    }
+
+    static func sampleDevices(account: String) -> [EncryptionDevice] {
+        sampleNotice(account: account) + [device(account, 1907, 1, .undecided, changed: true)]
+    }
+
+    static func sampleGroupDevices(account: String) -> [EncryptionDevice] {
+        [device(account, 48213, 1, .accepted), device(DemoSamples.alex, 5120, 0, .verified),
+         device(DemoSamples.alex, 977, 1, .accepted, active: false), device(DemoSamples.maya, 20417, 0, .undecided, changed: true)]
+    }
+
+    static func sampleOverview(account: String, peer: String) -> EncryptionOverview {
+        EncryptionOverview(profile: .modern, localDeviceID: 31337, localFingerprint: sampleIdentities[0].modern.map { String(format: "%02x", $0) }.joined(),
+                           devices: [device(peer, 5120, 0, .verified), device(peer, 30962, 1, .automatic, added: Date(timeIntervalSinceNow: -86_400)),
+                                     device(peer, 20417, 0, .undecided, changed: true), device(account, 48213, 1, .accepted)], isPeerKnown: true)
+    }
+
+    private static func device(_ owner: String, _ id: UInt32, _ identity: Int, _ trust: DeviceTrust, _ profile: XMPPOMEMOProfile = .modern,
+                               active: Bool = true, changed: Bool = false, added: Date? = nil) -> EncryptionDevice {
+        let keys = sampleIdentities[identity]
+        return EncryptionDevice(jid: owner, profile: profile, deviceID: id, identityKey: profile == .legacy ? keys.legacy : keys.modern,
+                                trust: trust, active: active, identityChanged: changed, addedAt: added)
+    }
+}
+#endif

@@ -19,7 +19,7 @@
 **Encryption**
 - One-to-one chats encrypted with OMEMO, in both the original (`eu.siacs.conversations.axolotl`) and the current (`urn:xmpp:omemo:2`) profile.
 - Encrypted private group chats (XEP-0045 members-only, non-anonymous rooms, `urn:xmpp:omemo:2` only). This is a limited first implementation; see [Packages/OMEMO/GROUPS.md](Packages/OMEMO/GROUPS.md).
-- Explicit device trust. New or changed keys are never trusted silently, and a message from an unverified device doesn't look verified. Message text in an encrypted chat is never sent unencrypted.
+- Messages reach new devices without approvals. A new device is trusted automatically until you verify one of that person's devices; from then on, each new one waits for you. A changed key always waits, and an automatically trusted device never looks verified. The limit: until you verify someone, their server (or yours) could add a device and read new messages until you notice it in chat details. Message text in an encrypted chat is never sent unencrypted.
 
 **Messaging**
 - Reactions, replies, corrections, retractions, receipts, read markers and typing notifications.

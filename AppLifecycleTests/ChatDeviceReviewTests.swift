@@ -7,10 +7,10 @@ final class ChatDeviceReviewTests: XCTestCase {
     private let account = "me@example.org", contact = "alex@example.org", member = "maya@example.org"
 
     private func device(_ jid: String, _ id: UInt32, _ profile: XMPPOMEMOProfile = .modern, trust: DeviceTrust = .undecided,
-                        active: Bool = true, changed: Bool = false) -> EncryptionDevice {
+                        active: Bool = true, changed: Bool = false, added: Date? = nil) -> EncryptionDevice {
         let keys = OwnDeviceReview.sampleIdentities[Int(id % 2)]
         return EncryptionDevice(jid: jid, profile: profile, deviceID: id, identityKey: profile == .legacy ? keys.legacy : keys.modern,
-                                trust: trust, active: active, identityChanged: changed)
+                                trust: trust, active: active, identityChanged: changed, addedAt: added)
     }
 
     // A new key under a known device ID is called out as unusual; a new device keeps the plain wording.
@@ -28,9 +28,23 @@ final class ChatDeviceReviewTests: XCTestCase {
                        "A device in this group changed its identity")
         XCTAssertEqual(ChatDeviceReview.headline(sendingWaits: true, isGroup: false, ownDevicesOnly: false, identityChanged: false, title: "Alex"),
                        "Alex added a new device")
-        XCTAssertTrue(ChatDeviceReview.explanation(sendingWaits: true, identityChanged: true).hasPrefix("That’s unusual"))
-        XCTAssertTrue(ChatDeviceReview.explanation(sendingWaits: false, identityChanged: true).hasSuffix("to read its messages."))
-        XCTAssertTrue(ChatDeviceReview.explanation(sendingWaits: true, identityChanged: false).hasPrefix("Check its fingerprint"))
+        XCTAssertTrue(ChatDeviceReview.explanation(sendingWaits: true, identityChanged: true, isGroup: false).hasPrefix("That’s unusual"))
+        XCTAssertTrue(ChatDeviceReview.explanation(sendingWaits: false, identityChanged: true, isGroup: false).hasSuffix("to read its messages."))
+        XCTAssertTrue(ChatDeviceReview.explanation(sendingWaits: true, identityChanged: false, isGroup: true).hasPrefix("Check its fingerprint"))
+    }
+
+    // Chat details count a device that joined others lately and was trusted without a question, never as verified.
+    func testADeviceAddedBesideKnownOnesIsCalledNewForAWeek() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000), yesterday = now.addingTimeInterval(-86_400)
+        let known = device(contact, 4, trust: .accepted), added = device(contact, 5, trust: .automatic, added: yesterday)
+        func new(_ devices: [EncryptionDevice], at now: Date) -> [UInt32] { ChatDeviceReview.newDevices(devices, of: contact, now: now).map(\.deviceID) }
+        XCTAssertEqual(new([known, added, device(account, 7, trust: .automatic, added: yesterday)], at: now), [5])
+        XCTAssertEqual(new([known, added], at: now.addingTimeInterval(7 * 86_400)), [])
+        XCTAssertEqual(new([device(contact, 4, trust: .automatic, added: yesterday), added], at: now), [], "a first contact's devices arrive together")
+        XCTAssertEqual(new([known, device(contact, 5, trust: .verified, added: yesterday)], at: now), [])
+        XCTAssertTrue(ChatDeviceReview.devices([added], account: account, isGroup: false).isEmpty)
+        XCTAssertTrue(ChatDeviceReview.devices([added], account: account, isGroup: true).isEmpty)
+        XCTAssertTrue(added.reviewStatus.hasPrefix("Trusted automatically · added "))
     }
 
     // Sending waits on one version, reading on the other; decided and no longer advertised devices are not asked about.
