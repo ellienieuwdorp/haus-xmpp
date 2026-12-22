@@ -73,6 +73,19 @@ extension AccountEncryptionState {
     #expect(try state.see(Identity(deviceID: 6), .modern).trust == .automatic)
 }
 
+// The server lists a device of its own, withdraws it while the user verifies the real one, and lists it again.
+@Test func aDeviceHiddenWhileItsOwnerIsVerifiedWaitsWhenItReturns() throws {
+    var state = AccountEncryptionState(engines: [:])
+    let real = try state.see(Identity(deviceID: 1), .modern), extra = try Identity(deviceID: 2)
+    #expect(try state.see(extra, .modern).trust == .automatic)
+    let hidden = try #require(state.devices.firstIndex { $0.deviceID == 2 })
+    state.devices[hidden].active = false
+    state.decide(.verified, about: real)
+    state = try state.reopened()
+    #expect(try state.see(extra, .modern).trust == .undecided)
+    #expect(try state.see(extra, .legacy).trust == .undecided)
+}
+
 @Test(arguments: [DeviceTrust.accepted, .verified, .rejected])
 func aDecisionHoldsForTheSameKeyInTheOtherVersion(_ trust: DeviceTrust) throws {
     var state = AccountEncryptionState(engines: [:])
