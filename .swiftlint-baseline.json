@@ -96,10 +96,6 @@
  "App/AppModel.swift": {
   "cyclomatic_complexity": [
    [
-    "func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {",
-    15
-   ],
-   [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
     14
    ],
@@ -118,23 +114,15 @@
    [
     "private func openStorageOnce(withoutSnapshot: Bool) async {",
     15
-   ],
-   [
-    "private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {",
-    22
    ]
   ],
   "file_length": [
    [
     "",
-    3372
+    2722
    ]
   ],
   "function_body_length": [
-   [
-    "func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {",
-    63
-   ],
    [
     "func connect(username address: String, password: String, server: XMPPEndpoint? = nil, savedEndpoint: NotificationAccount? = nil) async -> Bool {",
     66
@@ -150,10 +138,6 @@
    [
     "private func openStorageOnce(withoutSnapshot: Bool) async {",
     94
-   ],
-   [
-    "private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {",
-    72
    ]
   ],
   "line_length": [
@@ -182,10 +166,6 @@
     0
    ],
    [
-    "Self.syncLog.notice(\"replies saved before the upgrade: \\(result.queued, privacy: .public) queued, \\(result.rejected, privacy: .public) rejected, \\(result.expired, privacy: .public) too old\")",
-    0
-   ],
-   [
     "body: \"History message \\(index)\" + (index.isMultiple(of: 7) ? \", with a second sentence so some bubbles wrap onto another line.\" : \"\") + lines,",
     0
    ],
@@ -195,10 +175,6 @@
    ],
    [
     "case .quoteUnsupportedCharacters: \"The message you're replying to contains characters that can't be quoted. Remove the reply to send your text, which is still in the composer.\"",
-    0
-   ],
-   [
-    "guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration else { throw CancellationError() }",
     0
    ],
    [
@@ -280,26 +256,14 @@
   ],
   "no_empty_block": [
    [
-    "catch where PushCleanup.disableSettles(error) { }",
-    0
-   ],
-   [
-    "catch where PushCleanup.disableSettles(error) { }",
-    0
-   ],
-   [
     "lifecycleTask = Task { await previous?.value; for await _ in gate {} }",
-    0
-   ],
-   [
-    "} catch {}",
     0
    ]
   ],
   "type_body_length": [
    [
     "final class AppModel {",
-    2918
+    2620
    ]
   ]
  },

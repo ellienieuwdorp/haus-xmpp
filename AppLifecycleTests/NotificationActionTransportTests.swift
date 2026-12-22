@@ -127,7 +127,7 @@ import XMPPProtocol
         model.engine.encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
         model.engine.outboxSender = OutboxSender(store: store)
         let port = server.port
-        model.actionConditions = NotificationActionConditions(isInBackground: { true }, credentials: {
+        model.notificationActions.conditions = NotificationActionConditions(isInBackground: { true }, credentials: {
             NotificationAccount(accountID: Self.account, host: "127.0.0.1", port: port, domain: "example.org", username: "alice",
                                 password: "synthetic", push: nil)
         })
@@ -174,19 +174,19 @@ import XMPPProtocol
     func authorizedNotificationAccount() -> String? { model.sessionAccount?.accountID }
     func resolveNotificationMessage(_ destination: NotificationDestination, account: String) -> StoredMessage? { message }
     func beginNotificationAction(account: String, chatID: String, budget: NotificationActionBudget) async -> Bool {
-        await model.beginNotificationAction(account: account, chatID: chatID, budget: budget)
+        await model.notificationActions.beginNotificationAction(account: account, chatID: chatID, budget: budget)
     }
-    func markNotificationMessageRead(_ message: StoredMessage) async throws { try await model.markNotificationMessageRead(message) }
+    func markNotificationMessageRead(_ message: StoredMessage) async throws { try await model.notificationActions.markNotificationMessageRead(message) }
     func clearReadNotifications(for message: StoredMessage) async { await clock?.stuck() }
     func enqueueNotificationReply(_ text: String, to message: StoredMessage) async throws -> String {
-        try await model.enqueueNotificationReply(text, to: message)
+        try await model.notificationActions.enqueueNotificationReply(text, to: message)
     }
     func deliverNotificationReply(_ messageID: String, account: String) async -> ReplyDelivery {
-        await model.deliverNotificationReply(messageID, account: account)
+        await model.notificationActions.deliverNotificationReply(messageID, account: account)
     }
-    func flushNotificationAction(account: String) async { await model.flushNotificationAction(account: account) }
+    func flushNotificationAction(account: String) async { await model.notificationActions.flushNotificationAction(account: account) }
     func reportNotificationReply(failed: Bool, for message: StoredMessage) {}
-    func endNotificationAction() async { await model.endNotificationAction() }
+    func endNotificationAction() async { await model.notificationActions.endNotificationAction() }
 }
 
 // Accepts TCP connections and never answers, as a server behind a dead path: a TLS handshake with it never finishes.
