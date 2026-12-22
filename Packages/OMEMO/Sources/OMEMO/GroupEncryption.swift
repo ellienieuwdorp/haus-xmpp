@@ -198,7 +198,7 @@ extension OMEMOService {
         if known?.trust == .rejected {
             return try await recordRejectedGroupDevice(account: account, message: message, digest: digest, sentAt: retained.sentAt)
         }
-        let membershipStale = storedMembers == nil
+        let membershipStale = storedMembers?.contains(account) != true
             || (message.provenance == .liveOccupant && !(message.senderIsListed && storedMembers?.contains(message.sender) == true))
         let retentionSkipped = pending == nil && !membershipStale && storedMembers?.contains(account) == true
             && known?.trust.permitsEncryption == true

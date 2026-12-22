@@ -190,11 +190,11 @@ private struct EarlierState: Decodable { let devices: [EarlierDevice] }
 }
 
 @MainActor final class AutomaticTrustTests: XCTestCase {
-    private func start(_ f: ServiceFixture) async throws {
+    private func start(_ f: ServiceFixture, isRequest: Bool = false) async throws {
         for store in [f.aStore, f.bStore] { try await store.acquireTransportOwnership() }
         try await f.a.initialize(account: f.alice, transport: f.aTransport)
         try await f.b.initialize(account: f.bob, transport: f.bTransport)
-        try await f.bStore.upsertChat(accountID: f.bob, chatID: f.alice, title: "Alice")
+        if !isRequest { try await f.bStore.upsertChat(accountID: f.bob, chatID: f.alice, title: "Alice") }
         _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport)
     }
 
@@ -270,6 +270,42 @@ private struct EarlierState: Decodable { let devices: [EarlierDevice] }
         let released = try await updated.prepareAvailableMessages(account: f.bob, transport: f.bTransport)
         XCTAssertEqual(released.messageIDs, [reply.id])
         XCTAssertEqual(released.blockedChats, [:])
+    }
+
+    // The empty message that repairs a session is opened for a member of a group both are in, or their group messages
+    // would stay unreadable; not for someone met in a group this account has left or was put out of.
+    func testAnEmptyMessageIsAnsweredOnlyForAMemberOfAJoinedGroup() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await start(f, isRequest: true)
+        let bob = try await f.a.overview(account: f.alice, peer: f.bob).devices.first { $0.jid == f.bob }
+        let device = try XCTUnwrap(bob), group = "private@conference.localhost", room = RoomFixture()
+        await room.setMembers([f.alice, f.bob])
+        try await f.bStore.upsertChat(accountID: f.bob, chatID: group, title: "Group")
+        let transport = GroupTransport(base: f.bTransport, room: room)
+        _ = try await f.b.refreshGroupDevices(account: f.bob, room: group, transport: transport)
+        func opens() async throws -> Bool {
+            try await f.a.repairSession(account: f.alice, deviceID: device.id, transport: f.aTransport)
+            let queued = try await f.aStore.queuedUpdates(accountID: f.alice, kind: .keyTransport).last
+            let wire = try await f.aStore.updateWire(accountID: f.alice, updateID: try XCTUnwrap(queued).id)
+            let envelope = try JSONDecoder().decode(XMPPOMEMOEnvelope.self, from: try XCTUnwrap(wire))
+            XCTAssertNil(envelope.payload)
+            do { _ = try await f.b.receive(account: f.bob, message: f.message(envelope), transport: transport); return true }
+            catch OMEMOError.trustRequired { return false }
+        }
+        try await f.bStore.setRoomBookmark(accountID: f.bob, room: group, false)
+        let left = try await opens()
+        XCTAssertFalse(left)
+        try await f.bStore.setRoomBookmark(accountID: f.bob, room: group, true)
+        try await f.b.noteRemoval(from: group, account: f.bob)
+        let removed = try await opens()
+        XCTAssertFalse(removed)
+        let unanswered = try await f.bStore.queuedUpdates(accountID: f.bob, kind: .keyTransport)
+        XCTAssertTrue(unanswered.isEmpty)
+        _ = try await f.b.refreshGroupDevices(account: f.bob, room: group, transport: transport)
+        let joined = try await opens()
+        XCTAssertTrue(joined)
+        let answered = try await f.bStore.queuedUpdates(accountID: f.bob, kind: .keyTransport)
+        XCTAssertEqual(answered.count, 1)
     }
 
     // A stranger's device is trusted like any other, but opening a message answers it: it waits, sealed and unanswered,

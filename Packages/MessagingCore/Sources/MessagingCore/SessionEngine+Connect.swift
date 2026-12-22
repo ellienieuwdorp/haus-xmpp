@@ -92,6 +92,10 @@ extension SessionEngine {
             await delegate?.received(event, token: token)
             await roomsAdmitted([room], token: token)
             await retryHeldMessages(in: room, token: token)
+            if await client?.groupRoomRemoval(room) != nil, generation == token {
+                // Safe to drop: the room refuses the next join too, which notes it then.
+                try? await encryption?.noteRemoval(from: room, account: account)
+            }
         default:
             await delegate?.received(event, token: token)
         }

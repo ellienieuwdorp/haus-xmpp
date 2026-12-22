@@ -102,14 +102,14 @@ extension OMEMOService {
         return try await waitsForAcceptance(message, from: device, account: account, state: state)
     }
 
-    // Opening a stranger's message answers it with key material, so a message request keeps it sealed. Members of a shared
-    // group get key material anyway.
+    // Opening a stranger's message answers it with key material, so a message request keeps it sealed. A group member
+    // gets key material anyway, and their empty message may repair the session their group messages need.
     func waitsForAcceptance(_ message: XMPPEncryptedMessage, from device: EncryptionDevice, account: String,
                             state: AccountEncryptionState) async throws -> Bool {
         guard device.trust == .automatic, device.jid != account else { return false }
         if message.envelope.payload == nil {
             guard message.envelope.keys.contains(where: \.keyExchange) else { return false }
-            if state.groupRooms.values.contains(where: { $0.contains(device.jid) }) { return false }
+            if try await sharesGroup(with: device.jid, account: account, state: state) { return false }
         }
         return try await !store.takesPart(accountID: account, chatID: device.jid)
     }
