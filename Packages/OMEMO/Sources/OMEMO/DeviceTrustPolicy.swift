@@ -53,19 +53,16 @@ extension AccountEncryptionState {
         bundles[device.id] = bundle
     }
 
+    // Losing the verified device leaves its owner guarded. Accepting a waiting one ends that, unless another still waits:
+    // no other decision may answer for it.
     mutating func decide(_ trust: DeviceTrust, about device: EncryptionDevice) {
         for index in devices.indices where devices[index].jid == device.jid && devices[index].identity == device.identity
             && (trust == .rejected || devices[index].deviceID == device.deviceID) { devices[index].trust = trust }
-        noteDecision(about: device.jid)
-    }
-
-    // An owner stays guarded while one of their devices still waits: no other decision may answer for it.
-    mutating func noteDecision(about owner: String) {
-        let owned = devices.filter { $0.jid == owner }
+        let owned = devices.filter { $0.jid == device.jid }
         if owned.contains(where: { $0.trust == .verified }) {
-            verifiedOwners.insert(owner)
-        } else if !owned.contains(where: { $0.active && $0.trust == .undecided }) {
-            verifiedOwners.remove(owner)
+            verifiedOwners.insert(device.jid)
+        } else if trust == .accepted, device.trust != .automatic, !owned.contains(where: { $0.active && $0.trust == .undecided }) {
+            verifiedOwners.remove(device.jid)
         }
     }
 }

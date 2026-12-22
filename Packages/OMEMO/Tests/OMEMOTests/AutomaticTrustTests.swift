@@ -68,16 +68,21 @@ extension ServiceFixture {
     #expect(try state.see(Identity(deviceID: 4), .legacy).trust == .undecided)
 }
 
-@Test func withdrawingAVerificationNeverAnswersForADeviceThatWaits() throws {
+@Test func onlyAcceptingWithoutVerifyingLetsNewDevicesInAgain() throws {
     var state = AccountEncryptionState(engines: [:])
-    let first = try state.see(Identity(deviceID: 1), .modern)
-    state.decide(.verified, about: first)
-    let second = try state.see(Identity(deviceID: 2), .modern)
-    state.decide(.rejected, about: first)
+    let earlier = try state.see(Identity(deviceID: 1), .modern), verified = try state.see(Identity(deviceID: 2), .modern)
+    state.decide(.verified, about: verified)
+    state.decide(.rejected, about: verified)
     state = try state.reopened()
-    #expect(state.devices.first { $0.deviceID == 2 }?.trust == .undecided)
-    state.decide(.accepted, about: second)
-    #expect(try state.see(Identity(deviceID: 3), .modern).trust == .automatic)
+    let second = try state.see(Identity(deviceID: 3), .modern), third = try state.see(Identity(deviceID: 4), .modern)
+    #expect(second.trust == .undecided && third.trust == .undecided)
+    // Neither confirming a device trusted before nor accepting one of two answers for the other.
+    state.decide(.accepted, about: third)
+    state.decide(.rejected, about: second)
+    state.decide(.accepted, about: earlier)
+    #expect(try state.see(Identity(deviceID: 5), .modern).trust == .undecided)
+    state.decide(.accepted, about: try #require(state.devices.last))
+    #expect(try state.see(Identity(deviceID: 6), .modern).trust == .automatic)
 }
 
 @Test(arguments: [DeviceTrust.accepted, .verified, .rejected])

@@ -32,9 +32,14 @@ extension OwnDeviceReview {
     }
 
     static func sampleOverview(account: String, peer: String) -> EncryptionOverview {
-        EncryptionOverview(profile: .modern, localDeviceID: 31337, localFingerprint: sampleIdentities[0].modern.map { String(format: "%02x", $0) }.joined(),
-                           devices: [device(peer, 5120, 0, .verified), device(peer, 30962, 1, .automatic, added: Date(timeIntervalSinceNow: -86_400)),
-                                     device(peer, 20417, 0, .undecided, changed: true), device(account, 48213, 1, .accepted)], isPeerKnown: true)
+        var overview = EncryptionOverview(profile: .modern, localDeviceID: 31337,
+                                          localFingerprint: sampleIdentities[0].modern.map { String(format: "%02x", $0) }.joined(),
+                                          devices: [device(peer, 5120, 0, .verified),
+                                                    device(peer, 30962, 1, .automatic, added: Date(timeIntervalSinceNow: -86_400)),
+                                                    device(peer, 20417, 0, .undecided, changed: true), device(account, 48213, 1, .accepted)],
+                                          isPeerKnown: true)
+        overview.holdsNewDevices = true
+        return overview
     }
 
     private static func device(_ owner: String, _ id: UInt32, _ identity: Int, _ trust: DeviceTrust, _ profile: XMPPOMEMOProfile = .modern,

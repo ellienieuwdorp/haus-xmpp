@@ -90,6 +90,8 @@ public struct EncryptionOverview: Sendable {
     /// A device refresh for this peer has completed, so an empty or unusable device list is an answer rather than
     /// "not fetched yet".
     public var isPeerKnown = false
+    /// The peer's new devices wait for a decision, because the user verified one of theirs before.
+    public var holdsNewDevices = false
 
     public init(profile: XMPPOMEMOProfile, localDeviceID: UInt32, localFingerprint: String, devices: [EncryptionDevice],
                 hasIncompatibleDevices: Bool = false, isPeerKnown: Bool = false) {

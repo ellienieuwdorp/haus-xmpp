@@ -26,7 +26,7 @@ struct EncryptionDetailsView: View {
                 Section {
                     devices(overview.devices.filter { $0.jid == chatID && $0.jid != model.accountID && $0.profile == overview.profile }, owner: chatID)
                 } header: { Text("\(name)’s devices") } footer: {
-                    Text(overview.devices.contains { $0.jid == chatID && $0.trust == .verified }
+                    Text(overview.holdsNewDevices
                         ? "New devices wait for your approval." : "New devices are trusted automatically until you verify one.")
                 }
                 Section("Your other devices") { devices(overview.devices.filter { $0.jid == model.accountID && $0.profile == overview.profile }, owner: model.accountID) }

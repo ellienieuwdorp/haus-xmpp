@@ -104,6 +104,7 @@ public actor OMEMOService {
                                         hasIncompatibleDevices: incompatibleOverride ?? state.incompatiblePeers[peer] ?? false)
         // Only a completed refresh stores devices, a pinned version or an incompatibility answer.
         result.isPeerKnown = state.incompatiblePeers[peer] != nil || state.profiles[peer] != nil || state.devices.contains { $0.jid == peer }
+        result.holdsNewDevices = state.verifiedOwners.contains(peer)
         return result
     }
 
