@@ -353,8 +353,8 @@ import XMPPProtocol
         try state.save()
     }
 
-    private func receivePushToken(_ deviceToken: Data) async {
-        guard let model, model.testSessionID == nil, pushWanted, let session = model.sessionAccount, let push = session.push else { return }
+    func receivePushToken(_ deviceToken: Data) async {
+        guard let model, pushWanted, let session = model.sessionAccount, let push = session.push else { return }
         let token = engine.generation, intent = pushIntent
         // A turn-off in Settings during this refresh wins: nothing below may enable or report on it.
         func current() -> Bool { engine.generation == token && pushIntent == intent && pushWanted }
@@ -369,6 +369,7 @@ import XMPPProtocol
             guard current() else { return }
             try await client.enablePush(push)
             if current() { pushStatus = .on }
+        } catch is CancellationError { // a newer token or setup took over, and reports for itself
         } catch {
             if current() { pushStatus = PushStatus.after(error) }
         }

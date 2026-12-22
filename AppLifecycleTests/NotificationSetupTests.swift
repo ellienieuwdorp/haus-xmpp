@@ -1,5 +1,6 @@
 import Observation
 import XCTest
+import XMPPProtocol
 @testable import HausXMPP
 
 @MainActor final class NotificationSetupTests: XCTestCase {
@@ -20,6 +21,19 @@ import XCTest
         await model.signOut()
         XCTAssertTrue(model.pushWanted, "the choice was that account's own")
         XCTAssertEqual(changes.count, 1, "the switch is drawn again")
+    }
+
+    // Apple replaced the token before its turn came: the newer one reports, and nothing failed.
+    func testAReplacedTokenLeavesThePushStatusAlone() async throws {
+        let model = AppModel(), setup = NotificationSetup(model: model, engine: model.engine)
+        let push = try XMPPPushConfiguration(serviceJID: "push.example.org", node: "synthetic-node")
+        defer { XCTAssertNoThrow(try NotificationAccount.remove(fastTokenOf: "alice@example.org")) }
+        try model.savePush(push, in: NotificationAccount(accountID: "alice@example.org", host: "example.org", port: 5223, domain: "example.org",
+                                                         username: "alice", password: "synthetic", push: nil))
+        setup.pushStatus = .on
+        PushRegistration.shared.received(Data(repeating: 0x22, count: 32))
+        await setup.receivePushToken(Data(repeating: 0x11, count: 32))
+        XCTAssertEqual(setup.pushStatus, .on)
     }
 }
 
