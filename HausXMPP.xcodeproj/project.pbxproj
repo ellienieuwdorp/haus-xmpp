@@ -573,6 +573,7 @@
 		AA72736FD91478BEBE7FAA0A /* ShareRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = DDD5C61578047DA45BA42704 /* ShareRules.swift */; };
 		AA75A0E2BD837B7FF7533A91 /* MessageCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 938A95EE75D3E4F6101F667C /* MessageCopy.swift */; };
 		AADA5BC0DCAE0CF949960A09 /* AttachmentStageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F388E1078625EBB6207F87D9 /* AttachmentStageTests.swift */; };
+		AB0A0D19A446026EBD37D202 /* NotificationSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4D0C69EF0431B32804DF7A8 /* NotificationSetup.swift */; };
 		AB769F196679B7A3863076A3 /* ChatCapabilities.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70FDC1DB08F92B2369F19E42 /* ChatCapabilities.swift */; };
 		AB7A174395EBE515AD3970DD /* ShareViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 99685CE5EFACB75D12ED9168 /* ShareViews.swift */; };
 		AB852E745D6698BAD71C4FE2 /* MediaGalleryPagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D439D2985B0A6A9872BAF17B /* MediaGalleryPagerTests.swift */; };
@@ -844,6 +845,7 @@
 		F7097ADFB5C5B91805B60304 /* MediaImport in Frameworks */ = {isa = PBXBuildFile; productRef = 71B4ADFEE2C4D0F44887F808 /* MediaImport */; };
 		F78D4D0BAA800C04719C2F98 /* DemoArt.swift in Sources */ = {isa = PBXBuildFile; fileRef = D79FCA74CDFC8A6C7C3C1F65 /* DemoArt.swift */; };
 		F7E6F9F5A40977BF38792ABC /* ShareModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1440DAD066B0B05A53D8F4F6 /* ShareModel.swift */; };
+		F7E8F514F92CB95840B241AF /* NotificationSetup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4D0C69EF0431B32804DF7A8 /* NotificationSetup.swift */; };
 		F8183D3D7DFC25A9569869FE /* NotificationAccessGateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 697CE48AFD71A7D39DBA7C50 /* NotificationAccessGateTests.swift */; };
 		F84B8FFAA31CE714E66E7341 /* ExtensionGiveWay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5F9D39C2C7AF060665844BD /* ExtensionGiveWay.swift */; };
 		F90CB4AC0427868B04E02AA3 /* Intents.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AC355ED50ED01A97A49C9030 /* Intents.framework */; };
@@ -1295,6 +1297,7 @@
 		B34A8A188FB12DC55219EA18 /* MacMediaQuickLook.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacMediaQuickLook.swift; sourceTree = "<group>"; };
 		B372232EDEB263C899127CA5 /* StraightenDial.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StraightenDial.swift; sourceTree = "<group>"; };
 		B4689E0E3D14BB55262444FA /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		B4D0C69EF0431B32804DF7A8 /* NotificationSetup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSetup.swift; sourceTree = "<group>"; };
 		B56BB2955A523F779BE9FF13 /* MediaGalleryViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaGalleryViewController.swift; sourceTree = "<group>"; };
 		B57B2F4C459976BC8495A7C6 /* MacKeyboardDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacKeyboardDebug.swift; sourceTree = "<group>"; };
 		B6F0B2FFEFE15671DF2D81A2 /* MediaEdit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaEdit.swift; sourceTree = "<group>"; };
@@ -2098,6 +2101,7 @@
 				CC3DB70046B5B3E414378E09 /* NotificationHarness.swift */,
 				879BC5B4DD701F8AEF61EC4F /* NotificationNavigation.swift */,
 				E052D2096CBCA2B0207FBB93 /* NotificationSettingsView.swift */,
+				B4D0C69EF0431B32804DF7A8 /* NotificationSetup.swift */,
 				08DCEB72DB5C954FB177F948 /* OwnDeviceReview.swift */,
 				FB86997412C4EDDD0264ECF1 /* OwnDevicesView.swift */,
 				7D184B248B4700E41DA3932E /* OwnPicture.swift */,
@@ -2823,6 +2827,7 @@
 				89268FE4D30CBFBC3172938F /* NotificationHarness.swift in Sources */,
 				5DC00F7EFBF1219558D1A4F3 /* NotificationNavigation.swift in Sources */,
 				BEA8005FCD80D325F44BC9A0 /* NotificationSettingsView.swift in Sources */,
+				AB0A0D19A446026EBD37D202 /* NotificationSetup.swift in Sources */,
 				8D63AAC3B9675B4BBC0EBB18 /* OpenChatUnread.swift in Sources */,
 				FDAA8A4DADF9E019C39FAFEA /* OutboxRing.swift in Sources */,
 				06610FE5BA03F55C4EE6F8C9 /* OwnDeviceReview.swift in Sources */,
@@ -3436,6 +3441,7 @@
 				4DAB8B6ABCF709EB65971F11 /* NotificationDiagnostics.swift in Sources */,
 				651E706AB36D19A556A20EC2 /* NotificationNavigation.swift in Sources */,
 				8FAF42CA86D06881F2B4D937 /* NotificationSettingsView.swift in Sources */,
+				F7E8F514F92CB95840B241AF /* NotificationSetup.swift in Sources */,
 				F0DAFC6BC845F256FD4F828A /* OpenChatUnread.swift in Sources */,
 				4D3F61CEFE6F9D5FC9DAED13 /* OutboxRing.swift in Sources */,
 				0D3DADB9C3F395812E6DFAD6 /* OwnDeviceReview.swift in Sources */,

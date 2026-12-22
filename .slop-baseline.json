@@ -48,13 +48,6 @@
   "App/AppModel.swift" : {
     "unsafe.discarded-try" : [
       "Task { try? await store.dismissReactionNotifications(accountID: account, chatID: chatID) }",
-      "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
-      "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
-      "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
-      "_ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])",
-      "_ = try? await client.updatePushRegistration(revoke, configuration: old, environment: PushService.environment ?? .sandbox)",
-      "if let store { try? await DeliveredNotificationCleaner.removeRead(accountID: message.accountID, store: store) }",
-      "let watchdog = Task { try? await Task.sleep(for: timeout); presentation.cancel() }",
       "ownTypingSend = Task { await previous?.value; try? await client.sendChatState(state, to: chatID, groupchat: group) }",
       "try? FileManager.default.removeItem(at: AttachmentFiles.root(directory: storageRoot, account: account))",
       "try? FileManager.default.removeItem(at: AvatarStore.directory(root: storageRoot, account: account))",
@@ -63,7 +56,6 @@
       "try? await DeliveredNotificationCleaner.removeRead(accountID: account, store: store)",
       "try? await Task.sleep(for: .seconds(2))",
       "try? await Task.sleep(for: duration)",
-      "try? await center.add(request)",
       "try? await client.setAvailability(presence == .available ? .active : self.awayAvailability,",
       "try? await client.setAvailability(self.awayAvailability, clientActive: transition.clientActive ?? false)",
       "try? await client.setClientActive(active)",
