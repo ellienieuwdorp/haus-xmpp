@@ -178,6 +178,26 @@ extension ServiceFixture {
         XCTAssertEqual(shown, ["Before the removal"])
     }
 
+    // A member's message is how the account learns that the room let it back in.
+    func testAGroupMessageAfterARemovalReadsTheMembersAgain() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await start(f)
+        let group = "private@conference.localhost", room = RoomFixture()
+        let transport = GroupTransport(base: f.bTransport, room: room), at = GroupTransport(base: f.aTransport, room: room)
+        _ = try await f.b.refreshGroupDevices(account: f.bob, room: group, transport: transport)
+        try await f.b.noteRemoval(from: group, account: f.bob)
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: group, title: "Group")
+        let sent = StoredMessage(id: "back", accountID: f.alice, chatID: group, senderID: f.alice, body: "Welcome back", isOutgoing: true)
+        _ = try await f.aStore.enqueueOutgoing(sent)
+        try await f.a.prepareGroupMessage(account: f.alice, messageID: sent.id, room: group, transport: at)
+        let envelope = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: sent.id, room: group, transport: at).envelope
+        let message = try XMPPEncryptedGroupMessage(id: sent.id, room: group, occupant: group + "/alice", sender: f.alice, envelope: envelope)
+        let opened = try await f.b.receiveGroup(account: f.bob, message: message, transport: transport)
+        XCTAssertTrue(opened)
+        let removed = try await f.b.load(f.bob).1.removedRooms
+        XCTAssertEqual(removed, [])
+    }
+
     // Reading the archive opens a run of messages at once, and a stranger's stay sealed there too.
     func testAStrangersArchivedMessageWaitsForTheRequest() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
