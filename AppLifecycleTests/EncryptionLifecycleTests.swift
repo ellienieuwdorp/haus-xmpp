@@ -175,6 +175,7 @@ import OMEMO
         let receiving = try await recipient.initializeIdentity(transport: recipientTransport)
         let sending = try await sender.initializeIdentity(transport: senderTransport)
         try await sending.store.upsertChat(accountID: sender.account, chatID: recipient.account, title: "Synthetic recipient")
+        try await receiving.store.createChatIfMissing(accountID: recipient.account, chatID: sender.account, title: "Synthetic sender")
         var packets: [XMPPEncryptedMessage] = []
         for profile in [XMPPOMEMOProfile.legacy, .modern] {
             let recipients = try await sending.service.refreshDevices(account: sender.account, peer: recipient.account,
