@@ -800,15 +800,7 @@
  "App/KeyRecoveryView.swift": {
   "line_length": [
    [
-    "? \"The old device is removed from your account\u2019s device list when you\u2019re next online. If another device still uses it, it comes back as a device to review.\"",
-    0
-   ],
-   [
     "Text(\"This \\(ThisDevice.noun) can no longer read its saved encryption keys, so it can\u2019t send or read encrypted messages. This can happen after moving to a new device or resetting the Keychain. The messages already on this \\(ThisDevice.noun) stay readable, and nothing changes until you choose.\")",
-    0
-   ],
-   [
-    "items.append(Consequence(symbol: \"checkmark.shield\", text: \"The devices you reviewed or verified are forgotten here. You\u2019ll review your contacts\u2019 devices again before you send.\"))",
     0
    ],
    [
@@ -3071,7 +3063,7 @@
   "file_length": [
    [
     "",
-    2257
+    2249
    ]
   ],
   "force_unwrapping": [
@@ -3402,10 +3394,6 @@
     0
    ],
    [
-    "try connection.execute(\"UPDATE outgoing_updates SET state='queued',attempt_id=NULL,rejection=NULL WHERE account_id=? AND id=? AND state IN ('unconfirmed','failed')\", [.text(accountID), .text(updateID)])",
-    0
-   ],
-   [
     "try connection.execute(\"UPDATE outgoing_updates SET state='serverAccepted',attempt_id=NULL WHERE account_id=? AND id=? AND returned=0\", [.text(accountID), .text(updateID)])",
     0
    ],
@@ -3457,7 +3445,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    1980
+    1972
    ]
   ]
  },
@@ -4739,7 +4727,7 @@
   "file_length": [
    [
     "",
-    985
+    983
    ]
   ],
   "function_body_length": [
@@ -4797,7 +4785,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    946
+    944
    ]
   ]
  },
@@ -5149,7 +5137,7 @@
   "file_length": [
    [
     "",
-    1383
+    1380
    ]
   ],
   "force_unwrapping": [
@@ -5305,7 +5293,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1151
+    1148
    ]
   ],
   "unneeded_throws_rethrows": [
