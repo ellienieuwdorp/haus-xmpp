@@ -222,14 +222,14 @@ final class AppModel {
     @ObservationIgnored private var groupRejoinsFinished: UUID?
     // Runs once; a notification action on a background launch joins it.
     @ObservationIgnored private var preparation: Task<Void, Never>?
-    @ObservationIgnored private var mayPostNotifications = false
+    @ObservationIgnored private(set) var mayPostNotifications = false
     #if os(macOS)
     private(set) var notificationAuthorization = UNAuthorizationStatus.notDetermined
     private(set) var notificationAlertStyle = UNAlertStyle.none
     // Every caller that comes while the prompt is on screen waits for it.
     @ObservationIgnored private var permissionRequest: Task<Void, Never>?
     #endif
-    @ObservationIgnored private var catchUpBanners = CatchUpBanners.holding
+    @ObservationIgnored private lazy var foregroundNotifications = ForegroundNotifications(model: self, engine: engine)
     @ObservationIgnored private(set) var actionSession: NotificationActionSession?
     @ObservationIgnored var actionConditions = NotificationActionConditions()
     var runsNotificationAction: Bool { actionSession != nil }
@@ -1756,7 +1756,7 @@ final class AppModel {
         catchUp = nil
         backfillingArchive = nil
         opportunisticBackfillDone = false
-        catchUpBanners = .holding
+        foregroundNotifications.holdCatchUpBanners()
         backfillSettled = []
         backfillResumesAt = nil
         reconnectTask?.cancel(); reconnectTask = nil
@@ -1777,7 +1777,7 @@ final class AppModel {
         case .disconnected(let reason):
             catchUp = nil
             caughtUp = false
-            catchUpBanners = .holding
+            foregroundNotifications.holdCatchUpBanners()
             for room in groupChats.keys { groupChats[room]?.joined = false }
             resetTyping()
             resetPresence()
@@ -2094,7 +2094,7 @@ final class AppModel {
         catchUpEnded()
         joinBookmarkedGroups()
         // A server without an archive: nothing more to catch up on. After a walk the read-state sync releases them.
-        if !archiveWalkFinished { releaseCatchUpBanners() }
+        if !archiveWalkFinished { foregroundNotifications.releaseCatchUpBanners() }
     }
 
     func setupFailed(step: String, detail: String) async {
@@ -3137,15 +3137,8 @@ final class AppModel {
             publishReadState()
             await DeliveredNotificationCleaner.removeCatchUpPlaceholders(accountID: account)
             guard generation == token else { return }
-            releaseCatchUpBanners()
+            foregroundNotifications.releaseCatchUpBanners()
         }
-    }
-
-    // Mac only: catch-up and the other devices' read state are in, so held banners can go, one per chat.
-    private func releaseCatchUpBanners() {
-        guard Self.attention.holdsCatchUpBanners, catchUpBanners == .holding else { return }
-        catchUpBanners = .due
-        refreshSoon(.chats)
     }
 
     private func removeReadNotifications(account: String, store: MessageStore) {
@@ -3752,7 +3745,7 @@ extension AppModel: NotificationActionEnvironment {
     // exactly as the extension would (including the claim that stops a later run repeating them).
     private func presentActionArrivals(store: MessageStore, session: NotificationActionSession) async {
         guard authorizedNotificationAccount() == session.account else { return }
-        let presenter = NotificationPresenter(posting: notificationPoster(account: session.account),
+        let presenter = NotificationPresenter(posting: foregroundNotifications.poster(account: session.account),
                                               addTimeout: .seconds(2), cleanupTimeout: .seconds(1))
         let account = session.account, progress = NotificationRunProgress()
         let timeout = session.budget.presentationTimeout(at: .now)
@@ -3765,44 +3758,70 @@ extension AppModel: NotificationActionEnvironment {
         if progress.report.posted > 0 { Self.syncLog.notice("notification action presented=\(progress.report.posted, privacy: .public)") }
     }
 
-    fileprivate func presentForegroundNotifications(store: MessageStore, account: String) async throws {
+}
+
+// What the live session receives, posted by the app itself.
+@MainActor final class ForegroundNotifications {
+    // Mac only: catch-up banners are neither posted nor dismissed until the walk and the read-state sync are in, then go
+    // once per chat; after that each candidate banners as it arrives.
+    private enum CatchUpBanners { case holding, due, live }
+
+    private weak var model: AppModel?
+    private let engine: SessionEngine
+    private var catchUpBanners = CatchUpBanners.holding
+
+    init(model: AppModel, engine: SessionEngine) {
+        self.model = model
+        self.engine = engine
+    }
+
+    func holdCatchUpBanners() { catchUpBanners = .holding }
+
+    func releaseCatchUpBanners() {
+        guard AppModel.attention.holdsCatchUpBanners, catchUpBanners == .holding else { return }
+        catchUpBanners = .due
+        model?.refreshSoon(.chats)
+    }
+
+    func present(store: MessageStore, account: String) async throws {
+        guard let model else { return }
         let started = ContinuousClock.now
-        defer { syncTimings.add(.notify, since: started) }
-        if Self.attention.holdsCatchUpBanners, catchUpBanners != .live {
+        defer { engine.timings.add(.notify, since: started) }
+        if AppModel.attention.holdsCatchUpBanners, catchUpBanners != .live {
             try await presentCaughtUpNotifications(store: store, account: account)
             return
         }
         // Mid-walk in the grace nothing is dismissed: a candidate left over is the extension's to present later.
-        if engine.backgroundPhase == .grace, catchUp != nil { return }
-        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.receives && catchUp == nil
-            && sessionAccount?.accountID == account
-        let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
-            .presentForeground(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents,
-                               blocklist: blocklist)
-        if posted > 0 { Self.syncLog.notice("foreground notifications posted=\(posted, privacy: .public)") }
+        if engine.backgroundPhase == .grace, model.catchUp != nil { return }
+        let presents = model.mayPostNotifications && model.postsNotificationsInThisSession && !model.isDemo && model.session.receives && model.catchUp == nil
+            && model.sessionAccount?.accountID == account
+        let posted = try await NotificationPresenter(posting: poster(account: account))
+            .presentForeground(store: store, accountID: account, readingChatID: model.lifecycle.readingChat(openChatID: model.shownChatID),
+                               presents: presents, blocklist: model.blocklist)
+        if posted > 0 { AppModel.syncLog.notice("foreground notifications posted=\(posted, privacy: .public)") }
     }
 
-    // Mac only: until this connection has caught up, candidates are neither posted nor dismissed; then each chat's held
-    // candidates post once.
     private func presentCaughtUpNotifications(store: MessageStore, account: String) async throws {
-        guard catchUpBanners == .due else { return }
-        let token = generation
-        let presents = mayPostNotifications && postsNotificationsInThisSession && !isDemo && session.receives && sessionAccount?.accountID == account
-        let posted = try await NotificationPresenter(posting: notificationPoster(account: account))
-            .presentCaughtUp(store: store, accountID: account, readingChatID: lifecycle.readingChat(openChatID: shownChatID), presents: presents)
-        if generation == token, catchUpBanners == .due { catchUpBanners = .live }
-        Self.syncLog.notice("caught-up notifications posted=\(posted, privacy: .public)")
+        guard let model, catchUpBanners == .due else { return }
+        let token = engine.generation
+        let presents = model.mayPostNotifications && model.postsNotificationsInThisSession && !model.isDemo && model.session.receives
+            && model.sessionAccount?.accountID == account
+        let posted = try await NotificationPresenter(posting: poster(account: account))
+            .presentCaughtUp(store: store, accountID: account, readingChatID: model.lifecycle.readingChat(openChatID: model.shownChatID),
+                             presents: presents)
+        if engine.generation == token, catchUpBanners == .due { catchUpBanners = .live }
+        AppModel.syncLog.notice("caught-up notifications posted=\(posted, privacy: .public)")
     }
 
-    private func notificationPoster(account: String) -> any NotificationPosting {
-        let root = storageRoot
+    func poster(account: String) -> any NotificationPosting {
+        let root = model?.storageRoot
         let avatarData: @Sendable (String) -> Data? = { hash in
             guard let root else { return nil }
             return AvatarStore.notificationImageData(root: root, account: account, hash: hash)
         }
         // Read as each request posts, so a presentation under way stops donating once the switch is off. UserDefaults
         // is thread-safe.
-        nonisolated(unsafe) let defaults = sessionDefaults
+        nonisolated(unsafe) let defaults = model?.sessionDefaults
         let poster = UserNotificationPoster(donates: { ShareSuggestionSetting.isEnabled(accountID: account, defaults: defaults) },
                                             avatarData: avatarData)
         #if DEBUG && os(macOS)
@@ -3810,10 +3829,16 @@ extension AppModel: NotificationActionEnvironment {
         #endif
         return poster
     }
+}
+
+extension AppModel {
+    private func presentForegroundNotifications(store: MessageStore, account: String) async throws {
+        try await foregroundNotifications.present(store: store, account: account)
+    }
 
     // Except in a DEBUG Mac run that logs its notifications, so banner checks can use a private test store and leave
     // the shared App Group store alone.
-    private var postsNotificationsInThisSession: Bool {
+    var postsNotificationsInThisSession: Bool {
         #if DEBUG && os(macOS)
         if MacDebugNotificationLog.mode != nil { return true }
         #endif
@@ -3929,10 +3954,6 @@ extension AppModel: NotificationActionEnvironment {
     }
     #endif
 }
-
-// Mac only: catch-up banners wait until the walk and the read-state sync are in, then go once per chat; after that each
-// candidate banners as it arrives.
-private enum CatchUpBanners { case holding, due, live }
 
 enum TransferState: Equatable {
     case none
