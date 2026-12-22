@@ -273,6 +273,7 @@
 		49A7355400B04D67F2C66C90 /* Contacts.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C13B39A5DD8BE5A08DF59B60 /* Contacts.framework */; };
 		49DA94B7059AA5366789D503 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = E89DDE5B5B265C75D0C06C29 /* README.md */; };
 		4A5356525D8C703155480E40 /* ComposerLinkPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ACC875416BD53381417321D /* ComposerLinkPreview.swift */; };
+		4A9EBD356F18A4DC4EDBA0DF /* NotificationActionRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00221365C4CDD869525F3B77 /* NotificationActionRunner.swift */; };
 		4AE4B982A24C6C278CC183C2 /* PickedMedia.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13AAE4833C72945502408EC4 /* PickedMedia.swift */; };
 		4AF9E338FD650419B9FBEAA6 /* CropGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B2783C507E7A12F6B15024D /* CropGeometry.swift */; };
 		4AFD18FF078C33AD827D4A9A /* Typing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EA646B2D3BEC5BEF134632A /* Typing.swift */; };
@@ -716,6 +717,7 @@
 		D1B11F21AC9A507AB4069E3C /* RevisionUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADA54DF38083C5DFB6D0F5C1 /* RevisionUITests.swift */; };
 		D295F17F04826B30C92F090B /* LICENSE-ADDITIONAL-PERMISSION in Resources */ = {isa = PBXBuildFile; fileRef = 75BD0028734A76DE6D90D9E9 /* LICENSE-ADDITIONAL-PERMISSION */; };
 		D2A5DFAA95180A9BDB37FFE3 /* MacTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A57361BE86ADE47F630B733 /* MacTimeline.swift */; };
+		D2C0E8ABACB35300711F6E7E /* NotificationActionRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00221365C4CDD869525F3B77 /* NotificationActionRunner.swift */; };
 		D2E659E34A5828FB20F7D0AA /* TimelineMessageFocus.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7F9D8E4211A8C9225BF99F6 /* TimelineMessageFocus.swift */; };
 		D2F5A5E74FEDD1120FCD5803 /* DevelopmentEndpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF786E9F6E5DBCFDF1AD1942 /* DevelopmentEndpoint.swift */; };
 		D35BEC5236FC248D8608B2AF /* LastSeen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB0B97AF3403EEDD27A52DA9 /* LastSeen.swift */; };
@@ -954,6 +956,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		00221365C4CDD869525F3B77 /* NotificationActionRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationActionRunner.swift; sourceTree = "<group>"; };
 		00A9EC5780FEE600199477E2 /* DemoSamples.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoSamples.swift; sourceTree = "<group>"; };
 		00C1B18785C8674EA1593E42 /* SignOutCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignOutCleanup.swift; sourceTree = "<group>"; };
 		010B52D66E3CD3C016A5D00C /* ComposerTray.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposerTray.swift; sourceTree = "<group>"; };
@@ -2088,6 +2091,7 @@
 				08AB25F55ECA4190D03927E7 /* MessageActionsOverlay.swift */,
 				D9EDC3A128204C0F84AFFFE4 /* MessageActionsParts.swift */,
 				4624258DA28483518CCA8703 /* MessageRequestViews.swift */,
+				00221365C4CDD869525F3B77 /* NotificationActionRunner.swift */,
 				843FF17A13C02A39A0E7F1F1 /* NotificationActions.swift */,
 				5AFCD70317726C1E141796F6 /* NotificationActionSession.swift */,
 				6453F2E8354AAD847B7383F8 /* NotificationDiagnostics.swift */,
@@ -2812,6 +2816,7 @@
 				1E94F2DA3E1C5E7B4F05F0A1 /* MessageRequestViews.swift in Sources */,
 				D74C290BF1ED6052EBC51BF9 /* NotificationAccessGate.swift in Sources */,
 				EDBA7EAFF388CC7F100D65D1 /* NotificationAccount.swift in Sources */,
+				4A9EBD356F18A4DC4EDBA0DF /* NotificationActionRunner.swift in Sources */,
 				9A9B9F26DAE732767C621F10 /* NotificationActionSession.swift in Sources */,
 				DCCCCA8B4897042F34684899 /* NotificationActions.swift in Sources */,
 				9662884FF8B2A06C778BD5DF /* NotificationDiagnostics.swift in Sources */,
@@ -3425,6 +3430,7 @@
 				DDADB3CB19B3A75B6B81AD43 /* MessageRequestViews.swift in Sources */,
 				0E7A1E0164B8F3D0CF972C0A /* NotificationAccessGate.swift in Sources */,
 				E726A41A5ACAAD7E26919F04 /* NotificationAccount.swift in Sources */,
+				D2C0E8ABACB35300711F6E7E /* NotificationActionRunner.swift in Sources */,
 				D1760C825CDDC980EBF200A8 /* NotificationActionSession.swift in Sources */,
 				BA6ABB1C33C9A931A9A74334 /* NotificationActions.swift in Sources */,
 				4DAB8B6ABCF709EB65971F11 /* NotificationDiagnostics.swift in Sources */,
