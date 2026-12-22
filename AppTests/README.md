@@ -76,7 +76,7 @@ Everything else goes in `HausXMPPLifecycleTests` (`AppLifecycleTests/`) or a pac
 
 ## Lab suites
 
-`EncryptionUITests`, `OutboxUITests`, `ReceiptUITests`, `ReactionUITests`, `RevisionUITests`, `GroupUITests`, `AttachmentSendLabUITests`, `LastSeenLabUITests`, `NotificationActionLabUITests` and `ShareExtensionLabUITests` sign in to a test server. They share `LabFixture` (skip unless exported, launch on an isolated store) and the steps in `LabUITestSupport.swift`: `connectToLab`, `startChat(with:)`, `selectModernOMEMO` and `waitForTrustedDevices`.
+`EncryptionUITests`, `OutboxUITests`, `ReceiptUITests`, `ReactionUITests`, `RevisionUITests`, `GroupUITests`, `AttachmentSendLabUITests`, `LastSeenLabUITests`, `NotificationActionLabUITests` and `ShareExtensionLabUITests` sign in to a test server. They share `LabFixture` (skip unless exported, launch on an isolated store) and the steps in `LabUITestSupport.swift`: `connectToLab`, `startChat(with:)`, `waitForModernOMEMO` and `waitForTrustedDevices`.
 
 They need:
 

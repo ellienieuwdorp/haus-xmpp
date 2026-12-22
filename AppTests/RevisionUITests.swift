@@ -10,7 +10,7 @@ final class RevisionUITests: XCTestCase {
         let composer = app.startChat(with: lab.peer)
         // Returning from a pushed page with the keyboard up can leave the composer behind it.
         app.openEncryptionDetails()
-        app.selectModernOMEMO()
+        app.waitForModernOMEMO()
         app.waitForTrustedDevices()
         app.closeEncryptionDetails()
 
