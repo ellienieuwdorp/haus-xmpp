@@ -7,7 +7,17 @@ import XMPPProtocol
 // Both OMEMO versions of a device share one identity, so a decision holds in both; a rejection, under any device ID.
 extension AccountEncryptionState {
     mutating func settleTrust() {
-        for index in devices.indices where devices[index].trust == .undecided { devices[index].trust = settledTrust(of: devices[index]) }
+        for index in devices.indices where devices[index].trust == .undecided {
+            let device = devices[index], trust = settledTrust(of: device)
+            devices[index].trust = trust
+            // An earlier version did not compare the two OMEMO versions' keys.
+            if trust == .undecided, device.active, !keepsIdentity(device) { devices[index].identityChanged = true }
+        }
+    }
+
+    private func keepsIdentity(_ device: EncryptionDevice) -> Bool {
+        let identity = device.identity
+        return devices.allSatisfy { $0.jid != device.jid || $0.deviceID != device.deviceID || $0.identity == identity }
     }
 
     private func settledTrust(of device: EncryptionDevice) -> DeviceTrust {
@@ -22,7 +32,7 @@ extension AccountEncryptionState {
                replaced.allSatisfy({ key in others.contains { $0.identity == key.identity } }) { return twin.trust }
         }
         if devices.contains(where: { $0.jid == device.jid && $0.trust == .rejected && $0.identity == identity }) { return .rejected }
-        guard !device.identityChanged, records.allSatisfy({ $0.identity == identity }), !verifiedOwners.contains(device.jid) else { return .undecided }
+        guard !device.identityChanged, keepsIdentity(device), !verifiedOwners.contains(device.jid) else { return .undecided }
         return .automatic
     }
 

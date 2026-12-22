@@ -171,16 +171,22 @@ private struct EarlierState: Decodable { let devices: [EarlierDevice] }
     try state.see(replaced, .legacy)
     try state.see(Identity(deviceID: 2), .legacy)
     let written = try JSONEncoder().encode(state)
+    try state.see(Identity(deviceID: 3), .legacy)
+    try state.see(Identity(deviceID: 3), .modern)
+    let mixed = try JSONEncoder().encode(state)
     #expect(try JSONDecoder().decode(EarlierState.self, from: written).devices.map(\.trust) == [.undecided, .undecided, .undecided])
     #expect(try JSONDecoder().decode(AccountEncryptionState.self, from: written).devices.map(\.trust) == [.automatic, .automatic, .undecided])
 
-    // As that release writes it: nobody answered yet, and one device changed its key.
-    var json = try #require(try JSONSerialization.jsonObject(with: written) as? [String: Any])
+    // As that release writes it: nobody answered yet, one device changed its key, and one has a key of its own in each
+    // version, which that release did not notice.
+    var json = try #require(try JSONSerialization.jsonObject(with: mixed) as? [String: Any])
     json["verifiedOwners"] = nil
-    json["devices"] = try #require(json["devices"] as? [[String: Any]]).map { $0.filter { !["automatic", "addedAt"].contains($0.key) } }
+    json["devices"] = try #require(json["devices"] as? [[String: Any]]).map { device in
+        device.filter { !["automatic", "addedAt"].contains($0.key) }.merging(device["deviceID"] as? Int == 3 ? ["identityChanged": false] : [:]) { $1 }
+    }
     let earlier = try JSONDecoder().decode(AccountEncryptionState.self, from: JSONSerialization.data(withJSONObject: json))
-    #expect(earlier.devices.map(\.trust) == [.automatic, .undecided, .undecided])
-    #expect(earlier.devices.map(\.identityChanged) == [false, false, true])
+    #expect(earlier.devices.map(\.trust) == [.automatic, .undecided, .undecided, .undecided, .undecided])
+    #expect(earlier.devices.map(\.identityChanged) == [false, false, true, true, true])
 }
 
 @MainActor final class AutomaticTrustTests: XCTestCase {
