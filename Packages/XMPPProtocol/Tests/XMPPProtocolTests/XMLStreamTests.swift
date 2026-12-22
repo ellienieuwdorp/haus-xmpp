@@ -27,7 +27,8 @@ private let opening = "<s:stream xmlns:s='http://etherx.jabber.org/streams' xmln
 }
 
 @Test func rejectsDoctypeAndEntityDeclarations() throws {
-    for malicious in ["<!DOCTYPE message SYSTEM 'file:///etc/passwd'>", "<!DOCTYPE message [<!ENTITY x 'boom'>]>", "<!ENTITY x SYSTEM 'https://example.test'>"] {
+    for malicious in ["<!DOCTYPE message SYSTEM 'file:///etc/passwd'>", "<!DOCTYPE message [<!ENTITY x 'boom'>]>",
+                      "<!ENTITY x SYSTEM 'https://example.test'>"] {
         var parser = XMLStreamFramer()
         _ = try parser.feed(Data(opening.utf8))
         #expect(throws: XMLStreamError.forbiddenDeclaration) { try parser.feed(Data(malicious.utf8)) }

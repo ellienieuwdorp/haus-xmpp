@@ -19,7 +19,8 @@ private func presence(_ xml: String, rooms: Set<String> = []) throws -> XMPPEven
     #expect(event == .contactPresence(.init(contact: "alex@example.test", resource: "laptop", available: true,
                                             idleSince: ArchiveQuery.timestamp("2026-09-25T08:30:00Z"))))
     // Fractional seconds parse; a malformed stamp or duplicated idle is just "not idle".
-    if case .contactPresence(let p) = try presence("<presence from='alex@example.test/a'><idle xmlns='urn:xmpp:idle:1' since='2026-09-25T08:30:00.250Z'/></presence>") {
+    if case .contactPresence(let p) = try presence("<presence from='alex@example.test/a'>"
+        + "<idle xmlns='urn:xmpp:idle:1' since='2026-09-25T08:30:00.250Z'/></presence>") {
         #expect(p.idleSince != nil)
     } else { Issue.record("expected presence") }
     for xml in ["<presence from='alex@example.test/a'><idle xmlns='urn:xmpp:idle:1' since='yesterday'/></presence>",

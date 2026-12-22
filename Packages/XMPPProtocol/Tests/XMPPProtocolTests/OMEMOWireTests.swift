@@ -137,7 +137,8 @@ private func bundle(_ profile: XMPPOMEMOProfile) -> XMPPOMEMOBundle {
     func carbon(_ direction: String, inner: String) -> String {
         "<message from='a@example.test' to='a@example.test/phone'><\(direction) xmlns='urn:xmpp:carbons:2'><forwarded xmlns='urn:xmpp:forward:0'>\(inner)</forwarded></\(direction)></message>"
     }
-    let received = carbon("received", inner: "<message xmlns='jabber:client' from='b@example.test/laptop' to='a@example.test/tablet' id='1'><body>hi</body></message>")
+    let received = carbon("received", inner: "<message xmlns='jabber:client' from='b@example.test/laptop' to='a@example.test/tablet' id='1'>"
+        + "<body>hi</body></message>")
     let sent = carbon("sent", inner: "<message xmlns='jabber:client' from='a@example.test/tablet' to='b@example.test' id='2'><body>bye</body></message>")
     let (incoming, receivedProvenance) = try Carbons.unwrap(omemoNode(received), accountBareJID: "a@example.test", accountFullJID: "a@example.test/phone")
     let (outgoing, sentProvenance) = try Carbons.unwrap(omemoNode(sent), accountBareJID: "a@example.test", accountFullJID: "a@example.test/phone")
@@ -169,7 +170,8 @@ private func bundle(_ profile: XMPPOMEMOProfile) -> XMPPOMEMOBundle {
     #expect(try XMPPClient.decodeDeviceList(omemoNode(cleared), profile: .legacy) == [])
     let bundle = "<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='eu.siacs.conversations.axolotl.bundles:7'/></pubsub></iq>"
     #expect(throws: XMPPIQError.stanza(condition: "item-not-found")) { try XMPPClient.decodeBundle(omemoNode(bundle), deviceID: 7, profile: .legacy) }
-    let two = "<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='eu.siacs.conversations.axolotl.devicelist'><item id='a'/><item id='b'/></items></pubsub></iq>"
+    let two = "<iq type='result'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+        + "<items node='eu.siacs.conversations.axolotl.devicelist'><item id='a'/><item id='b'/></items></pubsub></iq>"
     #expect(throws: XMPPIQError.malformedResponse) { try XMPPClient.decodeDeviceList(omemoNode(two), profile: .legacy) }
 }
 

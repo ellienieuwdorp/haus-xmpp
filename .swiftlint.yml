@@ -82,7 +82,7 @@ nesting:
 line_length:
   warning: 160
   error: 160
-  ignores_urls: true
+  ignores_urls: false
   ignores_comments: true
 no_empty_block:
   # Empty closures and functions are often required by an API; an empty `catch {}` or `if … {}` never is.

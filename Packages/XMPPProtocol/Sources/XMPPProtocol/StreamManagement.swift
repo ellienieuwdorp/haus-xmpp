@@ -278,7 +278,8 @@ actor StreamManagement {
         do {
             guard active, var next = snapshot else { uncounted.record(xml); await gate.leave(); return }
             let node = try Self.stanza(xml)
-            guard node.namespace == "jabber:client", var kind = XMPPStreamJournalEntry.Kind(rawValue: node.name) else { throw XMPPStreamManagementError.invalidState }
+            guard node.namespace == "jabber:client", var kind = XMPPStreamJournalEntry.Kind(rawValue: node.name)
+            else { throw XMPPStreamManagementError.invalidState }
             if Self.isHintOnly(node) { kind = .iq }
             let bytes = kind == .iq ? nil : xml
             guard next.journal.count < Self.maxJournalEntries, next.outboundSent < UInt64.max else { throw XMPPStreamManagementError.journalFull }

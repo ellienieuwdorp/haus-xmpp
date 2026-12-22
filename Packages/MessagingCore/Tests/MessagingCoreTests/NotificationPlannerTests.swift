@@ -172,7 +172,8 @@ private func batch(_ candidates: [NotificationCandidate], previews: Bool = true)
     let oversized = "a" + String(repeating: "\u{0301}", count: 3000)
     #expect(NotificationPlanner.plan(batch([candidate(UUID().uuidString, body: oversized, chatTitle: oversized)])).requests[0].body == "…")
     var photo = StoredMessage(id: UUID().uuidString, accountID: account, chatID: "peer@example.org", senderID: "peer@example.org", body: "", encryptionProfile: "modern",
-                              attachment: StoredAttachment(name: "beach.jpg", mediaType: "image/jpeg", size: 10, hash: "ab", secret: Data([1]), url: "https://u/x"))
+                              attachment: StoredAttachment(name: "beach.jpg", mediaType: "image/jpeg", size: 10, hash: "ab",
+                                                           secret: Data([1]), url: "https://u/x"))
     #expect(NotificationPlanner.plan(batch([candidate(photo.id).withContent(.message(photo))])).requests[0].body == "Photo")
     photo.attachment?.mediaType = "application/pdf"
     #expect(NotificationPlanner.plan(batch([candidate(photo.id).withContent(.message(photo))])).requests[0].body == "File")

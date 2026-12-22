@@ -24,7 +24,8 @@ BASELINE = ".swiftlint-baseline.json"
 PINNED_VERSION = "0.65.1"
 MEASURED = {"file_length", "type_body_length", "function_body_length", "closure_body_length",
             "cyclomatic_complexity", "function_parameter_count"}
-CONFIG_ERRORS = ("Cannot parse", "Invalid configuration", "invalid key", "not a valid rule", "Could not read")
+CONFIG_ERRORS = ("Cannot parse", "Invalid configuration", "invalid key", "not a valid rule", "Could not read",
+                 "Skipping enabled rule")
 
 
 def swiftlint(*args):

@@ -43,7 +43,8 @@ private func stanza(_ xml: String) throws -> XMPPProtocol.XMLNode {
     #expect(reaction.reactions == ["❤️", "👍"])
     #expect(XMPPClient.parsedMessage(node) == nil)
     // An empty set is a withdrawal, not garbage.
-    #expect(try XMPPClient.parsedReaction(stanza("<message from='a@example.test' id='r2'><reactions xmlns='urn:xmpp:reactions:0' id='target'/></message>"))?.reactions == [])
+    #expect(try XMPPClient.parsedReaction(stanza("<message from='a@example.test' id='r2'>"
+        + "<reactions xmlns='urn:xmpp:reactions:0' id='target'/></message>"))?.reactions == [])
     for bad in [
         "<message from='a@example.test' type='groupchat'><reactions xmlns='urn:xmpp:reactions:0' id='t'><reaction>👍</reaction></reactions></message>",
         "<message from='a@example.test'><reactions xmlns='urn:xmpp:reactions:0'><reaction>👍</reaction></reactions></message>",
@@ -67,7 +68,8 @@ func oneEmojiHasOneSpelling(sent: String, canonical: String) {
 @Test(arguments: [true, false]) func aReactionSetWithoutEmojiChangesNothingAndALongOneIsCut(strict: Bool) throws {
     func decode(_ reactions: [String], _ extra: String = "") throws -> MessageContent {
         let values = reactions.map { "<reaction>\($0)</reaction>" }.joined()
-        return try MessageContent.decode(stanza("<message><reactions xmlns='urn:xmpp:reactions:0' id='t'>\(values)</reactions>\(extra)</message>"), strict: strict)
+        return try MessageContent.decode(stanza("<message><reactions xmlns='urn:xmpp:reactions:0' id='t'>"
+            + "\(values)</reactions>\(extra)</message>"), strict: strict)
     }
     let sticker = try decode([":wave:"])
     #expect(sticker.reaction == nil && sticker.ignoresReaction)

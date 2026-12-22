@@ -103,7 +103,8 @@ private final class PlaintextServer: @unchecked Sendable {
             guard let features else { receive(connection, answeredHeader: true, answeredStartTLS: true); return }
             if !header, text.contains("<stream:stream"), !untilStartTLS || text.contains("<starttls") {
                 header = true
-                connection.send(content: Data(("<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='example.test' id='1' version='1.0'>" + features).utf8), completion: .idempotent)
+                let opening = "<stream:stream xmlns='jabber:client' xmlns:stream='http://etherx.jabber.org/streams' from='example.test' id='1' version='1.0'>"
+                connection.send(content: Data((opening + features).utf8), completion: .idempotent)
             }
             // Whatever follows our reply to <starttls/> is TLS this server cannot speak: hang up.
             if starttls { connection.cancel(); return }

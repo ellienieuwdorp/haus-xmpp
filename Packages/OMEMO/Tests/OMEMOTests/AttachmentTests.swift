@@ -11,7 +11,8 @@ final class AttachmentTests: XCTestCase {
     private func file() throws -> (MessageContent.FileSharing, Data) {
         let sealed = try AttachmentTransfer.seal(plain)
         let sharing = MessageContent.FileSharing(name: "photo.jpg", mediaType: "image/jpeg", size: plain.count, width: 4, height: 3, hash: Data.sha256(plain),
-                                                 url: "https://uploads.localhost:5281/x/photo.jpg", key: sealed.key, iv: sealed.iv, cipherHash: Data.sha256(sealed.ciphertext))
+                                                 url: "https://uploads.localhost:5281/x/photo.jpg", key: sealed.key, iv: sealed.iv,
+                                                 cipherHash: Data.sha256(sealed.ciphertext))
         return (sharing, sealed.ciphertext)
     }
 

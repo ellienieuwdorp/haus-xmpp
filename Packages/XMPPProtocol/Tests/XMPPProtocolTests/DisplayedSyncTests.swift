@@ -28,7 +28,8 @@ private func item(_ chat: String, id: String, by: String) -> String {
     #expect(publish.contains("<publish node='urn:xmpp:mds:displayed:0'><item id='romeo@montegue.lit'>"))
     // What we publish is what a fetch hands back.
     let items = try DisplayedSync.itemXML(direct) + DisplayedSync.itemXML(room)
-    let result = try node("<iq type='result' from='\(account)' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:mds:displayed:0'>\(items)</items></pubsub></iq>")
+    let result = try node("<iq type='result' from='\(account)' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+        + "<items node='urn:xmpp:mds:displayed:0'>\(items)</items></pubsub></iq>")
     #expect(try DisplayedSync.items(fromResult: result) == [direct, room])
     let empty = try node("<iq type='result' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:mds:displayed:0'/></pubsub></iq>")
     #expect(try DisplayedSync.items(fromResult: empty) == [])
@@ -56,7 +57,8 @@ private func item(_ chat: String, id: String, by: String) -> String {
 }
 
 @Test func onlyOurOwnBareJIDMayNotifyDisplayedState() throws {
-    let payload = "<event xmlns='http://jabber.org/protocol/pubsub#event'><items node='urn:xmpp:mds:displayed:0'>\(item("romeo@montegue.lit", id: "a", by: account))</items></event>"
+    let payload = "<event xmlns='http://jabber.org/protocol/pubsub#event'><items node='urn:xmpp:mds:displayed:0'>"
+        + "\(item("romeo@montegue.lit", id: "a", by: account))</items></event>"
     // XEP-0490 §7: a contact's node of the same name, or our full JID, is not our account's state.
     for from in ["romeo@montegue.lit", account + "/balcony", "capulet.lit"] {
         #expect(DisplayedSync.event(try node("<message from='\(from)' to='\(account)/balcony' type='headline'>\(payload)</message>"), accountBareJID: account) == nil)
@@ -89,7 +91,8 @@ private func item(_ chat: String, id: String, by: String) -> String {
 // and room JIDs or stanza-ids its attributes carry.
 @Test func malformedDisplayedSyncIsLoggedWithoutAttributes() throws {
     let items = item("romeo@montegue.lit", id: "secret-stanza", by: account) + item("orchard@rooms.capulet.lit", id: "room-7", by: "orchard@rooms.capulet.lit")
-    let result = try node("<iq type='result' from='\(account)' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'><items node='urn:xmpp:bookmarks:1'>\(items)</items></pubsub></iq>")
+    let result = try node("<iq type='result' from='\(account)' id='1'><pubsub xmlns='http://jabber.org/protocol/pubsub'>"
+        + "<items node='urn:xmpp:bookmarks:1'>\(items)</items></pubsub></iq>")
     #expect(throws: XMPPIQError.malformedResponse) { try DisplayedSync.items(fromResult: result) }
     let logged = XMPPClient.shape(result)
     #expect(logged == "iq#1[pubsub#1[items#2[item#1[displayed#1[stanza-id]],item#1[displayed#1[stanza-id]]]]]")

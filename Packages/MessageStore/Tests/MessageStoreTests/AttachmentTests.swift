@@ -62,7 +62,8 @@ private func media(_ id: String, body: String = "", attachment: StoredAttachment
     let store = try MessageStore(url: url)
     try await store.upsertChat(accountID: "a", chatID: "peer", title: "Peer")
     let received = StoredMessage(id: "in", accountID: "a", chatID: "peer", senderID: "peer", body: "", sentAt: Date(timeIntervalSince1970: 5),
-                                 attachment: StoredAttachment(name: "doc.pdf", mediaType: "application/pdf", size: 10, hash: "ff", secret: Data([9]), url: "https://u/doc"))
+                                 attachment: StoredAttachment(name: "doc.pdf", mediaType: "application/pdf", size: 10, hash: "ff",
+                                                              secret: Data([9]), url: "https://u/doc"))
     #expect(try await store.insertMessage(received))
     #expect(try await store.messages(accountID: "a", chatID: "peer").first?.attachment == received.attachment)
     var replay = received

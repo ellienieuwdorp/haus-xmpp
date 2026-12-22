@@ -543,8 +543,8 @@ extension GroupServiceTests {
         try await f.initialize(.modern)
         let room = RoomFixture(), roomID = "private@conference.localhost"
         let at = GroupTransport(base: f.aTransport, room: room), bt = GroupTransport(base: f.bTransport, room: room)
-        let outgoing = StoredMessage(id: "group-one", accountID: f.alice, chatID: roomID, senderID: f.alice, body: "Read https://example.org/news", isOutgoing: true,
-                                     linkPreview: preview)
+        let outgoing = StoredMessage(id: "group-one", accountID: f.alice, chatID: roomID, senderID: f.alice, body: "Read https://example.org/news",
+                                     isOutgoing: true, linkPreview: preview)
         try await f.aStore.upsertChat(accountID: f.alice, chatID: roomID, title: "Private group")
         _ = try await f.aStore.enqueueOutgoing(outgoing)
         try await f.a.prepareGroupMessage(account: f.alice, messageID: outgoing.id, room: roomID, transport: at)

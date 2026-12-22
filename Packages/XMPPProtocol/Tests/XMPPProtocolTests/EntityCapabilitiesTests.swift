@@ -17,7 +17,8 @@ private func parsed(_ xml: String) throws -> XMPPProtocol.XMLNode { try XMLNode.
     let caps = try parsed(EntityCapabilities.presenceElement)
     #expect(caps.name == "c" && caps.namespace == "http://jabber.org/protocol/caps" && caps.attributes["hash"] == "sha-1")
     let capsNode = try #require(caps.attributes["node"]), ver = try #require(caps.attributes["ver"])
-    let request = try parsed("<iq xmlns='jabber:client' type='get' id='d1' from='alex@example.test/laptop'><query xmlns='http://jabber.org/protocol/disco#info' node='\(capsNode)#\(ver)'/></iq>")
+    let request = try parsed("<iq xmlns='jabber:client' type='get' id='d1' from='alex@example.test/laptop'>"
+        + "<query xmlns='http://jabber.org/protocol/disco#info' node='\(capsNode)#\(ver)'/></iq>")
     let reply = try parsed(try #require(PresenceWire.inlineResponse(request, accountFullJID: "me@example.test/phone", sharesLastActivity: false)))
     let query = try #require(reply.child("query", namespace: "http://jabber.org/protocol/disco#info"))
     #expect(query.attributes["node"] == "\(capsNode)#\(ver)")

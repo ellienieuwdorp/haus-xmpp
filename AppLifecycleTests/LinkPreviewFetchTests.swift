@@ -165,14 +165,14 @@ final class LinkPreviewFetchTests: XCTestCase {
         resolver.set("short.example", Self.publicV4)
         resolver.set("xn--bcher-kva.example", Self.publicV4)
         PreviewStubServer.serve("https://in%73ide.example/admin", .page(page("<title>Router admin</title>")))
-        PreviewStubServer.serve("https://in%73ide.example/pic.png", .image(Self.png(width: 400, height: 300)))
-        PreviewStubServer.serve("https://news.example/story", .page(page(#"<meta property="og:title" content="Story"><meta property="og:image" content="https://in%73ide.example/pic.png">"#)))
+        PreviewStubServer.serve("https://in%73ide.example/p.png", .image(Self.png(width: 400, height: 300)))
+        PreviewStubServer.serve("https://news.example/", .page(page("<title>Story</title><meta property='og:image' content='https://in%73ide.example/p.png'>")))
         PreviewStubServer.serve("https://short.example/escaped", .redirect("https://in%73ide.example/admin"))
         PreviewStubServer.serve("https://xn--bcher-kva.example/", .page(page("<title>Bücher</title>")))
 
         let direct = await fetch("https://in%73ide.example/admin")
         XCTAssertEqual(direct, .failure(.refusedDestination))
-        let story = try await fetch("https://news.example/story").get()
+        let story = try await fetch("https://news.example/").get()
         XCTAssertEqual(story.title, "Story")
         XCTAssertNil(story.image, "The page's image is on the refused host")
         let redirected = await fetch("https://short.example/escaped")
@@ -210,8 +210,8 @@ final class LinkPreviewFetchTests: XCTestCase {
         PreviewStubServer.serve("https://short.example/loopback", .redirect("https://127.0.0.1/"))
         PreviewStubServer.serve("https://short.example/http", .redirect("http://final.example/page"))
         PreviewStubServer.serve("https://final.example/page", .page(page("<title>Arrived</title>")))
-        for hop in 1...6 {
-            PreviewStubServer.serve("https://short.example/hop\(hop)", .redirect(hop == 6 ? "https://final.example/page" : "https://short.example/hop\(hop + 1)"))
+        for n in 1...6 {
+            PreviewStubServer.serve("https://short.example/hop\(n)", .redirect(n == 6 ? "https://final.example/page" : "https://short.example/hop\(n + 1)"))
         }
 
         let toPrivate = await fetch("https://short.example/private")
@@ -236,7 +236,7 @@ final class LinkPreviewFetchTests: XCTestCase {
         PreviewStubServer.serve("https://img.example/announced.jpg", .image(big, holdAfter: 64 * 1024))
         PreviewStubServer.serve("https://img.example/unannounced.jpg", .image(big, announcesLength: false, holdAfter: cap + 1))
         PreviewStubServer.serve("https://img.example/huge.png", .image(Self.png(width: 8_000, height: 5_001)))
-        PreviewStubServer.serve("https://img.example/article", .page(page(#"<meta property="og:title" content="Story"><meta property="og:image" content="/announced.jpg">"#)))
+        PreviewStubServer.serve("https://img.example/article", .page(page("<title>Story</title><meta property='og:image' content='/announced.jpg'>")))
 
         let announced = await fetch("https://img.example/announced.jpg")
         XCTAssertEqual(announced, .failure(.tooLarge))

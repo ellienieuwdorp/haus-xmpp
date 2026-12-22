@@ -238,7 +238,7 @@ enum GroupChatWire {
                          hasFallbackBody: !node.children("body", namespace: "jabber:client").isEmpty)
     }
     static func stanzaID(_ node: XMLNode, room: String, archiveID: String? = nil) throws -> String? {
-        let identifiers = node.children.filter { $0.name == "stanza-id" && $0.namespace == "urn:xmpp:sid:0" && $0.attributes["by"].flatMap(JID.normalized) == room }
+        let identifiers = node.children("stanza-id", namespace: "urn:xmpp:sid:0").filter { $0.attributes["by"].flatMap(JID.normalized) == room }
         guard identifiers.count <= 1 else { throw XMPPGroupError.invalidMessage }
         let value = identifiers.first?.attributes["id"]
         if let identifier = identifiers.first {

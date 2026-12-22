@@ -181,7 +181,8 @@ final class EncryptedContentTests: XCTestCase {
     func testAuthenticatedOriginCannotBeOverriddenByNestedOrDuplicateIDs() throws {
         let xml = envelope("<body xmlns='jabber:client'>Bound message</body><origin-id xmlns='urn:xmpp:sid:0' id='real'/><container xmlns='urn:evil'><origin-id xmlns='urn:xmpp:sid:0' id='fake'/></container>")
         XCTAssertEqual(try decode(xml).originID, "real")
-        assertRejected(envelope("<body xmlns='jabber:client'>Body</body><origin-id xmlns='urn:xmpp:sid:0' id='first'/><origin-id xmlns='urn:xmpp:sid:0' id='second'/>"))
+        assertRejected(envelope("<body xmlns='jabber:client'>Body</body><origin-id xmlns='urn:xmpp:sid:0' id='first'/>"
+            + "<origin-id xmlns='urn:xmpp:sid:0' id='second'/>"))
         XCTAssertNil(try decode(envelope("<body xmlns='jabber:client'>Body</body><origin-id xmlns='urn:evil' id='fake'/>" )).originID)
     }
 

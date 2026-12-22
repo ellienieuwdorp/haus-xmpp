@@ -218,7 +218,8 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
     let good = try groupNode("<message><stanza-id xmlns='urn:xmpp:sid:0' by='\(groupRoom)' id='assigned'/></message>")
     #expect(try GroupChatWire.stanzaID(good, room: groupRoom, archiveID: "assigned") == "assigned")
     #expect(throws: (any Error).self) { try GroupChatWire.stanzaID(good, room: groupRoom, archiveID: "conflicting") }
-    let duplicates = try groupNode("<message><stanza-id xmlns='urn:xmpp:sid:0' by='\(groupRoom)' id='one'/><stanza-id xmlns='urn:xmpp:sid:0' by='\(groupRoom)' id='two'/></message>")
+    let duplicates = try groupNode("<message><stanza-id xmlns='urn:xmpp:sid:0' by='\(groupRoom)' id='one'/>"
+        + "<stanza-id xmlns='urn:xmpp:sid:0' by='\(groupRoom)' id='two'/></message>")
     #expect(throws: (any Error).self) { try GroupChatWire.stanzaID(duplicates, room: groupRoom) }
 }
 
@@ -325,7 +326,8 @@ private func groupEnvelope() -> XMPPOMEMOEnvelope {
 
 @Test func onlyTheRoomItselfMayRemoveAMembersMessage() throws {
     func moderation(from: String, moderated: String = "<moderated xmlns='urn:xmpp:message-moderate:1' by='\(groupRoom)/admin'/>") -> String {
-        "<message xmlns='jabber:client' type='groupchat' id='m' from='\(from)'><retract xmlns='urn:xmpp:message-retract:1' id='assigned'>\(moderated)</retract></message>"
+        "<message xmlns='jabber:client' type='groupchat' id='m' from='\(from)'><retract xmlns='urn:xmpp:message-retract:1' id='assigned'>"
+            + "\(moderated)</retract></message>"
     }
     #expect(GroupChatWire.moderation(try groupNode(moderation(from: groupRoom + "/admin")), room: groupRoom) == nil)
     #expect(GroupChatWire.moderation(try groupNode(moderation(from: groupRoom, moderated: "")), room: groupRoom) == nil)
