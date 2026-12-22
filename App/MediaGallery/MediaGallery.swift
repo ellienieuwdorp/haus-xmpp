@@ -11,7 +11,7 @@ enum MediaGallery {
                         from presenter: UIViewController? = nil, covering: ((Bool) -> Void)? = nil,
                         sourceView: @escaping (String) -> UIView?) {
         guard let host = presenter ?? topMost(), host.presentedViewController == nil else { return }
-        let opening = item ?? model.messages.first { $0.id == messageID && $0.chatID == chatID }.map(ChatLibraryItem.init)
+        let opening = item ?? model.loadedMessage(messageID).flatMap { $0.chatID == chatID ? ChatLibraryItem($0) : nil }
         let gallery = MediaGalleryViewController(model: model, chatID: chatID, messageID: messageID, opening: opening, sourceView: sourceView)
         gallery.onClose = { covering?(false) }
         guard opening == nil else {

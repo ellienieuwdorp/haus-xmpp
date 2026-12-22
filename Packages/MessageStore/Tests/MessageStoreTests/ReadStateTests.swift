@@ -62,14 +62,18 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
         #expect(try await unread() == UnreadMessages(count: 3, firstMessageID: "a", badgeCount: 3))
         #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "a"))
         #expect(try await unread() == UnreadMessages(count: 2, firstMessageID: "b", badgeCount: 2))
+        #expect(try await !store.isReadPast(accountID: account, chatID: peer, messageID: "a"))
         for (boundary, oldest) in [("mine", MessagePosition(messageID: "mine", newerCount: 3)), ("unknown", MessagePosition(messageID: "b", newerCount: 1))] {
-            let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: boundary) { $0?.newerCount ?? 0 }
+            let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: boundary) { oldest, _ in
+                .newest(limit: oldest?.newerCount ?? 0)
+            }
             #expect(page.oldest == oldest)
             #expect(page.unread?.firstMessageID == "b")
             #expect(page.messages.count == oldest.newerCount)
         }
         #expect(try await store.markRead(accountID: account, chatID: peer, throughMessageID: "c"))
         #expect(try await unread() == nil)
+        #expect(try await store.isReadPast(accountID: account, chatID: peer, messageID: "a"))
     }
 }
 
@@ -158,7 +162,7 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
         try await retract("m2", by: account)
         #expect(try await counts(peer) == UnreadMessages(count: 2, firstMessageID: "m2", badgeCount: 2))
         #expect(try await store.newestRetraction(accountID: account) != none)
-        let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: "m1") { _ in 10 }
+        let page = try await store.openChatPage(accountID: account, chatID: peer, boundary: "m1") { _, _ in .newest(limit: 10) }
         #expect(page.oldest == MessagePosition(messageID: "m2", newerCount: 1))
         for (index, id) in ["g1", "g2", "g3"].enumerated() {
             let sent = StoredMessage(id: id, accountID: account, chatID: room, senderID: "member@x", body: "Synthetic group",

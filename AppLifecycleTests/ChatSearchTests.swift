@@ -48,11 +48,11 @@ final class ChatSearchTests: XCTestCase {
         XCTAssertTrue(people().isEmpty)
     }
 
-    @MainActor func testSearchCountExplainsTheWindowAndLeavesEmptyResultsToTheNotice() {
-        let limit = AppModel.timelineCeiling
-        XCTAssertNil(ConversationPresenter.searchSummary(matches: 0, loaded: limit))
-        XCTAssertEqual(ConversationPresenter.searchSummary(matches: 1, loaded: limit - 1), "1 message found")
-        XCTAssertEqual(ConversationPresenter.searchSummary(matches: 2, loaded: limit), "2 found in the last \(limit.formatted()) messages")
+    @MainActor func testSearchCountClaimsTheChatOnlyWhenAllOfItIsHereAndLeavesEmptyResultsToTheNotice() {
+        XCTAssertNil(ConversationPresenter.searchSummary(matches: 0, isWholeHistory: true))
+        XCTAssertEqual(ConversationPresenter.searchSummary(matches: 1, isWholeHistory: true), "1 message found")
+        XCTAssertEqual(ConversationPresenter.searchSummary(matches: 1500, isWholeHistory: true), "\(1500.formatted()) messages found")
+        XCTAssertEqual(ConversationPresenter.searchSummary(matches: 2, isWholeHistory: false), "2 found on this \(ThisDevice.noun)")
     }
 
     // The Mac test host starts no model.

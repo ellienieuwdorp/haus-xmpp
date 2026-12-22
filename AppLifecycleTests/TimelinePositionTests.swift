@@ -212,7 +212,7 @@ final class TimelinePositionTests: XCTestCase {
         // Once the catch-up is over, the divider no longer holds the list.
         _ = unread.setReading(true, newestReceived: nil)
         for _ in 0..<2 {
-            unread.loaded(.init(asked: "m70", oldest: "m70", firstUnread: "m70", messages: [], catchUp: .finished, uptime: .zero))
+            unread.loaded(.init(asked: "m70", oldest: "m70", firstUnread: "m70", newestReceived: nil, catchUp: .finished, uptime: .zero))
         }
         XCTAssertFalse(unread.holdsNewest)
         var starred = messages(1...100)
@@ -432,5 +432,31 @@ extension XCTestCase {
         probe.willMove(toParent: nil)
         probe.view.removeFromSuperview()
         probe.removeFromParent()
+    }
+}
+
+extension TimelinePositionTests {
+    // Pages added and dropped at either end, and a list that ends before the newest message.
+    func testAWindowUpInTheChatMovesUnderTheReader() throws {
+        var newest = 0
+        controller.onShowNewest = { newest += 1 }
+        func show(_ range: ClosedRange<Int>, serial: Int = 1, at place: TimelineListing.Place = .opening, hasNewer: Bool) {
+            controller.update(messages: messages(range), listing: .init(id: .init(serial: serial), place: place, hasNewer: hasNewer), onToggleStar: { _ in })
+            collectionView.layoutIfNeeded()
+        }
+        show(901...1000, hasNewer: false)
+        show(100...300, serial: 2, at: .message("m200"), hasNewer: true)
+        let opened = try distance(of: "m200")
+        XCTAssertTrue((0...collectionView.bounds.height).contains(opened), "\(opened)")
+        XCTAssertTrue(controller.showsJumpToNewest)
+        for range in [1...250, 150...400] {
+            show(range, serial: 2, at: .message("m200"), hasNewer: true)
+            XCTAssertEqual(try distance(of: "m200"), opened, accuracy: 0.5)
+        }
+        controller.jumpToNewest()
+        XCTAssertEqual(newest, 1, "the newest is not loaded, so it is asked for")
+        show(901...1001, serial: 3, at: .newest, hasNewer: false)
+        XCTAssertEqual(collectionView.contentOffset.y, bottomOffset, accuracy: 0.5)
+        XCTAssertFalse(controller.showsJumpToNewest)
     }
 }

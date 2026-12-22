@@ -17,11 +17,14 @@ extension ConversationTimelineController {
             view.window?.endEditing(true)
             keepPlace(of: id)
         }
-        jump.onStart()
         jump.search?.cancel()
         jump.search = Task { [weak self] in
             let search = TimelineMessageSearch(history: history, chatID: chatID, clock: ContinuousClock())
-            let found = await search.find(target, isShown: { self?.showsInPlace($0) == true }, settle: { await self?.settle(showing: $0) })
+            // Loaded first, so the search closes onto the part of the chat the message is in.
+            let found = await search.load(target)
+            guard !Task.isCancelled else { return }
+            self?.jump.onStart()
+            await self?.settle(showing: found)
             guard !Task.isCancelled else { return }
             history.openUnread.landed()
             guard let self else { return }
@@ -49,5 +52,75 @@ extension ConversationTimelineController {
         guard let media, case .message(jump.chatID, let id) = media.conversationIntent else { return }
         media.conversationIntent = nil
         show(.listed(id))
+    }
+}
+
+extension ConversationTimelineController {
+    // A listed result stays where it is while the chat comes back around it.
+    func keepPlace(of id: String) {
+        guard let row = visibleAnchor(where: { shown, _ in shown == id }), row.id == id else { return }
+        let distance = row.distanceFromTop - collectionView.adjustedContentInset.top
+        filterPlace.returns(to: .row(TimelineAnchor(id: id, distanceFromTop: distance), bottomInset))
+    }
+
+    // From far off the slide covers only the last screen, so it never lays out every cell on the way.
+    func reveal(_ id: String) {
+        guard dataSource.indexPath(for: id) != nil else { return }
+        unread?.jump()
+        let start = collectionView.contentOffset.y
+        center(id)
+        let end = collectionView.contentOffset.y
+        highlight(id)
+        let travel = min(abs(end - start), collectionView.bounds.height)
+        guard view.window != nil, !UIAccessibility.isReduceMotionEnabled, travel > 0.5 else { return landed(on: id) }
+        // A slide still running would end inside the scroll below, and its end would count as the landing.
+        collectionView.setContentOffset(collectionView.contentOffset, animated: false)
+        // Until it lands, a layout or inset change must not take the timeline back to the newest message.
+        (followsBottom, jump.scrollTarget) = (false, id)
+        collectionView.contentOffset.y = viewport.clamped(end + (start > end ? travel : -travel))
+        collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: end), animated: true)
+    }
+
+    func scrollToBottom() {
+        // A cell that sizes itself as it comes on screen changes the content height, so this settles until it holds.
+        if let last = typing != nil ? TimelineItems.typingID : rows.last?.message.id, let path = dataSource.indexPath(for: last) {
+            collectionView.scrollToItem(at: path, at: .bottom, animated: false)
+            collectionView.layoutIfNeeded()
+        }
+        for _ in 0..<3 {
+            let bottom = viewport.clamped(.greatestFiniteMagnitude)
+            guard abs(collectionView.contentOffset.y - bottom) > 0.5 else { break }
+            collectionView.contentOffset.y = bottom
+            collectionView.layoutIfNeeded()
+        }
+        recordBottomEdge()
+    }
+
+    var showsJumpToNewest: Bool { newestJump.isShown }
+
+    func updateJumpToNewest() {
+        let port = viewport
+        newestJump.show(listing.hasNewer || TimelineScrollPolicy.showsJumpToNewest(in: port, followsBottom: followsBottom),
+                        ifUnread: listing.hasNewer || TimelineScrollPolicy.showsJumpToNewest(in: port, followsBottom: followsBottom, hasUnread: true))
+    }
+
+    // At once, as on the Mac: a slide from up in history would cross cells that were never drawn.
+    func jumpToNewest() {
+        // A quote jump still sliding would otherwise re-centre the quoted message on the next update.
+        jump.search?.cancel()
+        (jump.scrollTarget, heldRow) = (nil, nil)
+        unread?.landed()
+        let target = TimelineScrollPolicy.jumpTarget(unreadTop: unreadTop, visibleHeight: viewport.visibleHeight)
+        let divider = target == .unread ? unreadRow : nil
+        guard divider != nil || !listing.hasNewer else { return onShowNewest() }
+        if divider == nil { unread?.wentToNewest() }
+        place {
+            if let divider { scroll(to: divider) } else { scrollToBottom() }
+            followsBottom = divider == nil || viewport.distanceFromBottom < 1 && !listing.hasNewer
+        }
+        // VoiceOver's focus was on the button, which may go.
+        guard UIAccessibility.isVoiceOverRunning, let id = divider?.id ?? rows.last?.message.id,
+              let path = dataSource.indexPath(for: id) else { return }
+        UIAccessibility.post(notification: .layoutChanged, argument: collectionView.cellForItem(at: path))
     }
 }

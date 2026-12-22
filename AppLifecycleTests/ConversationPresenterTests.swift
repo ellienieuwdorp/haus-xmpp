@@ -11,44 +11,15 @@ final class ConversationPresenterTests: XCTestCase {
     private static let peer = "alex@example.org"
     private static let room = "room@groups.example.org"
 
-    private final class Source: ConversationSource {
-        var accountID = ConversationPresenterTests.account
-        var isDemo = false
-        var messages: [ChatMessage] = []
-        var messagesLoadedFor: String? = ConversationPresenterTests.peer
-        var messageReactions: [String: [AuthenticatedReaction]] = [:]
-        var messageReceipts: [String: MessageEventKind] = [:]
-        var attachmentFiles: [String: URL] = [:]
-        var attachmentDownloads: [String: AttachmentDownloadState] = [:]
-        var linkPreviews: [String: FetchedLinkPreview] = [:]
-        var linkPreviewUploadHosts: Set<String> = []
-        var encryptionOverview: EncryptionOverview?
-        var openChatTyping: [String]?
-        let openUnread = OpenChatUnread()
-        var groups: Set<String> = []
-        var reactable = false
-        func isGroup(_ chatID: String) -> Bool { groups.contains(chatID) }
-        var peerNames = PeerNames()
-        func names(in room: String, including people: [String]) -> [String: String] { peerNames.names(in: room, including: people) }
-        func canSend(to chatID: String) -> Bool { true }
-        func canReact(to message: StoredMessage) -> Bool { reactable }
-        var revisable: Set<String> = []
-        func canRevise(_ message: StoredMessage) -> Bool { revisable.contains(message.id) }
-        func isBackfilling(chat: String) -> Bool { false }
-        var blocked: Set<String> = []
-        func isBlocked(_ chatID: String) -> Bool { blocked.contains(chatID) }
-        var held = 0
-        func heldMessages(in chatID: String) -> Int { held }
-        func linkPreviewDisplayed(_ messageID: String) {}
-        // The rule itself is `LinkPreviewPolicyTests`'.
-        var fetchedFor: Set<String> = [ConversationPresenterTests.peer]
-        func mayFetchLinkPreview(for message: StoredMessage) -> Bool { fetchedFor.contains(message.senderID) }
-    }
-
-    private let source = Source()
+    private let source = FakeConversationSource()
 
     private func presenter(chatID: String = peer, search: String = "", starred: Bool = false, searching: Bool = false) -> ConversationPresenter {
         ConversationPresenter(source: source, chatID: chatID, title: "Alex", searchTerm: search, starredOnly: starred, showingSearch: searching)
+    }
+
+    private func find(_ term: String, starred: Bool = false, count: Int? = nil, isWholeHistory: Bool = true, _ found: [ChatMessage] = []) {
+        source.timelineResults = .init(query: .init(term: term, starredOnly: starred), page: .init(messages: found), count: count ?? found.count,
+                                       listing: .init(id: .init(isResults: true)), isWholeHistory: isWholeHistory)
     }
 
     private func message(_ id: String, from sender: String = peer, chat: String = peer, body: String = "Hi", transport: OutgoingTransportState? = nil,
@@ -382,6 +353,9 @@ final class ConversationPresenterTests: XCTestCase {
         XCTAssertEqual(presenter().typing, TimelineTyping(author: nil, colorKey: Self.peer, accessibilityLabel: "Alex is typing…"))
         XCTAssertNil(presenter(searching: true).typing, "search lists a slice of history")
         XCTAssertNil(presenter(starred: true).typing)
+        source.timelineListing.hasNewer = true
+        XCTAssertNil(presenter().typing, "the newest message is not loaded")
+        source.timelineListing.hasNewer = false
         source.openChatTyping = nil
         XCTAssertNil(presenter().typing)
 
@@ -397,6 +371,8 @@ final class ConversationPresenterTests: XCTestCase {
         source.openUnread.opened(firstUnread: "first", count: 2)
         XCTAssertEqual(presenter().firstUnreadID, "first")
         XCTAssertTrue(presenter(searching: true).showsWholeChat, "an empty search hides nothing")
+        XCTAssertTrue(presenter(search: "ten", searching: true).showsWholeChat, "the chat stays until the search has finished")
+        find("ten")
         for filtered in [presenter(search: "ten", searching: true), presenter(starred: true)] {
             XCTAssertNil(filtered.firstUnreadID)
             XCTAssertFalse(filtered.showsWholeChat)
@@ -414,6 +390,8 @@ extension ConversationPresenterTests {
         XCTAssertEqual(presenter().newestEditable?.id, "older")
         source.revisable.insert("locked")
         XCTAssertEqual(presenter().newestEditable?.id, "locked")
+        source.timelineListing.hasNewer = true
+        XCTAssertNil(presenter().newestEditable, "a newer one may not be loaded")
     }
 
     func testOnlyALoadedEmptyChatSaysSo() {
@@ -424,15 +402,25 @@ extension ConversationPresenterTests {
         XCTAssertEqual(presenter().emptyNotice?.title, "No messages yet")
 
         source.messages = [message("m", body: "Meet Zoë García at ten")]
+        XCTAssertNil(presenter(search: "eleven").emptyNotice, "not before the search has finished")
+        find("", starred: true)
         XCTAssertEqual(presenter(starred: true).emptyNotice?.title, "No starred messages")
+        find("eleven", starred: true)
         XCTAssertEqual(presenter(search: "eleven", starred: true).emptyNotice?.title, "No matching messages")
-        XCTAssertNil(presenter(search: "zoe garcia").emptyNotice, "search ignores case and accents")
+        find("zoe", [message("old", body: "Zoë")])
+        XCTAssertNil(presenter(search: "zoe").emptyNotice)
+        XCTAssertEqual(presenter(search: "zoe").timelineMessages.map(\.id), ["old"])
     }
 
-    func testSearchExplainsTheHistoryLimit() {
-        source.messages = (0..<AppModel.timelineCeiling).map { message(String($0)) }
-        XCTAssertEqual([presenter(search: "station"), presenter(starred: true)].map { $0.emptyNotice?.title },
-                       ["No matches", "Nothing starred"].map { "\($0) in the last \(AppModel.timelineCeiling.formatted()) messages" })
+    // Messages only the server has are not searched, and nothing says they were.
+    func testASearchSpeaksForThisDeviceWhenTheServerHasMore() {
+        find("station", isWholeHistory: false)
+        XCTAssertEqual(presenter(search: "station").emptyNotice?.title, "No matches on this \(ThisDevice.noun)")
+        XCTAssertEqual(presenter(search: "station").searchAnnouncement, "No matches on this \(ThisDevice.noun)")
+        find("station", count: 1200, isWholeHistory: false, [message("found")])
+        XCTAssertEqual(presenter(search: "station").searchStatus, "\(1200.formatted()) found on this \(ThisDevice.noun)")
+        source.isSearchSlow = true
+        XCTAssertEqual(presenter(search: "stations").searchStatus, "Searching…", "the last results stay under it")
     }
 
     func testAMessageStillWaitingToBeSentIsNotCalledUnencrypted() throws {
@@ -449,6 +437,7 @@ extension ConversationPresenterTests {
         XCTAssertEqual(presenter().emptyNotice?.title, "An encrypted message is waiting")
         source.held = 2
         XCTAssertEqual(presenter().emptyNotice?.title, "2 encrypted messages are waiting")
+        find("", starred: true)
         XCTAssertEqual(presenter(starred: true).emptyNotice?.title, "No starred messages")
     }
 

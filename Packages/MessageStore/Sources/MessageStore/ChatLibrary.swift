@@ -166,7 +166,7 @@ extension MessageStore {
         return try connection.query(sql, values).map(Self.decodeRow)
     }
 
-    private static func position(_ cursor: ChatLibraryCursor) -> [Value] {
+    static func position(_ cursor: ChatLibraryCursor) -> [Value] {
         [.real(cursor.sentAt.timeIntervalSince1970), .text(cursor.id)]
     }
 

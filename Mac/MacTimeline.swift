@@ -214,7 +214,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
     private var measuringAhead = false
     private var measureAheadScheduled = false
     // Kept through content changes and resizes, which move the newest message under a reader who stays where they are.
-    private var followsEnd = true
+    private var followsEnd = true { didSet { if followsEnd != oldValue { timeline?.followsNewest(followsEnd) } } }
     // The scrolls the timeline makes itself are not the reader's.
     private var adjusting = false
     // Where a resize puts the reader back as the window, the sidebar or the composer change the frame.
@@ -423,15 +423,6 @@ final class MacTimelineGeneration: @unchecked Sendable {
         followsEnd = true
     }
 
-    func scrollToOldest() {
-        adjust { scroll(toY: .greatestFiniteMagnitude) }
-    }
-
-    // Positive moves the content down, towards older messages.
-    func scroll(by delta: CGFloat) {
-        adjust { scroll(toY: clip.minY + delta) }
-    }
-
     // Within `followingWithin` of the newest message the list follows it; nil leaves whether it does.
     private func adjust(followingWithin limit: CGFloat? = TimelineScrollPolicy.nearBottomDistance, _ move: () -> Void) {
         let was = adjusting
@@ -439,7 +430,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         move()
         adjusting = was
         if !was {
-            if let limit { followsEnd = distanceFromBottom < limit }
+            if let limit { followsEnd = distanceFromBottom < limit && endsWithNewest }
             noteRestingPlace()
             clipBoundsChanged()
         }
@@ -684,7 +675,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         unsettled = unsettled.filter { layouts[$0] != nil }
         // The first screenful here, from where the reader lands: the first frame shows real heights.
         var start = 0
-        if case .row(let id, _) = target, let row = indexByID[id] { start = max(0, row - 20) }
+        if let id = target.messageID, let row = indexByID[id] { start = max(0, row - 20) }
         let viewport = max(scrollView.contentSize.height, 400) + 400
         var filled: CGFloat = 0
         var index = start
@@ -710,11 +701,14 @@ final class MacTimelineGeneration: @unchecked Sendable {
                 // Its place depends on the height of every row below it.
                 measureForJump(around: row)
                 place(row: row, top: top)
-                followsEnd = distanceFromBottom < 1
+                followsEnd = distanceFromBottom < 1 && endsWithNewest
             } else {
                 scroll(toDistanceFromBottom: 0)
                 followsEnd = true
             }
+        case .centered(let id):
+            center(id)
+            followsEnd = distanceFromBottom < 1 && endsWithNewest
         }
         adjusting = false
         noteRestingPlace()
@@ -1265,7 +1259,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         let distance = distanceFromBottom
         let byReader = !adjusting && (isLiveScrolling || Self.scrollInput)
         if byReader {
-            followsEnd = distance < TimelineScrollPolicy.nearBottomDistance
+            followsEnd = distance < TimelineScrollPolicy.nearBottomDistance && endsWithNewest
             if !isLiveScrolling { noteRestingPlace() }
         }
         // The frame's new size (the window, the sidebar): the reader stays where they were.
@@ -1768,6 +1762,20 @@ extension MacTimelineTableController {
     // From the top of the visible area; the row's headings are part of it.
     var unreadTop: CGFloat? { unreadRow.map { frameEdges(ofRow: $0).top } }
 
+    func scrollToOldest() {
+        adjust { scroll(toY: .greatestFiniteMagnitude) }
+    }
+
+    // Positive moves the content down, towards older messages.
+    func scroll(by delta: CGFloat) {
+        adjust { scroll(toY: clip.minY + delta) }
+    }
+
+    private var endsWithNewest: Bool { timeline?.listing.hasNewer != true }
+
+    // An update that waits for the gesture's end.
+    func holdUpdate() { heldUpdate = true }
+
     func scrollToUnread() {
         guard let row = unreadRow else { return }
         measureForJump(around: row)
@@ -1778,7 +1786,7 @@ extension MacTimelineTableController {
     private func travel(_ update: TimelineScrollPolicy.Update) {
         guard update.placement != .keepAnchor else { return }
         scroll(toY: clip.minY - update.travel(unreadTop: update.stopsAtUnread ? unreadTop : nil, distanceFromBottom: distanceFromBottom))
-        followsEnd = update.followsAfterwards(distanceFromBottom: distanceFromBottom)
+        followsEnd = update.followsAfterwards(distanceFromBottom: distanceFromBottom) && endsWithNewest
     }
 
     private func open() {
@@ -1832,14 +1840,5 @@ extension MacTimelineTableController {
     func reportSeenAgain() {
         seen.id = nil
         noteSeen()
-    }
-}
-
-enum MacTimelineRotorLabel {
-    static func label(for message: TimelineMessage, contactName: String?) -> String {
-        let speaker = message.isOutgoing ? "You" : message.senderName(contactName: contactName) ?? "Contact"
-        let content = message.displayedText.isEmpty ? message.attachment.map { "\($0.kindLabel) \($0.name)" } ?? "" : message.displayedText
-        let time = message.sentAt?.formatted(date: .omitted, time: .shortened)
-        return [content.isEmpty ? speaker : "\(speaker): \(content)", time].compactMap { $0 }.joined(separator: ", ")
     }
 }

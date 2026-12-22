@@ -109,3 +109,12 @@ final class MacTimelineHeadingElement: NSAccessibilityElement {
         }
     }
 }
+
+enum MacTimelineRotorLabel {
+    static func label(for message: TimelineMessage, contactName: String?) -> String {
+        let speaker = message.isOutgoing ? "You" : message.senderName(contactName: contactName) ?? "Contact"
+        let content = message.displayedText.isEmpty ? message.attachment.map { "\($0.kindLabel) \($0.name)" } ?? "" : message.displayedText
+        let time = message.sentAt?.formatted(date: .omitted, time: .shortened)
+        return [content.isEmpty ? speaker : "\(speaker): \(content)", time].compactMap { $0 }.joined(separator: ", ")
+    }
+}

@@ -106,7 +106,6 @@ struct ConversationView: View {
     private var presenter: ConversationPresenter {
         ConversationPresenter(source: model, chatID: chatID, title: title, searchTerm: searchTerm, starredOnly: starredOnly, showingSearch: showingSearch)
     }
-    private var messages: [ChatMessage] { presenter.messages }
 
     // Built bare, so the reply strip observes only what the author line needs.
     private func authorName(_ sender: String) -> String { ConversationPresenter(source: model, chatID: chatID, title: title).authorName(sender) }
@@ -184,24 +183,24 @@ struct ConversationView: View {
     var body: some View {
         // One layer: the timeline runs under the navigation bar and the banners; UIKit insets it by that safe area.
         ZStack {
-            ConversationTimeline(messages: presenter.timelineMessagesNamingContact, typing: presenter.typing, history: model, chatID: chatID,
-                                 loadingEarlier: presenter.loadingEarlier, topBannerHeight: bannerHeight, composer: showingSearch ? nil : AnyView(composer), onToggleStar: { id in Task { await model.toggleStar(id) } }, onRetryMessage: { retryMessageID = $0 }, onReply: { id in
-                guard let message = model.messages.first(where: { $0.id == id }) else { return }
+            ConversationTimeline(messages: presenter.timelineMessagesNamingContact, listing: presenter.listing, typing: presenter.typing,
+                                 history: model, chatID: chatID, loadingEarlier: presenter.loadingEarlier, topBannerHeight: bannerHeight,
+                                 composer: showingSearch ? nil : AnyView(composer), onToggleStar: { id in Task { await model.toggleStar(id) } },
+                                 onRetryMessage: { retryMessageID = $0 }, onReply: { id in
+                guard let message = model.loadedMessage(id) else { return }
                 cancelEditing()
                 replyingTo = message
                 showingSearch = false
                 query = ""
                 composerState.showKeyboard()
-            }, onReaction: { id, emoji in
-                Task { await model.toggleReaction(emoji, messageID: id) }
-            }, onEdit: { id in
-                guard let message = model.messages.first(where: { $0.id == id }) else { return }
+            }, onReaction: { id, emoji in Task { await model.toggleReaction(emoji, messageID: id) } }, onEdit: { id in
+                guard let message = model.loadedMessage(id) else { return }
                 beginEditing(message)
             }, onUnsend: { composerState.focused = false; unsendMessageID = $0 }, onReport: { id in
                 composerState.focused = false
                 blockRequest = BlockRequest(kind: .report, chatID: chatID, name: title, messageID: id)
             }, onOpenEncryption: { showDetails(encryptionRoute) }, onDisplayed: { if presenter.showsWholeChat { model.messageSeen($0) } },
-            onRestoreComposerFocus: { composerState.showKeyboard() }, onReachTop: { Task { await model.loadOlderMessages() } },
+            onRestoreComposerFocus: { composerState.showKeyboard() },
             onAttachmentDisplayed: { model.attachmentDisplayed($0) }, onDownloadAttachment: { model.downloadAttachment($0) },
             onLinkPreviewDisplayed: { model.linkPreviewDisplayed($0) }, onShowQuote: { showingSearch = false; query = ""; starredOnly = false },
             onOpenChat: { address in
@@ -218,7 +217,7 @@ struct ConversationView: View {
             dialogs: MessageDialogs(model: model, title: title, isGroup: isGroup, messageID: retryMessageID ?? unsendMessageID ?? blockRequest?.messageID,
                                     retryMessageID: $retryMessageID, unsendMessageID: $unsendMessageID, blockRequest: $blockRequest,
                                     onUnsend: { if editing?.id == $0 { cancelEditing() } }),
-            unread: presenter.showsWholeChat ? model.openUnread : nil, readingStarts: model.readingStarts)
+            unread: presenter.showsWholeChat ? model.openUnread : nil, readingStarts: model.readingStarts).paging(model)
             // The controller pins the composer to the keyboard itself and insets the messages to match.
             .ignoresSafeArea([.container, .keyboard], edges: [.top, .bottom])
             .overlay {
@@ -296,8 +295,7 @@ struct ConversationView: View {
             default: break
             }
         }
-        // Search and the starred filter read the loaded messages, so they need the whole window rather than the newest page.
-        .onChange(of: showingSearch || starredOnly) { _, on in if on { Task { await model.loadWholeWindow(of: chatID) { showingSearch || starredOnly } } } }
+        .modifier(TimelineSearch(model: model, presenter: presenter))
         .onChange(of: model.encryptionNeedsReview) { reviewDismissed = false }
         .onChange(of: model.encryptionIncomingReview) { reviewDismissed = false }
         .onChange(of: model.encryptionStatus) { reviewDismissed = false }
@@ -360,8 +358,8 @@ struct ConversationView: View {
                                 showingSearch = false
                                 query = ""
                             }
-                            if !searchTerm.isEmpty, let summary = ConversationPresenter.searchSummary(matches: messages.count, loaded: model.messages.count) {
-                                Text(summary)
+                            if let status = presenter.searchStatus {
+                                Text(status)
                                     .font(.caption).foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 16).padding(.bottom, 10)

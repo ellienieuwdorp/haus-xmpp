@@ -39,16 +39,8 @@ private struct MacFindBar: View {
     }
 
     @ViewBuilder private var status: some View {
-        if timeline.loadingAll {
-            HStack(spacing: 6) {
-                ProgressView().controlSize(.small)
-                Text(MacLoadingEarlierRow.label + "…").lineLimit(1)
-            }
-            .font(.callout).foregroundStyle(.secondary)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(MacLoadingEarlierRow.label)
-        } else if let summary = timeline.searchSummary {
-            Text(summary)
+        if let status = timeline.searchStatus {
+            Text(status)
                 .font(.callout).foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -62,10 +54,6 @@ private struct MacStarredBar: View {
         HStack(spacing: 10) {
             Label("Starred Messages", systemImage: "star.fill")
                 .font(.callout)
-            if timeline.loadingAll && !timeline.searching {
-                ProgressView().controlSize(.small)
-                    .accessibilityLabel(MacLoadingEarlierRow.label)
-            }
             Spacer(minLength: 8)
             Button("Show All") { timeline.setStarredOnly(false) }
                 .help("Show every message in this chat")
@@ -160,7 +148,7 @@ extension FocusedValues {
         default: break
         }
         MacDebugHooks.log("find \(name) \(argument): searching \(timeline.searching), starred \(timeline.starredOnly), "
-            + "\(timeline.rows.count) rows, loading all \(timeline.loadingAll)")
+            + "\(timeline.rows.count) rows, \(timeline.searchStatus ?? "no status")")
     }
 }
 #endif

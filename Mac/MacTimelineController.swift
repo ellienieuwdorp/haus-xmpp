@@ -4,7 +4,7 @@ import SwiftUI
 
 // Owns the open chat's rows and what the bars and menus read; `MacTimelineTableController` shows them. Each observed
 // change reaches the table in a main-queue turn of its own, and the table measures, applies and positions in one turn
-// (`commit`). Search and the starred filter use the largest timeline window.
+// (`commit`).
 @MainActor @Observable final class MacTimelineController {
     private(set) var isLoaded = false
     private(set) var items: [MacTimelineItem] = []
@@ -12,6 +12,7 @@ import SwiftUI
     @ObservationIgnored private(set) var typing: TimelineTyping?
     @ObservationIgnored private(set) var loadingEarlier = false
     @ObservationIgnored private(set) var holdsNewest = false
+    @ObservationIgnored private(set) var listing = TimelineListing()
     private(set) var isGroup = false
     // These two and `dayChip` change from scroll and resize callbacks, so their views use `.animation(_:value:)`, never
     // `withAnimation`: an animated transaction during a window resize would make SwiftUI re-widen the window every
@@ -24,7 +25,6 @@ import SwiftUI
     private(set) var searching = false
     private(set) var query = ""
     private(set) var starredOnly = false
-    private(set) var loadingAll = false
     // Kept when focus moves elsewhere, so coming back finds it.
     private(set) var focusedID: String?
     @ObservationIgnored private(set) var focusedByKey = false
@@ -46,8 +46,9 @@ import SwiftUI
     @ObservationIgnored private var dayChipIdle: Task<Void, Never>?
     @ObservationIgnored private var highlightEnd: Task<Void, Never>?
     @ObservationIgnored private var revealing: Task<Void, Never>?
-    @ObservationIgnored private var unfilteredPlace: MacTimelinePlace?
-    @ObservationIgnored private var loadingAllTask: Task<Void, Never>?
+    // Where the reader left the chat for a search, and which part of it was loaded.
+    @ObservationIgnored private var unfiltered: (place: MacTimelinePlace, listing: TimelineListing.ID)?
+    @ObservationIgnored private var loadingNewer = false
 
     static let topMargin: CGFloat = 12
     // The jump-to-newest circle's trailing edge lines up with the composer's, and the scroller stops `jumpClearance`
@@ -77,7 +78,7 @@ import SwiftUI
             let presenter = filtered(makePresenter())
             let rows = TimelineItems.rows(for: presenter.timelineMessages, firstUnreadID: presenter.firstUnreadID, albums: presenter.showsWholeChat)
             return MacTimelineContent(isLoaded: true, rows: rows, typing: presenter.typing, loadingEarlier: presenter.loadingEarlier,
-                                      isGroup: presenter.isGroup, holdsNewest: presenter.holdsNewest)
+                                      isGroup: presenter.isGroup, holdsNewest: presenter.holdsNewest, listing: presenter.listing)
         } onChange: { [weak self] in
             // Called as the model is about to change, inside whatever is changing it: apply in a turn of our own.
             DispatchQueue.main.async {
@@ -91,7 +92,7 @@ import SwiftUI
 
     var content: MacTimelineContent {
         MacTimelineContent(isLoaded: isLoaded, rows: rows, typing: typing, loadingEarlier: loadingEarlier, isGroup: isGroup,
-                           holdsNewest: holdsNewest)
+                           holdsNewest: holdsNewest, listing: listing)
     }
 
     // Called by the table as it commits, so what the bars and menus read never runs ahead of the screen.
@@ -106,7 +107,7 @@ import SwiftUI
             loadingEarlier = content.loadingEarlier
             items = (loadingEarlier ? [.loadingEarlier] : []) + rows.map(MacTimelineItem.message) + (typing.map { [.typing($0)] } ?? [])
         }
-        holdsNewest = content.holdsNewest
+        (holdsNewest, listing) = (content.holdsNewest, content.listing)
         if content.isGroup != isGroup { isGroup = content.isGroup }
         if content.isLoaded != isLoaded { isLoaded = content.isLoaded }
     }
@@ -120,9 +121,36 @@ import SwiftUI
     }
 
     func update() {
-        let next = observe()
+        // Opening the chat, or coming back to it, ends the search that was running.
+        if isFiltered, model.messagesLoadedFor == chatID { search() }
+        var next = observe()
+        // An older page that takes rows off the end shows at once in a gesture, and they go when it ends.
+        if table.isLiveScrolling, let kept = keepingEnd(next) {
+            next = kept
+            table.holdUpdate()
+        }
         guard next != content || table.isApplying else { return }
-        table.update(next)
+        if next.listing.id != listing.id, next.isLoaded, isLoaded { replace(with: next) } else { table.update(next) }
+    }
+
+    // Another part of the chat, a search's results, or the chat again after them. Results open at the newest; the chat
+    // comes back with the reader's row where it was, unless another part of it was loaded meanwhile.
+    private func replace(with next: MacTimelineContent) {
+        if next.listing.id.isResults, !listing.id.isResults { unfiltered = (table.readerPlace(), listing.id) }
+        var place: MacTimelinePlace = switch next.listing.place {
+        case .opening: .opening
+        case .newest: .newest
+        case .message(let id): .centered(id)
+        }
+        if !next.listing.id.isResults {
+            if let unfiltered, unfiltered.listing == next.listing.id { place = unfiltered.place }
+            unfiltered = nil
+        }
+        olderRequests = TimelineScrollPolicy.OlderHistoryRequests()
+        table.context.isFiltered = next.listing.id.isResults
+        apply(next)
+        table.reload(next, at: place)
+        updateDayChip()
     }
 
     // A list that stopped just short of the newest message moves on for an arrival only.
@@ -131,12 +159,15 @@ import SwiftUI
         let arrives = tail != next.rows.last?.newest.id && distanceFromBottom < TimelineScrollPolicy.nearBottomDistance
         return TimelineScrollPolicy.Update(previousTailID: tail, rows: next.rows, wasNearBottom: follows || arrives,
                                            typingChanged: typing != next.typing, typingLeft: typing != nil && next.typing == nil,
-                                           canAnimate: false, holdsNewest: next.holdsNewest)
+                                           canAnimate: false, holdsNewest: next.holdsNewest, pagesOnly: listing.hasNewer)
     }
 
     func scrolled(byReader: Bool, moving: Bool) {
-        if byReader { requestOlderIfNeeded(byReader: true) }
-        if byReader, table.distanceFromBottom < 0.1 { model.openUnread.wentToNewest() }
+        if byReader {
+            requestOlderIfNeeded(byReader: true)
+            requestNewerIfNeeded()
+        }
+        if byReader, isAtNewest { model.openUnread.wentToNewest() }
         if moving || dayChip != nil { updateDayChip() }
     }
 
@@ -147,18 +178,25 @@ import SwiftUI
     }
 
     private func requestOlderIfNeeded(byReader: Bool) {
-        // A filtered list ends where the loaded history ends; it never pages.
-        guard !isFiltered, olderRequests.shouldRequest(oldestID: rows.first?.message.id, distanceFromTop: table.distanceFromTop,
+        guard olderRequests.shouldRequest(oldestID: rows.first?.message.id, distanceFromTop: table.distanceFromTop,
                                                        viewportHeight: table.frameHeight, byReader: byReader) else { return }
         // Never applied from inside this callback: the page comes back from the store in a later turn.
+        let asked = listing.id
         Task {
-            var again = true
-            while again {
-                let oldest = model.messages.first?.id
-                let more = await model.loadOlderMessages()
-                // The rows follow the model in a turn of their own, so the model says whether older messages came.
-                again = olderRequests.finished(oldestID: rows.first?.message.id, broughtOlder: model.messages.first?.id != oldest, mayBringMore: more)
-            }
+            let more = await model.loadOlderMessages(ofResults: asked.isResults)
+            if listing.id == asked { olderRequests.finished(oldestID: rows.first?.message.id, mayBringMore: more) }
+        }
+    }
+
+    private var isAtNewest: Bool { table.distanceFromBottom < 0.1 && !listing.hasNewer }
+
+    private func requestNewerIfNeeded() {
+        guard listing.hasNewer, !loadingNewer,
+              table.distanceFromBottom < TimelineScrollPolicy.olderHistoryLead(viewportHeight: table.frameHeight) else { return }
+        loadingNewer = true
+        Task {
+            await model.loadNewerMessages(ofResults: listing.id.isResults)
+            loadingNewer = false
         }
     }
 
@@ -184,16 +222,19 @@ import SwiftUI
         case .top: table.scrollToOldest()
         case .bottom:
             endJump()
+            guard !listing.hasNewer else {
+                Task { await model.showNewestMessages(ofResults: listing.id.isResults) }
+                return
+            }
             model.openUnread.wentToNewest()
             table.scrollToNewest()
         }
         readerMoved()
-        if table.distanceFromBottom < 0.1 { model.openUnread.wentToNewest() }
-        if key == .top || key == .pageUp { requestOlderIfNeeded(byReader: true) }
+        if isAtNewest { model.openUnread.wentToNewest() }
+        if key == .top || key == .pageUp { requestOlderIfNeeded(byReader: true) } else { requestNewerIfNeeded() }
     }
 
-    // A message older than the loaded window is paged in first, as far as the store and archive go. Filters close first:
-    // a result is shown in the whole conversation.
+    // The part of the chat the message is in is loaded first, so a search closes onto it.
     func scrollTo(messageID id: String) { show(.listed(id)) }
 
     func scrollTo(quotedMessage reference: String) { show(.quoted(reference)) }
@@ -201,17 +242,19 @@ import SwiftUI
     private func show(_ target: TimelineJumpTarget) {
         let byKey = jumpsByKey
         model.openUnread.jump()
-        clearFilter()
         revealing?.cancel()
         revealing = Task {
             let search = TimelineMessageSearch(history: model, chatID: chatID, clock: ContinuousClock())
-            let found = await search.find(target, isShown: { indexByID[$0] != nil }, settle: { _ in await settle() })
+            let found = await search.load(target)
+            guard !Task.isCancelled else { return }
+            clearFilter()
+            await settle()
             guard !Task.isCancelled else { return }
             defer {
                 model.openUnread.landed()
                 table.reportSeenAgain()
             }
-            guard let id = found else { return }
+            guard let id = found, indexByID[id] != nil else { return }
             table.center(id)
             readerMoved()
             highlight(id)
@@ -242,11 +285,7 @@ import SwiftUI
 
     var isFiltered: Bool { searching || starredOnly }
 
-    var searchSummary: String? {
-        guard !searchTerm.isEmpty else { return nil }
-        let matches = items.count { if case .message = $0 { true } else { false } }
-        return ConversationPresenter.searchSummary(matches: matches, loaded: model.messages.count)
-    }
+    var searchStatus: String? { filtered(makePresenter()).searchStatus }
 
     private var searchTerm: String { searching ? query.trimmingCharacters(in: .whitespacesAndNewlines) : "" }
 
@@ -260,24 +299,22 @@ import SwiftUI
 
     func setSearching(_ on: Bool) {
         guard on != searching else { return }
-        let wasFiltered = isFiltered
         searching = on
         if !on { query = "" }
-        refilter(wasFiltered: wasFiltered)
+        refilter()
     }
 
     func setQuery(_ text: String) {
         guard searching, text != query else { return }
         let before = searchTerm
         query = text
-        if searchTerm != before { refilter(wasFiltered: true) }
+        if searchTerm != before { refilter() }
     }
 
     func setStarredOnly(_ on: Bool) {
         guard on != starredOnly else { return }
-        let wasFiltered = isFiltered
         starredOnly = on
-        refilter(wasFiltered: wasFiltered)
+        refilter()
     }
 
     // Closing search keeps the starred filter on, as on the iPhone.
@@ -290,33 +327,15 @@ import SwiftUI
         searching = false
         query = ""
         starredOnly = false
-        refilter(wasFiltered: true)
+        refilter()
     }
 
-    // A filtered list opens at its newest match; the whole timeline comes back with the reader's row where it was.
-    private func refilter(wasFiltered: Bool) {
-        if !wasFiltered, isFiltered {
-            unfilteredPlace = table.readerPlace()
-            loadAllHistory()
-        }
-        let next = observe()
-        let restore = isFiltered ? nil : unfilteredPlace
-        if !isFiltered { unfilteredPlace = nil }
-        table.context.isFiltered = isFiltered
-        apply(next)
-        table.reload(next, at: restore ?? .newest)
-        updateDayChip()
+    private func refilter() {
+        search()
+        update()
     }
 
-    private func loadAllHistory() {
-        guard loadingAllTask == nil else { return }
-        loadingAll = true
-        loadingAllTask = Task {
-            await model.loadWholeWindow(of: chatID) { isFiltered }
-            loadingAll = false
-            loadingAllTask = nil
-        }
-    }
+    private func search() { model.filterTimeline(.init(term: searchTerm, starredOnly: starredOnly), in: chatID) }
 
     // The row's 2 pt top padding plus the header's 10.
     static let headerTop: CGFloat = 12
@@ -369,7 +388,7 @@ import SwiftUI
         setFocused(next)
         reveal(next)
         readerMoved(showingDayChip: false)
-        if !forward { requestOlderIfNeeded(byReader: true) }
+        if forward { requestNewerIfNeeded() } else { requestOlderIfNeeded(byReader: true) }
     }
 
     func reveal(_ id: String) {
@@ -411,7 +430,7 @@ import SwiftUI
     }
 
     func debugLoadOlder() async {
-        _ = await model.loadOlderMessages()
+        _ = await model.loadOlderMessages(ofResults: listing.id.isResults)
     }
 
     // Drives the table's live-scroll state as the scroll view's notifications would.
@@ -422,11 +441,22 @@ import SwiftUI
 }
 
 extension MacTimelineController {
+    // `next` with the rows it no longer has after its last one; nil when it lacks none.
+    private func keepingEnd(_ next: MacTimelineContent) -> MacTimelineContent? {
+        guard next.listing.hasNewer, next.listing.id == listing.id, let last = next.rows.last?.message.id, let index = indexByID[last],
+              index < rows.count - 1 else { return nil }
+        var next = next
+        next.rows = next.rows.dropLast() + rows[index...]
+        return next
+    }
+
+    func followsNewest(_ follows: Bool) { if !listing.id.isResults { model.timelineFollowsNewest(follows) } }
+
     func placedAboveNewest(_ distance: CGFloat, follows: Bool) {
         func shows(hasUnread: Bool) -> Bool {
             TimelineScrollPolicy.showsJumpToNewest(distanceFromBottom: distance, viewportHeight: table.frameHeight, hasUnread: hasUnread)
         }
-        let far = !follows && shows(hasUnread: false), short = shows(hasUnread: true)
+        let far = listing.hasNewer || !follows && shows(hasUnread: false), short = listing.hasNewer || shows(hasUnread: true)
         if far != isFarFromNewest { isFarFromNewest = far }
         if short != isShortOfNewest { isShortOfNewest = short }
     }
@@ -453,39 +483,9 @@ extension MacTimelineController {
     }
 
     func seen(_ id: String) -> Bool {
-        guard !isFiltered, let top = table.placedEntries().first?.index,
+        guard !listing.id.isResults, let top = table.placedEntries().first?.index,
               model.openUnread.reads(unlessAbove: { indexByID[$0].map { $0 < top } ?? true }) else { return false }
         model.messageSeen(id)
         return true
-    }
-}
-
-struct MacTimelineContent: Equatable {
-    var isLoaded = false
-    var rows: [TimelineRow] = []
-    var typing: TimelineTyping?
-    var loadingEarlier = false
-    var isGroup = false
-    var holdsNewest = false
-}
-
-enum MacTimelinePlace: Equatable {
-    // The newest message, or the unread divider when more than a screen follows it.
-    case opening
-    case newest
-    case row(id: String, top: CGFloat)
-}
-
-enum MacTimelineItem: Identifiable, Equatable {
-    case loadingEarlier
-    case message(TimelineRow)
-    case typing(TimelineTyping)
-
-    var id: String {
-        switch self {
-        case .loadingEarlier: TimelineItems.loadingEarlierID
-        case .message(let row): row.message.id
-        case .typing: TimelineItems.typingID
-        }
     }
 }

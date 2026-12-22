@@ -11,7 +11,7 @@ private func message(_ id: String, at seconds: TimeInterval, in chat: String = p
 }
 
 private func page(_ store: MessageStore, _ chat: String) async throws -> OpenChatPage {
-    try await store.openChatPage(accountID: account, chatID: chat, boundary: nil) { _ in 100 }
+    try await store.openChatPage(accountID: account, chatID: chat, boundary: nil) { _, _ in .newest(limit: 100) }
 }
 
 @Test func aPageIsOutOfDateOnceAnythingItShowsChanges() async throws {

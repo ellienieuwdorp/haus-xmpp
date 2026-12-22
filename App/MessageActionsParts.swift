@@ -280,7 +280,7 @@ struct MessageDialogs: View {
     @Binding var blockRequest: BlockRequest?
     let onUnsend: (String) -> Void
 
-    private func retryCopy(_ id: String?) -> RetryCopy { RetryCopy(model.messages.first { $0.id == id }, isGroup: isGroup) }
+    private func retryCopy(_ id: String?) -> RetryCopy { RetryCopy(id.flatMap(model.loadedMessage), isGroup: isGroup) }
 
     var body: some View {
         Color.clear

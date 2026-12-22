@@ -10,7 +10,7 @@ extension AppModel {
     func syncReading() {
         guard openChatID != nil else { return }
         let restarted = openUnread.setReading(lifecycle.readingChat(openChatID: shownChatID) != nil,
-                                              newestReceived: messages.last { !$0.isOutgoing }?.id)
+                                              newestReceived: timelineWindow.newestReceivedID)
         if restarted {
             readingStarts += 1
             // A return to the foreground loads by itself once its transition lets work in again.
@@ -25,7 +25,7 @@ extension AppModel {
     func messageSeen(_ messageID: String) {
         guard !quiescing, store != nil, let index = messages.lastIndex(where: { $0.id == messageID }), !messages[index].isOutgoing,
               lifecycle.reading(messages[index].chatID, openChatID: shownChatID),
-              openUnread.sees(messageID, in: messages, at: index) else { return }
+              openUnread.sees(messages[index]) else { return }
         readMarks.saw(ReadMarks.Seen(messages[index], in: messages[...index]))
     }
 
@@ -60,6 +60,9 @@ extension AppModel {
             defer { engine.activeOperations -= 1 }
             let queued: String?
             do {
+                // An older message shown again: the peer has been told about a later one, or is not to be.
+                guard let store, try await !store.isReadPast(accountID: seen.accountID, chatID: seen.chatID, messageID: seen.messageID),
+                      engine.generation == token else { return }
                 queued = try await encryption.queueReceipt(account: seen.accountID, chatID: seen.chatID, messageID: markerID, kind: .marker)
             } catch {
                 Self.syncLog.notice("read marker not queued: \(ConnectionSetup.detail(error), privacy: .public)")
