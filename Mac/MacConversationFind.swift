@@ -23,8 +23,6 @@ private struct MacFindBar: View {
     let timeline: MacTimelineController
     let focusRequests: Int
 
-    private var count: Int { timeline.items.count(where: { if case .message = $0 { true } else { false } }) }
-
     var body: some View {
         HStack(spacing: 10) {
             MacSearchField(text: Binding(get: { timeline.query }, set: { timeline.setQuery($0) }), prompt: "Search in Conversation",
@@ -49,8 +47,8 @@ private struct MacFindBar: View {
             .font(.callout).foregroundStyle(.secondary)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(MacLoadingEarlierRow.label)
-        } else if !timeline.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            Text(count == 0 ? "No results in this conversation" : "\(count) \(count == 1 ? "message" : "messages") found")
+        } else if let summary = timeline.searchSummary {
+            Text(summary)
                 .font(.callout).foregroundStyle(.secondary)
                 .lineLimit(1)
         }

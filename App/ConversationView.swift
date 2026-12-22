@@ -297,7 +297,7 @@ struct ConversationView: View {
             }
         }
         // Search and the starred filter read the loaded messages, so they need the whole window rather than the newest page.
-        .onChange(of: showingSearch || starredOnly) { _, filtering in if filtering { Task { await model.loadOlderMessages(all: true) } } }
+        .onChange(of: showingSearch || starredOnly) { _, on in if on { Task { await model.loadWholeWindow(of: chatID) { showingSearch || starredOnly } } } }
         .onChange(of: model.encryptionNeedsReview) { reviewDismissed = false }
         .onChange(of: model.encryptionIncomingReview) { reviewDismissed = false }
         .onChange(of: model.encryptionStatus) { reviewDismissed = false }
@@ -360,8 +360,8 @@ struct ConversationView: View {
                                 showingSearch = false
                                 query = ""
                             }
-                            if !searchTerm.isEmpty {
-                                Text(messages.isEmpty ? "No results in this conversation" : "\(messages.count) \(messages.count == 1 ? "message" : "messages") found")
+                            if !searchTerm.isEmpty, let summary = ConversationPresenter.searchSummary(matches: messages.count, loaded: model.messages.count) {
+                                Text(summary)
                                     .font(.caption).foregroundStyle(.secondary)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.horizontal, 16).padding(.bottom, 10)

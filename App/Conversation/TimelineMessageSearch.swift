@@ -28,6 +28,9 @@ enum TimelineJumpTarget: Equatable {
 extension AppModel: TimelineHistory {
     var oldestLoadedMessageID: String? { messages.first?.id }
     func hasLoaded(_ messageID: String) -> Bool { messages.contains { $0.id == messageID } }
+    func loadWholeWindow(of chatID: String, while wanted: () -> Bool) async {
+        await TimelineMessageSearch(history: self, chatID: chatID, clock: ContinuousClock()).loadWholeWindow(while: wanted)
+    }
     func couldNotShowMessage(stored: Bool) {
         error = stored ? "This message is too far back to show in the chat." : "This message isn’t on this \(ThisDevice.noun)."
     }
@@ -60,6 +63,16 @@ extension AppModel: TimelineHistory {
         if let target, isShown(target) { return target }
         if target.map(history.hasLoaded) != true { history.couldNotShowMessage(stored: target != nil) }
         return nil
+    }
+
+    // `loadOlderMessages` answers true without loading while a page is already coming in, so it is asked again.
+    func loadWholeWindow(while wanted: () -> Bool) async {
+        let account = history.accountID
+        for _ in 0..<100 {
+            guard !Task.isCancelled, history.accountID == account, wanted() else { return }
+            if history.messagesLoadedFor == chatID, await !history.loadOlderMessages(all: true) { return }
+            do { try await clock.sleep(for: .milliseconds(100)) } catch { return }
+        }
     }
 
     // A loaded message needs no turn for the store, in which the chat would show at its old place.

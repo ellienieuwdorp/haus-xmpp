@@ -4,7 +4,7 @@ import SwiftUI
 
 // Owns the open chat's rows and what the bars and menus read; `MacTimelineTableController` shows them. Each observed
 // change reaches the table in a main-queue turn of its own, and the table measures, applies and positions in one turn
-// (`commit`). Search and the starred filter load the whole stored history and never page.
+// (`commit`). Search and the starred filter use the largest timeline window.
 @MainActor @Observable final class MacTimelineController {
     private(set) var isLoaded = false
     private(set) var items: [MacTimelineItem] = []
@@ -242,6 +242,12 @@ import SwiftUI
 
     var isFiltered: Bool { searching || starredOnly }
 
+    var searchSummary: String? {
+        guard !searchTerm.isEmpty else { return nil }
+        let matches = items.count { if case .message = $0 { true } else { false } }
+        return ConversationPresenter.searchSummary(matches: matches, loaded: model.messages.count)
+    }
+
     private var searchTerm: String { searching ? query.trimmingCharacters(in: .whitespacesAndNewlines) : "" }
 
     func filtered(_ presenter: ConversationPresenter) -> ConversationPresenter {
@@ -302,17 +308,11 @@ import SwiftUI
         updateDayChip()
     }
 
-    // `loadOlderMessages` answers true without loading while a page is already coming in, so it is asked until the
-    // window is at its ceiling.
     private func loadAllHistory() {
         guard loadingAllTask == nil else { return }
         loadingAll = true
-        loadingAllTask = Task { [model, chatID] in
-            for _ in 0..<100 {
-                guard !Task.isCancelled, isFiltered else { break }
-                if model.messagesLoadedFor == chatID, await !model.loadOlderMessages(all: true) { break }
-                try? await Task.sleep(for: .milliseconds(100))
-            }
+        loadingAllTask = Task {
+            await model.loadWholeWindow(of: chatID) { isFiltered }
             loadingAll = false
             loadingAllTask = nil
         }

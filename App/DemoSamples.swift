@@ -53,7 +53,12 @@ enum DemoSamples {
     }
 
     #if DEBUG
-    static func writeRequest(to store: MessageStore, morning: Date) async throws {
+    @MainActor static func writeContacts(to store: MessageStore, tracker: LastSeenTracker, morning: Date) async throws {
+        if ProcessInfo.processInfo.arguments.contains("-demo-roster") {
+            let contact = XMPPRosterItem(jid: "river@preview.local", subscription: .both, name: "Zoë García")
+            tracker.applyRoster([contact], replacesAll: true)
+            _ = try await store.savePeerNames(accountID: account, from: .roster, [contact.jid: contact.name])
+        }
         try await writeAlbumReactions(to: store, morning: morning)
         guard ProcessInfo.processInfo.arguments.contains("-demo-request") else { return }
         let robin = "robin@preview.local", sentAt = morning.addingTimeInterval(90)

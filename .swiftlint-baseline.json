@@ -127,7 +127,7 @@
   "file_length": [
    [
     "",
-    3372
+    3355
    ]
   ],
   "function_body_length": [
@@ -299,7 +299,7 @@
   "type_body_length": [
    [
     "final class AppModel {",
-    2918
+    2901
    ]
   ]
  },
@@ -379,20 +379,6 @@
    ],
    [
     "\"\\(card.name.isEmpty ? \"This contact\" : card.name) has \\(chatID) as a Jabber address in Contacts. The chat will show the contact's name. Links stay on this \\(ThisDevice.noun).\"",
-    0
-   ]
-  ]
- },
- "App/ChatListView.swift": {
-  "closure_body_length": [
-   [
-    "NavigationStack {",
-    52
-   ]
-  ],
-  "line_length": [
-   [
-    "ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 40)",
     0
    ]
   ]
@@ -653,10 +639,6 @@
   "line_length": [
    [
     "Text(isEdit ? \"Editing message\" : \"Replying to \\(authorName(reply.senderID))\").font(.footnote.weight(.semibold)).foregroundStyle(.tint)",
-    0
-   ],
-   [
-    "Text(messages.isEmpty ? \"No results in this conversation\" : \"\\(messages.count) \\(messages.count == 1 ? \"message\" : \"messages\") found\")",
     0
    ],
    [
@@ -2441,14 +2423,6 @@
    ],
    [
     "let name = message.attachment.map { MacAttachmentActions.fileName(for: TimelineAttachment(name: $0.name, mediaType: $0.mediaType, size: $0.size, width: $0.width, height: $0.height), at: url) } ?? \"-\"",
-    0
-   ]
-  ]
- },
- "Mac/MacChatList.swift": {
-  "line_length": [
-   [
-    "ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 28)",
     0
    ]
   ]

@@ -453,6 +453,7 @@ targets:
       - AppLifecycleTests/AttachmentStageTests.swift
       - AppLifecycleTests/ChatMediaLibraryTests.swift
       - AppLifecycleTests/ChatMediaOverviewTests.swift
+      - AppLifecycleTests/ChatSearchTests.swift
       - AppLifecycleTests/ExtensionGiveWayTests.swift
       - AppLifecycleTests/MediaEditTests.swift
       - AppLifecycleTests/MediaDurationTests.swift

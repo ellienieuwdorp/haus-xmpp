@@ -7,17 +7,11 @@ struct MacChatList: View {
     // A device not in here brings the card back.
     @State private var ownDevicesLater: Set<String> = []
 
-    private var searchTerm: String { window.chatSearch.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var sortedChats: [ChatSummary] { ChatListOrder.sorted(model.chats) }
-
-    private var visibleChats: [ChatSummary] {
-        guard !searchTerm.isEmpty else { return sortedChats }
-        return sortedChats.filter { $0.displayTitle.localizedCaseInsensitiveContains(searchTerm) || $0.id.localizedCaseInsensitiveContains(searchTerm) }
-    }
+    private var query: ChatSearch { ChatSearch(window.chatSearch) }
+    private var visibleChats: [ChatSummary] { query.chats(in: model.chats) }
 
     private var showsOwnDeviceReview: Bool {
-        searchTerm.isEmpty && model.ownDeviceReview.contains { !ownDevicesLater.contains($0.id) }
+        query.term.isEmpty && model.ownDeviceReview.contains { !ownDevicesLater.contains($0.id) }
     }
 
     private var listCaption: String? {
@@ -39,7 +33,7 @@ struct MacChatList: View {
                                     review: { window.reviewingOwnDevices = true },
                                     later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
                     .modifier(ReviewCardRow())
-            } else if searchTerm.isEmpty, model.asksAboutArchive {
+            } else if query.term.isEmpty, model.asksAboutArchive {
                 ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }
             ForEach(visibleChats) { chat in
@@ -70,7 +64,7 @@ struct MacChatList: View {
                     ContentUnavailableView("No Chats", systemImage: "bubble.left.and.bubble.right")
                 }
             } else if visibleChats.isEmpty {
-                ContentUnavailableView.search(text: searchTerm)
+                ContentUnavailableView.search(text: query.term)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -81,75 +75,5 @@ struct MacChatList: View {
                     .padding(.top, 6).padding(.bottom, 10)
             }
         }
-    }
-}
-
-struct MacNewChatSheet: View {
-    @Bindable var model: AppModel
-    let open: (String) -> Void
-    @Environment(\.dismiss) private var dismiss
-    @State private var recipient = ""
-    @State private var joiningGroup = false
-
-    private var recipientTerm: String { recipient.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private var suggestedChats: [ChatSummary] {
-        let chats = model.chats.sorted { ($0.lastMessageAt ?? .distantPast) > ($1.lastMessageAt ?? .distantPast) }
-        guard !recipientTerm.isEmpty else { return chats }
-        return chats.filter { $0.displayTitle.localizedCaseInsensitiveContains(recipientTerm) || $0.id.localizedCaseInsensitiveContains(recipientTerm) }
-    }
-
-    private var offersNewAddress: Bool {
-        recipientTerm.contains("@") && !model.chats.contains { $0.id.caseInsensitiveCompare(recipientTerm) == .orderedSame }
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    TextField("Name or address", text: $recipient)
-                        .autocorrectionDisabled()
-                        .onSubmit(startChat)
-                        .accessibilityIdentifier("newChatAddress")
-                    if offersNewAddress {
-                        Button("Start Chat with \(recipientTerm)", systemImage: "plus.message", action: startChat)
-                            .accessibilityIdentifier("startChat")
-                    }
-                    NavigationLink("Join a Group by Address") {
-                        GroupJoinView(model: model) { room in open(room) }
-                    }
-                    .disabled(!model.session.isReady)
-                    .accessibilityIdentifier("newGroup")
-                }
-                if !suggestedChats.isEmpty {
-                    Section("Suggested") {
-                        ForEach(suggestedChats) { chat in
-                            Button { open(chat.id) } label: {
-                                HStack(spacing: 10) {
-                                    ChatAvatar(key: chat.id, name: chat.displayTitle, image: model.avatar(for: chat.id), isGroup: model.isGroup(chat.id), size: 28)
-                                    VStack(alignment: .leading) {
-                                        Text(chat.displayTitle).lineLimit(1)
-                                        Text(chat.id).font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                }
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                }
-            }
-            .formStyle(.grouped)
-            .navigationTitle("New Chat")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-        }
-        .frame(minWidth: 420, idealWidth: 460, minHeight: 420, idealHeight: 520)
-    }
-
-    private func startChat() {
-        guard offersNewAddress else { return }
-        let address = recipientTerm
-        Task { if let chat = await model.createChat(address) { open(chat) } }
     }
 }
