@@ -179,7 +179,9 @@ struct AccountEncryptionState: Codable {
         awaitingKeys = try values.decodeIfPresent(Set<String>.self, forKey: .awaitingKeys) ?? []
         brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]
         repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
-        verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners) ?? []
+        // A version that does not write this key keeps the rejected devices, whose owners may have been in it.
+        verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners)
+            ?? Set(devices.filter { $0.trust == .rejected }.map(\.jid))
         verifiedOwners.formUnion(devices.filter { $0.trust == .verified }.map(\.jid))
         normalizeOwners()
         settleTrust()

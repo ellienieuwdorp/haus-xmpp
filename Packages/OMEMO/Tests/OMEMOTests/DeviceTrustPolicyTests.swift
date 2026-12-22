@@ -205,3 +205,17 @@ private struct EarlierState: Decodable { let devices: [EarlierDevice] }
     #expect(earlier.devices.map(\.trust) == [.automatic, .undecided, .undecided, .undecided, .undecided])
     #expect(earlier.devices.map(\.identityChanged) == [false, false, true, true, true])
 }
+
+// Without the list of guarded owners, only the rejected device still tells that one was verified.
+@Test func aRejectedDeviceKeepsItsOwnersNewDevicesWaitingAcrossAnEarlierRelease() throws {
+    var state = AccountEncryptionState(engines: [:])
+    let verified = try state.see(Identity(deviceID: 1), .modern)
+    state.decide(.verified, about: verified)
+    state.decide(.rejected, about: verified)
+    try state.see(Identity(deviceID: 2), .modern)
+    var json = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+    json["verifiedOwners"] = nil
+    var returned = try JSONDecoder().decode(AccountEncryptionState.self, from: JSONSerialization.data(withJSONObject: json))
+    #expect(returned.devices.map(\.trust) == [.rejected, .undecided])
+    #expect(try returned.see(Identity(deviceID: 3), .modern).trust == .undecided)
+}

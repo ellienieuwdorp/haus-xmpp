@@ -54,7 +54,7 @@ enum ChatDeviceReview {
                 : "That’s unusual: a reinstall adds a new device instead. Compare fingerprints to read its messages."
         }
         guard sendingWaits else { return "They come from a device you haven’t reviewed yet. Check its fingerprint to read them." }
-        let reason = isGroup ? "Check its fingerprint before sending." : "New devices wait here because you verified an earlier one."
+        let reason = isGroup ? "Check its fingerprint before sending." : "New devices wait here because you verified or blocked an earlier one."
         return "\(reason) Until you decide, nothing you write here leaves this \(ThisDevice.noun)."
     }
 
