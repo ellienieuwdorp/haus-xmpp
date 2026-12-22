@@ -1813,9 +1813,10 @@ final class AppModel {
             refreshSoon()
         case .retained(let problem):
             // The ciphertext is kept; the chat-list load marks its chat for review.
-            encryptionAttention.note(problem)
             await refresh()
             guard generation == token else { return }
+            // A stranger's message waits for Accept, not for a device.
+            if !waitsForAcceptance(event) { encryptionAttention.note(problem) }
             if let openChatID { await loadEncryptionDetails(for: openChatID, refreshFromServer: false) }
         case .excluded(let reason):
             // Not content, not review: the placeholder row is the record.
