@@ -102,7 +102,9 @@ extension XCUIApplication {
     func waitForModernOMEMO() {
         let rows = encryptionDeviceRows(group: false)
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15))
-        let version = staticTexts["OMEMO 2"]
+        // The row reads as one element, its value beside or inside the label.
+        let row = NSPredicate(format: "label BEGINSWITH 'Encryption version' AND (label CONTAINS 'OMEMO 2' OR value CONTAINS 'OMEMO 2')")
+        let version = descendants(matching: .any).matching(row).firstMatch
         for _ in 0..<5 { if version.isHittable { break }; swipeUp() }
         XCTAssertTrue(version.waitForExistence(timeout: 15))
         for _ in 0..<5 { if rows.firstMatch.isHittable { break }; swipeDown() }
