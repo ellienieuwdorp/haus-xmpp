@@ -25,7 +25,7 @@ extension OMEMOService {
         guard snapshot.room == message.room, snapshot.members.contains(account) else { throw XMPPGroupError.incompleteMembership }
         let (revision, old) = try await load(account)
         var state = old
-        state.groupRooms[message.room] = snapshot.members
+        state.noteMembers(snapshot.members, of: message.room)
         try await save(state, revision: revision, account: account)
         return snapshot.members
     }

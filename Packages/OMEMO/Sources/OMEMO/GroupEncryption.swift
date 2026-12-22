@@ -71,7 +71,7 @@ extension OMEMOService {
         }
         let (revision, old) = try await load(account)
         var state = old
-        state.groupRooms[room] = snapshot.members
+        state.noteMembers(snapshot.members, of: room)
         try await save(state, revision: revision, account: account)
         let devices = state.devices.filter { snapshot.members.contains($0.jid) && $0.profile == .modern && $0.active }
         return GroupEncryptionOverview(room: confirmed, devices: devices,
@@ -198,7 +198,7 @@ extension OMEMOService {
         if known?.trust == .rejected {
             return try await recordRejectedGroupDevice(account: account, message: message, digest: digest, sentAt: retained.sentAt)
         }
-        let membershipStale = storedMembers?.contains(account) != true
+        let membershipStale = storedMembers == nil
             || (message.provenance == .liveOccupant && !(message.senderIsListed && storedMembers?.contains(message.sender) == true))
         let retentionSkipped = pending == nil && !membershipStale && storedMembers?.contains(account) == true
             && known?.trust.permitsEncryption == true

@@ -145,6 +145,8 @@ struct AccountEncryptionState: Codable {
     var incompatiblePeers: [String: Bool] = [:]
     var pendingBundlePublications: Set<String> = []
     var groupRooms: [String: [String]] = [:]
+    // Of these, the rooms that put the account out.
+    var removedRooms: Set<String> = []
     // By version, device IDs of this account that left its list and whose bundles are still to be retracted.
     var retiredBundles: [String: Set<UInt32>] = [:]
     // Contacts whose device list is gone while devices it named are still stored, each with the connection that first
@@ -162,7 +164,7 @@ struct AccountEncryptionState: Codable {
     enum CodingKeys: String, CodingKey {
         case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
-        case brokenSessions, repairAttempts, verifiedOwners
+        case brokenSessions, repairAttempts, verifiedOwners, removedRooms
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -179,6 +181,7 @@ struct AccountEncryptionState: Codable {
         awaitingKeys = try values.decodeIfPresent(Set<String>.self, forKey: .awaitingKeys) ?? []
         brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]
         repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
+        removedRooms = try values.decodeIfPresent(Set<String>.self, forKey: .removedRooms) ?? []
         // A version that does not write this key keeps the rejected devices, whose owners may have been in it.
         verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners)
             ?? Set(devices.filter { $0.trust == .rejected }.map(\.jid))
@@ -218,6 +221,7 @@ struct AccountEncryptionState: Codable {
         profiles = rekeyed(profiles)
         incompatiblePeers = rekeyed(incompatiblePeers)
         verifiedOwners = Set(verifiedOwners.map(normal))
+        removedRooms = Set(removedRooms.map(normal))
         groupRooms = rekeyed(groupRooms).mapValues { members in members.map(normal).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } } }
     }
 }

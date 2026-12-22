@@ -152,6 +152,32 @@ extension ServiceFixture {
         XCTAssertEqual(shown, ["Accepted before"])
     }
 
+    // The room answers no read once it put the account out, so only the list from before says who wrote.
+    func testAHeldGroupMessageOpensAfterTheRoomPutTheAccountOut() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await start(f)
+        let group = "private@conference.localhost", room = RoomFixture()
+        try await f.holdNewDevices(of: f.alice, in: f.b, account: f.bob)
+        let transport = GroupTransport(base: f.bTransport, room: room)
+        let waiting = try await f.b.refreshGroupDevices(account: f.bob, room: group, transport: transport).devices.filter { $0.jid == f.alice }
+        try await f.aStore.upsertChat(accountID: f.alice, chatID: group, title: "Group")
+        let sent = StoredMessage(id: "before", accountID: f.alice, chatID: group, senderID: f.alice, body: "Before the removal", isOutgoing: true)
+        _ = try await f.aStore.enqueueOutgoing(sent)
+        let at = GroupTransport(base: f.aTransport, room: room)
+        try await f.a.prepareGroupMessage(account: f.alice, messageID: sent.id, room: group, transport: at)
+        let envelope = try await f.a.outgoingGroupEnvelope(account: f.alice, messageID: sent.id, room: group, transport: at).envelope
+        let message = try XMPPEncryptedGroupMessage(id: sent.id, room: group, occupant: group + "/alice", sender: f.alice, envelope: envelope)
+        do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: transport); XCTFail("Nobody decided") }
+        catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
+
+        try await f.b.noteRemoval(from: group, account: f.bob)
+        for device in waiting { try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted) }
+        let refusing = GroupTransport(base: f.bTransport, room: room, roomUnavailable: true)
+        try? await f.b.retryPendingIncoming(account: f.bob, transport: refusing)
+        let shown = try await f.bStore.messages(accountID: f.bob, chatID: group).map(\.body)
+        XCTAssertEqual(shown, ["Before the removal"])
+    }
+
     // Reading the archive opens a run of messages at once, and a stranger's stay sealed there too.
     func testAStrangersArchivedMessageWaitsForTheRequest() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
