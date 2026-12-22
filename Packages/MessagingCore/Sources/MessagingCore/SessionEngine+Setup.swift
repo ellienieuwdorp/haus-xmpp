@@ -166,6 +166,13 @@ extension SessionEngine {
         startOutbox()
         guard late else { return }
         await delegate?.outboxStartedAtReady(account: account, client: client, token: token)
+        guard setupIsCurrent(token) else { return }
+        // Setup's own retry may be over, and a request accepted since then opened nothing. What fails again stays pending.
+        try? await connection.encryption.retryPendingIncoming(account: account, transport: client)
+        guard setupIsCurrent(token) else { return }
+        await flushEncryptionControls(account: account, client: client)
+        guard setupIsCurrent(token) else { return }
+        await delegate?.readyRefresh()
     }
 
     // Beside the rejoins, after the outbox started, so a server slow to answer holds back neither.
