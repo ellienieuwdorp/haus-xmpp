@@ -20,8 +20,8 @@ struct MacDeviceReviewBanner: View {
 
     // Every device sending waits for is the account's.
     private var ownDevicesOnly: Bool {
-        guard let profile = model.encryptionOverview(for: chatID)?.profile else { return false }
-        let sending = waiting.filter { $0.profile == profile }
+        guard let overview = model.encryptionOverview(for: chatID) else { return false }
+        let sending = waiting.filter(overview.concernsSending)
         return !sending.isEmpty && sending.allSatisfy { $0.jid == model.accountID }
     }
 
@@ -223,7 +223,7 @@ struct MacDeviceReviewSheet: View {
         let outcome = ChatDeviceReview.outcome(of: listed, in: stored, decided: decided, account: model.accountID, isGroup: isGroup)
         // A group waits on another member's blocked device too; it can only be trusted from here.
         let blocked = outcome == nil && device.trust == .rejected
-        let readingOnly = !isGroup && model.encryptionOverview(for: chatID).map { device.profile != $0.profile } == true
+        let readingOnly = !isGroup && model.encryptionOverview(for: chatID).map { !$0.concernsSending(device) } == true
         Section {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {

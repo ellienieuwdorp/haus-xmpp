@@ -245,6 +245,7 @@ struct ConversationPresenter {
                                canUnsend: canRevise && message.returnedRevision.map { $0.body != nil } ?? true,
                                canReport: !isGroup && !message.isOutgoing && !message.isRetracted && !source.isBlocked(chatID))
         (shown.linkPreview, shown.wantsLinkPreview) = linkPreview(for: message)
+        shown.usesOlderEncryption = message.encryptionProfile.flatMap(XMPPOMEMOProfile.init(rawValue:)).map { $0 == .legacy }
         return shown
     }
 
@@ -287,7 +288,7 @@ struct ConversationPresenter {
         guard message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return "This message isn't encrypted" }
         if isGroup { return source.canSend(to: chatID) ? "This message has no group identity yet" : "Join the group to react" }
         guard let overview = source.encryptionOverview else { return "Checking \(title)'s encryption version…" }
-        if overview.profile == .modern, !message.wireIDAuthenticated { return "This message has no authenticated identity" }
+        if overview.profile == .modern, !message.takesEncryptedUpdates { return "This message has no authenticated identity" }
         return message.wireID == nil ? "This message has no identity to react to" : "Reactions aren't available for this message"
     }
 

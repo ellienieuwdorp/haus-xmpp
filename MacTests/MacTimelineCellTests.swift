@@ -348,7 +348,7 @@ final class MacTimelineCellTests: XCTestCase {
         cell.frame = CGRect(x: 0, y: 0, width: width, height: layout.height)
         cell.configure(layout, message: row.message)
         cell.layoutSubtreeIfNeeded()
-        let divider = try part(MacUnreadDividerView.self, of: cell)
+        let divider = try part(MacDividerView.self, of: cell)
         XCTAssertGreaterThan(divider.frame.minY, try part(MacDayHeaderView.self, of: cell).frame.maxY)
         XCTAssertLessThan(divider.frame.maxY, cell.bubble.frame.minY)
         XCTAssertEqual(divider.frame.midX, cell.bounds.midX, accuracy: 0.5)

@@ -3,9 +3,9 @@ import MessageStore
 import XMPPProtocol
 
 extension StoredMessage {
-    // OMEMO 2 authenticates the ID an update names. A message sent encrypted in legacy OMEMO has only its stanza's, which
-    // must name one stored message; naming it inside an envelope tells no server more than the plain form did.
-    var takesEncryptedUpdates: Bool {
+    /// Whether a reaction, edit or retraction may name this message inside an envelope. OMEMO 2 authenticates the ID it is
+    /// named by. One sent in legacy OMEMO has only its stanza's, which the caller checks to name one stored message.
+    public var takesEncryptedUpdates: Bool {
         encryptionProfile == XMPPOMEMOProfile.modern.rawValue ? wireIDAuthenticated : encryptionProfile == XMPPOMEMOProfile.legacy.rawValue
     }
 }

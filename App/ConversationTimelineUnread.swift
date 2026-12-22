@@ -43,9 +43,9 @@ struct TimelineFilterPlace {
     }
 }
 
-// Above the chat's first unread message and in its cell, between the day header and the bubble.
+// In the cell of the message it introduces, between the day header and the bubble.
 @MainActor
-final class UnreadDividerView: UIView {
+final class TimelineDividerView: UIView {
     private static let gap: CGFloat = 8
     private let label = UILabel()
     private var placement: [NSLayoutConstraint] = []
@@ -54,14 +54,13 @@ final class UnreadDividerView: UIView {
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
         isUserInteractionEnabled = false
-        label.text = "Unread Messages"
         label.font = .preferredFont(forTextStyle: .footnote)
         label.adjustsFontForContentSizeCategory = true
         label.textColor = .secondaryLabel
         label.textAlignment = .center
         label.numberOfLines = 0
         label.accessibilityTraits = .header
-        label.accessibilityIdentifier = "unreadDivider"
+        label.accessibilityIdentifier = "timelineDivider"
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         content.addSubview(self)
@@ -84,8 +83,10 @@ final class UnreadDividerView: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     // `spacing` is what holds the header and the message together without a divider between them.
-    func show(_ shown: Bool, insteadOf spacing: NSLayoutConstraint) {
+    func show(_ text: String?, insteadOf spacing: NSLayoutConstraint) {
+        let shown = text != nil
         isHidden = !shown
+        label.text = text
         NSLayoutConstraint.deactivate(shown ? [spacing] : placement)
         NSLayoutConstraint.activate(shown ? placement : [spacing])
     }

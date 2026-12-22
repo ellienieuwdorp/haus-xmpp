@@ -132,8 +132,8 @@ struct ChatDetailsView: View {
     private var deviceCount: String? {
         if isGroup, let members = model.groupChats[chatID]?.members.count { return "\(members) members" }
         guard let overview = model.shownOverview(for: chatID) else { return nil }
-        let devices = overview.devices.filter { $0.jid == chatID && $0.profile == overview.profile && $0.active }.count
-        let new = ChatDeviceReview.newDevices(overview.devices.filter { $0.profile == overview.profile }, of: chatID, now: .now).count
+        let devices = overview.devices.filter { $0.jid == chatID && overview.concernsSending($0) && $0.active }.count
+        let new = ChatDeviceReview.newDevices(overview.devices.filter(overview.concernsSending), of: chatID, now: .now).count
         if new > 0 { return new == 1 ? "1 new device" : "\(new) new devices" }
         return "\(devices) \(devices == 1 ? "device" : "devices")"
     }

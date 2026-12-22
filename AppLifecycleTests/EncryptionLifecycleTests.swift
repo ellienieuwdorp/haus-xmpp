@@ -174,10 +174,13 @@ import OMEMO
         let senderTransport = LocalPublicationFixture(account: sender.account, server: server)
         let receiving = try await recipient.initializeIdentity(transport: recipientTransport)
         let sending = try await sender.initializeIdentity(transport: senderTransport)
+        try await sending.store.acquireTransportOwnership()
         try await sending.store.upsertChat(accountID: sender.account, chatID: recipient.account, title: "Synthetic recipient")
         try await receiving.store.createChatIfMissing(accountID: recipient.account, chatID: sender.account, title: "Synthetic sender")
         var packets: [XMPPEncryptedMessage] = []
         for profile in [XMPPOMEMOProfile.legacy, .modern] {
+            // A chat sends in OMEMO 2 as soon as both sides list it.
+            await server.setHidesModern(profile == .legacy)
             let recipients = try await sending.service.refreshDevices(account: sender.account, peer: recipient.account,
                                                                       profile: profile, transport: senderTransport)
             let senders = try await receiving.service.refreshDevices(account: recipient.account, peer: sender.account,
@@ -296,7 +299,11 @@ private func deleteKey(_ id: String) { _ = SecItemDelete(keyQuery(id) as CFDicti
 actor LifecyclePublicationServer {
     private var lists: [String: [UInt32]] = [:]
     private var bundles: [String: XMPPOMEMOBundle] = [:]
-    func devices(_ account: String, _ profile: XMPPOMEMOProfile) -> [UInt32] { lists[account + profile.rawValue] ?? [] }
+    private var hidesModern = false
+    func setHidesModern(_ hides: Bool) { hidesModern = hides }
+    func devices(_ account: String, _ profile: XMPPOMEMOProfile) -> [UInt32] {
+        hidesModern && profile == .modern ? [] : lists[account + profile.rawValue] ?? []
+    }
     func bundle(_ account: String, _ profile: XMPPOMEMOProfile, _ id: UInt32) throws -> XMPPOMEMOBundle {
         guard let value = bundles[account + profile.rawValue + String(id)] else { throw OMEMOError.noDevices }
         return value

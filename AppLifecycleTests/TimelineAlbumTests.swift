@@ -20,6 +20,22 @@ final class TimelineAlbumTests: XCTestCase {
         TimelineItems.rows(for: messages, firstUnreadID: firstUnreadID, albums: true).map { $0.tiles.map(\.message.id) }
     }
 
+    // Only own messages say how this chat sends, one still to be sealed says nothing yet, and search shows no divider.
+    func testTheFirstOwnMessageInOlderEncryptionIsMarkedAfterANewerOne() {
+        func message(_ index: Int, _ older: Bool?, outgoing: Bool = true, result: Bool = false) -> TimelineMessage {
+            var message = text("\(index)", at: Double(index), outgoing: outgoing)
+            message.usesOlderEncryption = older
+            message.isResult = result
+            return message
+        }
+        func marked(_ messages: [TimelineMessage]) -> [String] {
+            TimelineItems.rows(for: messages, firstUnreadID: nil, albums: true).filter { $0.divider == "Switched to Older Encryption" }.map(\.message.id)
+        }
+        XCTAssertEqual(marked([message(0, false), message(1, true, outgoing: false), message(2, nil), message(3, true), message(4, true)]), ["3"])
+        XCTAssertEqual(marked([message(0, true), message(1, false), message(2, false)]), [], "always older, then newer")
+        XCTAssertEqual(marked([message(0, false, result: true), message(1, true, result: true)]), [])
+    }
+
     func testPhotosOfOneSenderEachWithinAMinuteOfTheLastShareAnAlbum() {
         XCTAssertEqual(albums([photo("a", at: 0), photo("b", at: 60), photo("c", at: 120)]), [["a", "b", "c"]], "the pause counts from the last one")
         XCTAssertEqual(albums([photo("a", at: 0), photo("b", at: 61)]), [["a"], ["b"]], "too late")

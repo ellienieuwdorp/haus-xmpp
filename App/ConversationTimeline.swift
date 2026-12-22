@@ -230,7 +230,7 @@ final class ConversationTimelineController: UIViewController, UICollectionViewDe
                                                canAnimate: view.window != nil && !UIAccessibility.isReduceMotionEnabled,
                                                holdsNewest: unread?.holdsNewest == true)
         // A row that gains or loses the divider changes height above its bubble, so it cannot hold the reader's place.
-        let divided = Set(rows.filter(\.showsUnreadDivider).map(\.message.id)).symmetricDifference(uniqueRows.filter(\.showsUnreadDivider).map(\.message.id))
+        let divided = Set(rows.filter { $0.divider != nil }.map(\.message.id)).symmetricDifference(uniqueRows.filter { $0.divider != nil }.map(\.message.id))
         let anchor = visibleAnchor { id, _ in !divided.contains(id) }
         let previous = rowsByID
         rows = uniqueRows
@@ -918,7 +918,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
     static let dateHeaderTop: CGFloat = 12
     private var dateTop: NSLayoutConstraint!
     private var dateHeight: NSLayoutConstraint!
-    private var unreadDivider: UnreadDividerView?
+    private var dividerView: TimelineDividerView?
     private let author = UILabel()
     private var authorHeight: NSLayoutConstraint!
     private var authorTop: NSLayoutConstraint!
@@ -1459,7 +1459,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
 
     func ownsReplySwipe(at point: CGPoint) -> Bool {
         guard messageID != nil, tiles.hostOwns(point, in: self), convert(point, to: nil).x > Self.backEdgeWidth else { return false }
-        guard !dateLabel.isHidden || row?.showsUnreadDivider == true else { return true }
+        guard !dateLabel.isHidden || row?.divider != nil else { return true }
         return point.y >= contentView.convert(author.frame, to: self).minY
     }
 
@@ -1599,7 +1599,7 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
         dateLabel.isHidden = !hasHeader
         dateHeight.isActive = !hasHeader
         dateTop.constant = hasHeader ? Self.dateHeaderTop : (row.startsRun ? 8 : 0)
-        configureSpacing(belowHeader: hasHeader, showsUnreadDivider: row.showsUnreadDivider)
+        configureSpacing(belowHeader: hasHeader, divider: row.divider)
         author.text = showsAuthor ? message.authorLine : nil
         author.isHidden = !showsAuthor
         authorHeight.isActive = !showsAuthor
@@ -1666,10 +1666,10 @@ private final class MessageBubbleCell: UICollectionViewCell, UIGestureRecognizer
 extension MessageBubbleCell {
     func bubbleContains(_ point: CGPoint) -> Bool { messageID != nil && bubblePath(in: bubble.bounds).contains(convert(point, to: bubble)) }
 
-    private func configureSpacing(belowHeader: Bool, showsUnreadDivider: Bool) {
+    private func configureSpacing(belowHeader: Bool, divider: String?) {
         authorTop.constant = belowHeader ? 8 : 0
-        if showsUnreadDivider, unreadDivider == nil { unreadDivider = UnreadDividerView(in: contentView, below: dateLabel, above: author) }
-        unreadDivider?.show(showsUnreadDivider, insteadOf: authorTop)
+        if divider != nil, dividerView == nil { dividerView = TimelineDividerView(in: contentView, below: dateLabel, above: author) }
+        dividerView?.show(divider, insteadOf: authorTop)
     }
 }
 

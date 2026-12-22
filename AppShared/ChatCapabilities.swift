@@ -17,9 +17,9 @@ struct DeviceTrustFacts: Equatable {
     }
 
     init(_ overview: EncryptionOverview, peer: String) {
-        // Only the sending profile's devices decide the pill, never one held for reading in the other profile.
-        self.init(peerTrust: overview.devices.filter { $0.jid == peer && $0.active && $0.profile == overview.profile }.map(\.trust), needsReview: overview.needsTrust,
-                  peerKnown: overview.isPeerKnown)
+        // Only devices that sending is for or waits on decide the pill, never one held for reading.
+        self.init(peerTrust: overview.devices.filter { $0.jid == peer && $0.active && overview.concernsSending($0) }.map(\.trust),
+                  needsReview: overview.needsTrust, peerKnown: overview.isPeerKnown)
     }
 
     init(_ group: GroupChatState, account: String) {

@@ -154,6 +154,8 @@ struct TimelineMessage: Identifiable, Sendable, Equatable {
     var unreadable: UnreadableReason? = nil
     // Listed by search or the starred filter, out of its place in the chat.
     var isResult = false
+    // Nil until it is sealed.
+    var usesOlderEncryption: Bool?
 
     var authorLine: String? { author.map { authorName ?? ContactName.display(for: $0, title: nil) } }
 
@@ -255,21 +257,26 @@ enum TimelineHighlight {
     }
 }
 
-// Neighbours decide the day header, run start (spacing, sender name) and run end (tail corner). The unread divider comes
-// below the day header and above the bubble.
+// Neighbours decide the day header, run start (spacing, sender name) and run end (tail corner). A divider comes below the
+// day header and above the bubble: over the first unread message, or over the first own one after the chat went back to
+// older encryption.
 struct TimelineRow: Equatable {
     let message: TimelineMessage
     let dateHeader: String?
     let startsRun: Bool
     let endsRun: Bool
     var showsUnreadDivider = false
+    var startsOlderEncryption = false
     // Set on each photo and video of an album; its first one's row holds the others.
     var album: TimelineAlbum?
     var furtherTiles: [TimelineRow] = []
     // Follows an album and closes its bubble.
     var isCaption = false
 
+    var divider: String? { showsUnreadDivider ? "Unread Messages" : startsOlderEncryption ? "Switched to Older Encryption" : nil }
+
     static func rows(for messages: [TimelineMessage], firstUnreadID: String? = nil) -> [TimelineRow] {
+        let switched = olderEncryptionStarts(in: messages)
         let calendar = Calendar.current
         var headers: [String?] = []
         var starts: [Bool] = []
@@ -285,11 +292,17 @@ struct TimelineRow: Equatable {
             let previous = index > 0 ? messages[index - 1] : nil
             let continues = previous.map { $0.isOutgoing == message.isOutgoing && $0.author == message.author } ?? false
             headers.append(header)
-            starts.append(header != nil || !continues || message.id == firstUnreadID)
+            starts.append(header != nil || !continues || message.id == firstUnreadID || switched.contains(message.id))
         }
         return messages.indices.map { index in
             TimelineRow(message: messages[index], dateHeader: headers[index], startsRun: starts[index],
-                        endsRun: index == messages.count - 1 || starts[index + 1], showsUnreadDivider: messages[index].id == firstUnreadID)
+                        endsRun: index == messages.count - 1 || starts[index + 1], showsUnreadDivider: messages[index].id == firstUnreadID,
+                        startsOlderEncryption: switched.contains(messages[index].id))
         }
+    }
+
+    private static func olderEncryptionStarts(in messages: [TimelineMessage]) -> Set<String> {
+        let own = messages.filter { $0.isOutgoing && !$0.isResult && $0.usesOlderEncryption != nil }
+        return Set(zip(own, own.dropFirst()).filter { $0.usesOlderEncryption == false && $1.usesOlderEncryption == true }.map(\.1.id))
     }
 }

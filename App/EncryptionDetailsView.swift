@@ -11,37 +11,36 @@ struct EncryptionDetailsView: View {
     var body: some View {
         GroupedList {
             if let overview = model.shownOverview(for: chatID) {
-                if overview.hasIncompatibleDevices {
-                    Section { Label(otherVersionNotice(overview), systemImage: "info.circle").font(.subheadline) }
+                let notes = EncryptionVersionCopy.notes(overview, account: model.accountID, peer: chatID, name: name)
+                if !notes.isEmpty {
+                    Section {
+                        Label(notes.joined(separator: " "), systemImage: "info.circle").font(.subheadline).accessibilityIdentifier("encryptionVersionNote")
+                    }
                 }
-                let waiting = overview.devices.filter { $0.profile != overview.profile }
+                let waiting = overview.devices.filter { !overview.concernsSending($0) }
                 if !waiting.isEmpty {
                     // Incoming messages decrypt in the version they were sent in; this device's are held until it is reviewed.
                     Section {
                         devices(waiting, owner: chatID, identifier: "waitingDevice")
-                    } header: { Text("Messages waiting · \(waiting[0].profile.label)") } footer: {
-                        Text("Approve to read what \(waiting.contains { $0.jid != model.accountID } ? name : "your other device") sent with \(waiting[0].profile.label). You keep sending with \(overview.profile.label).")
+                    } header: { Text("Messages waiting") } footer: {
+                        Text("Approve to read what \(waiting.contains { $0.jid != model.accountID } ? name : "your other device") sent from it.")
                     }
                 }
                 Section {
-                    devices(overview.devices.filter { $0.jid == chatID && $0.jid != model.accountID && $0.profile == overview.profile }, owner: chatID)
+                    devices(overview.devices.filter { $0.jid == chatID && $0.jid != model.accountID && overview.concernsSending($0) }, owner: chatID)
                 } header: { Text("\(name)’s devices") } footer: {
                     Text(overview.holdsNewDevices
                         ? "New devices wait for your approval." : "New devices are trusted automatically until you verify one.")
                 }
-                Section("Your other devices") { devices(overview.devices.filter { $0.jid == model.accountID && $0.profile == overview.profile }, owner: model.accountID) }
+                Section("Your other devices") {
+                    devices(overview.devices.filter { $0.jid == model.accountID && overview.concernsSending($0) }, owner: model.accountID)
+                }
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         LabeledContent("Device", value: String(overview.localDeviceID))
                         FingerprintGrid(value: overview.localFingerprint, font: .system(.footnote, design: .monospaced))
                     }
-                    Picker("Encryption version", selection: Binding(get: { overview.profile }, set: { profile in
-                        Task { await model.loadEncryptionDetails(for: chatID, profile: profile) }
-                    })) {
-                        Text(XMPPOMEMOProfile.legacy.label).tag(XMPPOMEMOProfile.legacy)
-                        Text(XMPPOMEMOProfile.modern.label).tag(XMPPOMEMOProfile.modern)
-                    }
-                    .disabled(!model.session.isReady)
+                    LabeledContent("Encryption version", value: overview.profile.label)
                 } header: { Text("This \(ThisDevice.noun)") } footer: {
                     Text(model.encryptionDiagnostics).textSelection(.enabled)
                 }
@@ -75,23 +74,13 @@ struct EncryptionDetailsView: View {
         }
     }
 
-    private func otherVersionNotice(_ overview: EncryptionOverview) -> String {
-        func count(_ owner: String, _ label: String) -> String? {
-            let value = overview.otherVersionOnlyDevices[owner] ?? 0
-            return value > 0 ? "\(value) of \(label) devices" : nil
-        }
-        let parts = [count(model.accountID, "your"), count(chatID, "\(name)’s")].compactMap { $0 }
-        let subject = parts.isEmpty ? "Some devices" : parts.joined(separator: " and ")
-        return "\(subject) only support the other encryption version and won’t receive these messages. Messages still go to the devices listed here; switch the version below to reach the others instead."
-    }
-
     private func emptyExplanation(for owner: String) -> String {
         let missing = model.encryptionOverview(for: chatID)?.unavailableDevices[owner] ?? 0
         if missing > 0 {
             return "\(missing) advertised \(missing == 1 ? "device has" : "devices have") no published keys. Ask them to open their chat app so it republishes them."
         }
         if owner == model.accountID { return "No other devices found" }
-        return "No encryption devices are published for this address in this version. Try the other encryption version below, or ask them to open their app so it publishes keys. Nothing is ever sent unencrypted."
+        return "No encryption devices are published for this address. Ask them to open their app so it publishes keys. Nothing is ever sent unencrypted."
     }
 
     @ViewBuilder private func devices(_ devices: [EncryptionDevice], owner: String, identifier: String = "encryptionDevice") -> some View {

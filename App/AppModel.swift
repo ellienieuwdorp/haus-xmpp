@@ -1914,6 +1914,8 @@ final class AppModel {
             refreshSoon()
         }
         engine.retryHeldMessages()
+        // A chat opened later on this connection asks again too.
+        refreshFence = owner == account ? [:] : refreshFence.filter { $0.key != owner }
         if let openChatID, owner == openChatID || owner == accountID || groupChats[openChatID]?.members.contains(owner) == true {
             await loadEncryptionDetails(for: openChatID, force: true)
         }
@@ -2356,7 +2358,7 @@ final class AppModel {
         guard message.accountID == accountID, message.chatID == openChatID, !isMessageRequest(message.chatID),
               message.encryptionProfile == "modern" || message.encryptionProfile == "legacy" else { return false }
         if isGroup(message.chatID) { return message.encryptionProfile == "modern" && canSend(to: message.chatID) && reactableGroupMessages.contains(message.id) }
-        if encryptionOverview?.profile == .modern { return message.wireIDAuthenticated && message.wireID != nil }
+        if encryptionOverview?.profile == .modern { return message.takesEncryptedUpdates && message.wireID != nil }
         // Legacy peers (Conversations) only speak unencrypted XEP-0444.
         return encryptionOverview?.profile == .legacy && message.wireID != nil
     }
@@ -2560,9 +2562,9 @@ final class AppModel {
         if !isDemo { await loadEncryptionDetails(for: chatID) }
     }
 
-    // Stored devices publish at once, offline too; the server fetch runs at most once per connection unless forced or
-    // switching versions. A failed fetch writes the diagnostics footer only; stored trust keeps deciding the pill.
-    func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, profile: XMPPOMEMOProfile? = nil, force: Bool = false) async {
+    // Stored devices publish at once, offline too; the server fetch runs at most once per connection unless forced.
+    // A failed fetch writes the diagnostics footer only; stored trust keeps deciding the pill.
+    func loadEncryptionDetails(for chatID: String, refreshFromServer: Bool = true, force: Bool = false) async {
         guard transportWanted, !quiescing else { return }
         activeEncryptionOperations += 1
         defer { activeEncryptionOperations -= 1 }
@@ -2573,59 +2575,47 @@ final class AppModel {
         // The pushed details pages cover the conversation, which clears openChatID; the latest request is the fence.
         encryptionDetailsChatID = chatID
         var isCurrent: Bool { accountID == account && generation == token && encryptionDetailsChatID == chatID }
-        if profile == nil {
-            do {
-                let stored = try await encryption.overview(account: account, peer: chatID)
-                guard isCurrent else { return }
-                encryptionOverviewChatID = chatID
-                encryptionOverview = stored
-            } catch {
-                guard isCurrent else { return }
-                encryptionAttention.note(Self.storedDevicesUnreadable)
-            }
+        do {
+            let stored = try await encryption.overview(account: account, peer: chatID)
+            guard isCurrent else { return }
+            encryptionOverviewChatID = chatID
+            encryptionOverview = stored
+        } catch {
+            guard isCurrent else { return }
+            encryptionAttention.note(Self.storedDevicesUnreadable)
         }
         // Fetching a stranger's devices would tell their server that the request was opened.
         guard refreshFromServer, !isMessageRequest(chatID) else { return }
-        if !force, profile == nil, let fence = refreshFence[chatID], fence.generation == token {
+        if !force, let fence = refreshFence[chatID], fence.generation == token {
             encryptionAttention.note(fence.note)
             return
         }
         guard hasTransportOwnership, encryptionReady, isConnected, let client else {
-            if !encryptionDiagnostics.hasPrefix("Setup failed"), encryptionOverview(for: chatID) != nil {
-                encryptionAttention.note(isConnected ? "Not refreshed: encryption setup has not completed on this connection." : "Not refreshed: offline.")
-            }
+            noteNotRefreshed(chatID)
             return
         }
         do {
-            let overview = try await encryption.refreshDevices(account: account, peer: chatID, profile: profile, transport: client)
+            let overview = try await encryption.refreshDevices(account: account, peer: chatID, transport: client)
             guard isCurrent else { return }
             encryptionOverviewChatID = chatID
             encryptionOverview = overview
-            let summary = { (contact: String) in [chatID, account].map { owner -> String in
-                let name = owner == account ? "you" : contact
-                let advertised = overview.advertisedDevices[owner] ?? 0
-                let missing = overview.unavailableDevices[owner] ?? 0
-                let active = overview.devices.filter { $0.jid == owner && $0.active && $0.profile == overview.profile
-                    && !(owner == account && $0.deviceID == overview.localDeviceID) }.count
-                return "\(name): \(advertised) advertised, \(active) usable" + (missing > 0 ? ", \(missing) without keys" : "")
-            }.joined(separator: " · ") }
+            let summary = { overview.refreshSummary(account: account, peer: chatID, contact: $0) }
             let note = "Last refresh (\(overview.profile.label)): \(summary(AppModel.displayName(for: chatID, title: nil)))"
             refreshFence[chatID] = (token, note)
             encryptionAttention.note(note)
             Logger(subsystem: "haus.xmpp.ios", category: "encryption").info("Device refresh: \(summary("contact"), privacy: .public)")
         } catch {
             guard isCurrent else { return }
-            let detail: String
-            if case .stanza(let condition)? = error as? XMPPIQError { detail = condition } else { detail = String(describing: error).prefix(80).description }
-            Logger(subsystem: "haus.xmpp.ios", category: "encryption").error("Device refresh for \(chatID, privacy: .private) failed: \(detail, privacy: .public)")
-            let friendly: String
-            switch detail {
-            case "remote-server-not-found", "remote-server-timeout": friendly = "Their server could not be reached. Try again in a moment."
-            case "forbidden", "not-authorized", "not-allowed": friendly = "Their server refused to share their devices."
-            default: friendly = "Could not fetch encryption devices."
-            }
-            encryptionAttention.note("Last refresh failed (\(detail)). \((error as? OMEMOError)?.errorDescription ?? friendly)")
+            let failure = DeviceRefreshFailure(error)
+            Logger(subsystem: "haus.xmpp.ios", category: "encryption")
+                .error("Device refresh for \(chatID, privacy: .private) failed: \(failure.detail, privacy: .public)")
+            encryptionAttention.note("Last refresh failed (\(failure.detail)). \(failure.explanation)")
         }
+    }
+
+    private func noteNotRefreshed(_ chatID: String) {
+        guard !encryptionDiagnostics.hasPrefix("Setup failed"), encryptionOverview(for: chatID) != nil else { return }
+        encryptionAttention.note(isConnected ? "Not refreshed: encryption setup has not completed on this connection." : "Not refreshed: offline.")
     }
 
     static let storedDevicesUnreadable = "No stored devices yet. They appear after this account connects."
@@ -2676,6 +2666,8 @@ final class AppModel {
             await flushEncryptionControls(account: account, client: client)
             await refresh()
             startOutbox()
+            // The decision may change the version the chat sends in.
+            if !isGroup(chatID) { await loadEncryptionDetails(for: chatID, force: true) }
         }
         return true
     }
@@ -2800,6 +2792,9 @@ final class AppModel {
             try? await encryption.retryPendingIncoming(account: account, transport: client, reasons: [.trustPending])
             guard generation == token else { return }
             await flushEncryptionControls(account: account, client: client)
+            // The decision may change the version a chat sends in.
+            refreshFence = [:]
+            if let chat = encryptionOverviewChatID, !isGroup(chat) { await loadEncryptionDetails(for: chat) }
         }
         await refresh()
     }
