@@ -86,6 +86,22 @@ extension AccountEncryptionState {
     #expect(try state.see(extra, .legacy).trust == .undecided)
 }
 
+// Both versions' records of one device are decided together, the second after the first changed it.
+@Test func acceptingADeviceAlreadyTrustedKeepsNewOnesWaiting() throws {
+    var state = AccountEncryptionState(engines: [:])
+    let known = try Identity(deviceID: 1), verified = try state.see(Identity(deviceID: 2), .modern)
+    try state.see(known, .legacy)
+    try state.see(known, .modern)
+    state.decide(.verified, about: verified)
+    state.decide(.rejected, about: verified)
+    for _ in 0..<2 {
+        for profile in [XMPPOMEMOProfile.legacy, .modern] {
+            state.decide(.accepted, about: try #require(state.devices.last { $0.deviceID == 1 && $0.profile == profile }))
+        }
+    }
+    #expect(try state.see(Identity(deviceID: 3), .modern).trust == .undecided)
+}
+
 @Test(arguments: [DeviceTrust.accepted, .verified, .rejected])
 func aDecisionHoldsForTheSameKeyInTheOtherVersion(_ trust: DeviceTrust) throws {
     var state = AccountEncryptionState(engines: [:])

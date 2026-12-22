@@ -73,7 +73,7 @@ extension AccountEncryptionState {
             // The user did not see these beside the verified one: a server may have hidden them until now.
             for index in devices.indices where devices[index].jid == device.jid && !devices[index].active
                 && devices[index].trust == .automatic { devices[index].trust = .undecided }
-        } else if trust == .accepted, device.trust != .automatic, !owned.contains(where: { $0.active && $0.trust == .undecided }) {
+        } else if trust == .accepted, ![.automatic, .accepted].contains(device.trust), !owned.contains(where: { $0.active && $0.trust == .undecided }) {
             verifiedOwners.remove(device.jid)
         }
     }
