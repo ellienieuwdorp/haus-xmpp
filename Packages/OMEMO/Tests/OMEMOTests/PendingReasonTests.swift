@@ -16,6 +16,7 @@ extension ServiceTests {
     func testPendingReasonsFollowDeviceKnowledgeAndTrust() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern, trust: false)
+        try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: "Alice")
         for device in try await f.a.overview(account: f.alice, peer: f.bob).devices where device.active {
             try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
         }

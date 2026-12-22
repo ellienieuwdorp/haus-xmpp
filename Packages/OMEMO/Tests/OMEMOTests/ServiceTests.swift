@@ -705,6 +705,7 @@ final class ServiceTests: XCTestCase {
     func testOtherVersionDeviceHoldingIncomingMessagesIsOfferedForReviewAndReleasesThem() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.legacy, trust: false)
+        try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: "Alice")
         // Alice now sends with OMEMO 2; Bob's chat with her stays on the legacy version.
         for device in try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport).devices where device.active {
             try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)

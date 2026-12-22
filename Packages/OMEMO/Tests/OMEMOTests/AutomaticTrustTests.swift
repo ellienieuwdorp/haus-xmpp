@@ -308,21 +308,21 @@ private struct EarlierState: Decodable { let devices: [EarlierDevice] }
         XCTAssertEqual(answered.count, 1)
     }
 
-    // A stranger's device is trusted like any other, but opening a message answers it: it waits, sealed and unanswered,
-    // for the request to be accepted.
+    // A stranger's device is trusted like any other, but opening a message answers it and looking up its keys tells their
+    // server: it waits, sealed, unanswered and unasked about, for the request to be accepted.
     func testAStrangersMessageWaitsUnansweredUntilTheRequestIsAccepted() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        for store in [f.aStore, f.bStore] { try await store.acquireTransportOwnership() }
-        try await f.a.initialize(account: f.alice, transport: f.aTransport)
-        try await f.b.initialize(account: f.bob, transport: f.bTransport)
-        _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport)
+        try await start(f, isRequest: true)
+        let log = TransportLog(), transport = CountingTransport(base: f.bTransport, log: log)
         let id = try await f.queue("Hello, stranger").id
         try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
         let message = f.message(try await f.a.outgoingEnvelope(account: f.alice, messageID: id), id: id, fallbackBody: true)
         let engines = try await f.engines(f.bStore, account: f.bob)
-        do { _ = try await f.b.receive(account: f.bob, message: message, transport: f.bTransport); XCTFail("Not accepted yet") }
+        do { _ = try await f.b.receive(account: f.bob, message: message, transport: transport); XCTFail("Not accepted yet") }
         catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
-        try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport)
+        try await f.b.retryPendingIncoming(account: f.bob, transport: transport)
+        let lookups = await log.fetches
+        XCTAssertEqual(lookups, [])
         let candidates = try await f.bStore.pendingNotifications(accountID: f.bob).candidates
         XCTAssertEqual(candidates.map(\.content), [.pendingEncrypted])
         XCTAssertEqual(candidates.map(\.isRequest), [true])
@@ -332,7 +332,11 @@ private struct EarlierState: Decodable { let devices: [EarlierDevice] }
         XCTAssertTrue(unanswered.isEmpty)
 
         try await f.bStore.acceptRequests(accountID: f.bob, chatIDs: [f.alice])
-        try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport, reasons: [.trustPending], sender: f.alice)
+        // Their server does not answer at first: the message then waits for keys like any other.
+        try? await f.b.retryPendingIncoming(account: f.bob, transport: OfflineTransport(), sender: f.alice)
+        let reasons = try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).map(\.reason)
+        XCTAssertEqual(reasons, [.keysPending])
+        try await f.b.retryPendingIncoming(account: f.bob, transport: transport, reasons: [.keysPending], sender: f.alice)
         let shown = try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body)
         XCTAssertEqual(shown, ["Hello, stranger"])
         let answered = try await f.bStore.queuedUpdates(accountID: f.bob, kind: .keyTransport)

@@ -787,7 +787,8 @@ public actor OMEMOService {
                     expectedWire: previous.wire, wire: JSONEncoder().encode(retained)) else { throw OMEMOError.concurrentChange }
         }
         // Retention is decided before any network await or trust wait. A trusted sender identity decrypts without PEP
-        // (inactive trusted devices may have delayed traffic); unknown ones need discovery first.
+        // (inactive trusted devices may have delayed traffic); unknown ones need discovery first, a stranger's only
+        // once the user accepts them.
         let profile = message.envelope.profile
         let known = initialState.devices.last {
             $0.jid == sender && $0.profile == profile && $0.deviceID == message.envelope.senderDeviceID
@@ -798,7 +799,8 @@ public actor OMEMOService {
         }
         // An approved device needs no pending row: until `receive` returns the stream token is unacknowledged and the
         // archive cursor unmoved, so a process death before the commit is redelivered.
-        let retentionSkipped = previous == nil && known?.trust.permitsEncryption == true
+        let waitsFor = try await reasonToHold(message, from: known, account: account, state: initialState)
+        let retentionSkipped = previous == nil && waitsFor == nil
         // A peer's would-be bubble waiting for trust or keys alerts without content. Own-device sends, key transports
         // and SCE reactions, receipts or retractions never do.
         let alert = sender == account || !Self.expectsBubble(message) ? nil
@@ -814,16 +816,15 @@ public actor OMEMOService {
                                                     reason: reason, notification: notification,
                                                     overflow: RetentionOverflow(chatID: peer, placeholder: overflowPlaceholder, senderApproved: approved))
         }
-        if previous == nil, !retentionSkipped {
-            guard try await retain(known == nil ? .keysPending : .trustPending, notification: alert) else { return false }
-        }
         // False when a limit gave the ciphertext its final outcome instead of keeping it.
         func hold(_ reason: PendingEncryptedReason) async throws -> Bool {
             if retentionSkipped { return try await retain(reason, notification: alert) }
             try await store.classifyPendingEncryptedIncoming(accountID: account, sender: sender, digest: digest, reason: reason)
             return true
         }
-        if known == nil {
+        if let waitsFor {
+            guard try await previous == nil ? retain(waitsFor, notification: alert) : hold(waitsFor) else { return false }
+            if waitsFor == .trustPending { throw OMEMOError.trustRequired }
             // If this throws (offline), the row is already `keysPending`.
             try await refreshSenderDeviceLocked(account: account, owner: sender, deviceID: message.envelope.senderDeviceID,
                                                 profile: profile, transport: transport)
@@ -844,7 +845,7 @@ public actor OMEMOService {
             if device.trust == .rejected {
                 return try await recordRejectedDevice(account: account, message: message, sender: sender, digest: digest, sentAt: retained.sentAt)
             }
-            guard device.trust.permitsEncryption, try await !waitsForAcceptance(message, from: device, account: account, state: state) else {
+            guard device.trust.permitsEncryption else {
                 guard try await hold(.trustPending) else { return false }
                 throw OMEMOError.trustRequired
             }

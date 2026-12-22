@@ -96,21 +96,29 @@ extension DeviceTrust {
 
 extension OMEMOService {
     func waitsForUser(_ message: XMPPEncryptedMessage, account: String, state: AccountEncryptionState) async throws -> Bool {
-        guard let device = state.devices.last(where: { $0.jid == bare(message.from) && $0.profile == message.envelope.profile
-                                                       && $0.deviceID == message.envelope.senderDeviceID }) else { return false }
-        if device.trust == .undecided { return true }
-        return try await waitsForAcceptance(message, from: device, account: account, state: state)
+        let device = state.devices.last { $0.jid == bare(message.from) && $0.profile == message.envelope.profile
+                                          && $0.deviceID == message.envelope.senderDeviceID }
+        return try await reasonToHold(message, from: device, account: account, state: state) == .trustPending
     }
 
-    // Opening a stranger's message answers it with key material, so a message request keeps it sealed. A group member
-    // gets key material anyway, and their empty message may repair the session their group messages need.
-    func waitsForAcceptance(_ message: XMPPEncryptedMessage, from device: EncryptionDevice, account: String,
+    // Why a message is kept before its sender's keys are looked up or anything is opened.
+    func reasonToHold(_ message: XMPPEncryptedMessage, from device: EncryptionDevice?, account: String,
+                      state: AccountEncryptionState) async throws -> PendingEncryptedReason? {
+        if device?.trust == .undecided { return .trustPending }
+        if try await waitsForAcceptance(message, from: device, account: account, state: state) { return .trustPending }
+        return device == nil ? .keysPending : nil
+    }
+
+    // Opening a stranger's message answers it with key material, and a lookup tells their server that it arrived. A group
+    // member gets key material anyway, and their empty message may repair the session their group messages need.
+    func waitsForAcceptance(_ message: XMPPEncryptedMessage, from device: EncryptionDevice?, account: String,
                             state: AccountEncryptionState) async throws -> Bool {
-        guard device.trust == .automatic, device.jid != account else { return false }
+        let sender = bare(message.from)
+        guard sender != account, device == nil || device?.trust == .automatic else { return false }
         if message.envelope.payload == nil {
-            guard message.envelope.keys.contains(where: \.keyExchange) else { return false }
-            if try await sharesGroup(with: device.jid, account: account, state: state) { return false }
+            if device != nil, !message.envelope.keys.contains(where: \.keyExchange) { return false }
+            if try await sharesGroup(with: sender, account: account, state: state) { return false }
         }
-        return try await !store.takesPart(accountID: account, chatID: device.jid)
+        return try await !store.takesPart(accountID: account, chatID: sender)
     }
 }
