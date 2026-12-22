@@ -422,11 +422,6 @@
       "// A room that never answers, a connection lost during the room walk, or a room page that cannot be"
     ]
   },
-  "Packages/MessagingCore/Tests/MessagingCoreTests/NullTransport.swift" : {
-    "comment.density" : [
-      "4"
-    ]
-  },
   "Packages/MessagingCore/Tests/MessagingCoreTests/ReadSyncLabTests.swift" : {
     "comment.too-long" : [
       "// This client and an independent slixmpp client of the same account (an external script that sends markers and"

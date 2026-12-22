@@ -5137,7 +5137,7 @@
   "file_length": [
    [
     "",
-    1380
+    1373
    ]
   ],
   "force_unwrapping": [
@@ -5293,7 +5293,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1148
+    1141
    ]
   ],
   "unneeded_throws_rethrows": [
