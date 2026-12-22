@@ -74,6 +74,14 @@ final class TimelineScrollPolicyTests: XCTestCase {
     }
 
     // `unreadTop` and `distanceFromBottom` are what the laid-out list measures before it moves.
+    // The rows a page adds below a window up in history are older than the newest message.
+    func testAPageBelowTheReaderIsNoArrival() {
+        let paged = Update(previousTailID: "b", rows: rows(["a", "b", "c", "d"], outgoing: ["d"]), wasNearBottom: true, typingChanged: false, typingLeft: false,
+                           canAnimate: true, pagesOnly: true)
+        XCTAssertEqual(paged.placement, .keepAnchor)
+        XCTAssertFalse(paged.follows)
+    }
+
     func testTheListStopsAtTheUnreadDividerInsteadOfPassingIt() {
         func plan(from tail: String?, to ids: [String], outgoing: Set<String> = [], holds: Bool) -> Update {
             let messages = ids.map { TimelineMessage(id: $0, body: $0, isOutgoing: outgoing.contains($0), isStarred: false) }
@@ -169,27 +177,17 @@ final class DesktopTimelineScrollPolicyTests: XCTestCase {
         XCTAssertFalse(requests.shouldRequest(oldestID: "m100", distanceFromTop: 0, viewportHeight: 700, byReader: false))
         XCTAssertTrue(requests.shouldRequest(oldestID: "m100", distanceFromTop: 1300, viewportHeight: 700, byReader: true))
         XCTAssertFalse(requests.shouldRequest(oldestID: "m100", distanceFromTop: 600, viewportHeight: 700, byReader: true))
-        XCTAssertFalse(requests.finished(oldestID: "m50", broughtOlder: true, mayBringMore: true))
+        requests.finished(oldestID: "m50", mayBringMore: true)
         XCTAssertTrue(requests.shouldRequest(oldestID: "m50", distanceFromTop: 900, viewportHeight: 700, byReader: true))
         var empty = Policy.OlderHistoryRequests()
         XCTAssertFalse(empty.shouldRequest(oldestID: nil, distanceFromTop: 0, viewportHeight: 700, byReader: true))
-    }
-
-    // An empty window may still have archive pages behind it, so the request repeats once at once.
-    func testARequestThatBroughtNothingButMayBringMoreIsRepeatedOnce() {
-        var requests = Policy.OlderHistoryRequests()
-        XCTAssertTrue(requests.shouldRequest(oldestID: "m1", distanceFromTop: 0, viewportHeight: 700, byReader: true))
-        XCTAssertTrue(requests.finished(oldestID: "m1", broughtOlder: false, mayBringMore: true))
-        XCTAssertFalse(requests.shouldRequest(oldestID: "m1", distanceFromTop: 0, viewportHeight: 700, byReader: true), "still in flight")
-        XCTAssertFalse(requests.finished(oldestID: "m1", broughtOlder: false, mayBringMore: true))
-        XCTAssertTrue(requests.shouldRequest(oldestID: "m1", distanceFromTop: 0, viewportHeight: 700, byReader: true))
     }
 
     // Leaving the lead and coming back gives an archive that failed earlier another try.
     func testExhaustedHistoryIsAskedAgainOnlyAfterLeavingTheLead() {
         var requests = Policy.OlderHistoryRequests()
         XCTAssertTrue(requests.shouldRequest(oldestID: "m1", distanceFromTop: 0, viewportHeight: 700, byReader: true))
-        XCTAssertFalse(requests.finished(oldestID: "m1", broughtOlder: false, mayBringMore: false))
+        requests.finished(oldestID: "m1", mayBringMore: false)
         XCTAssertFalse(requests.shouldRequest(oldestID: "m1", distanceFromTop: 0, viewportHeight: 700, byReader: true))
         XCTAssertFalse(requests.shouldRequest(oldestID: "m1", distanceFromTop: 1500, viewportHeight: 700, byReader: true))
         XCTAssertTrue(requests.shouldRequest(oldestID: "m1", distanceFromTop: 1000, viewportHeight: 700, byReader: true))

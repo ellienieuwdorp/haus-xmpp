@@ -7,9 +7,8 @@ import XCTest
 
     // A load of `ids`, all received, whose first unread message is `first`; the store finds the older of the two.
     private func load(_ ids: [String], first: String?, _ catchUp: OpenChatUnread.CatchUp = .finished, at uptime: Duration = .zero) {
-        let messages = ids.map { StoredMessage(id: $0, accountID: "me", chatID: "peer", senderID: "peer", body: $0) }
         let oldest = ids.first { $0 == first || $0 == unread.boundary }
-        unread.loaded(OpenChatUnread.Load(asked: unread.boundary, oldest: oldest, firstUnread: first, messages: messages,
+        unread.loaded(OpenChatUnread.Load(asked: unread.boundary, oldest: oldest, firstUnread: first, newestReceived: ids.last,
                                           catchUp: catchUp, uptime: uptime))
     }
 

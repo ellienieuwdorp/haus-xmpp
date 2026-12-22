@@ -33,7 +33,7 @@ extension AppModel: ComposerLinkPreviewSource {
 
     // Never called at insert time, so archive catch-up causes no fetch burst.
     func linkPreviewDisplayed(_ messageID: String) {
-        guard let message = messages.first(where: { $0.id == messageID }), let url = linkPreviewToFetch(for: message) else { return }
+        guard let message = loadedMessage(messageID), let url = linkPreviewToFetch(for: message) else { return }
         useLinkPreviewAccount()
         linkPreviewCenter.request(url)
     }

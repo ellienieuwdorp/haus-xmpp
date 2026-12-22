@@ -160,6 +160,26 @@ enum DemoSamples {
 
 #if DEBUG
 extension DemoSamples {
+    // 250 messages, or `-demo-long-count`. With -demo-tall, message 200 runs to 80 lines, taller than a window, for
+    // scroll checks inside it.
+    static func writeHistory(to store: MessageStore, account: String) async throws {
+        let arguments = ProcessInfo.processInfo.arguments
+        let chatID = "history@preview.local", usual = 250
+        let count = max(usual, UserDefaults.standard.integer(forKey: "demo-long-count")), tall = arguments.contains("-demo-tall")
+        let newest = Date(timeIntervalSince1970: 1_789_315_000), spacing: TimeInterval = count > usual ? 1_200 : 60
+        try await store.upsertChat(accountID: account, chatID: chatID, title: "History")
+        for index in 1...count {
+            let isOutgoing = index.isMultiple(of: 3)
+            var body = "History message \(index)" + (index.isMultiple(of: 7) ? ", with a second sentence so some bubbles wrap onto another line." : "")
+            if tall, index == 200 { body += (1...80).map { "\nLine \($0) of a message taller than the window." }.joined() }
+            if count > usual, index == 40 { body = "Crème brûlée at the lighthouse café, the evening it opened" }
+            let message = StoredMessage(id: "sample-history-\(index)", accountID: account, chatID: chatID, senderID: isOutgoing ? account : chatID,
+                                        body: body, sentAt: newest.addingTimeInterval(TimeInterval(index - count) * spacing),
+                                        isOutgoing: isOutgoing, wireID: isOutgoing ? nil : "history-wire-\(index)")
+            try await store.insertMessage(message)
+        }
+    }
+
     static func writeFailures(to store: MessageStore, account: String, morning: Date) async throws {
         let file = StoredAttachment(name: "boathouse-plan.pdf", mediaType: "application/pdf", size: 48_213,
                                     hash: String(repeating: "0", count: 64), secret: Data([0]),

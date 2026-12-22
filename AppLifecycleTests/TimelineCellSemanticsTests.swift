@@ -438,11 +438,14 @@ extension TimelineCellSemanticsTests {
     let messagesLoadedFor: String? = "alex@example.org"
     let oldestLoadedMessageID: String? = "m0"
     let openUnread = OpenChatUnread()
+    let openChatRevision = 0
     func hasLoaded(_ messageID: String) -> Bool { messageID.hasPrefix("m") }
-    func loadOlderMessages(all: Bool) -> Bool { false }
+    func showMessages(around messageID: String) { XCTFail("the message is there") }
+    func requestEarlierHistory() -> Bool { false }
     func isBackfilling(chat: String) -> Bool { false }
     func quotedMessageID(_ reference: String, in chatID: String) -> String? { ["wire-m0", "m0"].contains(reference) ? "m0" : nil }
-    func couldNotShowMessage(stored: Bool) { XCTFail("the message is there") }
+    func timelineFollowsNewest(_ follows: Bool) {}
+    func messageIsMissing() { XCTFail("the message is there") }
 }
 
 @MainActor private enum PinnedTouch {

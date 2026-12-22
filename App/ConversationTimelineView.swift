@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ConversationTimeline: UIViewControllerRepresentable {
     let messages: [TimelineMessage]
+    var listing = TimelineListing()
     var typing: TimelineTyping? = nil
     var history: (any TimelineHistory)? = nil
     var chatID = ""
@@ -20,6 +21,8 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     var onDisplayed: (String) -> Void = { _ in }
     var onRestoreComposerFocus: () -> Void = {}
     var onReachTop: () -> Void = {}
+    var onReachBottom: () -> Void = {}
+    var onShowNewest: () -> Void = {}
     var onAttachmentDisplayed: (String) -> Void = { _ in }
     var onDownloadAttachment: (String) -> Void = { _ in }
     // Fires as a bubble comes on screen or is about to, never at insert time.
@@ -34,6 +37,17 @@ struct ConversationTimeline: UIViewControllerRepresentable {
     var unread: OpenChatUnread? = nil
     // Observed so the messages already on screen count as seen once reading starts again.
     var readingStarts = 0
+
+    // The chat's older, newer and newest messages, or a search's.
+    func paging(_ model: AppModel) -> Self {
+        let ofResults = listing.id.isResults, first = messages.first?.id, last = messages.last?.id
+        var view = self
+        view.onReachTop = { Task { await model.loadOlderMessages(ofResults: ofResults, before: first) } }
+        view.onReachBottom = { Task { await model.loadNewerMessages(ofResults: ofResults, after: last) } }
+        view.onShowNewest = { Task { await model.showNewestMessages(ofResults: ofResults) } }
+        return view
+    }
+
     // Observed so a stored accent change re-renders visible bubbles.
     private var accent: String { AccentTheme.current.rawValue }
 
@@ -52,15 +66,18 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.onOpenGroup = onOpenGroup
         controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
         controller.media = media
+        media?.timelineWindow.reader = { [weak controller] in controller?.readerID }
         controller.uploads = media?.uploadProgress
         controller.unread = unread
-        controller.update(messages: messages, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar,
+        controller.update(messages: messages, listing: listing, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar,
                           onRetryMessage: onRetryMessage, onReply: onReply, onReaction: onReaction, onEdit: onEdit, onUnsend: onUnsend,
                           onReport: onReport, onOpenEncryption: onOpenEncryption, onDisplayed: onDisplayed)
         controller.setCovered(covered)
         controller.placeDialogs(dialogs)
         controller.onRestoreComposerFocus = onRestoreComposerFocus
         controller.onReachTop = onReachTop
+        controller.onReachBottom = onReachBottom
+        controller.onShowNewest = onShowNewest
         controller.attachmentKeyboard = attachmentKeyboard
     }
 

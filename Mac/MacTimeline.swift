@@ -128,27 +128,6 @@ final class MacTimelineTableView: NSTableView, @preconcurrency NSAccessibilityEl
     }
 }
 
-final class MacTimelineClipView: NSClipView {
-    override class var isCompatibleWithResponsiveScrolling: Bool { true }
-}
-
-final class MacTimelineRootView: NSView {
-    var endedLiveResize: () -> Void = {}
-
-    override func viewDidEndLiveResize() {
-        super.viewDidEndLiveResize()
-        endedLiveResize()
-    }
-}
-
-// Readable from the measuring queue: a pass for an older generation stops early.
-final class MacTimelineGeneration: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = 0
-    var current: Int { lock.withLock { value } }
-    func bump() -> Int { lock.withLock { value += 1; return value } }
-}
-
 // A view-based `NSTableView`, as Telegram's Mac app builds it: not flipped, rows reversed, so row 0 is the newest
 // message at the bottom. Older pages insert above the reader without moving the clip origin, and a row's height change
 // moves only the rows above it. Heights come only from cached records (`MacRowLayout`).
@@ -214,9 +193,9 @@ final class MacTimelineGeneration: @unchecked Sendable {
     private var measuringAhead = false
     private var measureAheadScheduled = false
     // Kept through content changes and resizes, which move the newest message under a reader who stays where they are.
-    private var followsEnd = true
+    private var followsEnd = true { didSet { if followsEnd != oldValue { timeline?.followsNewest(followsEnd) } } }
     // The scrolls the timeline makes itself are not the reader's.
-    private var adjusting = false
+    private(set) var adjusting = false
     // Where a resize puts the reader back as the window, the sidebar or the composer change the frame.
     private var restingPlace: (id: String, top: CGFloat)?
     private var clipSize = CGSize.zero
@@ -423,15 +402,6 @@ final class MacTimelineGeneration: @unchecked Sendable {
         followsEnd = true
     }
 
-    func scrollToOldest() {
-        adjust { scroll(toY: .greatestFiniteMagnitude) }
-    }
-
-    // Positive moves the content down, towards older messages.
-    func scroll(by delta: CGFloat) {
-        adjust { scroll(toY: clip.minY + delta) }
-    }
-
     // Within `followingWithin` of the newest message the list follows it; nil leaves whether it does.
     private func adjust(followingWithin limit: CGFloat? = TimelineScrollPolicy.nearBottomDistance, _ move: () -> Void) {
         let was = adjusting
@@ -439,7 +409,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         move()
         adjusting = was
         if !was {
-            if let limit { followsEnd = distanceFromBottom < limit }
+            if let limit { followsEnd = distanceFromBottom < limit && endsWithNewest }
             noteRestingPlace()
             clipBoundsChanged()
         }
@@ -679,12 +649,10 @@ final class MacTimelineGeneration: @unchecked Sendable {
         pendingUpdate = nil
         staged = [:]
         width = currentWidth
-        layouts = layouts.filter { indexByID[$0.key] != nil }
-        layoutWidths = layoutWidths.filter { indexByID[$0.key] != nil }
-        unsettled = unsettled.filter { layouts[$0] != nil }
+        forgetUnlisted()
         // The first screenful here, from where the reader lands: the first frame shows real heights.
         var start = 0
-        if case .row(let id, _) = target, let row = indexByID[id] { start = max(0, row - 20) }
+        if let id = target.messageID, let row = indexByID[id] { start = max(0, row - 20) }
         let viewport = max(scrollView.contentSize.height, 400) + 400
         var filled: CGFloat = 0
         var index = start
@@ -710,11 +678,14 @@ final class MacTimelineGeneration: @unchecked Sendable {
                 // Its place depends on the height of every row below it.
                 measureForJump(around: row)
                 place(row: row, top: top)
-                followsEnd = distanceFromBottom < 1
+                followsEnd = distanceFromBottom < 1 && endsWithNewest
             } else {
                 scroll(toDistanceFromBottom: 0)
                 followsEnd = true
             }
+        case .centered(let id):
+            center(id)
+            followsEnd = distanceFromBottom < 1 && endsWithNewest
         }
         adjusting = false
         noteRestingPlace()
@@ -1119,6 +1090,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
             if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integer: 0)) }
             table.endUpdates()
         }
+        if !removed.isEmpty { forgetUnlisted() }
         // The changed and inserted rows' heights, taken now (`cacheHeights`), before the compensation is worked out.
         noteHeights(of: changed.union(inserted))
         updateFiller()
@@ -1265,7 +1237,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         let distance = distanceFromBottom
         let byReader = !adjusting && (isLiveScrolling || Self.scrollInput)
         if byReader {
-            followsEnd = distance < TimelineScrollPolicy.nearBottomDistance
+            followsEnd = distance < TimelineScrollPolicy.nearBottomDistance && endsWithNewest
             if !isLiveScrolling { noteRestingPlace() }
         }
         // The frame's new size (the window, the sidebar): the reader stays where they were.
@@ -1759,6 +1731,22 @@ final class MacTimelineGeneration: @unchecked Sendable {
     #endif
 }
 
+extension MacTimelineTableController {
+    // The chat's rows come back after a search, so those keep what was measured. Of any other row that left nothing stays,
+    // and its next revision tells a measurement still running from one made after its return.
+    private func forgetUnlisted() {
+        layouts = layouts.filter { indexByID[$0.key] != nil }
+        layoutWidths = layoutWidths.filter { indexByID[$0.key] != nil }
+        staged = staged.filter { indexByID[$0.key] != nil }
+        unsettled = unsettled.filter { layouts[$0] != nil }
+        guard !context.isFiltered else { return }
+        let gone = inputs.keys.filter { indexByID[$0] == nil }
+        for id in gone { inputs[id] = nil }
+        mainMeasurer.forget(gone)
+        bumpRevisions(gone)
+    }
+}
+
 // Where the unread divider puts the reader, and what they have seen.
 extension MacTimelineTableController {
     private var unreadRow: Int? {
@@ -1767,6 +1755,20 @@ extension MacTimelineTableController {
 
     // From the top of the visible area; the row's headings are part of it.
     var unreadTop: CGFloat? { unreadRow.map { frameEdges(ofRow: $0).top } }
+
+    func scrollToOldest() {
+        adjust { scroll(toY: .greatestFiniteMagnitude) }
+    }
+
+    // Positive moves the content down, towards older messages.
+    func scroll(by delta: CGFloat) {
+        adjust { scroll(toY: clip.minY + delta) }
+    }
+
+    private var endsWithNewest: Bool { timeline?.listing.hasNewer != true }
+
+    // An update that waits for the gesture's end.
+    func holdUpdate() { heldUpdate = true }
 
     func scrollToUnread() {
         guard let row = unreadRow else { return }
@@ -1778,7 +1780,7 @@ extension MacTimelineTableController {
     private func travel(_ update: TimelineScrollPolicy.Update) {
         guard update.placement != .keepAnchor else { return }
         scroll(toY: clip.minY - update.travel(unreadTop: update.stopsAtUnread ? unreadTop : nil, distanceFromBottom: distanceFromBottom))
-        followsEnd = update.followsAfterwards(distanceFromBottom: distanceFromBottom)
+        followsEnd = update.followsAfterwards(distanceFromBottom: distanceFromBottom) && endsWithNewest
     }
 
     private func open() {
@@ -1832,14 +1834,5 @@ extension MacTimelineTableController {
     func reportSeenAgain() {
         seen.id = nil
         noteSeen()
-    }
-}
-
-enum MacTimelineRotorLabel {
-    static func label(for message: TimelineMessage, contactName: String?) -> String {
-        let speaker = message.isOutgoing ? "You" : message.senderName(contactName: contactName) ?? "Contact"
-        let content = message.displayedText.isEmpty ? message.attachment.map { "\($0.kindLabel) \($0.name)" } ?? "" : message.displayedText
-        let time = message.sentAt?.formatted(date: .omitted, time: .shortened)
-        return [content.isEmpty ? speaker : "\(speaker): \(content)", time].compactMap { $0 }.joined(separator: ", ")
     }
 }

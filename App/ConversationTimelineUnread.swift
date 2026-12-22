@@ -32,6 +32,9 @@ struct TimelineFilterPlace {
         return false
     }
 
+    // Of the chat behind a search.
+    var rowID: String? { if case .row(let row, _) = kept { row.id } else { nil } }
+
     mutating func returns(to place: Place) {
         if isFiltered { kept = place }
     }
@@ -41,6 +44,10 @@ struct TimelineFilterPlace {
         defer { kept = nil }
         return kept
     }
+}
+
+extension ConversationTimelineController {
+    var unreadRow: TimelineAnchor? { rows.last(where: \.showsUnreadDivider).map { TimelineAnchor(id: $0.message.id, distanceFromTop: 0) } }
 }
 
 // Above the chat's first unread message and in its cell, between the day header and the bubble.

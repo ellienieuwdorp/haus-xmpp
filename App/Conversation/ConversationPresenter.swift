@@ -10,6 +10,9 @@ protocol ConversationSource: AnyObject {
     var isDemo: Bool { get }
     var messages: [ChatMessage] { get }
     var messagesLoadedFor: String? { get }
+    var timelineListing: TimelineListing { get }
+    var timelineResults: TimelineFilter.Results? { get }
+    var isSearchSlow: Bool { get }
     var messageReactions: [String: [AuthenticatedReaction]] { get }
     var messageReceipts: [String: MessageEventKind] { get }
     var attachmentFiles: [String: URL] { get }
@@ -57,10 +60,17 @@ struct ConversationPresenter {
 
     var isGroup: Bool { source.isGroup(chatID) }
 
-    var messages: [ChatMessage] {
-        source.messages.filter { message in
-            (!starredOnly || message.isStarred) && (searchTerm.isEmpty || message.body.localizedStandardContains(searchTerm))
-        }
+    // The whole chat stays until a first search has finished.
+    private var results: TimelineFilter.Results? { searchTerm.isEmpty && !starredOnly ? nil : source.timelineResults }
+
+    var listing: TimelineListing { results?.listing ?? source.timelineListing }
+
+    var messages: [ChatMessage] { results?.page.messages ?? source.messages }
+
+    private var known: [ChatMessage] {
+        guard let results else { return source.messages }
+        let listed = Set(results.page.messages.map(\.id))
+        return (source.messages.filter { !listed.contains($0.id) } + results.page.messages).sorted { ChatLibraryCursor($0) < ChatLibraryCursor($1) }
     }
 
     func authorName(_ sender: String) -> String {
@@ -75,24 +85,33 @@ struct ConversationPresenter {
     }
 
     var newestEditable: ChatMessage? {
-        source.messages.last { $0.chatID == chatID && !$0.body.isEmpty && source.canRevise($0) }
+        source.timelineListing.hasNewer ? nil : source.messages.last { $0.chatID == chatID && !$0.body.isEmpty && source.canRevise($0) }
     }
 
-    static func searchSummary(matches: Int, loaded: Int) -> String? {
-        guard matches > 0 else { return nil }
-        if loaded >= AppModel.timelineCeiling { return "\(matches) found in the last \(AppModel.timelineCeiling.formatted()) messages" }
-        return matches == 1 ? "1 message found" : "\(matches) messages found"
+    var newestMessages: [TimelineMessage] {
+        source.timelineListing.hasNewer ? [] : ConversationPresenter(source: source, chatID: chatID, title: title).timelineMessages
     }
+
+    static func searchSummary(matches: Int, isWholeHistory: Bool) -> String? {
+        guard matches > 0 else { return nil }
+        if !isWholeHistory { return "\(matches.formatted()) found on this \(ThisDevice.noun)" }
+        return matches == 1 ? "1 message found" : "\(matches.formatted()) messages found"
+    }
+
+    var searchStatus: String? {
+        guard !searchTerm.isEmpty else { return nil }
+        if source.isSearchSlow { return "Searching…" }
+        return results.flatMap { Self.searchSummary(matches: $0.count, isWholeHistory: $0.isWholeHistory) }
+    }
+
+    var searchAnnouncement: String? { results == nil || searchTerm.isEmpty ? nil : searchStatus ?? emptyNotice?.title }
 
     // The loaded page can still belong to the previous chat.
     var emptyNotice: (title: String, systemImage: String)? {
         guard source.messagesLoadedFor == chatID, messages.isEmpty else { return nil }
-        let limited = source.messages.count >= AppModel.timelineCeiling
-        if !searchTerm.isEmpty {
-            return (limited ? "No matches in the last \(AppModel.timelineCeiling.formatted()) messages" : "No matching messages", "magnifyingglass")
-        }
-        if starredOnly {
-            return (limited ? "Nothing starred in the last \(AppModel.timelineCeiling.formatted()) messages" : "No starred messages", "star")
+        if let results {
+            guard !results.query.term.isEmpty else { return ("No starred messages", "star") }
+            return (results.isWholeHistory ? "No matching messages" : "No matches on this \(ThisDevice.noun)", "magnifyingglass")
         }
         let held = source.heldMessages(in: chatID)
         if held > 0 { return (held == 1 ? "An encrypted message is waiting" : "\(held) encrypted messages are waiting", "lock") }
@@ -104,9 +123,10 @@ struct ConversationPresenter {
 
     var timelineMessages: [TimelineMessage] {
         let messages = messages
-        let quotations = quotations(in: messages)
+        let known = known
+        let quotations = quotations(in: messages, known: known)
         let quoted = Set(messages.lazy.compactMap { $0.reply?.messageID }).union(quotations.values.map(\.reply.messageID))
-        let originals = QuotedMessages(named: quoted.subtracting([""]), in: source.messages)
+        let originals = QuotedMessages(named: quoted.subtracting([""]), in: known)
         let names = names(messages.map(\.senderID))
         return messages.map { timelineMessage($0, quotation: quotations[$0.id], originals: originals, names: names) }
     }
@@ -141,11 +161,11 @@ struct ConversationPresenter {
         quotation(in: message, accountID: accountID, chatID: message.chatID, isGroup: isGroup)?.rest ?? plainQuotation(in: message)?.rest ?? message.body
     }
 
-    private func quotations(in messages: [ChatMessage]) -> [String: (reply: MessageReply, body: String)] {
+    private func quotations(in messages: [ChatMessage], known: [ChatMessage]) -> [String: (reply: MessageReply, body: String)] {
         var found: [String: (reply: MessageReply, body: String)] = [:]
         var plain: [String: (quote: String, rest: String)] = [:]
         for message in messages {
-            if let shown = quotation(in: message) {
+            if let shown = quotation(in: message, known: known) {
                 found[message.id] = shown
             } else if let parts = Self.plainQuotation(in: message) {
                 plain[message.id] = parts
@@ -155,7 +175,7 @@ struct ConversationPresenter {
         // A plain quote names no author: it links to the newest earlier loaded message with the same words, as the
         // quoting client copied them, and has no author when none is loaded.
         var whole: [String: ChatMessage] = [:], replies: [String: ChatMessage] = [:]
-        for loaded in source.messages where loaded.chatID == chatID {
+        for loaded in known where loaded.chatID == chatID {
             if let parts = plain[loaded.id] {
                 let shown = ReplyQuotation.reply(in: parts.quote)
                 let target = whole[Self.quoteKey(parts.quote)] ?? replies[Self.quoteKey(shown)]
@@ -177,15 +197,15 @@ struct ConversationPresenter {
     }
 
     // Quotes the newest earlier loaded message with the same author and words, or no message when none is loaded.
-    private func quotation(in message: ChatMessage) -> (reply: MessageReply, body: String)? {
+    private func quotation(in message: ChatMessage, known: [ChatMessage]) -> (reply: MessageReply, body: String)? {
         guard let parts = Self.quotation(in: message, accountID: source.accountID, chatID: chatID, isGroup: isGroup) else { return nil }
         func matches(_ other: ChatMessage) -> Bool {
             other.id != message.id && other.chatID == chatID && other.senderID == parts.author && other.sentAt <= message.sentAt
                 && other.quoteText == parts.quote
         }
-        var target = source.messages.last(where: matches)
+        var target = known.last(where: matches)
         // Files without a caption all quote as their kind, so with several the quote names none of them.
-        if let file = target, file.body.isEmpty, source.messages.contains(where: { $0.id != file.id && matches($0) }) { target = nil }
+        if let file = target, file.body.isEmpty, known.contains(where: { $0.id != file.id && matches($0) }) { target = nil }
         return (MessageReply(messageID: target?.id ?? "", senderID: parts.author, body: parts.quote, mediaType: target?.attachment?.mediaType), parts.rest)
     }
 
@@ -203,7 +223,7 @@ struct ConversationPresenter {
                                  originals: QuotedMessages, names: [String: String]) -> TimelineMessage {
         var counts: [String: Int] = [:]
         var selected: Set<String> = []
-        for update in source.messageReactions[message.id] ?? [] {
+        for update in (results?.page.reactions ?? source.messageReactions)[message.id] ?? [] {
             for emoji in update.reactions {
                 counts[emoji, default: 0] += 1
                 if update.actorID == source.accountID { selected.insert(emoji) }
@@ -266,7 +286,7 @@ struct ConversationPresenter {
     }
 
     var typing: TimelineTyping? {
-        guard !showingSearch, !starredOnly, let people = source.openChatTyping, let first = people.first else { return nil }
+        guard !showingSearch, !starredOnly, !source.timelineListing.hasNewer, let people = source.openChatTyping, let first = people.first else { return nil }
         let known = names(people), shown = isGroup ? people.map { known[$0] ?? $0 } : [title]
         return TimelineTyping(author: isGroup ? shown.joined(separator: ", ") : nil, colorKey: first, accessibilityLabel: TypingTracker.description(shown))
     }
@@ -278,7 +298,7 @@ struct ConversationPresenter {
         if message.returnedRevision != nil { return .failed }
         let transport = message.transportState ?? .serverAccepted
         guard transport == .serverAccepted else { return TimelineMessage.Status(rawValue: transport.rawValue) }
-        switch source.messageReceipts[message.id] {
+        switch (results?.page.receipts ?? source.messageReceipts)[message.id] {
         case .displayed?: return .displayed
         case .delivered?: return .delivered
         default: return .serverAccepted
@@ -296,9 +316,9 @@ struct ConversationPresenter {
         return message.wireID == nil ? "This message has no identity to react to" : "Reactions aren't available for this message"
     }
 
-    // Search and the starred filter leave messages out, so a message they show proves nothing read up to it, and the
+    // Search results and starred messages leave others out, so a message among them proves nothing read up to it, and the
     // unread divider has no place among them.
-    var showsWholeChat: Bool { !starredOnly && searchTerm.isEmpty }
+    var showsWholeChat: Bool { results == nil }
 
     var firstUnreadID: String? { showsWholeChat ? source.openUnread.firstID : nil }
 

@@ -42,6 +42,10 @@ enum TimelineScrollPolicy {
         viewport.distanceFromTop < olderHistoryLead
     }
 
+    static func requestsNewerHistory(in viewport: TimelineViewport) -> Bool {
+        viewport.distanceFromBottom < olderHistoryLead
+    }
+
     // Never the loading-earlier cell, whose removal would drop the reader by its height.
     static func canAnchor(on id: String?) -> Bool { id != TimelineItems.loadingEarlierID }
 
@@ -68,20 +72,22 @@ enum TimelineScrollPolicy {
         let slidesFromPreviousOffset: Bool
         let stopsAtUnread: Bool
 
+        // `pagesOnly`: the list ended before the chat's newest message, so rows after its last one are a page of history the
+        // reader scrolls on to, not arrivals.
         init(previousTailID: String?, rows: [TimelineRow], wasNearBottom: Bool, typingChanged: Bool, typingLeft: Bool, canAnimate: Bool,
-             holdsNewest: Bool = false) {
+             holdsNewest: Bool = false, pagesOnly: Bool = false, opensAtUnread: Bool = true) {
             // Judged from the tail alone: the loaded window is the newest N, so its head moves as messages arrive.
             let messages = rows.flatMap(\.tiles).map(\.message)
             let tailStart = previousTailID.flatMap { id in messages.lastIndex { $0.id == id } }.map { $0 + 1 } ?? messages.count
             let appended = tailStart < messages.count
             let sentOwn = messages[tailStart...].contains(where: \.isOutgoing)
             let firstContent = previousTailID == nil
-            follows = firstContent || wasNearBottom || sentOwn
+            follows = firstContent || !pagesOnly && (wasNearBottom || sentOwn)
             slidesFromPreviousOffset = typingLeft && !appended
             // From far up in history a send jumps: a slide would cross cells that were never drawn.
-            let slides = !firstContent && (appended || typingChanged) && wasNearBottom && canAnimate
+            let slides = follows && !firstContent && (appended || typingChanged) && wasNearBottom && canAnimate
             placement = firstContent ? .newestAtOnce : slides ? .slideToNewest : follows ? .followNewest : .keepAnchor
-            stopsAtUnread = follows && (firstContent || holdsNewest && !sentOwn) && rows.contains(where: \.showsUnreadDivider)
+            stopsAtUnread = follows && (firstContent ? opensAtUnread : holdsNewest && !sentOwn) && rows.contains(where: \.showsUnreadDivider)
         }
 
         // Down to the newest, stopping with the divider's row at the top; a chat also opens back up at it. Measured with the
@@ -120,7 +126,6 @@ extension TimelineScrollPolicy {
     struct OlderHistoryRequests: Equatable {
         private(set) var inFlight = false
         private var exhaustedAt: String?
-        private var repeating = false
 
         init() {}
 
@@ -134,18 +139,9 @@ extension TimelineScrollPolicy {
             return true
         }
 
-        // Raising the window over a store that holds no older messages brings nothing, and only the next request asks
-        // the archive behind it, so ask once more at once.
-        mutating func finished(oldestID: String?, broughtOlder: Bool, mayBringMore: Bool) -> Bool {
-            guard mayBringMore else {
-                exhaustedAt = oldestID
-                inFlight = false
-                repeating = false
-                return false
-            }
-            repeating = !broughtOlder && !repeating
-            inFlight = repeating
-            return repeating
+        mutating func finished(oldestID: String?, mayBringMore: Bool) {
+            inFlight = false
+            exhaustedAt = mayBringMore ? nil : oldestID
         }
     }
 

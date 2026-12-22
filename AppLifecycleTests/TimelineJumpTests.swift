@@ -9,11 +9,14 @@ final class TimelineJumpTests: XCTestCase {
         let messagesLoadedFor: String? = "alex@example.org"
         let oldestLoadedMessageID: String? = "m1"
         let openUnread = OpenChatUnread()
+        let openChatRevision = 0
         func hasLoaded(_ messageID: String) -> Bool { true }
-        func loadOlderMessages(all: Bool) -> Bool { false }
+        func showMessages(around messageID: String) { XCTFail("the message is there") }
+        func requestEarlierHistory() -> Bool { false }
         func isBackfilling(chat: String) -> Bool { false }
         func quotedMessageID(_ reference: String, in chatID: String) -> String? { reference }
-        func couldNotShowMessage(stored: Bool) { XCTFail("the message is there") }
+        func timelineFollowsNewest(_ follows: Bool) {}
+        func messageIsMissing() { XCTFail("the message is there") }
     }
 
     // A tap on a result brings the whole chat back around the message. The unread messages above it stay unread until the

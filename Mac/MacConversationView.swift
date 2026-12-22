@@ -35,7 +35,7 @@ struct MacConversationView: View {
         #endif
     }
 
-    private func retryCopy(_ id: String?) -> RetryCopy { RetryCopy(model.messages.first { $0.id == id }, isGroup: isGroup) }
+    private func retryCopy(_ id: String?) -> RetryCopy { RetryCopy(id.flatMap(model.loadedMessage), isGroup: isGroup) }
 
     var body: some View {
         let presenter = presenter
@@ -228,10 +228,10 @@ struct MacConversationView: View {
     private func perform(_ kind: MessageAction.Kind, on message: TimelineMessage, link: URL?) {
         switch kind {
         case .reply:
-            guard let stored = model.messages.first(where: { $0.id == message.id }) else { return }
+            guard let stored = model.loadedMessage(message.id) else { return }
             composerIntent.reply(to: stored)
         case .edit:
-            guard let stored = model.messages.first(where: { $0.id == message.id }) else { return }
+            guard let stored = model.loadedMessage(message.id) else { return }
             composerIntent.edit(stored)
         case .copy: copy(message.body)
         case .star: Task { await model.toggleStar(message.id) }
@@ -286,19 +286,16 @@ struct MacConversationView: View {
     }
 }
 
-// A filter that has found nothing yet waits for the earlier messages it is loading.
 private struct MacEmptyNotice: View {
     let timeline: MacTimelineController
     let presenter: ConversationPresenter
 
     var body: some View {
-        if let notice = timeline.filtered(presenter).emptyNotice {
-            if timeline.isFiltered, timeline.loadingAll {
-                ProgressView().controlSize(.small)
-            } else {
-                ContentUnavailableView(notice.title, systemImage: notice.systemImage)
-            }
+        let presenter = timeline.filtered(presenter)
+        ZStack {
+            if let notice = presenter.emptyNotice { ContentUnavailableView(notice.title, systemImage: notice.systemImage) }
         }
+        .modifier(TimelineSearchStatus(presenter))
     }
 }
 
@@ -336,7 +333,9 @@ private struct MacMessageCommandsSource: View {
             })
             return MacMessageCommands(targets: LastMessageTargets(focused: focused), isFocused: true, readOnly: model.composerless(chatID), handlers: revealing)
         }
-        let messages = timeline.isFiltered ? presenter.timelineMessages : timeline.messages
+        // The model's own answer is observed; the timeline's rows can still be those from before it.
+        let isWhole = !model.timelineListing.hasNewer && !timeline.listing.hasNewer && !timeline.listing.id.isResults
+        let messages = isWhole ? timeline.messages : presenter.newestMessages
         return MacMessageCommands(targets: LastMessageTargets(messages: messages), isFocused: false, readOnly: model.composerless(chatID), handlers: handlers)
     }
 

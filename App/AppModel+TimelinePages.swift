@@ -7,20 +7,23 @@ struct TimelinePage {
     var receipts: [String: MessageEventKind] = [:]
     var reactableGroupMessages: Set<String> = []
     var unread: UnreadMessages?
+    // Of the whole chat, as `OpenChatPage` has them.
+    var hasOlder = false, hasNewer = false, unreadIsAhead = false
+    var newestReceivedID: String?
     // `MessageStore.chatRevision` as the page was read.
-    var revision: Int
+    var revision = 0
 
     var reachesUnread: Bool { unread.map { first in messages.contains { $0.id == first.firstMessageID } } ?? true }
 
-    // XEP-0333: a displayed marker covers every message before the one it names. `messages` are oldest first and end
-    // with the chat's newest, so no marker outside them reaches into them.
-    static func receipts(for messages: [StoredMessage], events: [String: [MessageEvent]]) -> [String: MessageEventKind] {
+    // XEP-0333: a displayed marker covers every message before the one it names, which can be after the last of
+    // `messages`; `displayed` is the newest such message known. `messages` are oldest first.
+    static func receipts(for messages: [StoredMessage], events: [String: [MessageEvent]], displayed: ChatLibraryCursor? = nil) -> [String: MessageEventKind] {
         var result: [String: MessageEventKind] = [:]
-        var displayed = false
+        var isDisplayed = false
         for message in messages.reversed() where message.isOutgoing {
             let kinds = events[message.id]?.map(\.kind) ?? []
-            displayed = displayed || kinds.contains(.displayed)
-            result[message.id] = displayed ? .displayed : kinds.contains(.delivered) ? .delivered : nil
+            isDisplayed = isDisplayed || kinds.contains(.displayed) || displayed.map { ChatLibraryCursor(message) <= $0 } ?? false
+            result[message.id] = isDisplayed ? .displayed : kinds.contains(.delivered) ? .delivered : nil
         }
         return result
     }
@@ -102,16 +105,23 @@ extension AppModel {
         }
     }
 
-    // Empty when it cannot reach the first unread message: the chat would open at the wrong place.
     private func readPage(store: MessageStore, account: String, chat: String) async throws -> TimelinePage {
-        let stored = try await store.openChatPage(accountID: account, chatID: chat, boundary: nil) {
-            ($0?.newerCount ?? 0) < Self.timelineCeiling ? OpenChatUnread.window(Self.timelinePage, reaching: $0, ceiling: Self.timelineCeiling) : 0
-        }
-        return try await loadTimeline(store: store, account: account, chat: chat, isGroup: isGroup(chat), stored: stored)
+        let request = TimelineWindow().request(opensAtUnread: true)
+        let stored = try await store.openChatPage(accountID: account, chatID: chat, boundary: nil, window: request.window)
+        return try await loadTimeline(store: store, account: account, chat: chat, stored: stored)
     }
 
-    func loadTimeline(store: MessageStore, account: String, chat: String, isGroup: Bool, stored: OpenChatPage) async throws -> TimelinePage {
-        let storedMessages = stored.messages
+    func loadTimeline(store: MessageStore, account: String, chat: String, stored: OpenChatPage) async throws -> TimelinePage {
+        var page = try await projectTimeline(stored.messages, store: store, account: account, chat: chat, endsWithNewest: !stored.hasNewer)
+        (page.unread, page.newestReceivedID, page.revision) = (stored.unread, stored.newestReceivedID, stored.revision)
+        (page.hasOlder, page.hasNewer, page.unreadIsAhead) = (stored.hasOlder, stored.hasNewer, stored.oldestIsAhead)
+        return page
+    }
+
+    // Messages as the timeline shows them, whether they follow each other in the chat or match a search.
+    func projectTimeline(_ storedMessages: [StoredMessage], store: MessageStore, account: String, chat: String,
+                         endsWithNewest: Bool) async throws -> TimelinePage {
+        let isGroup = isGroup(chat)
         var reactions: [String: [AuthenticatedReaction]] = [:]
         // One bounded query: reactions, receipts, retractions and corrections together.
         let events = try await store.eventsForChat(accountID: account, chatID: chat, messageIDs: Set(storedMessages.map(\.id)))
@@ -130,12 +140,13 @@ extension AppModel {
         }
         let returned = try await store.returnedRevisions(accountID: account, chatID: chat)
         let wordless = try await store.originals(ofWordlessReplies: storedMessages)
+        let displayed = endsWithNewest ? nil : try await store.newestDisplayed(accountID: account, chatID: chat)
         let messages = storedMessages.map {
             $0.applying(events[$0.id] ?? [], returned: returned[$0.id]).quoting(from: groupTargets, wordless: wordless)
         }
-        return TimelinePage(messages: messages,
-                            reactions: reactions, receipts: TimelinePage.receipts(for: storedMessages, events: events),
-                            reactableGroupMessages: Set(groupTargets.values.map(\.id)), unread: stored.unread, revision: stored.revision)
+        return TimelinePage(messages: messages, reactions: reactions,
+                            receipts: TimelinePage.receipts(for: storedMessages, events: events, displayed: displayed),
+                            reactableGroupMessages: Set(groupTargets.values.map(\.id)))
     }
 
     // The newest photos and videos, so their bubbles are not placeholders in the first frame: at most what a screen shows.

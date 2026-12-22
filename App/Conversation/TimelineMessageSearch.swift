@@ -6,12 +6,16 @@ import MessageStore
     var messagesLoadedFor: String? { get }
     var oldestLoadedMessageID: String? { get }
     var openUnread: OpenChatUnread { get }
+    // Another value once anything in the open chat has changed.
+    var openChatRevision: Int { get }
     func hasLoaded(_ messageID: String) -> Bool
-    func loadOlderMessages(all: Bool) async -> Bool
+    func showMessages(around messageID: String) async
+    // Answers whether the server's archive may bring older messages in.
+    func requestEarlierHistory() -> Bool
     func isBackfilling(chat: String) -> Bool
     func quotedMessageID(_ reference: String, in chatID: String) async -> String?
-    // `stored` when it is only out of the timeline's reach.
-    func couldNotShowMessage(stored: Bool)
+    func timelineFollowsNewest(_ follows: Bool)
+    func messageIsMissing()
 }
 
 enum TimelineJumpTarget: Equatable {
@@ -27,52 +31,54 @@ enum TimelineJumpTarget: Equatable {
 
 extension AppModel: TimelineHistory {
     var oldestLoadedMessageID: String? { messages.first?.id }
+    var openChatRevision: Int { openChatID.flatMap { store?.chatRevision(accountID: accountID, chatID: $0) } ?? 0 }
     func hasLoaded(_ messageID: String) -> Bool { messages.contains { $0.id == messageID } }
-    func loadWholeWindow(of chatID: String, while wanted: () -> Bool) async {
-        await TimelineMessageSearch(history: self, chatID: chatID, clock: ContinuousClock()).loadWholeWindow(while: wanted)
-    }
-    func couldNotShowMessage(stored: Bool) {
-        error = stored ? "This message is too far back to show in the chat." : "This message isn’t on this \(ThisDevice.noun)."
-    }
+    func messageIsMissing() { error = "This message isn’t on this \(ThisDevice.noun)." }
 }
 
-// Pages older history in until a message turns up. Each round raises the window a page or backfills archive pages; a
-// round may bring nothing yet, so only several empty rounds in a row, or the history saying nothing more can come, end
-// it. A quote that names nothing yet is resolved again after each round; the timeline settles its rows.
+// Brings the part of the chat around a message in, however far back it is. A quote that names nothing stored yet waits
+// for the archive: each round asks it for older messages and resolves the quote again. Several rounds in a row that bring
+// nothing, or the archive having no more, end it.
 @MainActor struct TimelineMessageSearch<C: Clock> where C.Duration == Duration {
     let history: any TimelineHistory
     let chatID: String
     let clock: C
 
-    func find(_ wanted: TimelineJumpTarget, isShown: (String) -> Bool, settle: (String?) async -> Void) async -> String? {
+    // Nil when the message is not to be found, which the reader is told, or when the chat has closed meanwhile.
+    func load(_ wanted: TimelineJumpTarget) async -> String? {
         let account = history.accountID
         var target = await resolve(wanted)
-        var idle = 0
-        for _ in 0..<40 {
-            guard isOpen(in: account) else { break }
-            if target == nil, case .listed = wanted { break }
-            if let target, isShown(target) || history.hasLoaded(target) { break }
-            let (arrived, more) = await loadOlder(in: account)
-            idle = arrived ? 0 : idle + 1
-            guard arrived || more && idle < 3 else { break }
-            if arrived { await settle(target) }
-            if target == nil, isOpen(in: account) { target = await resolve(wanted) }
-        }
-        await settle(target)
+        if target == nil, case .quoted = wanted { target = await awaitArchive(for: wanted, in: account) }
         guard isOpen(in: account) else { return nil }
-        if let target, isShown(target) { return target }
-        if target.map(history.hasLoaded) != true { history.couldNotShowMessage(stored: target != nil) }
-        return nil
+        if let target, !history.hasLoaded(target) {
+            await history.showMessages(around: target)
+            guard isOpen(in: account) else { return nil }
+        }
+        guard let target, history.hasLoaded(target) else {
+            history.messageIsMissing()
+            return nil
+        }
+        return target
     }
 
-    // `loadOlderMessages` answers true without loading while a page is already coming in, so it is asked again.
-    func loadWholeWindow(while wanted: () -> Bool) async {
-        let account = history.accountID
-        for _ in 0..<100 {
-            guard !Task.isCancelled, history.accountID == account, wanted() else { return }
-            if history.messagesLoadedFor == chatID, await !history.loadOlderMessages(all: true) { return }
-            do { try await clock.sleep(for: .milliseconds(100)) } catch { return }
+    private func awaitArchive(for wanted: TimelineJumpTarget, in account: String) async -> String? {
+        var idle = 0
+        for _ in 0..<40 {
+            guard isOpen(in: account) else { return nil }
+            let revision = history.openChatRevision
+            let more = history.requestEarlierHistory()
+            var deadline = clock.now.advanced(by: .seconds(1))
+            while history.openChatRevision == revision, isOpen(in: account) {
+                if history.isBackfilling(chat: chatID) { deadline = clock.now.advanced(by: .seconds(1)) }
+                guard more, clock.now < deadline else { break }
+                do { try await clock.sleep(for: .milliseconds(100)) } catch { return nil }
+            }
+            let arrived = history.openChatRevision != revision
+            if arrived, let target = await resolve(wanted) { return target }
+            idle = arrived ? 0 : idle + 1
+            guard more, idle < 3 else { return nil }
         }
+        return nil
     }
 
     // A loaded message needs no turn for the store, in which the chat would show at its old place.
@@ -83,18 +89,5 @@ extension AppModel: TimelineHistory {
 
     private func isOpen(in account: String) -> Bool {
         !Task.isCancelled && history.accountID == account && history.messagesLoadedFor == chatID
-    }
-
-    private func loadOlder(in account: String) async -> (arrived: Bool, more: Bool) {
-        let oldest = history.oldestLoadedMessageID
-        let more = await history.loadOlderMessages(all: false)
-        // A window raise has reloaded by now; an archive backfill pages in over time.
-        var deadline = clock.now.advanced(by: .seconds(1))
-        while history.oldestLoadedMessageID == oldest, isOpen(in: account) {
-            if history.isBackfilling(chat: chatID) { deadline = clock.now.advanced(by: .seconds(1)) }
-            guard clock.now < deadline else { break }
-            do { try await clock.sleep(for: .milliseconds(100)) } catch { break }
-        }
-        return (history.oldestLoadedMessageID != oldest, more)
     }
 }

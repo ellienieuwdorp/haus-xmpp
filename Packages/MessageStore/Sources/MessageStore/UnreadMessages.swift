@@ -18,28 +18,44 @@ public struct MessagePosition: Sendable, Equatable {
     public let newerCount: Int
 }
 
-/// A chat's newest messages and what is unread, as of one moment.
+/// Some of a chat's messages and what is unread in all of it, as of one moment.
 public struct OpenChatPage: Sendable {
     public let unread: UnreadMessages?
     /// The older of the boundary asked for and the first unread message; what follows it when it was taken back.
     public let oldest: MessagePosition?
+    /// `oldest` comes after the last of `messages`.
+    public let oldestIsAhead: Bool
     public let messages: [StoredMessage]
+    /// Whether the chat has messages before the first and after the last of `messages`.
+    public let hasOlder: Bool
+    public let hasNewer: Bool
+    public let newestReceivedID: String?
     /// Compared with `MessageStore.chatRevision` later.
     public let revision: Int
 }
 
 extension MessageStore {
-    /// One snapshot: a message another task or process stores meanwhile is in all of it or in none. `limit` sizes the
-    /// page from where the oldest boundary is.
+    /// One snapshot: a message another task or process stores meanwhile is in all of it or in none. `window` chooses the
+    /// messages from where `oldest` and the first unread message are.
     public func openChatPage(accountID: String, chatID: String, boundary: String?,
-                             limit: @Sendable (MessagePosition?) -> Int) throws -> OpenChatPage {
+                             window: @Sendable (_ oldest: MessagePosition?, _ firstUnread: MessagePosition?) -> ChatWindow) throws -> OpenChatPage {
         try trackChatChanges()
         try noteOtherWriters()
         return try connection.transaction(begin: "BEGIN") {
             let revision = chatRevision(accountID: accountID, chatID: chatID)
             let unread = try unreadMessages(accountID: accountID, chatID: chatID)
             let oldest = try oldestMessage(accountID: accountID, chatID: chatID, among: [boundary, unread?.firstMessageID].compactMap(\.self))
-            return OpenChatPage(unread: unread, oldest: oldest, messages: try messages(accountID: accountID, chatID: chatID, limit: limit(oldest)),
+            let first = try oldest?.messageID == unread?.firstMessageID ? oldest
+                : oldestMessage(accountID: accountID, chatID: chatID, among: [unread?.firstMessageID].compactMap(\.self))
+            let messages = try messages(accountID: accountID, chatID: chatID, in: window(oldest, first))
+            let hasOlder = try messages.first.map { try hasMessages(accountID: accountID, chatID: chatID, .older, than: $0) }
+            let hasNewer = try messages.last.map { try hasMessages(accountID: accountID, chatID: chatID, .newer, than: $0) }
+            var oldestIsAhead = false
+            if let oldest, let last = messages.last, hasNewer == true {
+                oldestIsAhead = try isNewer(accountID: accountID, messageID: oldest.messageID, than: last)
+            }
+            return OpenChatPage(unread: unread, oldest: oldest, oldestIsAhead: oldestIsAhead, messages: messages, hasOlder: hasOlder ?? false,
+                                hasNewer: hasNewer ?? false, newestReceivedID: try newestReceived(accountID: accountID, chatID: chatID),
                                 revision: revision)
         }
     }
