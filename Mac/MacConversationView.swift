@@ -333,7 +333,9 @@ private struct MacMessageCommandsSource: View {
             })
             return MacMessageCommands(targets: LastMessageTargets(focused: focused), isFocused: true, readOnly: model.composerless(chatID), handlers: revealing)
         }
-        let messages = timeline.listing.id.isResults || timeline.listing.hasNewer ? presenter.newestMessages : timeline.messages
+        // The model's own answer is observed; the timeline's rows can still be those from before it.
+        let isWhole = !model.timelineListing.hasNewer && !timeline.listing.hasNewer && !timeline.listing.id.isResults
+        let messages = isWhole ? timeline.messages : presenter.newestMessages
         return MacMessageCommands(targets: LastMessageTargets(messages: messages), isFocused: false, readOnly: model.composerless(chatID), handlers: handlers)
     }
 
