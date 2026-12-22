@@ -63,8 +63,7 @@ extension AccountEncryptionState {
         bundles[device.id] = bundle
     }
 
-    // Losing the verified device leaves its owner guarded. Accepting a waiting one ends that, unless another still waits:
-    // no other decision may answer for it.
+    // Losing the verified device leaves its owner guarded. Accepting a waiting one ends that, unless another still waits.
     mutating func decide(_ trust: DeviceTrust, about device: EncryptionDevice) {
         for index in devices.indices where devices[index].jid == device.jid && devices[index].identity == device.identity
             && (trust == .rejected || devices[index].deviceID == device.deviceID) { devices[index].trust = trust }
