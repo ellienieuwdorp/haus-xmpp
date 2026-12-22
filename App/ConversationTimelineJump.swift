@@ -33,6 +33,13 @@ extension ConversationTimelineController {
         }
     }
 
+    // The message a load must keep, and what is around it: where a jump goes, or the first one in sight.
+    var readerID: String? {
+        if listsResults { return filterPlace.rowID }
+        let shown = collectionView.indexPathsForVisibleItems.sorted().compactMap { dataSource.itemIdentifier(for: $0) }
+        return jump.scrollTarget ?? heldRow?.id ?? shown.first(where: TimelineScrollPolicy.canAnchor)
+    }
+
     var listsResults: Bool { rows.last?.message.isResult == true }
 
     private func showsInPlace(_ id: String) -> Bool { !listsResults && rowsByID[id] != nil }

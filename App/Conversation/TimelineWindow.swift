@@ -37,6 +37,7 @@ struct TimelineWindow {
         fileprivate let count: Int, held: Int
         fileprivate let span: (from: ChatLibraryCursor, through: ChatLibraryCursor?)?
         fileprivate let isAtNewest: Bool, opensAtUnread: Bool
+        fileprivate let reader: ChatLibraryCursor?
 
         func window(oldest: MessagePosition?, firstUnread: MessagePosition?) -> ChatWindow {
             switch step {
@@ -56,7 +57,8 @@ struct TimelineWindow {
 
         private func within(minimum: Int = 0, newer: Int = 0, dropping: ChatSpan.End) -> ChatWindow {
             guard let span else { return .newest(limit: count) }
-            return .span(ChatSpan(from: span.from, through: span.through, minimum: minimum, newer: newer, limit: capacity, dropping: dropping))
+            return .span(ChatSpan(from: span.from, through: span.through, minimum: minimum, newer: newer, limit: capacity, dropping: dropping,
+                                  reader: reader))
         }
     }
 
@@ -67,6 +69,8 @@ struct TimelineWindow {
     private(set) var unreadIsAhead = false
     private(set) var step: Step?
     var followsNewest = true
+    // The message the reader's place in the chat hangs on, asked for as a load starts.
+    var reader: (@MainActor () -> String?)?
 
     // Changes with each opening, and `serial` with each step: a load from before either answers neither.
     private var opening = 0, serial = 0
@@ -74,9 +78,9 @@ struct TimelineWindow {
     private var span: (from: ChatLibraryCursor, through: ChatLibraryCursor)?
 
     mutating func reopen() {
-        let next = (listing.id.serial + 1, opening + 1)
+        let next = (listing.id.serial + 1, opening + 1, reader)
         self = TimelineWindow()
-        (listing.id.serial, opening) = next
+        (listing.id.serial, opening, reader) = next
     }
 
     mutating func go(_ step: Step) {
@@ -94,10 +98,10 @@ struct TimelineWindow {
         if listing.hasNewer || held >= Self.capacity && !followsNewest { go(.newest) }
     }
 
-    func request(opensAtUnread: Bool) -> Request {
+    func request(opensAtUnread: Bool, reader: ChatLibraryCursor? = nil) -> Request {
         Request(opening: opening, serial: serial, step: step, count: count, held: held,
                 span: span.map { ($0.from, listing.hasNewer ? $0.through : nil) },
-                isAtNewest: span == nil || followsNewest && !listing.hasNewer, opensAtUnread: opensAtUnread)
+                isAtNewest: span == nil || followsNewest && !listing.hasNewer, opensAtUnread: opensAtUnread, reader: reader)
     }
 
     func isCurrent(_ request: Request) -> Bool { request.opening == opening }

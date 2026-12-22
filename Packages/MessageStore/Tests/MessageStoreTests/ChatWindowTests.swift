@@ -89,6 +89,24 @@ private func fill(_ store: MessageStore, count: Int) async throws -> [String] {
     }
 }
 
+// An archive page can store more between the window's start and the reader than a window holds.
+@Test func aWindowThatOverflowsKeepsWhatIsAroundTheReader() async throws {
+    try await withEncryptedStore(account: account, chats: [(peer, "Peer"), (other, "Other")]) { store, _ in
+        let ids = try await fill(store, count: 700)
+        let first = try ChatLibraryCursor(#require(try await page(store, .newest(limit: 700)).messages.first))
+        func shown(from: ChatLibraryCursor, through: Int?, dropping: ChatSpan.End, reader: Int) async throws -> [String] {
+            let end = through.map { ChatLibraryCursor(sentAt: Date(timeIntervalSince1970: Double($0 / 7)), id: ids[$0]) }
+            let reader = ChatLibraryCursor(sentAt: Date(timeIntervalSince1970: Double(reader / 7)), id: ids[reader])
+            return try await page(store, .span(ChatSpan(from: from, through: end, limit: 300, dropping: dropping, reader: reader))).messages.map(\.id)
+        }
+        #expect(try await shown(from: first, through: nil, dropping: .newest, reader: 600) == Array(ids[400...]))
+        #expect(try await shown(from: first, through: 650, dropping: .newest, reader: 250) == Array(ids[100..<400]))
+        #expect(try await shown(from: first, through: 650, dropping: .newest, reader: 150) == Array(ids[..<300]), "far from what goes")
+        #expect(try await shown(from: first, through: 299, dropping: .newest, reader: 290) == Array(ids[..<300]), "nothing goes")
+        #expect(try await shown(from: first, through: 650, dropping: .oldest, reader: 360) == Array(ids[210..<510]))
+    }
+}
+
 @Test func aSearchCoversEveryStoredMessageAsItReadsNow() async throws {
     try await withEncryptedStore(account: account, chats: [(peer, "Peer"), (other, "Other")]) { store, _ in
         // More than one batch, with equal times across the batches' edges.

@@ -75,6 +75,7 @@ import SwiftUI
         let token = observation
         return withObservationTracking {
             guard model.messagesLoadedFor == chatID else { return MacTimelineContent() }
+            model.timelineWindow.reader = { [weak self] in self?.readerID }
             let presenter = filtered(makePresenter())
             let rows = TimelineItems.rows(for: presenter.timelineMessages, firstUnreadID: presenter.firstUnreadID, albums: presenter.showsWholeChat)
             return MacTimelineContent(isLoaded: true, rows: rows, typing: presenter.typing, loadingEarlier: presenter.loadingEarlier,
@@ -449,6 +450,12 @@ extension MacTimelineController {
         var next = next
         next.rows = next.rows.dropLast() + rows[index...]
         return next
+    }
+
+    // The message a load must keep, and what is around it.
+    private var readerID: String? {
+        guard listing.id.isResults else { return table.readerRow()?.id }
+        return if case .row(let id, _)? = unfiltered?.place { id } else { nil }
     }
 
     func followsNewest(_ follows: Bool) { if !listing.id.isResults { model.timelineFollowsNewest(follows) } }

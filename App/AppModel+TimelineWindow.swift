@@ -24,11 +24,11 @@ extension AppModel {
 
     private func listed(_ ofResults: Bool) -> [ChatMessage] { ofResults ? timelineFilter.results?.page.messages ?? [] : messages }
 
-    // The first unread message while that is still ahead, then the newest.
+    // The first unread message while that is still ahead; asked again on the way to it, and after it, the newest.
     func showNewestMessages(ofResults: Bool = false) async {
         if ofResults { return await timelineFilter.showNewest() }
         guard openChatID != nil else { return }
-        if timelineWindow.unreadIsAhead, let first = openUnread.boundary, timelineWindow.step == nil {
+        if timelineWindow.unreadIsAhead, let first = openUnread.boundary, timelineWindow.step != .around(first) {
             await moveTimeline(.around(first))
         } else {
             openUnread.wentToNewest()
@@ -66,7 +66,8 @@ extension AppModel {
     // The unread boundary and the page are one snapshot, so nothing on the page is marked read before it is asked about.
     func loadOpenChat(store: MessageStore, account: String, chat: String, unlessLoaded: Bool = false) async throws {
         let catchUp = unreadCatchUp, starts = readingStarts, asked = openUnread.boundary
-        let request = timelineWindow.request(opensAtUnread: openUnread.opensAtUnread)
+        let reader = timelineWindow.reader?().flatMap { id in messages.first { $0.id == id } }.map(ChatLibraryCursor.init)
+        let request = timelineWindow.request(opensAtUnread: openUnread.opensAtUnread, reader: reader)
         let stored = try await store.openChatPage(accountID: account, chatID: chat, boundary: asked, window: request.window)
         guard accountID == account, openChatID == chat else { return }
         let page = try await loadTimeline(store: store, account: account, chat: chat, stored: stored)

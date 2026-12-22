@@ -66,6 +66,7 @@ struct ConversationTimeline: UIViewControllerRepresentable {
         controller.onOpenGroup = onOpenGroup
         controller.setChat(chatID, history: history, onShowQuote: onShowQuote)
         controller.media = media
+        media?.timelineWindow.reader = { [weak controller] in controller?.readerID }
         controller.uploads = media?.uploadProgress
         controller.unread = unread
         controller.update(messages: messages, listing: listing, typing: typing, loadingEarlier: loadingEarlier, accent: accent, onToggleStar: onToggleStar,

@@ -26,9 +26,13 @@ public struct ChatSpan: Sendable, Equatable {
     /// Of more than this many, those at the `dropping` end are left out.
     public var limit: Int
     public var dropping: End
+    /// Where the chat is being read. When leaving messages out would come near it, the page is the messages around it.
+    public var reader: ChatLibraryCursor?
 
-    public init(from: ChatLibraryCursor, through: ChatLibraryCursor?, minimum: Int = 0, newer: Int = 0, limit: Int, dropping: End) {
+    public init(from: ChatLibraryCursor, through: ChatLibraryCursor?, minimum: Int = 0, newer: Int = 0, limit: Int, dropping: End,
+                reader: ChatLibraryCursor? = nil) {
         self.from = from; self.through = through; self.minimum = minimum; self.newer = newer; self.limit = limit; self.dropping = dropping
+        self.reader = reader
     }
 }
 
@@ -42,6 +46,8 @@ extension ChatLibraryCursor: Comparable {
 extension MessageStore {
     /// The most messages one window holds; larger limits are capped.
     public static let chatWindowLimit = 1_000
+    // More messages than a screen shows.
+    private static let aroundReader = 100
     // How far from the newest message `newestDisplayed` and `newestReceived` look, so their cost never follows the chat's length.
     private static let newestReach = 2_000
 
@@ -53,14 +59,33 @@ extension MessageStore {
             return try timeline(chat, .older, limit: Self.capped(limit))
         case .around(let messageID, let older, let limit):
             guard let anchor = try message(accountID: accountID, messageID: messageID), anchor.chatID == chatID else { throw MessageStoreError.invalidValue }
-            let limit = Self.capped(limit), position = ChatLibraryCursor(anchor)
-            var after = try timeline(chat, .newer, beyond: position, limit: max(0, limit - 1 - older))
-            let before = try timeline(chat, .older, beyond: position, limit: limit - 1 - after.count)
-            let missing = limit - 1 - after.count - before.count
-            if missing > 0, let last = after.last { after += try timeline(chat, .newer, beyond: ChatLibraryCursor(last), limit: missing) }
-            return before + [anchor] + after
+            return try messages(chat, around: ChatLibraryCursor(anchor), older: older, limit: Self.capped(limit))
         case .span(let span):
-            return try messages(chat, in: span)
+            let held = try messages(chat, in: span)
+            guard let reader = span.reader, try cuts(held, of: span, near: reader, in: chat) else { return held }
+            let limit = Self.capped(span.limit)
+            return try messages(chat, around: reader, older: limit / 2, limit: limit)
+        }
+    }
+
+    private func messages(_ chat: ChatRows, around position: ChatLibraryCursor, older: Int, limit: Int) throws -> [StoredMessage] {
+        var after = try timeline(chat, .newer, from: position, limit: max(1, limit - older))
+        let before = try timeline(chat, .older, beyond: position, limit: limit - after.count)
+        let missing = limit - after.count - before.count
+        if missing > 0, let last = after.last { after += try timeline(chat, .newer, beyond: ChatLibraryCursor(last), limit: missing) }
+        return before + after
+    }
+
+    // Only a page at its limit left messages of the span out.
+    private func cuts(_ held: [StoredMessage], of span: ChatSpan, near reader: ChatLibraryCursor, in chat: ChatRows) throws -> Bool {
+        guard held.count >= Self.capped(span.limit), let first = held.first, let last = held.last else { return false }
+        switch span.dropping {
+        case .newest:
+            guard held.suffix(Self.aroundReader).first.map({ ChatLibraryCursor($0) <= reader }) == true else { return false }
+            if let through = span.through { return ChatLibraryCursor(last) < through }
+            return try hasMessages(accountID: chat.accountID, chatID: chat.chatID, .newer, than: last)
+        case .oldest:
+            return ChatLibraryCursor(first) > span.from && held.prefix(Self.aroundReader).last.map { ChatLibraryCursor($0) >= reader } == true
         }
     }
 

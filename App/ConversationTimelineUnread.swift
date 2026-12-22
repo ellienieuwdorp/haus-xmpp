@@ -32,6 +32,9 @@ struct TimelineFilterPlace {
         return false
     }
 
+    // Of the chat behind a search.
+    var rowID: String? { if case .row(let row, _) = kept { row.id } else { nil } }
+
     mutating func returns(to place: Place) {
         if isFiltered { kept = place }
     }

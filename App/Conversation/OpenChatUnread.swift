@@ -37,7 +37,7 @@ import Observation
     @ObservationIgnored private var left: Left?
     @ObservationIgnored private var sent = false
     @ObservationIgnored private var seen: ChatLibraryCursor?
-    // The reader went to the newest message, so a load no longer takes them to the first unread one.
+    // The reader went elsewhere in the chat, so a load no longer takes them to the first unread message.
     @ObservationIgnored private var passedUnread = false
     @ObservationIgnored private var isLoaded = false
     @ObservationIgnored private var nextUnread: String?
@@ -80,7 +80,7 @@ import Observation
     func forgetSeen() { seen = nil }
 
     // The divider goes in the update that shows the message.
-    func messageSent() { (sent, jumping) = (true, .none) }
+    func messageSent() { (sent, jumping, passedUnread) = (true, .none, true) }
 
     func counted(_ unread: Int, from first: String?) {
         nextUnread = first
@@ -90,7 +90,7 @@ import Observation
     func counted(_ chat: ChatSummary?) { counted(chat?.unreadCount ?? 0, from: chat?.firstUnreadID) }
 
     // Nothing counts as read until the jump lands, nor then while unread messages it passed over are above the screen.
-    func jump() { jumping = .underway }
+    func jump() { (jumping, passedUnread) = (.underway, true) }
 
     func landed() { if jumping == .underway { jumping = .landed } }
 
