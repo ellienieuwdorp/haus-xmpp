@@ -8,7 +8,7 @@
 
 ## Guarantees
 
-- Outgoing OMEMO 2 messages carry their origin ID inside SCE as well as outside. A modern reaction may target only a message whose reference is authenticated and unique within the account and chat; ambiguous references select nothing, and received outer IDs never authorize a target.
+- Outgoing OMEMO 2 messages carry their origin ID inside SCE as well as outside. An update in a modern chat may target only a message whose reference is authenticated and unique within the account and chat, or one sent encrypted in legacy OMEMO, which has no authenticated reference, by a stanza ID that names one stored message. Ambiguous references select nothing.
 - A legacy reaction names its target by the stored wire ID, outside the ciphertext. An incoming plain reaction has a server-authenticated sender and an unauthenticated target, which must still resolve to one stored message.
 - Reactions have their own durable intentions, ciphertext and events and never create chat bubbles. Ratchets and ciphertext commit together; the drain claims only prepared IDs, replays only the exact saved bytes after rechecking trust, and treats a written stanza as uncertain until the server accepts it.
 - A reaction a server returns stops showing, and the previous set shows again, until a retry. Edits and unsends do the same.
