@@ -1,7 +1,7 @@
 # Compiles the iPhone app for devices, unsigned, and runs the app's hosted unit tests: the `HausXMPPLifecycle` scheme on
-# an iOS simulator and the `HausXMPPMac` scheme's tests on the runner's macOS. The two test jobs compile the apps for the
-# simulator and the Mac, so the build job covers the device SDK, which neither touches. Nothing is signed, archived or
-# uploaded, and the UI tests don't run here.
+# an iOS simulator and the `HausXMPPMac` scheme's tests on the runner's macOS. The tests compile the apps for the
+# simulator and the Mac, so the device build covers the SDK neither touches. Nothing is signed, archived or uploaded, and
+# the UI tests don't run here.
 #
 # Security properties, for anyone changing this file:
 # - Every job runs on a GitHub-hosted runner, a fresh VM per job; no job may target a self-hosted runner.
@@ -76,14 +76,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The Mac app has no build job of its own: its targets are arm64 only, so the Mac tests' Debug build compiles exactly
-  # what one would, and a second job only held one of the five macOS slots.
+  # One job for both: together they take less time than the lifecycle tests, and macOS runners are scarce. The Mac app
+  # needs no build of its own: its targets are arm64 only, so the tests' Debug build compiles exactly what one would.
   build:
-    name: Build HausXMPP for iOS devices
+    name: iOS device build and Mac tests
     # GitHub's macOS arm64 image with Xcode 27 (https://github.com/actions/runner-images). It also carries newer betas
     # and release candidates; DEVELOPER_DIR pins the image's default, released Xcode 27.
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
     env:
@@ -94,10 +94,17 @@ jobs:
           persist-credentials: false
       - name: Show the toolchain
         run: xcodebuild -version
-      - name: Build
+      - name: Build for iOS devices
         run: |
           xcodebuild build -project HausXMPP.xcodeproj -scheme HausXMPP -configuration Debug \
             -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData -quiet \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      # Hosted in the unsigned Debug app, which under XCTest starts no model, window or network (`MacTestHost`).
+      - name: Mac tests
+        if: ${{ !cancelled() }}
+        run: |
+          xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPMac -destination 'platform=macOS' \
+            -derivedDataPath build/DerivedData -quiet \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 
   lifecycle:
@@ -163,24 +170,3 @@ jobs:
           for seconds, name in sorted(cases, reverse=True)[:10]:
               print(f"{seconds:6.2f}s  {name}")
           '
-
-  mac-tests:
-    name: Mac tests
-    runs-on: xcode-27
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_27.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Show the toolchain
-        run: xcodebuild -version
-      # Hosted in the unsigned Debug app, which under XCTest starts no model, window or network (`MacTestHost`).
-      - name: Test
-        run: |
-          xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPMac -destination 'platform=macOS' \
-            -derivedDataPath build/DerivedData -quiet \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
