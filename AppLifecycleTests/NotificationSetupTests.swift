@@ -1,0 +1,29 @@
+import Observation
+import XCTest
+@testable import HausXMPP
+
+@MainActor final class NotificationSetupTests: XCTestCase {
+    // The views read the switch on the model, which does not store it.
+    func testThePushSwitchFollowsTheAccountFromLaunchAndTheViewsSeeItChange() async {
+        let preferences = AppModel().preferences, saved = preferences.string(forKey: "lastAccount")
+        let account = UUID().uuidString.lowercased() + "@example.org"
+        defer {
+            preferences.set(saved, forKey: "lastAccount")
+            preferences.removeObject(forKey: "pushOff." + account)
+        }
+        preferences.set(account, forKey: "lastAccount")
+        XCTAssertTrue(AppModel().pushWanted)
+        preferences.set(true, forKey: "pushOff." + account)
+        let model = AppModel(), changes = Changes()
+        XCTAssertFalse(model.pushWanted, "turned off before this launch")
+        withObservationTracking { _ = model.pushWanted } onChange: { changes.count += 1 }
+        await model.signOut()
+        XCTAssertTrue(model.pushWanted, "the choice was that account's own")
+        XCTAssertEqual(changes.count, 1, "the switch is drawn again")
+    }
+}
+
+// `withObservationTracking` calls back synchronously on the mutating thread (main, here).
+private final class Changes: @unchecked Sendable {
+    var count = 0
+}
