@@ -29,9 +29,10 @@ extension AccountEncryptionState {
     mutating func observe(_ bundle: XMPPOMEMOBundle, owner: String, profile: XMPPOMEMOProfile, id: UInt32, at date: Date) {
         let records = devices.filter { $0.jid == owner && $0.deviceID == id }
         let last = records.last { $0.profile == profile }
-        var device = records.first { $0.profile == profile && $0.identityKey == bundle.identityKey }
-            ?? EncryptionDevice(jid: owner, profile: profile, deviceID: id, identityKey: bundle.identityKey, trust: .undecided, active: true,
-                                identityChanged: false, addedAt: date)
+        let known = records.first { $0.profile == profile && $0.identityKey == bundle.identityKey }
+        var device = known ?? EncryptionDevice(jid: owner, profile: profile, deviceID: id, identityKey: bundle.identityKey, trust: .undecided,
+                                               active: true, identityChanged: false)
+        if known == nil { device.addedAt = records.first { $0.identity == device.identity }.map(\.addedAt) ?? date }
         // Without a key of its own, this version compares with the other one's.
         if last.map({ $0.id != device.id }) ?? records.contains(where: { $0.identity != device.identity }) {
             device.identityChanged = true

@@ -5,7 +5,7 @@ import MessageStore
 import OMEMO
 import XMPPProtocol
 
-// Integration harness for disposable localhost accounts. Its automatic trust is harness policy, never the app's.
+// Integration harness for disposable localhost accounts. What it accepts is harness policy, never the app's.
 @main struct OMEMOLab {
     enum Failure: Error { case arguments, permissions, unexpectedState, plaintextReceived, timeout, mismatch }
     struct Credentials: Decodable { let jid: String; let password: String }
