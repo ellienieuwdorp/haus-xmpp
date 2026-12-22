@@ -48,84 +48,10 @@ public actor OMEMOService {
         try await gate.run { try await asStanzaError { try await self.refreshLocked(account: account, peer: peer, profile: profile, transport: transport) } }
     }
 
-    func refreshLocked(account: String, peer: String, profile requested: XMPPOMEMOProfile?,
-                               transport: any OMEMOTransport, updateSelection: Bool = true) async throws -> EncryptionOverview {
-        let (revision, old) = try await load(account)
-        var state = old
-        let owners = Array(Set([account, peer])).sorted()
-        // Both versions of every owner's list are read, so the version probe below needs no lookup of its own.
-        let reading = await transport.omemoDeviceEpoch().map { DeviceFreshness.Reading(epoch: $0, at: freshDevices.now()) }
-        var lookups = DeviceLookups(transport: transport, connection: reading?.epoch.session)
-        let selected = requested ?? state.profiles[peer]
-        var known: [DeviceLookups.Bundle] = []
-        if let selected { known = try await advertisedLookups(owners, account: account, profile: selected, state: state) }
-        await lookups.ask(lists: listLookups(owners), bundles: known)
-        try lookups.requireReachable(peer, account: account)
-        let profile: XMPPOMEMOProfile
-        var probedEmpty = false
-        if let selected { profile = selected }
-        else {
-            let legacy = try lookups.list(peer, .legacy) ?? []
-            // Select a deployed profile once, never silently downgrade an existing conversation.
-            profile = legacy.isEmpty ? .modern : .legacy
-            probedEmpty = legacy.isEmpty
-        }
-        let refreshed = try await mergeRefreshed(owners, account: account, profile: profile, lookups: lookups, into: &state)
-        let peerAdvertises = (refreshed.advertised[peer] ?? 0) > 0
-        let incompatible = !refreshed.otherVersionOnly.isEmpty
-        // An empty probe (offline server, missing node) must not pin a version the peer never published.
-        if updateSelection, !(probedEmpty && !peerAdvertises) { state.profiles[peer] = profile }
-        if updateSelection { state.incompatiblePeers[peer] = incompatible }
-        try await save(state, revision: revision, account: account)
-        if let reading, await transport.omemoDeviceEpoch()?.isUnchanged(since: reading.epoch) == true {
-            freshDevices.record(owners, account: account, profile: profile, reading: reading, refreshed: refreshed)
-        }
-        var result = try overview(state, account: account, peer: peer, profileOverride: profile, incompatibleOverride: incompatible,
-                                  waiting: try await waitingDevices(state, account: account, peer: peer, sending: profile))
-        result.unavailableDevices = refreshed.unavailable
-        result.advertisedDevices = refreshed.advertised
-        result.otherVersionOnlyDevices = refreshed.otherVersionOnly
-        return result
-    }
-
     public func overview(account: String, peer: String) async throws -> EncryptionOverview {
         let (_, state) = try await load(account)
         return try overview(state, account: account, peer: peer,
                             waiting: try await waitingDevices(state, account: account, peer: peer, sending: state.profiles[peer] ?? .legacy))
-    }
-
-    private func overview(_ state: AccountEncryptionState, account: String, peer: String, profileOverride: XMPPOMEMOProfile? = nil,
-                          incompatibleOverride: Bool? = nil, waiting: [EncryptionDevice]) throws -> EncryptionOverview {
-        let profile = profileOverride ?? state.profiles[peer] ?? .legacy
-        let local = try engine(state, profile)
-        var result = EncryptionOverview(profile: profile, localDeviceID: local.deviceID,
-                                        localFingerprint: try OMEMOEngine.fingerprintBytes(for: local.identityKey, profile: profile.crypto).map { String(format: "%02x", $0) }.joined(),
-                                        devices: state.devices.filter { $0.profile == profile && ($0.jid == peer || $0.jid == account) } + waiting,
-                                        hasIncompatibleDevices: incompatibleOverride ?? state.incompatiblePeers[peer] ?? false)
-        // Only a completed refresh stores devices, a pinned version or an incompatibility answer.
-        result.isPeerKnown = state.incompatiblePeers[peer] != nil || state.profiles[peer] != nil || state.devices.contains { $0.jid == peer }
-        result.holdsNewDevices = state.verifiedOwners.contains(peer)
-        return result
-    }
-
-    // Incoming messages decrypt in the version they were sent in, so other-version devices holding retained
-    // ciphertext must be reviewable from this chat. Read from retained envelopes, never from content.
-    private func waitingDevices(_ state: AccountEncryptionState, account: String, peer: String,
-                                sending profile: XMPPOMEMOProfile) async throws -> [EncryptionDevice] {
-        var result: [EncryptionDevice] = []
-        for sender in Set([peer, account]).sorted() {
-            for item in try await store.pendingEncryptedIncoming(accountID: account, sender: sender) {
-                // Group envelopes have their own shape and never decode here.
-                guard let retained = try? JSONDecoder().decode(RetainedEnvelope.self, from: item.wire),
-                      retained.envelope.profile != profile,
-                      sender == peer || retained.to.map(bare) == peer,
-                      let device = state.devices.last(where: { $0.jid == sender && $0.profile == retained.envelope.profile
-                                                               && $0.deviceID == retained.envelope.senderDeviceID }),
-                      !device.trust.permitsEncryption, !result.contains(where: { $0.id == device.id }) else { continue }
-                result.append(device)
-            }
-        }
-        return result
     }
 
     /// Takes the fingerprint-scoped identifier the UI displayed, so a stale trust sheet cannot accept a replacement
@@ -192,7 +118,8 @@ public actor OMEMOService {
         // Validate both public identities before the first mutation: a stale sheet must not retire an unrelated
         // replacement that reused this numeric device ID.
         var profiles: [XMPPOMEMOProfile] = []
-        for profile in [selected.profile, selected.profile == .legacy ? .modern : .legacy] {
+        // Legacy OMEMO first: listed there alone, even briefly, the device would take chats to it.
+        for profile in [XMPPOMEMOProfile.legacy, .modern] {
             let ids = try await ownList(account: account, profile: profile, transport: transport)
             if ids.contains(selected.deviceID) {
                 let bundle = try await transport.fetchOMEMOBundle(for: account, deviceID: selected.deviceID, profile: profile)
@@ -326,20 +253,17 @@ public actor OMEMOService {
                     try Task.checkCancellation()
                     let wire = try await self.store.encryptedOutgoing(accountID: account, messageID: message.id)
                     var saved = try wire.map { try JSONDecoder().decode(PreparedEnvelope.self, from: $0) }
-                    func refresh() async throws {
-                        let refresh = [message.chatID, saved?.envelope.profile.rawValue ?? "selected"].joined(separator: " ")
-                        guard !refreshed.contains(refresh) else { return }
-                        try await self.refreshUnlessCurrent(account: account, peer: message.chatID, profile: saved?.envelope.profile, transport: transport,
-                                                            updateSelection: saved == nil)
-                        refreshed.insert(refresh)
+                    if !refreshed.contains(message.chatID) {
+                        try await self.refreshUnlessCurrent(account: account, peer: message.chatID, transport: transport)
+                        refreshed.insert(message.chatID)
                     }
-                    try await refresh()
                     if let sealed = saved, try await self.recipientsChanged(since: sealed, peer: message.chatID, account: account) {
                         if try await self.store.discardUnsentCiphertext(accountID: account, messageID: message.id) {
                             saved = nil
-                            try await refresh()
                         } else {
-                            try await self.validatePrepared(sealed, state: try await self.load(account).1, account: account)
+                            let state = try await self.load(account).1
+                            try state.requireDevices(of: [account, message.chatID], sealed.envelope.profile)
+                            try await self.validatePrepared(sealed, state: state, account: account)
                         }
                     }
                     if saved == nil {
@@ -386,9 +310,7 @@ public actor OMEMOService {
 
     private func sealContent(_ plaintext: Data, account: String, peer: String, profile: XMPPOMEMOProfile,
                              state: inout AccountEncryptionState) throws -> PreparedEnvelope {
-        let recipients = state.devices.filter { $0.profile == profile && $0.active && ($0.jid == peer || $0.jid == account) }
-        guard !recipients.contains(where: { $0.trust == .undecided }) else { throw OMEMOError.trustRequired }
-        let accepted = recipients.filter { $0.trust.permitsEncryption }
+        let accepted = try state.directRecipients(account: account, peer: peer, profile)
         guard peer == account || accepted.contains(where: { $0.jid == peer }) else { throw OMEMOError.noDevices }
         guard !accepted.isEmpty else { throw OMEMOError.noDevices }
         return try sealForRecipients(plaintext, profile: profile, accepted: accepted, state: &state)
@@ -430,12 +352,11 @@ public actor OMEMOService {
         if state.groupRooms[chatID] != nil {
             return try await queueGroupReactionsLocked(account: account, room: chatID, messageID: messageID, reactions: reactions)
         }
-        // Modern peers get an encrypted reaction to an authenticated reference. Legacy peers (Conversations) only
-        // accept plain XEP-0444, so any unique stored wire ID will do.
+        // Legacy peers (Conversations) only accept plain XEP-0444.
         guard let profile = state.profiles[chatID],
               let target = try await store.message(accountID: account, messageID: messageID),
               target.chatID == chatID, let wireID = target.wireID,
-              profile == .legacy || (target.encryptionProfile == XMPPOMEMOProfile.modern.rawValue && target.wireIDAuthenticated),
+              profile == .legacy || target.takesEncryptedUpdates,
               let unique = try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID), unique.id == target.id
         else { throw OMEMOError.unsupportedEncryptedReactions }
         let values = try ReactionContent.normalized(reactions)
@@ -488,23 +409,30 @@ public actor OMEMOService {
         var droppedLinkPreviews = Set<String>()
         var failure: OMEMOError?
         // A chat's devices are fetched once per pass, as for messages, not once per update.
-        var refreshed = Set<[String]>()
+        var refreshed = Set<String>()
         for update in queued {
             do {
                 try Task.checkCancellation()
-                let (_, selected) = try await load(account)
-                let legacy = selected.profiles[update.chatID] == .legacy
+                var selected = try await load(account).1.profiles[update.chatID]
+                // A plain update has no recipient devices to look up.
+                if selected != nil, selected != .legacy || update.plain == nil, !refreshed.contains(update.chatID) {
+                    try await refreshUnlessCurrent(account: account, peer: update.chatID, transport: transport)
+                    refreshed.insert(update.chatID)
+                    selected = try await load(account).1.profiles[update.chatID]
+                }
+                guard let profile = selected else {
+                    throw update.kind == .retraction || update.kind == .correction ? OMEMOError.unsupportedMessageUpdate : .unsupportedEncryptedReactions
+                }
+                let legacy = profile == .legacy
                 if legacy, let plain = update.plain {
                     // Legacy peers (Conversations) only speak unencrypted XEP-0444/0184/0424; the exact stanza is the wire.
-                    try await store.sealQueuedUpdate(accountID: account, updateID: update.id, wire: Data(try plain().utf8))
+                    let wire = Data(try plain().utf8)
+                    if let sealed = try await store.updateWire(accountID: account, updateID: update.id), sealed != wire {
+                        _ = try await store.discardUnsentUpdateWire(accountID: account, updateID: update.id)
+                    }
+                    try await store.sealQueuedUpdate(accountID: account, updateID: update.id, wire: wire)
                     ready.insert(update.id)
                     continue
-                }
-                let profile: XMPPOMEMOProfile = legacy ? .legacy : .modern
-                guard selected.profiles[update.chatID] == profile else { throw update.kind == .retraction || update.kind == .correction ? OMEMOError.unsupportedMessageUpdate : .unsupportedEncryptedReactions }
-                if !refreshed.contains([update.chatID, profile.rawValue]) {
-                    try await refreshUnlessCurrent(account: account, peer: update.chatID, profile: profile, transport: transport, updateSelection: false)
-                    refreshed.insert([update.chatID, profile.rawValue])
                 }
                 var saved = try await sealedUpdate(account: account, updateID: update.id)
                 // A queued update was never written, so a device trusted since gets it too.

@@ -4727,7 +4727,7 @@
   "file_length": [
    [
     "",
-    983
+    920
    ]
   ],
   "function_body_length": [
@@ -4758,15 +4758,7 @@
     0
    ],
    [
-    "guard selected.profiles[update.chatID] == profile else { throw update.kind == .retraction || update.kind == .correction ? OMEMOError.unsupportedMessageUpdate : .unsupportedEncryptedReactions }",
-    0
-   ],
-   [
     "guard try await recordDecryptFailure(account: account, message: message, sender: sender, digest: digest, sentAt: retained.sentAt) else { return false }",
-    0
-   ],
-   [
-    "localFingerprint: try OMEMOEngine.fingerprintBytes(for: local.identityKey, profile: profile.crypto).map { String(format: \"%02x\", $0) }.joined(),",
     0
    ],
    [
@@ -4785,7 +4777,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    944
+    881
    ]
   ]
  },
@@ -5137,7 +5129,7 @@
   "file_length": [
    [
     "",
-    1373
+    1359
    ]
   ],
   "force_unwrapping": [
@@ -5293,7 +5285,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1141
+    1126
    ]
   ],
   "unneeded_throws_rethrows": [

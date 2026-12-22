@@ -2,6 +2,14 @@ import Foundation
 import MessageStore
 import XMPPProtocol
 
+extension StoredMessage {
+    // OMEMO 2 authenticates the ID an update names. A message sent encrypted in legacy OMEMO has only its stanza's, which
+    // must name one stored message; naming it inside an envelope tells no server more than the plain form did.
+    var takesEncryptedUpdates: Bool {
+        encryptionProfile == XMPPOMEMOProfile.modern.rawValue ? wireIDAuthenticated : encryptionProfile == XMPPOMEMOProfile.legacy.rawValue
+    }
+}
+
 extension OMEMOService {
     // A correction has a body, so it is encrypted for legacy peers too (`plain` is nil) and its reference rides
     // outside.
@@ -70,7 +78,8 @@ extension OMEMOService {
         guard let profile = isGroup ? .modern : state.profiles[chatID],
               let target = try await store.message(accountID: account, messageID: messageID),
               target.chatID == chatID, target.isOutgoing, target.senderID == account,
-              profile == .legacy || (target.encryptionProfile == XMPPOMEMOProfile.modern.rawValue && target.wireIDAuthenticated != isGroup),
+              profile == .legacy || (isGroup ? target.encryptionProfile == XMPPOMEMOProfile.modern.rawValue && !target.wireIDAuthenticated
+                  : target.takesEncryptedUpdates),
               // Until a room returns the message, nobody in it can tell which one an update means.
               let wireID = isGroup ? try await store.reactionReference(accountID: account, messageID: messageID) : target.wireID,
               try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID)?.id == target.id

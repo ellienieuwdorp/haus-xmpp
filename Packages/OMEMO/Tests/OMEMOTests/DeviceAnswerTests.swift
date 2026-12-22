@@ -10,6 +10,7 @@ private actor Answers {
     private var withoutList: Set<String> = []
     private var failures: [UInt32: any Error] = [:]
     private var refusals: [String: String] = [:]
+    private var listFailures: [String: any Error] = [:]
 
     func reconnect() { epoch = XMPPDeviceEpoch(session: UUID(), changes: 0, notified: []) }
     func change() { epoch = XMPPDeviceEpoch(session: epoch.session, changes: epoch.changes + 1, notified: []) }
@@ -21,9 +22,14 @@ private actor Answers {
     }
     // Both versions' lists.
     func refuseLists(of owner: String, _ condition: String?) { refusals[owner] = condition; change() }
+    func failList(of owner: String, _ profile: XMPPOMEMOProfile, _ error: (any Error)?) {
+        listFailures[AccountEncryptionState.listKey(owner, profile)] = error
+        change()
+    }
     func fail(_ device: UInt32, _ error: (any Error)?) { failures[device] = error; change() }
     func hasList(_ owner: String, _ profile: XMPPOMEMOProfile) throws -> Bool {
         if let condition = refusals[owner] { throw XMPPIQError.stanza(condition: condition) }
+        if let error = listFailures[AccountEncryptionState.listKey(owner, profile)] { throw error }
         return !withoutList.contains(AccountEncryptionState.listKey(owner, profile))
     }
     func check(_ device: UInt32) throws { if let error = failures[device] { throw error } }
@@ -102,7 +108,7 @@ private struct AnsweringTransport: OMEMOGroupTransport {
             let released = try await f.a.prepareAvailableMessages(account: f.alice, transport: transport)
             XCTAssertEqual(released.messageIDs, [held.id])
 
-            await transport.answers.setListMissing(true, of: f.bob, profile)
+            for version in XMPPOMEMOProfile.allCases { await transport.answers.setListMissing(true, of: f.bob, version) }
             _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
             await transport.answers.reconnect()
             _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
@@ -138,10 +144,59 @@ private struct AnsweringTransport: OMEMOGroupTransport {
 
     func testAPublishedEmptyListRetiresTheDevicesAtOnce() async throws {
         let (f, transport) = try await fixture(.modern)
-        await f.server.publish(f.bob, [], .modern)
+        for profile in XMPPOMEMOProfile.allCases { await f.server.publish(f.bob, [], profile) }
         _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
         let stored = try await bobDevices(f)
         XCTAssertEqual(stored.map(\.active), [false])
+    }
+
+    // Neither a list that fails, is gone on one connection or is emptied alone, nor keys that do not come back, moves a
+    // chat: into OMEMO 2 past a device that reads only legacy OMEMO, or out of it.
+    func testAnAnswerThatDidNotComeNeverChangesTheVersion() async throws {
+        for legacyOnly in [false, true] {
+            let (f, transport) = try await fixture(.modern)
+            let id = try await bobDevices(f)[0].deviceID
+            let other = legacyOnly ? try await f.addLegacyOnlyDevice(of: f.bob).id : id
+            func version() async throws -> XMPPOMEMOProfile? {
+                _ = try? await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
+                return try await f.a.overview(account: f.alice, peer: f.bob).profile
+            }
+            let expected: XMPPOMEMOProfile = legacyOnly ? .legacy : .modern
+            var seen = try await version()
+            XCTAssertEqual(seen, expected)
+            for profile in XMPPOMEMOProfile.allCases {
+                await transport.answers.setListMissing(true, of: f.bob, profile)
+                seen = try await version()
+                XCTAssertEqual(seen, expected, "no \(profile) list")
+                await transport.answers.setListMissing(false, of: f.bob, profile)
+                await transport.answers.failList(of: f.bob, profile, XMPPClientError.timedOut)
+                seen = try await version()
+                XCTAssertEqual(seen, expected, "\(profile) list timed out")
+                await transport.answers.failList(of: f.bob, profile, nil)
+                let listed = await f.server.devices(f.bob, profile)
+                await f.server.publish(f.bob, [], profile)
+                seen = try await version()
+                XCTAssertEqual(seen, expected, "empty \(profile) list")
+                await f.server.publish(f.bob, listed, profile)
+                seen = try await version()
+                XCTAssertEqual(seen, expected)
+            }
+            await transport.answers.fail(other, XMPPClientError.timedOut)
+            seen = try await version()
+            XCTAssertEqual(seen, expected, "keys timed out")
+        }
+    }
+
+    // It may read nothing but legacy OMEMO, so an OMEMO 2 chat waits to learn that.
+    func testANewLegacyDeviceWhoseKeysDoNotComeHoldsAChatInOMEMO2() async throws {
+        let (f, transport) = try await fixture(.modern)
+        let added = try await f.addLegacyOnlyDevice(of: f.bob)
+        await transport.answers.fail(added.id, XMPPClientError.timedOut)
+        var keys = try await recipients(f, transport)
+        XCTAssertNil(keys)
+        await transport.answers.fail(added.id, nil)
+        keys = try await recipients(f, transport)
+        XCTAssertEqual(keys?.contains(added.id), true)
     }
 
     func testAMissingOwnListNeverDropsAnotherOwnDevice() async throws {

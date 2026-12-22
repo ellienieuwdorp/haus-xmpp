@@ -76,8 +76,9 @@ public struct EncryptionOverview: Sendable {
     public let profile: XMPPOMEMOProfile
     public let localDeviceID: UInt32
     public let localFingerprint: String
-    /// The selected version's devices of both owners (the recipients of new messages), followed by any device of the
-    /// other version whose retained incoming ciphertext for this chat waits on its trust decision.
+    /// The selected version's devices of both owners (the recipients of new messages), any that reads only legacy OMEMO
+    /// and holds an OMEMO 2 chat for review, then those of the other version whose retained incoming ciphertext for this
+    /// chat waits on their trust decision.
     public let devices: [EncryptionDevice]
     /// Some device of either owner is published only in the other OMEMO version. Informational: sending goes ahead
     /// to the devices of this version.
@@ -90,6 +91,8 @@ public struct EncryptionOverview: Sendable {
     /// A device refresh for this peer has completed, so an empty or unusable device list is an answer rather than
     /// "not fetched yet".
     public var isPeerKnown = false
+    /// Listed devices, not rejected, that read only legacy OMEMO: a trusted one keeps the chat in it.
+    public var legacyOnlyDevices: [EncryptionDevice] = []
     /// The peer's new devices wait for a decision, because the user verified one of theirs before.
     public var holdsNewDevices = false
 
@@ -99,9 +102,13 @@ public struct EncryptionOverview: Sendable {
         self.hasIncompatibleDevices = hasIncompatibleDevices; self.isPeerKnown = isPeerKnown
     }
 
-    public var needsTrust: Bool { devices.contains { $0.profile == profile && $0.active && $0.trust == .undecided } }
+    /// New messages go to this device, or wait for a decision about it.
+    public func concernsSending(_ device: EncryptionDevice) -> Bool {
+        device.profile == profile || legacyOnlyDevices.contains { $0.id == device.id }
+    }
+    public var needsTrust: Bool { devices.contains { concernsSending($0) && $0.active && $0.trust == .undecided } }
     /// Messages sent in the other version are held until one of these devices is decided.
-    public var needsIncomingReview: Bool { devices.contains { $0.profile != profile && $0.active && $0.trust == .undecided } }
+    public var needsIncomingReview: Bool { devices.contains { !concernsSending($0) && $0.active && $0.trust == .undecided } }
 }
 
 public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {

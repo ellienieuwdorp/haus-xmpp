@@ -15,7 +15,7 @@ private actor Stream {
     func move() { epoch = epoch.map { XMPPDeviceEpoch(session: $0.session, changes: $0.changes + 1, notified: $0.notified) } }
     func notify(_ owners: [String]) {
         // A notification is itself a device-list event.
-        let notified = Set(owners.map { DeviceListObservation.key($0, .modern) })
+        let notified = Set(owners.flatMap { owner in XMPPOMEMOProfile.allCases.map { DeviceListObservation.key(owner, $0) } })
         epoch = epoch.map { XMPPDeviceEpoch(session: $0.session, changes: $0.changes + 1, notified: notified) }
     }
     func onNextLookup(_ change: @escaping @Sendable (XMPPDeviceEpoch?) -> XMPPDeviceEpoch?) { duringLookup = change }
@@ -83,40 +83,40 @@ private struct StreamTransport: OMEMOGroupTransport {
     func testAChatReadOnThisStreamIsNotLookedUpAgainUntilSomethingCouldHaveChangedIt() async throws {
         let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
         let first = try await pass(f, stream, transport, "first")
-        XCTAssertEqual(first.lookups, 5)
+        XCTAssertEqual(first.lookups, 6)
         XCTAssertTrue(first.ready)
         let second = try await pass(f, stream, transport, "second")
         XCTAssertEqual(second.lookups, 0)
         XCTAssertTrue(second.ready)
         // A device-list event, a bounce or a roster change on the stream moves its epoch.
         await stream.move()
-        try await expectLookups(5, f, stream, transport, "after an event")
+        try await expectLookups(6, f, stream, transport, "after an event")
         // So does a new stream.
         await stream.set(XMPPDeviceEpoch(session: UUID(), changes: 0, notified: []))
-        try await expectLookups(5, f, stream, transport, "on a new stream")
+        try await expectLookups(6, f, stream, transport, "on a new stream")
         // A stream that cannot vouch (offline, CSI inactive) never skips them.
         await stream.set(nil)
-        try await expectLookups(5, f, stream, transport, "inactive")
-        try await expectLookups(5, f, stream, transport, "inactive again")
+        try await expectLookups(6, f, stream, transport, "inactive")
+        try await expectLookups(6, f, stream, transport, "inactive again")
     }
 
     func testAnOwnerWhoseChangesAreNotAnnouncedIsLookedUpAgainAfterTheWindow() async throws {
         let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
-        try await expectLookups(5, f, stream, transport, "first")
+        try await expectLookups(6, f, stream, transport, "first")
         clock.advance(DeviceFreshness.window - .milliseconds(1))
         try await expectLookups(0, f, stream, transport, "inside")
         clock.advance(.milliseconds(1))
-        try await expectLookups(5, f, stream, transport, "at the window")
+        try await expectLookups(6, f, stream, transport, "at the window")
         // Both owners' lists arrived as notifications on this stream: their changes are announced, so no window applies.
         await stream.notify([f.alice, f.bob])
-        try await expectLookups(5, f, stream, transport, "notified")
+        try await expectLookups(6, f, stream, transport, "notified")
         clock.advance(.seconds(3_600))
         try await expectLookups(0, f, stream, transport, "an hour later")
         // Only one notified owner is not enough.
         await stream.notify([f.alice])
-        try await expectLookups(5, f, stream, transport, "one owner notified")
+        try await expectLookups(6, f, stream, transport, "one owner notified")
         clock.advance(DeviceFreshness.window)
-        try await expectLookups(5, f, stream, transport, "after its window")
+        try await expectLookups(6, f, stream, transport, "after its window")
     }
 
     // Keys published after the device list raise no event, so a list naming a device without keys is asked again.
@@ -125,25 +125,25 @@ private struct StreamTransport: OMEMOGroupTransport {
         let listed = await f.server.devices(f.bob, .modern)
         await f.server.publish(f.bob, listed + [4_242], .modern)
         await stream.notify([f.alice, f.bob])
-        try await expectLookups(6, f, stream, transport, "first")
+        try await expectLookups(7, f, stream, transport, "first")
         try await expectLookups(0, f, stream, transport, "inside")
         clock.advance(DeviceFreshness.window)
-        try await expectLookups(6, f, stream, transport, "after the window")
+        try await expectLookups(7, f, stream, transport, "after the window")
     }
 
     // An event that arrives while the lookups are out may postdate their answers: nothing is recorded.
     func testAnEventDuringTheLookupsIsNotRecordedAsCurrent() async throws {
         let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
         await stream.onNextLookup { $0.map { XMPPDeviceEpoch(session: $0.session, changes: $0.changes + 1, notified: $0.notified) } }
-        try await expectLookups(5, f, stream, transport, "first")
-        try await expectLookups(5, f, stream, transport, "second")
+        try await expectLookups(6, f, stream, transport, "first")
+        try await expectLookups(6, f, stream, transport, "second")
         try await expectLookups(0, f, stream, transport, "third")
     }
 
     // A skipped lookup changes no trust rule: the seal reads the stored devices, so a decision made since holds the chat.
     func testAReusedRefreshStillHoldsForADeviceDecidedSince() async throws {
         let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
-        try await expectLookups(5, f, stream, transport, "first")
+        try await expectLookups(6, f, stream, transport, "first")
         let devices = try await f.a.overview(account: f.alice, peer: f.bob).devices
         let bob = try XCTUnwrap(devices.first { $0.jid == f.bob && $0.active })
         try await f.a.setTrust(account: f.alice, deviceID: bob.id, trust: .rejected)
@@ -155,9 +155,9 @@ private struct StreamTransport: OMEMOGroupTransport {
     // A sender device we did not know means the owner's list moved: the next send reads it whole.
     func testAnUnknownSenderDeviceEndsTheReuseForItsOwner() async throws {
         let (f, stream, transport) = try await fixture(); addTeardownBlock { try await f.cleanup() }
-        try await expectLookups(5, f, stream, transport, "first")
+        try await expectLookups(6, f, stream, transport, "first")
         try await f.a.refreshSenderDeviceLocked(account: f.alice, owner: f.bob, deviceID: 4_242, profile: .modern, transport: f.aTransport)
-        try await expectLookups(5, f, stream, transport, "second")
+        try await expectLookups(6, f, stream, transport, "second")
     }
 
     // A room reuses its members' devices, never its membership: the room is read on every send, and read again only to

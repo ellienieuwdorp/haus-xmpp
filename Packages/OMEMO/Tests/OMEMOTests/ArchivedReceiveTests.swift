@@ -217,7 +217,7 @@ final class ArchivedReceiveTests: XCTestCase {
         let log = TransportLog()
         let prepared = try await f.b.prepareAvailableUpdates(account: f.bob, transport: CountingTransport(base: f.bTransport, log: log))
         isTrue(receipts.isSubset(of: prepared.messageIDs))
-        equal(await log.fetches.count, 5, "one refresh: both versions' lists of both accounts and the peer device's bundle")
+        equal(await log.fetches.count, 6, "one refresh: both versions' lists of both accounts and the peer device's bundles")
     }
 
     // Receipts between messages: our own delivery receipt and a peer's receipt for a message already stored leave the

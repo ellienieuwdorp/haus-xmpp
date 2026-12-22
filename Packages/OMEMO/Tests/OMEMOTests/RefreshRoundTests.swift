@@ -60,14 +60,15 @@ private func sameCalls(_ a: [TransportLog.Call], _ b: [TransportLog.Call]) -> Bo
         try await f.b.localIdentity(account: f.bob, profile: .modern).deviceID
     }
 
-    // Unchanged lists: both versions of both owners' lists and the stored peer device's bundle go out before any answer,
-    // and nothing follows them.
+    // Unchanged lists: both versions of both owners' lists and of the stored peer device's bundle go out before any
+    // answer, and nothing follows them.
     func testAnUnchangedChatRefreshesInOneRound() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
-        let held = HeldLookups()
+        _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport)
+        let held = HeldLookups(), device = try await bobDevice(f)
         let firstRound: [TransportLog.Call] = [.devices(f.alice, .legacy), .devices(f.alice, .modern), .devices(f.bob, .legacy),
-                                               .devices(f.bob, .modern), .bundle(f.bob, try await bobDevice(f), .modern)]
+                                               .devices(f.bob, .modern), .bundle(f.bob, device, .legacy), .bundle(f.bob, device, .modern)]
         let asked = expectation(description: "the first round")
         await held.expect(firstRound.count, asked)
         let service = f.a, alice = f.alice, bob = f.bob, transport = RoundTransport(base: f.aTransport, held: held)
@@ -86,6 +87,7 @@ private func sameCalls(_ a: [TransportLog.Call], _ b: [TransportLog.Call]) -> Bo
     func testANewlyListedDeviceIsAskedInASecondRound() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
+        _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport)
         let store = try f.openStore("bob-second.sqlite")
         try await store.acquireTransportOwnership()
         let second = OMEMOService(store: store, protection: f.protection)
@@ -98,8 +100,8 @@ private func sameCalls(_ a: [TransportLog.Call], _ b: [TransportLog.Call]) -> Bo
         await held.release()
         let overview = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: RoundTransport(base: f.aTransport, held: held))
         let asked = await held.asked
-        XCTAssertEqual(asked.count, 6)
-        XCTAssertEqual(asked.last, .bundle(f.bob, secondID, .modern))
+        XCTAssertEqual(asked.count, 8)
+        XCTAssertTrue(sameCalls(Array(asked.suffix(2)), [.bundle(f.bob, secondID, .legacy), .bundle(f.bob, secondID, .modern)]), "\(asked)")
         let added = try XCTUnwrap(overview.devices.first { $0.jid == f.bob && $0.deviceID == secondID })
         XCTAssertEqual(added.trust, .automatic)
         XCTAssertFalse(overview.needsTrust)
