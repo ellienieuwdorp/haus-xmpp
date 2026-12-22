@@ -186,17 +186,25 @@ struct AccountEncryptionState: Codable {
     }
 
     // Stored state may name owners and rooms unnormalised. Engine session addresses stay opaque (another spelling
-    // gets a fresh session); an entry colliding with a normal-form one yields to it, so no trust decision is raised.
+    // gets a fresh session); an entry colliding with a normal-form one yields to it, except that the stricter trust
+    // decision of the two holds.
     private mutating func normalizeOwners() {
         func normal(_ jid: String) -> String { JID.normalizedBare(jid) ?? jid }
         guard devices.contains(where: { normal($0.jid) != $0.jid }) || profiles.keys.contains(where: { normal($0) != $0 })
                 || incompatiblePeers.keys.contains(where: { normal($0) != $0 }) || verifiedOwners.contains(where: { normal($0) != $0 })
                 || groupRooms.contains(where: { normal($0.key) != $0.key || $0.value.contains { normal($0) != $0 } }) else { return }
         var seen = Set(devices.filter { normal($0.jid) == $0.jid }.map(\.id))
+        func moved(_ device: EncryptionDevice) -> EncryptionDevice {
+            EncryptionDevice(jid: normal(device.jid), profile: device.profile, deviceID: device.deviceID, identityKey: device.identityKey,
+                             trust: device.trust, active: device.active, identityChanged: device.identityChanged, addedAt: device.addedAt)
+        }
+        let strictest = Dictionary(grouping: devices.map(moved), by: \.id).compactMapValues { $0.min { $0.trust.latitude < $1.trust.latitude } }
         devices = devices.compactMap { device in
-            guard normal(device.jid) != device.jid else { return device }
-            let moved = EncryptionDevice(jid: normal(device.jid), profile: device.profile, deviceID: device.deviceID, identityKey: device.identityKey,
-                                         trust: device.trust, active: device.active, identityChanged: device.identityChanged, addedAt: device.addedAt)
+            var moved = moved(device)
+            if let stricter = strictest[moved.id], stricter.trust.latitude < moved.trust.latitude {
+                (moved.trust, moved.identityChanged) = (stricter.trust, stricter.identityChanged)
+            }
+            guard normal(device.jid) != device.jid else { return moved }
             guard seen.insert(moved.id).inserted else { return nil }
             if bundles[moved.id] == nil { bundles[moved.id] = bundles[device.id] }
             bundles[device.id] = nil

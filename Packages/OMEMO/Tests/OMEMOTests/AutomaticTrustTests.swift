@@ -141,6 +141,22 @@ func aDecisionHoldsForTheSameKeyInTheOtherVersion(_ trust: DeviceTrust) throws {
     #expect(try see(under: 3, of: "carol@localhost").trust == .automatic)
 }
 
+@Test func twoSpellingsOfAnAddressKeepTheStricterDecision() throws {
+    for (kept, respelled, expected) in [(DeviceTrust.accepted, DeviceTrust.rejected, DeviceTrust.rejected), (.rejected, .verified, .rejected),
+                                        (.verified, .accepted, .accepted)] {
+        var state = AccountEncryptionState(engines: [:])
+        let device = try state.see(Identity(deviceID: 1), .modern)
+        state.devices = [(alice, kept), ("Alice@localhost", respelled)].map { jid, trust in
+            EncryptionDevice(jid: jid, profile: .modern, deviceID: 1, identityKey: device.identityKey, trust: trust, active: true, identityChanged: false)
+        }
+        for _ in 0..<2 {
+            let read = try state.reopened()
+            #expect(read.devices.map(\.trust) == [expected] && read.devices.map(\.jid) == [alice])
+            state.devices.reverse()
+        }
+    }
+}
+
 // What the release before automatic trust reads of a device record.
 private struct EarlierDevice: Decodable {
     enum Trust: String, Decodable { case undecided, accepted, verified, rejected }

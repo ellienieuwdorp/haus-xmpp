@@ -72,6 +72,18 @@ extension EncryptionDevice {
     var identity: Data { (try? OMEMOEngine.fingerprintBytes(for: identityKey, profile: profile.crypto)) ?? identityKey }
 }
 
+extension DeviceTrust {
+    var latitude: Int {
+        switch self {
+        case .rejected: 0
+        case .undecided: 1
+        case .automatic: 2
+        case .accepted: 3
+        case .verified: 4
+        }
+    }
+}
+
 extension OMEMOService {
     func waitsForUser(_ message: XMPPEncryptedMessage, account: String, state: AccountEncryptionState) async throws -> Bool {
         guard let device = state.devices.last(where: { $0.jid == bare(message.from) && $0.profile == message.envelope.profile
