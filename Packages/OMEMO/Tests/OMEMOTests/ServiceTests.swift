@@ -463,9 +463,8 @@ final class ServiceTests: XCTestCase {
 
     func testInvalidPendingCiphertextDoesNotStarveLaterValidMessage() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern, trust: false)
-        let senderDevices = try await f.a.overview(account: f.alice, peer: f.bob).devices
-        for device in senderDevices where device.active { try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted) }
+        try await f.initializeWithBobToDecide()
+        try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: f.alice)
         let outgoing = try await f.queue()
         try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
         let valid = try await f.a.outgoingEnvelope(account: f.alice, messageID: outgoing.id)
@@ -916,10 +915,8 @@ final class ServiceTests: XCTestCase {
 
     func testRetainedAndUnreadableIncomingAlertWithoutContentOrTrustChange() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern, trust: false)
-        for device in try await f.a.overview(account: f.alice, peer: f.bob).devices where device.active {
-            try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
-        }
+        try await f.initializeWithBobToDecide()
+        try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: f.alice)
         let outgoing = try await f.queue("Synthetic secret")
         let unhinted = try await f.queue("Synthetic stand-in")
         try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
@@ -1404,10 +1401,8 @@ final class ServiceTests: XCTestCase {
 
     func testRetryPendingSkipsRowsWhoseDeviceIsStillUntrusted() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern, trust: false)
-        for device in try await f.a.overview(account: f.alice, peer: f.bob).devices where device.active {
-            try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
-        }
+        try await f.initializeWithBobToDecide()
+        try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: f.alice)
         var bodies: [String] = []
         for text in ["First while undecided", "Second while undecided"] {
             let outgoing = try await f.queue(text)
@@ -1479,13 +1474,10 @@ final class ServiceTests: XCTestCase {
     }
 
     // A stranger's unreviewed device keeps its quota for review; the next message is a final quiet placeholder, and
-    // approving the device later still opens every kept message.
+    // accepting the request and the device later still opens every kept message.
     func testStrangerQuotaOverflowIsFinalAndApprovalStillOpensKeptMessages() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern, trust: false)
-        for device in try await f.a.overview(account: f.alice, peer: f.bob).devices where device.active {
-            try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
-        }
+        try await f.initializeWithBobToDecide()
         let quota = MessageStore.pendingLimits.perStranger
         var batch: [StoredMessage] = []
         for index in 0...quota { batch.append(try await f.queue("Message \(index)")) }
@@ -1510,6 +1502,7 @@ final class ServiceTests: XCTestCase {
         for device in try await f.b.overview(account: f.bob, peer: f.alice).devices where device.active && device.jid == f.alice {
             try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted)
         }
+        try await f.bStore.acceptRequests(accountID: f.bob, chatIDs: [f.alice])
         try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport)
         let rows = try await f.bStore.messages(accountID: f.bob, chatID: f.alice)
         expectEqual(Set(rows.filter { $0.unreadableReason == nil }.map(\.body)), kept)

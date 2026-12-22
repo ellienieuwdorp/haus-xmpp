@@ -13,6 +13,13 @@ extension ServiceFixture {
         try await service.save(state, revision: revision, account: account)
     }
 
+    // Alice accepted Bob's devices; Bob still has to decide about hers.
+    func initializeWithBobToDecide() async throws {
+        try await initialize(.modern, trust: false)
+        for device in try await a.overview(account: alice, peer: bob).devices where device.active {
+            try await a.setTrust(account: alice, deviceID: device.id, trust: .accepted)
+        }
+    }
 }
 
 @MainActor final class AutomaticTrustTests: XCTestCase {
@@ -122,6 +129,27 @@ extension ServiceFixture {
         XCTAssertFalse(prepared.messageIDs.contains(update))
         let wire = try await f.aStore.updateWire(accountID: f.alice, updateID: update)
         XCTAssertEqual(wire, claim.wire)
+    }
+
+    // A device accepted in a group or by an earlier release answers nothing for its owner's direct messages.
+    func testAStrangersMessageFromAnAcceptedDeviceWaitsForTheRequest() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await start(f, isRequest: true)
+        let seen = try await f.b.refreshDevices(account: f.bob, peer: f.alice, profile: .modern, transport: f.bTransport).devices
+        for device in seen where device.jid == f.alice {
+            try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted)
+        }
+        let id = try await f.queue("Accepted before").id
+        _ = try await sealedFor(f, id)
+        let message = f.message(try await f.a.outgoingEnvelope(account: f.alice, messageID: id), id: id, fallbackBody: true)
+        do { _ = try await f.b.receive(account: f.bob, message: message, transport: f.bTransport); XCTFail("Not accepted yet") }
+        catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
+        let unanswered = try await f.bStore.queuedUpdates(accountID: f.bob, kind: .keyTransport)
+        XCTAssertTrue(unanswered.isEmpty)
+        try await f.bStore.acceptRequests(accountID: f.bob, chatIDs: [f.alice])
+        try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport)
+        let shown = try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body)
+        XCTAssertEqual(shown, ["Accepted before"])
     }
 
     // Reading the archive opens a run of messages at once, and a stranger's stay sealed there too.

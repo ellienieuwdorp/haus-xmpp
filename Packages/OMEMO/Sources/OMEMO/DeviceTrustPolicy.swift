@@ -116,7 +116,7 @@ extension OMEMOService {
     func waitsForAcceptance(_ message: XMPPEncryptedMessage, from device: EncryptionDevice?, account: String,
                             state: AccountEncryptionState) async throws -> Bool {
         let sender = bare(message.from)
-        guard sender != account, device == nil || device?.trust == .automatic else { return false }
+        guard sender != account, device?.trust != .rejected else { return false }
         if message.envelope.payload == nil {
             if device != nil, !message.envelope.keys.contains(where: \.keyExchange) { return false }
             if try await sharesGroup(with: sender, account: account, state: state) { return false }
