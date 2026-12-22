@@ -2351,15 +2351,6 @@ public actor MessageStore {
         return try connection.query("SELECT changes()").first?[0].integer == 1
     }
 
-    public func retryUpdate(accountID: String, updateID: String) throws {
-        try requireTransportOwnership()
-        try connection.transaction {
-            try connection.execute("UPDATE outgoing_updates SET state='queued',attempt_id=NULL,rejection=NULL WHERE account_id=? AND id=? AND state IN ('unconfirmed','failed')", [.text(accountID), .text(updateID)])
-            guard try connection.query("SELECT changes()").first?[0].integer == 1 else { throw MessageStoreError.invalidTransition }
-            if let event = try ownEvent(accountID: accountID, updateID: updateID) { try insertEvent(accountID: accountID, event: event) }
-        }
-    }
-
     /// Authenticated archive/carbon caller must also compare recipient/profile/envelope before use.
     @discardableResult public func reconcileArchivedUpdate(accountID: String, updateID: String, expectedWire: Data) throws -> Bool {
         try requireTransportOwnership()

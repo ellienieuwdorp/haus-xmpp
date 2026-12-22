@@ -109,13 +109,4 @@ extension MessageStore {
         return try !connection.query("SELECT 1 FROM outgoing_updates WHERE account_id=? AND id=? AND state='failed' AND returned=1",
                                      [.text(accountID), .text(event.id)]).isEmpty
     }
-
-    // What an own reaction, edit or unsend shows while it is on its way; nil for the kinds that show nothing.
-    func ownEvent(accountID: String, updateID: String) throws -> MessageEvent? {
-        guard let row = try connection.query("SELECT chat_id,target_wire_id,kind,reactions_json,created_at FROM outgoing_updates WHERE account_id=? AND id=?",
-                                             [.text(accountID), .text(updateID)]).first,
-              let kind = MessageEventKind(rawValue: row[2].string), let target = row[1].optionalString, let payload = row[3].optionalString else { return nil }
-        return MessageEvent(id: updateID, chatID: row[0].string, actorID: accountID, targetWireID: target, kind: kind, payload: payload,
-                            updatedAt: Date(timeIntervalSince1970: row[4].double))
-    }
 }

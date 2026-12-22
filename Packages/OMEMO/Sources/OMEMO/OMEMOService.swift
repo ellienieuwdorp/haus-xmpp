@@ -644,10 +644,6 @@ public actor OMEMOService {
         }
     }
 
-    public func retryUpdate(account: String, updateID: String) async throws {
-        try await store.retryUpdate(accountID: account, updateID: updateID)
-    }
-
     /// Plain XEP-0444, as Conversations and most clients send even in OMEMO chats. The actor is server-authenticated
     /// only; the untrusted target must resolve to one stored message. False for ignored content; throws only when
     /// storage fails.

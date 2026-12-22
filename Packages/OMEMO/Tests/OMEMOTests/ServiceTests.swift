@@ -1052,12 +1052,6 @@ final class ServiceTests: XCTestCase {
             expectEqual(try await f.aStore.messages(accountID: f.alice, chatID: f.bob).count, 1)
             expectEqual(try await bobStore.messages(accountID: f.bob, chatID: f.alice).count, 1)
             expectFalse(try await f.a.receive(account: f.alice, message: XMPPEncryptedMessage(id: id, from: f.bob, to: f.alice, originID: nil, envelope: envelope), transport: OfflineTransport()))
-            // A manual retry is immutable and the receiver deduplicates it.
-            try await bobService.retryUpdate(account: f.bob, updateID: id)
-            expectEqual(try await bobService.outgoingUpdateEnvelope(account: f.bob, updateID: id), envelope)
-            // Finish the retry so the following iteration has only its new update queued.
-            let next = try await bobService.prepareAvailableUpdates(account: f.bob, transport: f.bTransport)
-            try await bobService.flushUpdates(account: f.bob, updateIDs: next.messageIDs) { _, _ in }
         }
     }
 
