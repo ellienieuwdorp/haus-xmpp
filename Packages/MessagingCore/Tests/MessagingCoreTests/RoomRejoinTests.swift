@@ -1,4 +1,6 @@
 import Foundation
+import MessageStore
+import OMEMO
 import Testing
 import XMPPProtocol
 @testable import MessagingCore
@@ -90,6 +92,37 @@ import XMPPProtocol
         #expect(await rooms.confirms == ["r1@rooms.localhost", "r2@rooms.localhost"])
         #expect(await rooms.joins == ["r2@rooms.localhost": "alice", "r3@rooms.localhost": "renamed", "r4@rooms.localhost": "alice"])
         #expect(recorder.rejoined["r1@rooms.localhost"] == true && recorder.rejoined["r2@rooms.localhost"] == false)
+    }
+
+    // The room that put the account out while it was offline refuses the read before the join, and no presence follows.
+    @Test(arguments: [
+        (XMPPGroupError.notMember as any Error, true), (XMPPIQError.stanza(condition: "forbidden"), true),
+        (XMPPIQError.stanza(condition: "registration-required"), true), (XMPPIQError.stanza(condition: "item-not-found"), false),
+        (XMPPGroupJoinFailure.unanswered, false), (XMPPClientError.timedOut, false), (XMPPClientError.notConnected, false),
+    ])
+    func onlyARefusalFromTheRoomEndsWhatItsMembersAreAllowed(_ error: any Error, isRemoval: Bool) async throws {
+        let account = "alice@localhost", room = "r1@rooms.localhost", member = "bob@localhost"
+        let url = FileManager.default.temporaryDirectory.appending(path: "rejoin-\(UUID()).sqlite")
+        let store = try MessageStore(url: url), transport = RoomTransport(base: NullTransport(account: account), others: [member])
+        try await store.acquireTransportOwnership()
+        let encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
+        try await encryption.initialize(account: account, transport: transport)
+        _ = try await encryption.refreshGroupDevices(account: account, room: room, transport: transport)
+        let recorder = Recorder(), engine = try engine(recorder)
+        engine.encryption = encryption
+        let operations = SessionEngine.RoomRejoins(confirm: { _ in true }, join: { _, _ in throw error })
+        _ = try await engine.rejoin(Self.rooms(1), account: account, token: engine.generation, operations)
+        #expect(recorder.failed == [room])
+
+        // A member's empty message has their keys looked up; anyone else's waits for a message request.
+        let local = try await encryption.localIdentity(account: account, profile: .modern)
+        let envelope = XMPPOMEMOEnvelope(profile: .modern, senderDeviceID: 4242, keys: [XMPPOMEMOKey(recipientJID: account, deviceID: local.deviceID,
+                                         keyExchange: true, data: Data([9]))], payload: nil)
+        let message = XMPPEncryptedMessage(id: "empty", from: member + "/x", to: account, originID: nil, envelope: envelope)
+        _ = try? await encryption.receive(account: account, message: message, transport: transport)
+        #expect(try await store.pendingEncryptedIncoming(accountID: account).map(\.reason) == [isRemoval ? .trustPending : .keysPending])
+        try await store.close()
+        try FileManager.default.removeItem(at: url)
     }
 
     // Each room's outcome is reported only under the connection that asked for it.

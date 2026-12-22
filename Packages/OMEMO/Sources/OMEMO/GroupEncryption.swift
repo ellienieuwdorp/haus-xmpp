@@ -52,7 +52,7 @@ extension OMEMOService {
         return state.devices.filter { $0.profile == .modern && identities.contains($0.jid) }
     }
 
-    /// Discovers every member, including offline members, without approving any fingerprint.
+    /// Discovers every member, including offline members.
     public func refreshGroupDevices(account: String, room: String, transport: any OMEMOGroupTransport) async throws -> GroupEncryptionOverview {
         try await gate.run { try await self.refreshGroupLocked(account: account, room: room, transport: transport) }
     }
@@ -71,7 +71,7 @@ extension OMEMOService {
         }
         let (revision, old) = try await load(account)
         var state = old
-        state.groupRooms[room] = snapshot.members
+        state.noteMembers(snapshot.members, of: room)
         try await save(state, revision: revision, account: account)
         let devices = state.devices.filter { snapshot.members.contains($0.jid) && $0.profile == .modern && $0.active }
         return GroupEncryptionOverview(room: confirmed, devices: devices,
@@ -149,7 +149,7 @@ extension OMEMOService {
 
     public func receiveGroup(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,
                               sentAt: Date? = nil) async throws -> Bool {
-        try await gate.run { try await self.receiveGroupLocked(account: account, message: message, transport: transport, sentAt: sentAt) }
+        try await gate.run { try await self.receiveGroupUnderCurrentKey(account: account, message: message, transport: transport, sentAt: sentAt) }
     }
     func receiveGroupLocked(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,
                             sentAt: Date?) async throws -> Bool {
@@ -187,8 +187,8 @@ extension OMEMOService {
             guard try await store.replacePendingEncryptedIncomingContext(accountID: account, sender: message.sender, digest: digest,
                 expectedWire: pending.wire, wire: JSONEncoder().encode(retained)) else { throw OMEMOError.stateUnavailable }
         }
-        // Retention is decided before any network await or trust wait: stale membership, an unknown or unapproved
-        // sender device all retain first; a known member with an approved device decrypts without the extra write.
+        // Retention is decided before any network await or trust wait: stale membership, an unknown or untrusted
+        // sender device all retain first; a known member with a trusted device decrypts without the extra write.
         func senderDevice(_ state: AccountEncryptionState) -> EncryptionDevice? {
             state.devices.last { $0.jid == message.sender && $0.deviceID == message.envelope.senderDeviceID && $0.profile == .modern }
         }
@@ -198,7 +198,7 @@ extension OMEMOService {
         if known?.trust == .rejected {
             return try await recordRejectedGroupDevice(account: account, message: message, digest: digest, sentAt: retained.sentAt)
         }
-        let membershipStale = storedMembers == nil
+        let membershipStale = storedMembers == nil || (pending == nil && first.removedRooms.contains(message.room))
             || (message.provenance == .liveOccupant && !(message.senderIsListed && storedMembers?.contains(message.sender) == true))
         let retentionSkipped = pending == nil && !membershipStale && storedMembers?.contains(account) == true
             && known?.trust.permitsEncryption == true

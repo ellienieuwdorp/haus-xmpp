@@ -16,6 +16,7 @@ extension ServiceTests {
     func testPendingReasonsFollowDeviceKnowledgeAndTrust() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern, trust: false)
+        try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: "Alice")
         for device in try await f.a.overview(account: f.alice, peer: f.bob).devices where device.active {
             try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
         }
@@ -53,7 +54,7 @@ extension ServiceTests {
         try await f.b.retryPendingIncoming(account: f.bob, transport: OfflineTransport(), reasons: [.trustPending])
         expectEqual(try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).count, 2)
         let author = try unwrap(try await f.b.overview(account: f.bob, peer: f.alice).devices.first { $0.jid == f.alice && $0.active })
-        try await f.b.setTrust(account: f.bob, deviceID: author.id, trust: .accepted)
+        try await f.b.setTrust(account: f.bob, deviceID: author.id, trust: .verified)
         try await f.b.retryPendingIncoming(account: f.bob, transport: OfflineTransport(), reasons: [.trustPending])
         expectEqual(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body), [first.body])
         expectEqual(try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).map(\.reason), [.keysPending])

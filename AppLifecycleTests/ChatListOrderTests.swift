@@ -61,4 +61,16 @@ final class ChatListOrderTests: XCTestCase {
             XCTAssertEqual(ChatRow.timeLabel(date, now: now, calendar: calendar, locale: locale, spoken: true), c.spoken, line: c.line)
         }
     }
+
+    // Joining a chat opens what its request held, once: by accepting, by writing to someone declined before (the list hid
+    // that chat), or because the sender is a contact. One stored only after that opens too, also once.
+    func testHeldMessagesOpenWhenTheUserJoinsAChat() {
+        var pending = chat("accepted", at: 1)
+        pending.isRequest = true
+        let held = HeldMessages(count: 1), shown = [pending.holding(held), chat("late", at: 1), chat("waiting", at: 1).holding(held)]
+        let senders = AppModel.sendersToOpen(["accepted", "hidden", "late", "waiting", "quiet", "room"], shown: shown,
+                                             retained: ["accepted", "hidden", "late", "waiting", "stranger", "room"],
+                                             held: ["accepted": held, "late": held, "waiting": held, "room": held], rooms: ["room"])
+        XCTAssertEqual(senders, ["accepted", "hidden", "late"])
+    }
 }

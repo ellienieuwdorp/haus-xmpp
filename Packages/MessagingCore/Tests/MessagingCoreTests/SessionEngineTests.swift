@@ -184,6 +184,27 @@ import XMPPProtocol
         try await close(connection)
     }
 
+    // Accepted while the keys were unpublished, after setup's own retry: nothing else tries what the request held.
+    @Test func latePublishedKeysTryAcceptedMessagesAgain() async throws {
+        let recorder = Recorder()
+        let engine = try engine(recorder), connection = try connection(engine)
+        let (account, stranger) = (connection.account, "carol@localhost")
+        try await connection.store.acquireTransportOwnership()
+        try await connection.encryption.initialize(account: account, transport: NullTransport(account: account))
+        let envelope = try await unknownSenderEnvelopes(account: account, encryption: connection.encryption).direct
+        let message = XMPPEncryptedMessage(id: "held", from: stranger + "/x", to: account, originID: nil, envelope: envelope, hasFallbackBody: true)
+        _ = try? await connection.encryption.receive(account: account, message: message, transport: NullTransport(account: account))
+        #expect(try await connection.store.pendingEncryptedIncoming(accountID: account).map(\.reason) == [.trustPending])
+        engine.account = account
+        engine.attach(connection.client)
+        await engine.apply(.degraded(step: ConnectionSetup.keysStep, detail: "timedOut"), connection)
+        try await connection.store.acceptRequests(accountID: account, chatIDs: [stranger])
+        await engine.apply(.ready, connection)
+        // Tried: without a connection it now waits for keys instead.
+        #expect(try await connection.store.pendingEncryptedIncoming(accountID: account).map(\.reason) == [.keysPending])
+        try await close(connection)
+    }
+
     @Test func sessionsAreRepairedOnlyInFrontAndAfterTheArchiveWalk() async throws {
         let recorder = Recorder()
         let engine = try engine(recorder), connection = try connection(engine)

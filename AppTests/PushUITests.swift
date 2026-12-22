@@ -98,7 +98,7 @@ final class PushUITests: XCTestCase {
         app.openEncryptionDetails()
         XCTAssertTrue(app.navigationBars["Devices & Encryption"].waitForExistence(timeout: 5))
         // Through the fingerprint UI; devices approved on an earlier run need no second acceptance.
-        app.acceptPendingDevices()
+        app.waitForTrustedDevices()
         app.closeEncryptionDetails()
         let bubbles = app.textViews.containing(NSPredicate(format: "value == %@", marker))
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: bubbles)], timeout: 40)

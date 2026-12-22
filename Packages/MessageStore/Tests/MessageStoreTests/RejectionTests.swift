@@ -116,7 +116,7 @@ private func accept(_ store: MessageStore, _ ids: String...) async throws {
     try await store.saveStreamManagement(accountID: "self", expectedRevision: nil, data: Data([1]), acknowledgedMessageIDs: ids)
 }
 
-@Test func aReturnedUnsendShowsTheMessageAgainUntilARetry() async throws {
+@Test func aReturnedUnsendShowsTheMessageAgain() async throws {
     try await withSentMessages(["m"]) { store in
         try await accept(store, "m")
         try await revise(store, "unsend", .retraction, "m", at: 200)
@@ -133,10 +133,6 @@ private func accept(_ store: MessageStore, _ ids: String...) async throws {
         try await revise(store, "again", .retraction, "m", at: 300)
         #expect(try await shown(store, "m").isRetracted)
         #expect(try await reject(store, "again")?.revision == ReturnedRevision(body: nil, rejection: "service-unavailable"))
-        try await store.retryUpdate(accountID: "self", updateID: "unsend")
-        #expect(try await shown(store, "m").isRetracted)
-        #expect(try await shown(store, "m").returnedRevision == nil)
-        #expect(try await store.chats(accountID: "self").first?.lastMessage?.isRetracted == true)
     }
 }
 

@@ -3,7 +3,13 @@ import OMEMO
 import XMPPProtocol
 
 extension AppModel {
-    var ownDeviceReview: [OwnDeviceCandidate] { OwnDeviceReview.candidates(ownDevices) }
+    var ownDeviceReview: [OwnDeviceCandidate] { OwnDeviceReview.candidates(ownDevices).filter(\.waits) }
+
+    var ownDeviceNotices: [OwnDeviceCandidate] { OwnDeviceReview.candidates(ownDevices).filter { !$0.waits } }
+
+    func acknowledgeOwnDevices(_ notices: [OwnDeviceCandidate]) async {
+        for notice in notices { await decideOwnDevice(notice, trust: .accepted) }
+    }
 
     // A 1:1 chat's sending then waits only on the account's own devices, so the card must not name the contact.
     var encryptionReviewIsOwnDevice: Bool {

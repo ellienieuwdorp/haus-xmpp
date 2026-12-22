@@ -22,7 +22,7 @@ final class OutboxUITests: XCTestCase {
         app.navigationBars.buttons["BackButton"].tap(); app.connectToLab()
         app.returnToChats(); chat.tap()
         app.openEncryptionDetails()
-        app.acceptPendingDevices()
+        app.waitForTrustedDevices()
         app.closeEncryptionDetails()
         wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"), object: messages)], timeout: 30)
         let sent = messages.matching(serverHeldLabel).firstMatch

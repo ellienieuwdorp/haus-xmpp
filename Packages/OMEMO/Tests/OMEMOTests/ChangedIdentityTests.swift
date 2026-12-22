@@ -38,6 +38,7 @@ private struct RoomTransport: OMEMOGroupTransport {
         let original: EncryptionDevice
         let newKey: Data
         let envelope: XMPPOMEMOEnvelope
+        let engine: OMEMOEngine
     }
 
     // `publishing` puts the new identity's bundle under the same device ID first.
@@ -66,7 +67,7 @@ private struct RoomTransport: OMEMOGroupTransport {
         expectTrue(key.isPreKey)
         let envelope = XMPPOMEMOEnvelope(profile: .modern, senderDeviceID: original.deviceID,
             keys: [XMPPOMEMOKey(recipientJID: f.bob, deviceID: bobID, keyExchange: true, data: key.data)], iv: nil, payload: payload.payload)
-        return Impostor(original: original, newKey: replacement.identityKey, envelope: envelope)
+        return Impostor(original: original, newKey: replacement.identityKey, envelope: envelope, engine: engine)
     }
 
     private func records(_ f: ServiceFixture, _ device: EncryptionDevice) async throws -> [EncryptionDevice] {
@@ -104,6 +105,27 @@ private struct RoomTransport: OMEMOGroupTransport {
         try await f.b.setTrust(account: f.bob, deviceID: last.id, trust: .accepted)
         try await f.b.retryPendingIncoming(account: f.bob, transport: f.bTransport)
         expectEqual(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body), ["Not really Alice"])
+        expectTrue(try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).isEmpty)
+    }
+
+    // The same person decided about the new key in the other OMEMO version, so its first message here needs no second
+    // decision and opens at once.
+    func testADecisionAboutTheChangedKeyInTheOtherVersionOpensItsMessages() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.modern)
+        _ = try await f.b.refreshDevices(account: f.bob, peer: f.alice, profile: .legacy, transport: f.bTransport)
+        let forged = try await impostor(f, publishing: true, body: "Reinstalled")
+        let legacy = try OMEMOEngine(profile: .legacy, sharingIdentityWith: forged.engine).bundle()
+        await f.server.publish(f.alice, XMPPOMEMOBundle(profile: .legacy, deviceID: legacy.deviceID, identityKey: legacy.identityKey,
+                                                        signedPreKeyID: legacy.signedPreKeyID, signedPreKey: legacy.signedPreKey,
+                                                        signedPreKeySignature: legacy.signedPreKeySignature, preKeys: legacy.preKeys))
+        let changed = try unwrap(try await f.b.refreshDevices(account: f.bob, peer: f.alice, profile: .legacy, transport: f.bTransport).devices
+            .first { $0.jid == f.alice && $0.active })
+        expectEqual(changed.trust, .undecided)
+        try await f.b.setTrust(account: f.bob, deviceID: changed.id, trust: .verified)
+        expectTrue(try await f.b.receive(account: f.bob, message: f.message(forged.envelope, fallbackBody: true), transport: f.bTransport))
+        expectEqual(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body), ["Reinstalled"])
+        expectEqual(try unwrap(try await records(f, forged.original).last).trust, .verified)
         expectTrue(try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).isEmpty)
     }
 

@@ -10,6 +10,7 @@ struct ReviewCard: View {
     }
 
     let symbol: String
+    var tint = Color.orange
     let title: String
     let message: String
     let primary: Action
@@ -29,8 +30,8 @@ struct ReviewCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(.orange)
-                    .frame(width: 36, height: 36).background(.orange.opacity(0.15), in: Circle())
+                    .font(.system(size: 18, weight: .semibold)).foregroundStyle(tint)
+                    .frame(width: 36, height: 36).background(tint.opacity(0.15), in: Circle())
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.subheadline.weight(.semibold))

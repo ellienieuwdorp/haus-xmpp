@@ -11,6 +11,7 @@ struct OwnDeviceCandidate: Identifiable, Equatable {
     var id: String { "\(deviceID)|\(fingerprint)" }
     // A changed device must never be presented as merely new.
     var identityChanged: Bool { records.contains(where: \.identityChanged) }
+    var waits: Bool { records.contains { $0.trust == .undecided } }
     var versions: String { records.count > 1 ? "Both encryption versions" : records.first?.profile.label ?? "" }
 }
 
@@ -23,7 +24,7 @@ enum OwnDeviceReview {
     // A device ID publishing different identities in the two versions stays two entries: only one fingerprint is
     // decided together.
     static func candidates(_ devices: [EncryptionDevice]) -> [OwnDeviceCandidate] {
-        grouped(devices.filter { $0.active && $0.trust == .undecided })
+        grouped(devices.filter { $0.active && ($0.trust == .undecided || $0.trust == .automatic) })
     }
 
     // Every own device once per fingerprint, the advertised ones first, for the account's device list.
@@ -46,7 +47,7 @@ enum OwnDeviceReview {
         let current = candidate.records.map { record in devices.first { $0.id == record.id } }
         guard !current.isEmpty, current.allSatisfy({ $0 != nil }) else { return nil }
         if current.allSatisfy({ $0?.active == false }) { return .removed }
-        guard let trust = current[0]?.trust, trust != .undecided, current.allSatisfy({ $0?.trust == trust }) else { return nil }
+        guard let trust = current[0]?.trust, trust != .undecided, trust != .automatic, current.allSatisfy({ $0?.trust == trust }) else { return nil }
         return .decided(trust)
     }
 
@@ -64,9 +65,16 @@ enum OwnDeviceReview {
         return candidates[0].identityChanged ? "A device on your account changed its identity" : "New device on your account"
     }
 
+    static func noticeTitle(_ count: Int) -> String { count == 1 ? "New device on your account" : "\(count) new devices on your account" }
+
+    static func noticeMessage(_ count: Int) -> String {
+        count == 1 ? "It can read your new messages. If it isn’t yours, remove it." : "They can read your new messages. Remove any that isn’t yours."
+    }
+
     static let rejectionMessage = "New messages in your chats and groups won’t be encrypted for it, and nothing it sends will be opened. Your trusted devices are unaffected."
 
-    static let removalMessage = "It stops receiving your encrypted messages, and nothing it sends will be opened. If it’s still signed in, it may add itself back; it stays untrusted unless you trust it."
+    static let removalMessage = "It stops receiving your encrypted messages, and nothing it sends will be opened. "
+        + "If it’s still signed in, it may add itself back but stays blocked."
 }
 
 extension OwnDeviceReview {
@@ -77,29 +85,23 @@ extension OwnDeviceReview {
         (Data(hex: "05533def5f7fecd4ba5cb52010938322ee1f4232c6bd99626d014e53b53e68a14a")!,
          Data(hex: "95e3685f6102f7b06536192b6f877c174291d8dc474028ab6a3713dd37a39b09")!)
     ]
+}
 
-    static func sampleDevices(account: String) -> [EncryptionDevice] {
-        let new = sampleIdentities[0], changed = sampleIdentities[1]
-        return [
-            EncryptionDevice(jid: account, profile: .legacy, deviceID: 48213, identityKey: new.legacy, trust: .undecided, active: true, identityChanged: false),
-            EncryptionDevice(jid: account, profile: .modern, deviceID: 48213, identityKey: new.modern, trust: .undecided, active: true, identityChanged: false),
-            EncryptionDevice(jid: account, profile: .modern, deviceID: 1907, identityKey: changed.modern, trust: .undecided, active: true, identityChanged: true)
-        ]
+// Holds nothing back, so it waits until no device needs a decision.
+struct OwnDeviceNoticeCard: View {
+    let model: AppModel
+    let review: () -> Void
+
+    var body: some View {
+        let notices = model.ownDeviceNotices
+        ReviewCard(symbol: EncryptionDevice.symbol, tint: Color(platform: AccentTheme.current.tint), title: OwnDeviceReview.noticeTitle(notices.count),
+                   message: OwnDeviceReview.noticeMessage(notices.count),
+                   primary: .init(title: notices.count == 1 ? "It’s Mine" : "All Mine", identifier: "ownDeviceNotice.mine") {
+                       Task { await model.acknowledgeOwnDevices(notices) }
+                   },
+                   secondary: .init(title: notices.count == 1 ? "Not Mine" : "Review", identifier: "ownDeviceNotice.review", perform: review))
+            .accessibilityIdentifier("ownDeviceNotice.card")
     }
-
-    #if DEBUG
-    static let sampleRoom = "trail@rooms.preview.local"
-
-    static func sampleGroupDevices(account: String) -> [EncryptionDevice] {
-        let first = sampleIdentities[0], second = sampleIdentities[1]
-        return [
-            EncryptionDevice(jid: account, profile: .modern, deviceID: 48213, identityKey: second.modern, trust: .accepted, active: true, identityChanged: false),
-            EncryptionDevice(jid: DemoSamples.alex, profile: .modern, deviceID: 5120, identityKey: first.modern, trust: .verified, active: true, identityChanged: false),
-            EncryptionDevice(jid: DemoSamples.alex, profile: .modern, deviceID: 977, identityKey: second.modern, trust: .accepted, active: false, identityChanged: false),
-            EncryptionDevice(jid: DemoSamples.maya, profile: .modern, deviceID: 20417, identityKey: first.modern, trust: .undecided, active: true, identityChanged: true)
-        ]
-    }
-    #endif
 }
 
 struct OwnDeviceReviewCard: View {
@@ -109,7 +111,7 @@ struct OwnDeviceReviewCard: View {
 
     var body: some View {
         ReviewCard(symbol: "exclamationmark.shield", title: OwnDeviceReview.headline(candidates),
-                   message: "Encrypted messages wait until you decide. Nothing is trusted automatically.",
+                   message: "Encrypted messages wait until you decide.",
                    primary: .init(title: "Review", identifier: "ownDeviceReview.open", perform: review),
                    secondary: .init(title: "Later", identifier: "ownDeviceReview.later", perform: later))
             .accessibilityIdentifier("ownDeviceReview.card")
@@ -135,8 +137,9 @@ struct OwnDeviceReviewSheet: View {
                             .frame(width: 64, height: 64)
                             .background(.orange.opacity(0.15), in: Circle())
                             .accessibilityHidden(true)
-                        Text("Do you recognize these devices?").font(.title2.bold()).multilineTextAlignment(.center).padding(.top, 6)
-                        Text("They use your account, \(model.accountID). Trust only devices you know are yours, and remove any you don’t recognize. To be sure, compare each fingerprint with the one shown on that device.")
+                        Text("Do you recognize \(shown.count == 1 ? "this device" : "these devices")?")
+                            .font(.title2.bold()).multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                        Text("\(shown.count == 1 ? "It uses" : "They use") your account, \(model.accountID). To be sure, compare fingerprints.")
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity).padding(.vertical, 4)
@@ -159,8 +162,8 @@ struct OwnDeviceReviewSheet: View {
                 }
             }
         }
-        .onAppear { shown = model.ownDeviceReview }
-        .onChange(of: model.ownDeviceReview) { _, current in
+        .onAppear { shown = model.ownDeviceReview + model.ownDeviceNotices }
+        .onChange(of: model.ownDeviceReview + model.ownDeviceNotices) { _, current in
             shown = shown.map { old in current.first { $0.id == old.id } ?? old }
                 + current.filter { candidate in !shown.contains { $0.id == candidate.id } }
         }
@@ -197,18 +200,12 @@ struct OwnDeviceReviewSheet: View {
                 if outcome == nil {
                     // Styled buttons take their own taps, so both can share the row.
                     HStack(spacing: 10) {
-                        Button(role: .destructive) { rejecting = candidate } label: { Text("Don’t Trust").frame(maxWidth: .infinity) }
-                            .secondaryActionStyle().foregroundStyle(.red)
-                            .accessibilityIdentifier("ownDevice.reject.\(candidate.deviceID)")
-                            // Anchored to its button, so the popover points at the device it decides.
-                            .confirmationDialog("Don’t trust device \(String(candidate.deviceID))?",
-                                                isPresented: Binding(get: { rejecting?.id == candidate.id }, set: { if !$0 { rejecting = nil } }),
-                                                titleVisibility: .visible) {
-                                Button("Don’t Trust", role: .destructive) { Task { await model.decideOwnDevice(candidate, trust: .rejected) } }
-                            } message: { Text(OwnDeviceReview.rejectionMessage) }
-                        Button { Task { await model.decideOwnDevice(candidate, trust: .accepted) } } label: { Text("Trust").frame(maxWidth: .infinity) }
-                            .prominentActionStyle()
-                            .accessibilityIdentifier("ownDevice.trust.\(candidate.deviceID)")
+                        if candidate.waits { rejectButton(candidate) }
+                        Button { Task { await model.decideOwnDevice(candidate, trust: .accepted) } } label: {
+                            Text(candidate.waits ? "Trust" : "It’s Mine").frame(maxWidth: .infinity)
+                        }
+                        .prominentActionStyle()
+                        .accessibilityIdentifier("ownDevice.trust.\(candidate.deviceID)")
                     }
                     .fontWeight(.semibold).controlSize(.large)
                 }
@@ -243,6 +240,19 @@ struct OwnDeviceReviewSheet: View {
                 } message: { Text(OwnDeviceReview.removalMessage) }
             }
         }
+    }
+
+    // Only for a device that waits: one already trusted goes with Remove.
+    private func rejectButton(_ candidate: OwnDeviceCandidate) -> some View {
+        Button(role: .destructive) { rejecting = candidate } label: { Text("Don’t Trust").frame(maxWidth: .infinity) }
+            .secondaryActionStyle().foregroundStyle(.red)
+            .accessibilityIdentifier("ownDevice.reject.\(candidate.deviceID)")
+            // Anchored to its button, so the popover points at the device it decides.
+            .confirmationDialog("Don’t trust device \(String(candidate.deviceID))?",
+                                isPresented: Binding(get: { rejecting?.id == candidate.id }, set: { if !$0 { rejecting = nil } }),
+                                titleVisibility: .visible) {
+                Button("Don’t Trust", role: .destructive) { Task { await model.decideOwnDevice(candidate, trust: .rejected) } }
+            } message: { Text(OwnDeviceReview.rejectionMessage) }
     }
 }
 

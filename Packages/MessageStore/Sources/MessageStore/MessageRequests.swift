@@ -57,6 +57,11 @@ extension MessageStore {
         }
     }
 
+    /// False for a message request, declined ones included, and for someone without a chat.
+    public func takesPart(accountID: String, chatID: String) throws -> Bool {
+        try !connection.query("SELECT 1 FROM chats WHERE account_id=? AND id=? AND request IS NULL", [.text(accountID), .text(chatID)]).isEmpty
+    }
+
     /// Whether the other side of a direct chat can tell that this device is online: it gets delivery receipts, or a
     /// message the user wrote here after `date` was sent.
     public func answersChat(accountID: String, chatID: String, since date: Date) throws -> Bool {

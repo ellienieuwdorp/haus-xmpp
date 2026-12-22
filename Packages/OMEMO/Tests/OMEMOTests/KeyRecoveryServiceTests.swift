@@ -107,10 +107,10 @@ final class KeyRecoveryServiceTests: XCTestCase {
         let overview = try await recovered.overview(account: f.bob, peer: f.alice)
         XCTAssertEqual(overview.localDeviceID, newID)
         XCTAssertNotEqual(overview.localFingerprint, oldFingerprint)
-        // Alice sees a new device of Bob's to review, and nothing under the old ID.
+        // Alice sees a new device of Bob's, and nothing under the old ID.
         let aliceView = try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport)
         XCTAssertEqual(aliceView.devices.filter { $0.jid == f.bob && $0.active }.map(\.deviceID), [newID])
-        XCTAssertEqual(aliceView.devices.first { $0.jid == f.bob && $0.deviceID == newID }?.trust, .undecided)
+        XCTAssertEqual(aliceView.devices.first { $0.jid == f.bob && $0.deviceID == newID }?.trust, .automatic)
     }
 
     private func initializeBob(_ f: ServiceFixture) async throws -> UInt32 {
@@ -272,7 +272,7 @@ final class KeyRecoveryServiceTests: XCTestCase {
         let overview = try await recovered.refreshDevices(account: f.bob, peer: f.alice, profile: .modern, transport: f.bTransport)
         let own = overview.devices.filter { $0.jid == f.bob }
         XCTAssertEqual(own.map(\.deviceID), [oldID])
-        XCTAssertEqual(own.first?.trust, .undecided)
+        XCTAssertEqual(own.first?.trust, .automatic)
     }
 
     func testANewDeviceIDIsNeverOneAlreadyUsed() throws {

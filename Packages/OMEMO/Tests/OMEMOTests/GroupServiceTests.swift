@@ -51,6 +51,8 @@ struct GroupTransport: OMEMOGroupTransport {
         let ct = GroupTransport(base: TestTransport(account: carol, server: f.server), room: room)
         let at = GroupTransport(base: f.aTransport, room: room)
         try await c.initialize(account: carol, transport: ct)
+        try await f.holdNewDevices(of: carol, in: f.a, account: f.alice)
+        try await f.holdNewDevices(of: f.alice, in: c, account: carol)
         let overview = try await f.a.refreshGroupDevices(account: f.alice, room: roomID, transport: at)
         XCTAssertTrue(overview.needsTrust)
         for device in overview.devices where device.active { try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted) }
@@ -225,6 +227,7 @@ struct GroupTransport: OMEMOGroupTransport {
         try await f.initialize(.modern)
         let room = RoomFixture(), roomID = "private@conference.localhost"
         let transport = GroupTransport(base: f.aTransport, room: room)
+        try await f.holdNewDevices(of: f.alice, in: f.a, account: f.alice)
         let secondStore = try f.openStore("alice-second.sqlite")
         try await secondStore.acquireTransportOwnership()
         let second = OMEMOService(store: secondStore, protection: f.protection)
@@ -404,20 +407,15 @@ struct GroupTransport: OMEMOGroupTransport {
         let (message, body) = try await carolSecondDeviceMessage(f, room: room, roomID: roomID, carol: carol)
         let log = TransportLog()
         let counting = GroupTransport(base: f.bTransport, room: room, log: log)
-        do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: counting); XCTFail("New device needs a trust decision") }
-        catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
-        let calls = await log.calls
+        _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: counting)
+        let calls = await log.fetches
         XCTAssertEqual(calls, [.devices(carol, .modern), .bundle(carol, message.envelope.senderDeviceID, .modern)])
-        let pending = try await f.bStore.pendingEncryptedIncoming(accountID: f.bob)
-        XCTAssertEqual(pending.map(\.reason), [.trustPending])
         let durable = try await f.b.hasDurableGroupDisposition(account: f.bob, message: message)
         XCTAssertTrue(durable)
         let (_, state) = try await f.b.load(f.bob)
         let added = try XCTUnwrap(state.devices.last { $0.jid == carol && $0.deviceID == message.envelope.senderDeviceID })
-        XCTAssertEqual(added.trust, .undecided)
+        XCTAssertEqual(added.trust, .automatic)
         XCTAssertFalse(added.identityChanged)
-        try await f.b.setTrust(account: f.bob, deviceID: added.id, trust: .accepted)
-        try await f.b.retryPendingIncoming(account: f.bob, transport: counting)
         let stored = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
         XCTAssertEqual(stored.map(\.body), [body])
         let after = await log.calls
@@ -437,6 +435,7 @@ struct GroupTransport: OMEMOGroupTransport {
         for device in try await f.b.refreshGroupDevices(account: f.bob, room: roomID, transport: bt).devices where device.active {
             try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted)
         }
+        try await f.holdNewDevices(of: carol, in: f.b, account: f.bob)
         let (message, body) = try await carolSecondDeviceMessage(f, room: room, roomID: roomID, carol: carol, provenance: .roomArchive)
         // The sender device's keys cannot be fetched (offline): the ciphertext waits for keys.
         do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: GroupTransport(base: f.bTransport, room: room, keysUnavailable: true)); XCTFail("Keys were unavailable") }
@@ -521,16 +520,15 @@ struct GroupTransport: OMEMOGroupTransport {
         try await cStore.acquireTransportOwnership()
         let c = OMEMOService(store: cStore, protection: f.protection)
         try await c.initialize(account: carol, transport: GroupTransport(base: TestTransport(account: carol, server: f.server), room: room))
-        let (message, _) = try await carolSecondDeviceMessage(f, room: room, roomID: roomID, carol: carol)
+        let (message, body) = try await carolSecondDeviceMessage(f, room: room, roomID: roomID, carol: carol)
         let log = TransportLog()
-        do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: GroupTransport(base: f.bTransport, room: room, log: log)); XCTFail("New member needs a trust decision") }
-        catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
+        _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: GroupTransport(base: f.bTransport, room: room, log: log))
         let calls = await log.calls
         XCTAssertTrue(calls.contains(.refreshRoom(roomID)))
         let known = try await f.b.knownGroupRooms(account: f.bob)
         XCTAssertEqual(known[roomID], [f.alice, f.bob, carol])
-        let pending = try await f.bStore.pendingEncryptedIncoming(accountID: f.bob)
-        XCTAssertEqual(pending.count, 1)
+        let shown = try await f.bStore.messages(accountID: f.bob, chatID: roomID)
+        XCTAssertEqual(shown.map(\.body), [body])
     }
 }
 

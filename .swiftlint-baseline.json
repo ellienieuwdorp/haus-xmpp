@@ -743,11 +743,11 @@
   "closure_body_length": [
    [
     "GroupedList {",
-    64
+    59
    ],
    [
     "NavigationStack {",
-    70
+    65
    ]
   ],
   "line_length": [
@@ -764,10 +764,6 @@
     0
    ],
    [
-    "Text(model.encryptionDiagnostics.isEmpty ? \"Changing the version means reviewing its devices again.\" : \"Changing the version means reviewing its devices again.\\n\\n\\(model.encryptionDiagnostics)\")",
-    0
-   ],
-   [
     "let text = model.isDemo ? \"Sample conversations have no encryption devices.\" : unreadable ? AppModel.storedDevicesUnreadable : \"Loading stored devices\u2026\"",
     0
    ],
@@ -781,10 +777,6 @@
    ],
    [
     "return \"\\(subject) only support the other encryption version and won\u2019t receive these messages. Messages still go to the devices listed here; switch the version below to reach the others instead.\"",
-    0
-   ],
-   [
-    "} message: { Text(\"This starts a fresh session with the approved fingerprint. It cannot recover messages whose original keys are no longer available.\") }",
     0
    ]
   ]
@@ -808,15 +800,7 @@
  "App/KeyRecoveryView.swift": {
   "line_length": [
    [
-    "? \"The old device is removed from your account\u2019s device list when you\u2019re next online. If another device still uses it, it comes back as a device to review.\"",
-    0
-   ],
-   [
     "Text(\"This \\(ThisDevice.noun) can no longer read its saved encryption keys, so it can\u2019t send or read encrypted messages. This can happen after moving to a new device or resetting the Keychain. The messages already on this \\(ThisDevice.noun) stay readable, and nothing changes until you choose.\")",
-    0
-   ],
-   [
-    "items.append(Consequence(symbol: \"checkmark.shield\", text: \"The devices you reviewed or verified are forgotten here. You\u2019ll review your contacts\u2019 devices again before you send.\"))",
     0
    ],
    [
@@ -903,7 +887,7 @@
   "closure_body_length": [
    [
     "Section {",
-    64
+    59
    ]
   ],
   "force_unwrapping": [
@@ -927,40 +911,12 @@
   "function_body_length": [
    [
     "@ViewBuilder private func device(_ candidate: OwnDeviceCandidate) -> some View {",
-    67
+    62
    ]
   ],
   "line_length": [
    [
-    "EncryptionDevice(jid: DemoSamples.alex, profile: .modern, deviceID: 5120, identityKey: first.modern, trust: .verified, active: true, identityChanged: false),",
-    0
-   ],
-   [
-    "EncryptionDevice(jid: DemoSamples.alex, profile: .modern, deviceID: 977, identityKey: second.modern, trust: .accepted, active: false, identityChanged: false),",
-    0
-   ],
-   [
-    "EncryptionDevice(jid: DemoSamples.maya, profile: .modern, deviceID: 20417, identityKey: first.modern, trust: .undecided, active: true, identityChanged: true)",
-    0
-   ],
-   [
-    "EncryptionDevice(jid: account, profile: .modern, deviceID: 1907, identityKey: changed.modern, trust: .undecided, active: true, identityChanged: true)",
-    0
-   ],
-   [
-    "EncryptionDevice(jid: account, profile: .modern, deviceID: 48213, identityKey: second.modern, trust: .accepted, active: true, identityChanged: false),",
-    0
-   ],
-   [
-    "Text(\"They use your account, \\(model.accountID). Trust only devices you know are yours, and remove any you don\u2019t recognize. To be sure, compare each fingerprint with the one shown on that device.\")",
-    0
-   ],
-   [
     "static let rejectionMessage = \"New messages in your chats and groups won\u2019t be encrypted for it, and nothing it sends will be opened. Your trusted devices are unaffected.\"",
-    0
-   ],
-   [
-    "static let removalMessage = \"It stops receiving your encrypted messages, and nothing it sends will be opened. If it\u2019s still signed in, it may add itself back; it stays untrusted unless you trust it.\"",
     0
    ]
   ]
@@ -3107,7 +3063,7 @@
   "file_length": [
    [
     "",
-    2257
+    2249
    ]
   ],
   "force_unwrapping": [
@@ -3438,10 +3394,6 @@
     0
    ],
    [
-    "try connection.execute(\"UPDATE outgoing_updates SET state='queued',attempt_id=NULL,rejection=NULL WHERE account_id=? AND id=? AND state IN ('unconfirmed','failed')\", [.text(accountID), .text(updateID)])",
-    0
-   ],
-   [
     "try connection.execute(\"UPDATE outgoing_updates SET state='serverAccepted',attempt_id=NULL WHERE account_id=? AND id=? AND returned=0\", [.text(accountID), .text(updateID)])",
     0
    ],
@@ -3493,7 +3445,7 @@
   "type_body_length": [
    [
     "public actor MessageStore {",
-    1980
+    1972
    ]
   ]
  },
@@ -4775,7 +4727,7 @@
   "file_length": [
    [
     "",
-    1002
+    983
    ]
   ],
   "function_body_length": [
@@ -4798,19 +4750,7 @@
     0
    ],
    [
-    "current.filter({ $0.trust.permitsEncryption }).map(\\.id).sorted() == saved.recipientIdentities.sorted() else { throw OMEMOError.recipientSetChanged }",
-    0
-   ],
-   [
-    "guard candidates.filter({ $0.trust.permitsEncryption }).map(\\.id).sorted() == saved.recipientIdentities.sorted() else { throw OMEMOError.recipientSetChanged }",
-    0
-   ],
-   [
     "guard claim.update.kind == .retraction, let retraction = XMPPClient.decodeOutgoingRetractionXML(String(decoding: claim.wire, as: UTF8.self), from: account),",
-    0
-   ],
-   [
-    "guard let device = state.devices.first(where: { $0.id == id }), device.active, device.trust.permitsEncryption else { throw OMEMOError.trustRequired }",
     0
    ],
    [
@@ -4823,14 +4763,6 @@
    ],
    [
     "guard try await recordDecryptFailure(account: account, message: message, sender: sender, digest: digest, sentAt: retained.sentAt) else { return false }",
-    0
-   ],
-   [
-    "if let index = state.devices.firstIndex(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == id && $0.identityKey == bundle.identityKey }) {",
-    0
-   ],
-   [
-    "let candidates = state.devices.filter { $0.profile == saved.envelope.profile && $0.active && ($0.jid == message.chatID || $0.jid == account) }",
     0
    ],
    [
@@ -4853,7 +4785,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    963
+    944
    ]
   ]
  },
@@ -5025,16 +4957,12 @@
   "file_length": [
    [
     "",
-    537
+    535
    ]
   ],
   "line_length": [
    [
     "do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: GroupTransport(base: f.bTransport, room: room, keysUnavailable: true)); XCTFail(\"Keys were unavailable\") }",
-    0
-   ],
-   [
-    "do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: GroupTransport(base: f.bTransport, room: room, log: log)); XCTFail(\"New member needs a trust decision\") }",
     0
    ],
    [
@@ -5079,7 +5007,7 @@
   "type_body_length": [
    [
     "@MainActor final class GroupServiceTests: XCTestCase {",
-    450
+    448
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -5209,7 +5137,7 @@
   "file_length": [
    [
     "",
-    1383
+    1373
    ]
   ],
   "force_unwrapping": [
@@ -5365,7 +5293,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1155
+    1141
    ]
   ],
   "unneeded_throws_rethrows": [

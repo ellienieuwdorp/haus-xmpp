@@ -39,6 +39,8 @@ struct MacChatList: View {
                                     review: { window.reviewingOwnDevices = true },
                                     later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
                     .modifier(ReviewCardRow())
+            } else if searchTerm.isEmpty, !model.ownDeviceNotices.isEmpty {
+                OwnDeviceNoticeCard(model: model) { window.reviewingOwnDevices = true }.modifier(ReviewCardRow())
             } else if searchTerm.isEmpty, model.asksAboutArchive {
                 ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }

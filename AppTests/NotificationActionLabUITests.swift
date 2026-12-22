@@ -80,7 +80,7 @@ final class NotificationActionLabUITests: XCTestCase {
         let first = "Trust check \(UUID().uuidString.prefix(6))"
         send(app, first)
         app.openEncryptionDetails()
-        app.acceptPendingDevices()
+        app.waitForTrustedDevices()
         app.closeEncryptionDetails()
         let echoedFirst = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 2"),
                                                     object: app.textViews.containing(NSPredicate(format: "value == %@", first)))

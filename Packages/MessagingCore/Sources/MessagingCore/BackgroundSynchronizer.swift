@@ -113,7 +113,7 @@ public struct BackgroundSynchronizer: Sendable {
                 sessionDuties: { ownArchiveWalked in
                     await session.restore(push: account.push, deadline: deadline, after: ownArchiveWalked)
                 },
-                // No identity initialization, trust acceptance, queued-message preparation or outbox drain. Resumption
+                // No identity initialization, decision about a device, queued-message preparation or outbox drain. Resumption
                 // may replay only previously authorized exact bytes.
                 walk: { walkProgress, ownArchiveWalked in
                     try await session.walk(progress: walkProgress, ownArchiveWalked: ownArchiveWalked)
@@ -453,8 +453,8 @@ func stopTransport(_ client: XMPPClient) async {
     }
 }
 
-// No automatic trust changes, no outbox, no plaintext (the processor ignores `.message`). A storage failure propagates
-// so the sync stops before the next barrier.
+// No outbox, no plaintext (the processor ignores `.message`). A storage failure propagates so the sync stops before the
+// next barrier.
 func consumeBackgroundEvents(_ events: AsyncStream<XMPPEvent>, processor: InboundProcessor) async throws {
     for await event in events {
         try Task.checkCancellation()

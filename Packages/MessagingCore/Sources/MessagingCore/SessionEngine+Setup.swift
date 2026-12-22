@@ -166,6 +166,13 @@ extension SessionEngine {
         startOutbox()
         guard late else { return }
         await delegate?.outboxStartedAtReady(account: account, client: client, token: token)
+        guard setupIsCurrent(token) else { return }
+        // Setup's own retry may be over, and a request accepted since then opened nothing. What fails again stays pending.
+        try? await connection.encryption.retryPendingIncoming(account: account, transport: client)
+        guard setupIsCurrent(token) else { return }
+        await flushEncryptionControls(account: account, client: client)
+        guard setupIsCurrent(token) else { return }
+        await delegate?.readyRefresh()
     }
 
     // Beside the rejoins, after the outbox started, so a server slow to answer holds back neither.
@@ -259,6 +266,15 @@ extension SessionEngine {
         return Set(outcomes.filter { $0.value == .joined }.keys)
     }
 
+    // The member list is read before the join is sent, so a room that put us out while offline answers only there.
+    private static func meansRemoval(_ error: any Error) -> Bool {
+        switch error {
+        case XMPPGroupError.notMember, XMPPIQError.stanza(condition: "forbidden"),
+             XMPPIQError.stanza(condition: "registration-required"): true
+        default: false
+        }
+    }
+
     private func rejoin(_ room: String, members: [String], account: String, token: UUID, _ operations: RoomRejoins) async -> RejoinOutcome {
         guard setupIsCurrent(token), transportWorkAllowed else { return .cancelled }
         delegate?.roomRejoining(room, members: members)
@@ -281,6 +297,11 @@ extension SessionEngine {
             return .joined
         } catch {
             guard setupIsCurrent(token) else { return .cancelled }
+            if Self.meansRemoval(error) {
+                // Safe to drop: the next connection's join is refused the same way.
+                try? await encryption?.noteRemoval(from: room, account: account)
+                guard setupIsCurrent(token) else { return .cancelled }
+            }
             // No send until this room's own authenticated presence arrives; the walk fails closed without provenance.
             delegate?.roomRejoinFailed(room, error: error)
             return .failed

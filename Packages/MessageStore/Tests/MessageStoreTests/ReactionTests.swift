@@ -37,11 +37,10 @@ private func update(_ id: String = "reaction", reactions: [String] = ["👍"]) -
     try await store.saveStreamManagement(accountID: "self", expectedRevision: nil, data: Data([4]), acknowledgedMessageIDs: ["reaction"])
     #expect(try await !store.finishUpdateSubmission(accountID: "self", updateID: "reaction", attemptID: submission.attemptID))
     #expect(try await store.reactionUpdate(accountID: "self", updateID: "reaction")?.transportState == .serverAccepted)
-    await #expect(throws: MessageStoreError.invalidTransition) { try await store.retryUpdate(accountID: "self", updateID: "reaction") }
     #expect(try await store.updateWire(accountID: "self", updateID: "reaction") == Data([3]))
 }
 
-@Test func reactionRecoveryPreservesExactBytesAndExplicitRetryRejectsLateClaim() async throws {
+@Test func anInterruptedReactionKeepsItsBytesAndIsNotSentAgain() async throws {
     let url = try reactionURL(); defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
     let store = try MessageStore(url: url)
     try await store.acquireTransportOwnership(); try await target(store)
@@ -53,12 +52,10 @@ private func update(_ id: String = "reaction", reactions: [String] = ["👍"]) -
     #expect(try await reopened.reactionUpdate(accountID: "self", updateID: "reaction")?.transportState == .submitting)
     try await store.recoverInterruptedSubmissions(accountID: "self")
     #expect(try await store.queuedReactions(accountID: "self").isEmpty)
-    try await store.retryUpdate(accountID: "self", updateID: "reaction")
-    let next = try #require(await store.claimNextUpdate(accountID: "self", updateIDs: ["reaction"]))
-    #expect(old.attemptID != next.attemptID)
+    #expect(try await store.claimNextUpdate(accountID: "self", updateIDs: ["reaction"]) == nil)
+    #expect(try await !store.discardUnsentUpdateWire(accountID: "self", updateID: "reaction"), "It may have been written")
     #expect(try await !store.finishUpdateSubmission(accountID: "self", updateID: "reaction", attemptID: old.attemptID))
     #expect(try await store.updateWire(accountID: "self", updateID: "reaction") == Data([99]))
-    #expect(try await store.releaseUnsentUpdateSubmission(accountID: "self", updateID: "reaction", attemptID: next.attemptID))
     #expect(try await store.reconcileArchivedUpdate(accountID: "self", updateID: "reaction", expectedWire: Data([99])))
     #expect(try await store.reactionUpdate(accountID: "self", updateID: "reaction")?.transportState == .serverAccepted)
 }

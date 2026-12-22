@@ -35,6 +35,8 @@ struct ChatListView: View {
         searchTerm.isEmpty && model.ownDeviceReview.contains { !ownDevicesLater.contains($0.id) }
     }
 
+    private func postponeReview() { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } }
+
     private var listCaption: String? {
         if model.isDemo { return DemoSamples.forScreenshots ? nil : "Sample conversations" }
         #if DEBUG
@@ -77,10 +79,10 @@ struct ChatListView: View {
                 SignInPausedCard(model: model).modifier(ReviewCardRow())
             }
             if showsOwnDeviceReview {
-                OwnDeviceReviewCard(candidates: model.ownDeviceReview,
-                                    review: { reviewingOwnDevices = true },
-                                    later: { withAnimation { ownDevicesLater.formUnion(model.ownDeviceReview.map(\.id)) } })
+                OwnDeviceReviewCard(candidates: model.ownDeviceReview, review: { reviewingOwnDevices = true }, later: postponeReview)
                     .modifier(ReviewCardRow())
+            } else if searchTerm.isEmpty, !model.ownDeviceNotices.isEmpty {
+                OwnDeviceNoticeCard(model: model) { reviewingOwnDevices = true }.modifier(ReviewCardRow())
             } else if searchTerm.isEmpty, model.asksAboutArchive {
                 ArchiveConsentCard(model: model).modifier(ReviewCardRow())
             }

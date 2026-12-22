@@ -3,7 +3,17 @@ import MessageStore
 import OMEMOCrypto
 import XMPPProtocol
 
+// The sender published another key than the one a message failed under, and a decision about it already exists.
+struct ReplacedIdentity: Error {}
+
 extension OMEMOService {
+    func receiveGroupUnderCurrentKey(account: String, message: XMPPEncryptedGroupMessage, transport: any OMEMOGroupTransport,
+                                     sentAt: Date?) async throws -> Bool {
+        do { return try await receiveGroupLocked(account: account, message: message, transport: transport, sentAt: sentAt) } catch is ReplacedIdentity {
+            return try await receiveGroupLocked(account: account, message: message, transport: transport, sentAt: sentAt)
+        }
+    }
+
     typealias Retain = (PendingEncryptedReason, PendingNotificationContext?, Bool) async throws -> Bool
 
     // `retain` is set when nothing was kept before the decrypt; `alert` only on the ciphertext's first observation.
@@ -51,14 +61,22 @@ extension OMEMOService {
             try await store.classifyPendingEncryptedIncoming(accountID: failed.account, sender: owner, digest: failed.digest, reason: .trustPending,
                                                              notification: failed.alert)
         }
+        func current() async throws -> EncryptionDevice? {
+            try await load(failed.account).1.devices.last { $0.jid == owner && $0.profile == profile && $0.deviceID == deviceID }
+        }
+        let refused = try await current()
         do {
             try await refreshSenderDeviceLocked(account: failed.account, owner: owner, deviceID: deviceID, profile: profile, transport: failed.transport)
         } catch {
             try await awaitReview()
             throw error
         }
-        let (_, state) = try await load(failed.account)
-        guard state.devices.last(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == deviceID })?.trust == .undecided else {
+        let published = try await current()
+        guard published?.trust == .undecided else {
+            if published?.id != refused?.id {
+                try await awaitReview()
+                throw ReplacedIdentity()
+            }
             guard try await unreadable() else { return false }
             throw OMEMOError.undecryptable
         }

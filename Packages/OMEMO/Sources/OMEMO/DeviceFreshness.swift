@@ -108,7 +108,7 @@ extension OMEMOService {
         try Self.validateBundle(bundle, id: deviceID, profile: profile)
         let (revision, old) = try await load(account)
         var state = old
-        mergeDevice(bundle, owner: owner, profile: profile, id: deviceID, into: &state)
+        state.observe(bundle, owner: owner, profile: profile, id: deviceID, at: now())
         try await save(state, revision: revision, account: account)
     }
 }

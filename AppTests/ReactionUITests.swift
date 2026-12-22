@@ -12,7 +12,7 @@ final class ReactionUITests: XCTestCase {
         composer.tap(); composer.typeText(marker); app.buttons["sendMessage"].tap()
         app.openEncryptionDetails()
         app.selectModernOMEMO()
-        app.acceptPendingDevices()
+        app.waitForTrustedDevices()
         app.closeEncryptionDetails()
         let outgoing = app.textViews.containing(NSPredicate(format: "value == %@", marker)).matching(NSPredicate(format: "label BEGINSWITH %@", "You:")).firstMatch
         XCTAssertTrue(outgoing.waitForExistence(timeout: 10))

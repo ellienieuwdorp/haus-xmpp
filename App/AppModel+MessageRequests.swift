@@ -5,6 +5,11 @@ import XMPPProtocol
 extension AppModel {
     func isMessageRequest(_ chatID: String) -> Bool { chats.contains { $0.id == chatID && $0.isRequest } }
 
+    func waitsForAcceptance(_ event: XMPPEvent) -> Bool {
+        guard case .encryptedMessage(let message) = event else { return false }
+        return isMessageRequest(JID.normalizedBare(message.from) ?? message.from)
+    }
+
     func heldMessages(in chatID: String) -> Int { chats.first { $0.id == chatID }?.heldCount ?? 0 }
 
     func showsDeviceReview(_ chatID: String) -> Bool { !isMessageRequest(chatID) && (encryptionNeedsReview || encryptionIncomingReview) }
@@ -27,9 +32,16 @@ extension AppModel {
         if !missing.isEmpty { stored = try await store.chats(accountID: account) }
         guard accountID == account else { return stored }
         let contacts = stored.filter { $0.request != nil && lastSeenTracker.isContact($0.id) }.map(\.id)
-        guard !contacts.isEmpty else { return stored }
-        try await store.acceptRequests(accountID: account, chatIDs: contacts)
-        return try await store.chats(accountID: account)
+        if !contacts.isEmpty {
+            try await store.acceptRequests(accountID: account, chatIDs: contacts)
+            stored = try await store.chats(accountID: account)
+            guard accountID == account else { return stored }
+        }
+        let held = retained.isEmpty ? [:] : try await store.heldMessages(accountID: account)
+        guard accountID == account else { return stored }
+        let senders = Self.sendersToOpen(stored.filter { $0.request == nil }.map(\.id), shown: chats, retained: retained, held: held, rooms: rooms)
+        if !senders.isEmpty { Task { await openHeldMessages(from: senders) } }
+        return stored
     }
 
     func acceptRequest(_ chatID: String) async {
