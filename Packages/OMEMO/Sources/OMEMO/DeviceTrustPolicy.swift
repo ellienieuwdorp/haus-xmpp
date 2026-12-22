@@ -4,7 +4,7 @@ import OMEMOCrypto
 import XMPPProtocol
 
 // A new device is trusted automatically until the user verified one of its owner's devices. A changed key always waits.
-// Both OMEMO versions of a device share one identity, so a decision about a key holds in both.
+// Both OMEMO versions of a device share one identity, so a decision holds in both; a rejection, under any device ID.
 extension AccountEncryptionState {
     mutating func settleTrust() {
         for index in devices.indices where devices[index].trust == .undecided { devices[index].trust = settledTrust(of: devices[index]) }
@@ -21,6 +21,7 @@ extension AccountEncryptionState {
             if twin.trust.permitsEncryption, others.last?.id == twin.id,
                replaced.allSatisfy({ key in others.contains { $0.identity == key.identity } }) { return twin.trust }
         }
+        if devices.contains(where: { $0.jid == device.jid && $0.trust == .rejected && $0.identity == identity }) { return .rejected }
         guard !device.identityChanged, records.allSatisfy({ $0.identity == identity }), !verifiedOwners.contains(device.jid) else { return .undecided }
         return .automatic
     }
@@ -53,8 +54,8 @@ extension AccountEncryptionState {
     }
 
     mutating func decide(_ trust: DeviceTrust, about device: EncryptionDevice) {
-        for index in devices.indices where devices[index].jid == device.jid && devices[index].deviceID == device.deviceID
-            && devices[index].identity == device.identity { devices[index].trust = trust }
+        for index in devices.indices where devices[index].jid == device.jid && devices[index].identity == device.identity
+            && (trust == .rejected || devices[index].deviceID == device.deviceID) { devices[index].trust = trust }
         noteDecision(about: device.jid)
     }
 

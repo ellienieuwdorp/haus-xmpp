@@ -120,6 +120,22 @@ func aDecisionHoldsForTheSameKeyInTheOtherVersion(_ trust: DeviceTrust) throws {
     #expect(try state.reopened().devices.filter { $0.trust == .rejected }.count == 2)
 }
 
+// The same key under another device ID, as its owner could publish it again.
+@Test func aRejectedKeyStaysRejectedUnderAnyDeviceID() throws {
+    var state = AccountEncryptionState(engines: [:])
+    let key = try #require(try Identity(deviceID: 1).bundles[.modern])
+    func see(under id: UInt32, of owner: String = alice) throws -> EncryptionDevice {
+        state.observe(key, owner: owner, profile: .modern, id: id, at: Date(timeIntervalSince1970: 0))
+        return try #require(state.devices.last)
+    }
+    let first = try see(under: 1)
+    #expect(try see(under: 2).trust == .automatic)
+    state.decide(.rejected, about: first)
+    #expect(state.devices.map(\.trust) == [.rejected, .rejected])
+    #expect(try see(under: 3).trust == .rejected)
+    #expect(try see(under: 3, of: "carol@localhost").trust == .automatic)
+}
+
 // What the release before automatic trust reads of a device record.
 private struct EarlierDevice: Decodable {
     enum Trust: String, Decodable { case undecided, accepted, verified, rejected }
