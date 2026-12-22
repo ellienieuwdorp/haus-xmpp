@@ -1335,331 +1335,6 @@ final class AppModel {
         try await engine.acquireOwnership(store, token: token)
     }
 
-    func enableNotifications() async {
-        guard !accountID.isEmpty, testSessionID == nil, !isDemo else { return }
-        setPushWanted(true, account: accountID)
-        pushIntent += 1
-        if pushStatus != .on { pushStatus = .settingUp }
-        let token = generation
-        guard let client, let session = sessionAccount, isConnected else {
-            // The next connection finishes the setup; asked here, permission needs no prompt then.
-            #if os(macOS)
-            await requestNotificationPermission()
-            #else
-            if await Self.notificationAuthorization() == .notDetermined {
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-                refreshNotificationPermission()
-            }
-            #endif
-            if generation == token, pushWanted { pushStatus = .settingUp }
-            return
-        }
-        startPushSetup(client: client, session: session, token: token, interactive: true)
-        await pushTask?.value
-    }
-
-    #if os(macOS)
-    // Callers that come while the prompt is up wait for its answer, so one sign-in shows one prompt.
-    func requestNotificationPermission() async {
-        guard testSessionID == nil, !isDemo, !accountID.isEmpty else { return }
-        #if DEBUG
-        if MacUnobtrusive.isOn || MacDebugNotificationLog.mode != nil { return }
-        #endif
-        if let permissionRequest { await permissionRequest.value; return }
-        let request = Task { @MainActor in
-            guard await Self.notificationAuthorization() == .notDetermined else { return }
-            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-        }
-        permissionRequest = request
-        await request.value
-        if permissionRequest == request { permissionRequest = nil }
-        refreshNotificationPermission()
-    }
-
-    func allowNotifications() async {
-        await requestNotificationPermission()
-        await pushTask?.value
-        let authorization = await Self.notificationAuthorization()
-        guard PushStatus.resumesSetup(after: authorization, status: pushStatus, wanted: pushWanted, offered: PushService.isOffered),
-              let client, let session = sessionAccount, isConnected else { return }
-        startPushSetup(client: client, session: session, token: generation, interactive: false)
-        await pushTask?.value
-    }
-    #endif
-
-    // Offline or on a failure, the revocation and disable wait in the saved registration state for the next connection.
-    func disableNotifications() async {
-        guard !accountID.isEmpty, testSessionID == nil, !isDemo else { return }
-        let account = accountID
-        setPushWanted(false, account: account)
-        pushIntent += 1
-        pushStatus = .off
-        let token = generation
-        do {
-            guard try stagePushTurnOff(account: account) else { return }
-            guard let client, isConnected, hasTransportOwnership, transportWanted, !quiescing, generation == token else { return }
-            activeEncryptionOperations += 1
-            defer { activeEncryptionOperations -= 1 }
-            try await settlePushCleanup(client: client, account: account, token: token)
-        } catch {
-            if generation == token, accountID == account { Self.syncLog.error("push revocation will retry on reconnect") }
-        }
-    }
-
-    // Taking the subscription out of the saved account makes the extension's guard decline from then on.
-    @discardableResult private func stagePushTurnOff(account: String) throws -> Bool {
-        let enabled = sessionAccount?.accountID == account ? sessionAccount?.push : nil
-        guard let state = try PushRegistrationState.turningOff(accountID: account, saved: try PushRegistrationState.load(accountID: account),
-                                                               enabled: enabled) else { return false }
-        try state.save()
-        if let session = sessionAccount, session.accountID == account, session.push != nil {
-            let saved = session.replacingPush(nil)
-            try saved.save()
-            sessionAccount = saved
-        }
-        return true
-    }
-
-    // A reconnect during the permission prompt waits for the answer, then sets up without asking again.
-    private func startPushSetup(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) {
-        let previous = pushTask
-        pushTask = Task { [weak self] in
-            await previous?.value
-            guard let self, self.generation == token, !Task.isCancelled else { return }
-            await self.reconcilePush(client: client, session: session, token: token, interactive: interactive)
-        }
-    }
-
-    // Only a manual sign-in or a Settings tap (`interactive`) may show the permission prompt. Only the transport work
-    // counts as an encryption operation, so a background transition never waits for an unanswered prompt or APNs.
-    private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {
-        guard testSessionID == nil, !isDemo, hasTransportOwnership, transportWanted, !quiescing, generation == token else { return }
-        let account = session.accountID, intent = pushIntent
-        do {
-            let supported: Bool
-            do {
-                activeEncryptionOperations += 1
-                defer { activeEncryptionOperations -= 1 }
-                // A build that offers no push keeps no subscription: one a run that offered it left behind is turned
-                // off.
-                if !PushService.isOffered, sessionAccount?.accountID == account, sessionAccount?.push != nil {
-                    try stagePushTurnOff(account: account)
-                }
-                try await settlePushCleanup(client: client, account: account, token: token)
-                guard generation == token, pushIntent == intent else { return }
-                guard pushWanted, PushService.isOffered else { pushStatus = .off; return }
-                supported = try await client.supportsPushNotifications()
-            }
-            guard generation == token, pushIntent == intent else { return }
-            guard supported else { pushStatus = .unsupported; return }
-            var authorization = await Self.notificationAuthorization()
-            if authorization == .notDetermined, interactive {
-                if pushStatus != .on { pushStatus = .settingUp }
-                #if os(macOS)
-                await requestNotificationPermission()
-                #else
-                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-                refreshNotificationPermission()
-                #endif
-                authorization = await Self.notificationAuthorization()
-            }
-            guard generation == token, pushIntent == intent else { return }
-            #if os(macOS)
-            let (_, alertStyle) = await Self.notificationPermission()
-            guard generation == token, pushIntent == intent else { return }
-            if let stop = PushStatus.gate(for: authorization, alertStyle: alertStyle, interactive: false) {
-                if sessionAccount?.accountID == account, sessionAccount?.push != nil {
-                    activeEncryptionOperations += 1
-                    defer { activeEncryptionOperations -= 1 }
-                    try stagePushTurnOff(account: account)
-                    try await settlePushCleanup(client: client, account: account, token: token)
-                    guard generation == token, pushIntent == intent else { return }
-                }
-                pushStatus = stop
-                return
-            }
-            #else
-            if let stop = PushStatus.gate(for: authorization, interactive: false) { pushStatus = stop; return }
-            #endif
-            if pushStatus != .on { pushStatus = .settingUp }
-            let deviceToken = try await PushRegistration.request()
-            refreshNotificationPermission()
-            guard generation == token, pushIntent == intent, pushWanted, transportWanted, !quiescing, hasTransportOwnership,
-                  accountID == account else { return }
-            activeEncryptionOperations += 1
-            defer { activeEncryptionOperations -= 1 }
-            let push = try await currentSubscription(client: client, account: account, token: token)
-            guard generation == token, pushIntent == intent, var latest = sessionAccount, latest.accountID == account else { return }
-            if latest.push != push {
-                latest = latest.replacingPush(push)
-                // Save before enabling: an immediately arriving push can safely find its account.
-                try latest.save()
-                sessionAccount = latest
-            }
-            try stagePushToken(deviceToken, account: account, configuration: push)
-            try await sendPendingPushRegistration(client: client, account: account, token: token)
-            guard generation == token, pushIntent == intent else { return }
-            try await client.enablePush(push)
-            guard generation == token, pushIntent == intent else { return }
-            pushStatus = .on
-            writePushDiagnostics(push: push, deviceToken: deviceToken)
-        } catch {
-            guard generation == token, pushIntent == intent else { return }
-            pushStatus = PushStatus.settled(after: error, wanted: pushWanted)
-            Self.syncLog.error("push setup stopped: \(String(describing: self.pushStatus), privacy: .public)")
-        }
-    }
-
-    // A subscription saved at another push service is disabled at the account server before a new one replaces it, so
-    // the two are never enabled together.
-    private func currentSubscription(client: XMPPClient, account: String, token: UUID) async throws -> XMPPPushConfiguration {
-        let service = PushService.serviceJID
-        let saved = try PushRegistrationState.load(accountID: account)
-        // A subscription enabled before the registration journal existed lives only in the saved account.
-        let enabled = saved?.configuration ?? (sessionAccount?.accountID == account ? sessionAccount?.push : nil)
-        switch PushSubscription.plan(saved: enabled, serviceJID: service) {
-        case .keep(let push):
-            return push
-        case .replace(let old):
-            try await retire(old, client: client, account: account, journal: saved?.journal, token: token)
-            fallthrough
-        case .create:
-            guard generation == token else { throw CancellationError() }
-            let push = try PushSubscription.generate(serviceJID: service)
-            try PushRegistrationState(accountID: account, configuration: push, journal: PushRegistrationJournal()).save()
-            return push
-        }
-    }
-
-    // Best effort at the old gateway; at the account server only a transport failure stops the migration (the old
-    // subscription stays saved, so the next connection repeats it).
-    private func retire(_ old: XMPPPushConfiguration, client: XMPPClient, account: String, journal: PushRegistrationJournal?,
-                        token: UUID) async throws {
-        if var journal, journal.acknowledgedRevision > 0 || journal.pending != nil {
-            if let revoke = try? journal.stageRevocation() {
-                _ = try? await client.updatePushRegistration(revoke, configuration: old, environment: PushService.environment ?? .sandbox)
-            }
-        }
-        guard generation == token else { throw CancellationError() }
-        do { try await client.disablePush(serviceJID: old.serviceJID, node: old.node) }
-        catch where PushCleanup.disableSettles(error) { }
-        guard generation == token else { throw CancellationError() }
-        if var session = sessionAccount, session.accountID == account, session.push == old {
-            session = session.replacingPush(nil)
-            try session.save()
-            sessionAccount = session
-        }
-    }
-
-    // Each step is stored separately and cleared only when confirmed or when `PushCleanup` says nothing is left, so a
-    // failure of either leaves it for the next connection, whether or not push is wanted.
-    private func settlePushCleanup(client: XMPPClient, account: String, token: UUID) async throws {
-        guard let state = try PushRegistrationState.load(accountID: account) else { return }
-        var failure: (any Error)?
-        if state.journal.pending?.action == .revoke {
-            do {
-                try await sendPendingPushRegistration(client: client, account: account, token: token)
-            } catch {
-                let retired = state.configuration.serviceJID.lowercased() != PushService.serviceJID
-                if generation == token, PushCleanup.revocationSettles(error, retired: retired),
-                   var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
-                   let pending = latest.journal.pending, pending.action == .revoke {
-                    latest.journal.abandonPending(pending)
-                    try latest.save()
-                } else { failure = error }
-            }
-        }
-        guard generation == token else { throw CancellationError() }
-        // The disable goes ahead even when the revocation must be retried: it is what stops the account server
-        // publishing.
-        if state.disablePending {
-            do {
-                do { try await client.disablePush(serviceJID: state.configuration.serviceJID, node: state.configuration.node) }
-                catch where PushCleanup.disableSettles(error) { }
-                guard generation == token else { throw CancellationError() }
-                if var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
-                   latest.disablePending {
-                    latest.disablePending = false
-                    try latest.save()
-                }
-            } catch { failure = failure ?? error }
-        }
-        if let failure { throw failure }
-    }
-
-    private func setPushWanted(_ wanted: Bool, account: String) {
-        if wanted { preferences.removeObject(forKey: "pushOff." + account) } else { preferences.set(true, forKey: "pushOff." + account) }
-        if account == accountID { pushWanted = wanted }
-    }
-
-    private func writePushDiagnostics(push: XMPPPushConfiguration, deviceToken: Data) {
-        #if DEBUG
-        guard ProcessInfo.processInfo.arguments.contains("-push-diagnostics") else { return }
-        do {
-            let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            let data = try JSONEncoder().encode(["node": push.node, "device_token": deviceToken.map { String(format: "%02x", $0) }.joined()])
-            try data.write(to: directory.appending(path: "push-registration.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-            var privateFile = directory.appending(path: "push-registration.json")
-            var values = URLResourceValues(); values.isExcludedFromBackup = true
-            try privateFile.setResourceValues(values)
-        } catch {}
-        #endif
-    }
-
-    private func stagePushToken(_ token: Data, account: String, configuration: XMPPPushConfiguration) throws {
-        guard PushRegistration.isLatestToken(token) else { throw CancellationError() }
-        var state = try PushRegistrationState.load(accountID: account)
-            ?? PushRegistrationState(accountID: account, configuration: configuration, journal: PushRegistrationJournal())
-        guard state.configuration == configuration else { throw XMPPNotificationError.invalidConfiguration }
-        try state.journal.stageFreshRegistration(deviceToken: token.map { String(format: "%02x", $0) }.joined())
-        try state.save()
-    }
-
-    private func receivePushToken(_ deviceToken: Data) async {
-        guard testSessionID == nil, pushWanted, let session = sessionAccount, let push = session.push else { return }
-        let token = generation, intent = pushIntent
-        // A turn-off in Settings during this refresh wins: nothing below may enable or report on it.
-        func current() -> Bool { generation == token && pushIntent == intent && pushWanted }
-        do {
-            // A callback while offline still becomes durable work for this account's next authenticated connection.
-            // Logout clears sessionAccount before any suspension.
-            try stagePushToken(deviceToken, account: session.accountID, configuration: push)
-            guard transportWanted, !quiescing, hasTransportOwnership, isConnected, let client else { return }
-            activeEncryptionOperations += 1
-            defer { activeEncryptionOperations -= 1 }
-            try await sendPendingPushRegistration(client: client, account: session.accountID, token: token)
-            guard current() else { return }
-            try await client.enablePush(push)
-            if current() { pushStatus = .on }
-        } catch {
-            if current() { pushStatus = PushStatus.after(error) }
-        }
-    }
-
-    private func sendPendingPushRegistration(client: XMPPClient, account: String, token: UUID) async throws {
-        guard let environment = PushService.environment else { throw XMPPNotificationError.invalidConfiguration }
-        for attempt in 0..<2 {
-            guard generation == token, accountID == account else { throw CancellationError() }
-            guard let state = try PushRegistrationState.load(accountID: account), let operation = state.journal.pending else { return }
-            do {
-                let result = try await client.updatePushRegistration(operation, configuration: state.configuration, environment: environment,
-                                                                     topic: PushService.topic)
-                guard generation == token, accountID == account else { throw CancellationError() }
-                guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration else { throw CancellationError() }
-                guard latest.journal.acknowledge(result, for: operation) else { throw CancellationError() }
-                try latest.save()
-                return
-            } catch XMPPIQError.stanza(condition: "conflict") where attempt == 0 {
-                let remote = try await client.pushRegistrationStatus(configuration: state.configuration)
-                guard generation == token, accountID == account else { throw CancellationError() }
-                guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
-                      latest.journal.pending == operation else { throw CancellationError() }
-                try latest.journal.rebasePending(after: remote)
-                try latest.save()
-            }
-        }
-    }
-
     private func selectAccount(_ account: String) {
         // A reconnect of the same account keeps the open chat; refresh() reloads everything else.
         guard account != accountID else { engine.accountSelected(); preferences.set(account, forKey: "lastAccount"); return }
@@ -3473,6 +3148,383 @@ extension AppModel {
         return testSessionID == nil
     }
 
+    #if DEBUG
+    func debugLeaseReport() async -> String {
+        let held = await store?.holdsTransportOwnership
+        let stored = held.map { $0 ? "held" : "free" } ?? "closed"
+        return "lease store \(stored) model \(hasTransportOwnership ? "held" : "free"), session \(session.label), quiescing \(quiescing ? 1 : 0)"
+    }
+
+    func debugMessageReport(_ chatID: String) async -> String {
+        guard let store else { return "closed" }
+        let pointer = try? await store.readPointer(accountID: accountID, chatID: chatID)
+        let rows = ((try? await store.messages(accountID: accountID, chatID: chatID)) ?? []).map { message in
+            "\(message.id.prefix(8)) \(message.isOutgoing ? "out \(message.transportState.map { "\($0)" } ?? "")" : "in") at \(message.sentAt.timeIntervalSince1970) body \(message.body.count)"
+                + (message.unreadableReason.map { " unreadable \($0)" } ?? "")
+        }
+        return "pointer \(pointer.map { "\($0.messageID.prefix(8)) at \($0.sentAt.timeIntervalSince1970)" } ?? "none"); \(rows.joined(separator: " | "))"
+    }
+
+    func debugRetentionReport(_ chatID: String) async -> String {
+        guard let store, let encryption else { return "closed" }
+        let pending = ((try? await store.pendingEncryptedIncomingSummaries(accountID: accountID)) ?? []).map {
+            "\($0.sender) \($0.reason)\($0.room.map { " in \($0)" } ?? "")"
+        }
+        let devices = ((try? await encryption.cachedGroupDevices(account: accountID, room: chatID)) ?? []).map {
+            "\($0.jid) \($0.deviceID) \($0.trust)\($0.active ? "" : " inactive")"
+        }
+        return "retained [\(pending.joined(separator: ", "))], room devices [\(devices.joined(separator: ", "))]"
+    }
+
+    var debugBadgeReport: String {
+        "icon badge \(appBadge.map(String.init) ?? "unset") through \(badgeUsesDockTile ? "the Dock tile" : "the notification centre")"
+    }
+
+    func debugSilenceTransport() async -> Bool {
+        await client?.silenceTransport() ?? false
+    }
+
+    func debugHoldAcknowledgements(for duration: Duration) async -> Bool {
+        await client?.holdAcknowledgements(for: duration) ?? false
+    }
+
+    // Simulates a missed sleep deadline: a quiesce that starts meanwhile cannot finish before it.
+    func debugHoldEncryptionOperation(for duration: Duration) {
+        activeEncryptionOperations += 1
+        Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            self?.activeEncryptionOperations -= 1
+        }
+    }
+    #endif
+}
+
+extension AppModel {
+    func enableNotifications() async {
+        guard !accountID.isEmpty, testSessionID == nil, !isDemo else { return }
+        setPushWanted(true, account: accountID)
+        pushIntent += 1
+        if pushStatus != .on { pushStatus = .settingUp }
+        let token = generation
+        guard let client, let session = sessionAccount, isConnected else {
+            // The next connection finishes the setup; asked here, permission needs no prompt then.
+            #if os(macOS)
+            await requestNotificationPermission()
+            #else
+            if await Self.notificationAuthorization() == .notDetermined {
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                refreshNotificationPermission()
+            }
+            #endif
+            if generation == token, pushWanted { pushStatus = .settingUp }
+            return
+        }
+        startPushSetup(client: client, session: session, token: token, interactive: true)
+        await pushTask?.value
+    }
+
+    #if os(macOS)
+    // Callers that come while the prompt is up wait for its answer, so one sign-in shows one prompt.
+    func requestNotificationPermission() async {
+        guard testSessionID == nil, !isDemo, !accountID.isEmpty else { return }
+        #if DEBUG
+        if MacUnobtrusive.isOn || MacDebugNotificationLog.mode != nil { return }
+        #endif
+        if let permissionRequest { await permissionRequest.value; return }
+        let request = Task { @MainActor in
+            guard await Self.notificationAuthorization() == .notDetermined else { return }
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        }
+        permissionRequest = request
+        await request.value
+        if permissionRequest == request { permissionRequest = nil }
+        refreshNotificationPermission()
+    }
+
+    func allowNotifications() async {
+        await requestNotificationPermission()
+        await pushTask?.value
+        let authorization = await Self.notificationAuthorization()
+        guard PushStatus.resumesSetup(after: authorization, status: pushStatus, wanted: pushWanted, offered: PushService.isOffered),
+              let client, let session = sessionAccount, isConnected else { return }
+        startPushSetup(client: client, session: session, token: generation, interactive: false)
+        await pushTask?.value
+    }
+    #endif
+
+    // Offline or on a failure, the revocation and disable wait in the saved registration state for the next connection.
+    func disableNotifications() async {
+        guard !accountID.isEmpty, testSessionID == nil, !isDemo else { return }
+        let account = accountID
+        setPushWanted(false, account: account)
+        pushIntent += 1
+        pushStatus = .off
+        let token = generation
+        do {
+            guard try stagePushTurnOff(account: account) else { return }
+            guard let client, isConnected, hasTransportOwnership, transportWanted, !quiescing, generation == token else { return }
+            activeEncryptionOperations += 1
+            defer { activeEncryptionOperations -= 1 }
+            try await settlePushCleanup(client: client, account: account, token: token)
+        } catch {
+            if generation == token, accountID == account { Self.syncLog.error("push revocation will retry on reconnect") }
+        }
+    }
+
+    // Taking the subscription out of the saved account makes the extension's guard decline from then on.
+    @discardableResult private func stagePushTurnOff(account: String) throws -> Bool {
+        let enabled = sessionAccount?.accountID == account ? sessionAccount?.push : nil
+        guard let state = try PushRegistrationState.turningOff(accountID: account, saved: try PushRegistrationState.load(accountID: account),
+                                                               enabled: enabled) else { return false }
+        try state.save()
+        if let session = sessionAccount, session.accountID == account, session.push != nil {
+            let saved = session.replacingPush(nil)
+            try saved.save()
+            sessionAccount = saved
+        }
+        return true
+    }
+
+    // A reconnect during the permission prompt waits for the answer, then sets up without asking again.
+    private func startPushSetup(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) {
+        let previous = pushTask
+        pushTask = Task { [weak self] in
+            await previous?.value
+            guard let self, self.generation == token, !Task.isCancelled else { return }
+            await self.reconcilePush(client: client, session: session, token: token, interactive: interactive)
+        }
+    }
+
+    // Only a manual sign-in or a Settings tap (`interactive`) may show the permission prompt. Only the transport work
+    // counts as an encryption operation, so a background transition never waits for an unanswered prompt or APNs.
+    private func reconcilePush(client: XMPPClient, session: NotificationAccount, token: UUID, interactive: Bool) async {
+        guard testSessionID == nil, !isDemo, hasTransportOwnership, transportWanted, !quiescing, generation == token else { return }
+        let account = session.accountID, intent = pushIntent
+        do {
+            let supported: Bool
+            do {
+                activeEncryptionOperations += 1
+                defer { activeEncryptionOperations -= 1 }
+                // A build that offers no push keeps no subscription: one a run that offered it left behind is turned
+                // off.
+                if !PushService.isOffered, sessionAccount?.accountID == account, sessionAccount?.push != nil {
+                    try stagePushTurnOff(account: account)
+                }
+                try await settlePushCleanup(client: client, account: account, token: token)
+                guard generation == token, pushIntent == intent else { return }
+                guard pushWanted, PushService.isOffered else { pushStatus = .off; return }
+                supported = try await client.supportsPushNotifications()
+            }
+            guard generation == token, pushIntent == intent else { return }
+            guard supported else { pushStatus = .unsupported; return }
+            var authorization = await Self.notificationAuthorization()
+            if authorization == .notDetermined, interactive {
+                if pushStatus != .on { pushStatus = .settingUp }
+                #if os(macOS)
+                await requestNotificationPermission()
+                #else
+                _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+                refreshNotificationPermission()
+                #endif
+                authorization = await Self.notificationAuthorization()
+            }
+            guard generation == token, pushIntent == intent else { return }
+            #if os(macOS)
+            let (_, alertStyle) = await Self.notificationPermission()
+            guard generation == token, pushIntent == intent else { return }
+            if let stop = PushStatus.gate(for: authorization, alertStyle: alertStyle, interactive: false) {
+                if sessionAccount?.accountID == account, sessionAccount?.push != nil {
+                    activeEncryptionOperations += 1
+                    defer { activeEncryptionOperations -= 1 }
+                    try stagePushTurnOff(account: account)
+                    try await settlePushCleanup(client: client, account: account, token: token)
+                    guard generation == token, pushIntent == intent else { return }
+                }
+                pushStatus = stop
+                return
+            }
+            #else
+            if let stop = PushStatus.gate(for: authorization, interactive: false) { pushStatus = stop; return }
+            #endif
+            if pushStatus != .on { pushStatus = .settingUp }
+            let deviceToken = try await PushRegistration.request()
+            refreshNotificationPermission()
+            guard generation == token, pushIntent == intent, pushWanted, transportWanted, !quiescing, hasTransportOwnership,
+                  accountID == account else { return }
+            activeEncryptionOperations += 1
+            defer { activeEncryptionOperations -= 1 }
+            let push = try await currentSubscription(client: client, account: account, token: token)
+            guard generation == token, pushIntent == intent, var latest = sessionAccount, latest.accountID == account else { return }
+            if latest.push != push {
+                latest = latest.replacingPush(push)
+                // Save before enabling: an immediately arriving push can safely find its account.
+                try latest.save()
+                sessionAccount = latest
+            }
+            try stagePushToken(deviceToken, account: account, configuration: push)
+            try await sendPendingPushRegistration(client: client, account: account, token: token)
+            guard generation == token, pushIntent == intent else { return }
+            try await client.enablePush(push)
+            guard generation == token, pushIntent == intent else { return }
+            pushStatus = .on
+            writePushDiagnostics(push: push, deviceToken: deviceToken)
+        } catch {
+            guard generation == token, pushIntent == intent else { return }
+            pushStatus = PushStatus.settled(after: error, wanted: pushWanted)
+            Self.syncLog.error("push setup stopped: \(String(describing: self.pushStatus), privacy: .public)")
+        }
+    }
+
+    // A subscription saved at another push service is disabled at the account server before a new one replaces it, so
+    // the two are never enabled together.
+    private func currentSubscription(client: XMPPClient, account: String, token: UUID) async throws -> XMPPPushConfiguration {
+        let service = PushService.serviceJID
+        let saved = try PushRegistrationState.load(accountID: account)
+        // A subscription enabled before the registration journal existed lives only in the saved account.
+        let enabled = saved?.configuration ?? (sessionAccount?.accountID == account ? sessionAccount?.push : nil)
+        switch PushSubscription.plan(saved: enabled, serviceJID: service) {
+        case .keep(let push):
+            return push
+        case .replace(let old):
+            try await retire(old, client: client, account: account, journal: saved?.journal, token: token)
+            fallthrough
+        case .create:
+            guard generation == token else { throw CancellationError() }
+            let push = try PushSubscription.generate(serviceJID: service)
+            try PushRegistrationState(accountID: account, configuration: push, journal: PushRegistrationJournal()).save()
+            return push
+        }
+    }
+
+    // Best effort at the old gateway; at the account server only a transport failure stops the migration (the old
+    // subscription stays saved, so the next connection repeats it).
+    private func retire(_ old: XMPPPushConfiguration, client: XMPPClient, account: String, journal: PushRegistrationJournal?,
+                        token: UUID) async throws {
+        if var journal, journal.acknowledgedRevision > 0 || journal.pending != nil {
+            if let revoke = try? journal.stageRevocation() {
+                _ = try? await client.updatePushRegistration(revoke, configuration: old, environment: PushService.environment ?? .sandbox)
+            }
+        }
+        guard generation == token else { throw CancellationError() }
+        do { try await client.disablePush(serviceJID: old.serviceJID, node: old.node) }
+        catch where PushCleanup.disableSettles(error) { }
+        guard generation == token else { throw CancellationError() }
+        if var session = sessionAccount, session.accountID == account, session.push == old {
+            session = session.replacingPush(nil)
+            try session.save()
+            sessionAccount = session
+        }
+    }
+
+    // Each step is stored separately and cleared only when confirmed or when `PushCleanup` says nothing is left, so a
+    // failure of either leaves it for the next connection, whether or not push is wanted.
+    private func settlePushCleanup(client: XMPPClient, account: String, token: UUID) async throws {
+        guard let state = try PushRegistrationState.load(accountID: account) else { return }
+        var failure: (any Error)?
+        if state.journal.pending?.action == .revoke {
+            do {
+                try await sendPendingPushRegistration(client: client, account: account, token: token)
+            } catch {
+                let retired = state.configuration.serviceJID.lowercased() != PushService.serviceJID
+                if generation == token, PushCleanup.revocationSettles(error, retired: retired),
+                   var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
+                   let pending = latest.journal.pending, pending.action == .revoke {
+                    latest.journal.abandonPending(pending)
+                    try latest.save()
+                } else { failure = error }
+            }
+        }
+        guard generation == token else { throw CancellationError() }
+        // The disable goes ahead even when the revocation must be retried: it is what stops the account server
+        // publishing.
+        if state.disablePending {
+            do {
+                do { try await client.disablePush(serviceJID: state.configuration.serviceJID, node: state.configuration.node) }
+                catch where PushCleanup.disableSettles(error) { }
+                guard generation == token else { throw CancellationError() }
+                if var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
+                   latest.disablePending {
+                    latest.disablePending = false
+                    try latest.save()
+                }
+            } catch { failure = failure ?? error }
+        }
+        if let failure { throw failure }
+    }
+
+    private func setPushWanted(_ wanted: Bool, account: String) {
+        if wanted { preferences.removeObject(forKey: "pushOff." + account) } else { preferences.set(true, forKey: "pushOff." + account) }
+        if account == accountID { pushWanted = wanted }
+    }
+
+    private func writePushDiagnostics(push: XMPPPushConfiguration, deviceToken: Data) {
+        #if DEBUG
+        guard ProcessInfo.processInfo.arguments.contains("-push-diagnostics") else { return }
+        do {
+            let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let data = try JSONEncoder().encode(["node": push.node, "device_token": deviceToken.map { String(format: "%02x", $0) }.joined()])
+            try data.write(to: directory.appending(path: "push-registration.json"), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+            var privateFile = directory.appending(path: "push-registration.json")
+            var values = URLResourceValues(); values.isExcludedFromBackup = true
+            try privateFile.setResourceValues(values)
+        } catch {}
+        #endif
+    }
+
+    private func stagePushToken(_ token: Data, account: String, configuration: XMPPPushConfiguration) throws {
+        guard PushRegistration.isLatestToken(token) else { throw CancellationError() }
+        var state = try PushRegistrationState.load(accountID: account)
+            ?? PushRegistrationState(accountID: account, configuration: configuration, journal: PushRegistrationJournal())
+        guard state.configuration == configuration else { throw XMPPNotificationError.invalidConfiguration }
+        try state.journal.stageFreshRegistration(deviceToken: token.map { String(format: "%02x", $0) }.joined())
+        try state.save()
+    }
+
+    private func receivePushToken(_ deviceToken: Data) async {
+        guard testSessionID == nil, pushWanted, let session = sessionAccount, let push = session.push else { return }
+        let token = generation, intent = pushIntent
+        // A turn-off in Settings during this refresh wins: nothing below may enable or report on it.
+        func current() -> Bool { generation == token && pushIntent == intent && pushWanted }
+        do {
+            // A callback while offline still becomes durable work for this account's next authenticated connection.
+            // Logout clears sessionAccount before any suspension.
+            try stagePushToken(deviceToken, account: session.accountID, configuration: push)
+            guard transportWanted, !quiescing, hasTransportOwnership, isConnected, let client else { return }
+            activeEncryptionOperations += 1
+            defer { activeEncryptionOperations -= 1 }
+            try await sendPendingPushRegistration(client: client, account: session.accountID, token: token)
+            guard current() else { return }
+            try await client.enablePush(push)
+            if current() { pushStatus = .on }
+        } catch {
+            if current() { pushStatus = PushStatus.after(error) }
+        }
+    }
+
+    private func sendPendingPushRegistration(client: XMPPClient, account: String, token: UUID) async throws {
+        guard let environment = PushService.environment else { throw XMPPNotificationError.invalidConfiguration }
+        for attempt in 0..<2 {
+            guard generation == token, accountID == account else { throw CancellationError() }
+            guard let state = try PushRegistrationState.load(accountID: account), let operation = state.journal.pending else { return }
+            do {
+                let result = try await client.updatePushRegistration(operation, configuration: state.configuration, environment: environment,
+                                                                     topic: PushService.topic)
+                guard generation == token, accountID == account else { throw CancellationError() }
+                guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration else { throw CancellationError() }
+                guard latest.journal.acknowledge(result, for: operation) else { throw CancellationError() }
+                try latest.save()
+                return
+            } catch XMPPIQError.stanza(condition: "conflict") where attempt == 0 {
+                let remote = try await client.pushRegistrationStatus(configuration: state.configuration)
+                guard generation == token, accountID == account else { throw CancellationError() }
+                guard var latest = try PushRegistrationState.load(accountID: account), latest.configuration == state.configuration,
+                      latest.journal.pending == operation else { throw CancellationError() }
+                try latest.journal.rebasePending(after: remote)
+                try latest.save()
+            }
+        }
+    }
+
     fileprivate func refreshNotificationPermission() {
         guard postsNotificationsInThisSession else { return }
         Task { [weak self] in
@@ -3532,54 +3584,6 @@ extension AppModel {
         notificationAlertStyle = alertStyle
     }
     #endif
-
-    func debugLeaseReport() async -> String {
-        let held = await store?.holdsTransportOwnership
-        let stored = held.map { $0 ? "held" : "free" } ?? "closed"
-        return "lease store \(stored) model \(hasTransportOwnership ? "held" : "free"), session \(session.label), quiescing \(quiescing ? 1 : 0)"
-    }
-
-    func debugMessageReport(_ chatID: String) async -> String {
-        guard let store else { return "closed" }
-        let pointer = try? await store.readPointer(accountID: accountID, chatID: chatID)
-        let rows = ((try? await store.messages(accountID: accountID, chatID: chatID)) ?? []).map { message in
-            "\(message.id.prefix(8)) \(message.isOutgoing ? "out \(message.transportState.map { "\($0)" } ?? "")" : "in") at \(message.sentAt.timeIntervalSince1970) body \(message.body.count)"
-                + (message.unreadableReason.map { " unreadable \($0)" } ?? "")
-        }
-        return "pointer \(pointer.map { "\($0.messageID.prefix(8)) at \($0.sentAt.timeIntervalSince1970)" } ?? "none"); \(rows.joined(separator: " | "))"
-    }
-
-    func debugRetentionReport(_ chatID: String) async -> String {
-        guard let store, let encryption else { return "closed" }
-        let pending = ((try? await store.pendingEncryptedIncomingSummaries(accountID: accountID)) ?? []).map {
-            "\($0.sender) \($0.reason)\($0.room.map { " in \($0)" } ?? "")"
-        }
-        let devices = ((try? await encryption.cachedGroupDevices(account: accountID, room: chatID)) ?? []).map {
-            "\($0.jid) \($0.deviceID) \($0.trust)\($0.active ? "" : " inactive")"
-        }
-        return "retained [\(pending.joined(separator: ", "))], room devices [\(devices.joined(separator: ", "))]"
-    }
-
-    var debugBadgeReport: String {
-        "icon badge \(appBadge.map(String.init) ?? "unset") through \(badgeUsesDockTile ? "the Dock tile" : "the notification centre")"
-    }
-
-    func debugSilenceTransport() async -> Bool {
-        await client?.silenceTransport() ?? false
-    }
-
-    func debugHoldAcknowledgements(for duration: Duration) async -> Bool {
-        await client?.holdAcknowledgements(for: duration) ?? false
-    }
-
-    // Simulates a missed sleep deadline: a quiesce that starts meanwhile cannot finish before it.
-    func debugHoldEncryptionOperation(for duration: Duration) {
-        activeEncryptionOperations += 1
-        Task { [weak self] in
-            try? await Task.sleep(for: duration)
-            self?.activeEncryptionOperations -= 1
-        }
-    }
     #endif
 }
 
