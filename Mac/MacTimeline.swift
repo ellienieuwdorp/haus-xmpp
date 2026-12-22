@@ -128,27 +128,6 @@ final class MacTimelineTableView: NSTableView, @preconcurrency NSAccessibilityEl
     }
 }
 
-final class MacTimelineClipView: NSClipView {
-    override class var isCompatibleWithResponsiveScrolling: Bool { true }
-}
-
-final class MacTimelineRootView: NSView {
-    var endedLiveResize: () -> Void = {}
-
-    override func viewDidEndLiveResize() {
-        super.viewDidEndLiveResize()
-        endedLiveResize()
-    }
-}
-
-// Readable from the measuring queue: a pass for an older generation stops early.
-final class MacTimelineGeneration: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = 0
-    var current: Int { lock.withLock { value } }
-    func bump() -> Int { lock.withLock { value += 1; return value } }
-}
-
 // A view-based `NSTableView`, as Telegram's Mac app builds it: not flipped, rows reversed, so row 0 is the newest
 // message at the bottom. Older pages insert above the reader without moving the clip origin, and a row's height change
 // moves only the rows above it. Heights come only from cached records (`MacRowLayout`).
@@ -670,9 +649,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
         pendingUpdate = nil
         staged = [:]
         width = currentWidth
-        layouts = layouts.filter { indexByID[$0.key] != nil }
-        layoutWidths = layoutWidths.filter { indexByID[$0.key] != nil }
-        unsettled = unsettled.filter { layouts[$0] != nil }
+        forgetUnlisted()
         // The first screenful here, from where the reader lands: the first frame shows real heights.
         var start = 0
         if let id = target.messageID, let row = indexByID[id] { start = max(0, row - 20) }
@@ -1113,6 +1090,7 @@ final class MacTimelineGeneration: @unchecked Sendable {
             if !changed.isEmpty { table.reloadData(forRowIndexes: changed, columnIndexes: IndexSet(integer: 0)) }
             table.endUpdates()
         }
+        if !removed.isEmpty { forgetUnlisted() }
         // The changed and inserted rows' heights, taken now (`cacheHeights`), before the compensation is worked out.
         noteHeights(of: changed.union(inserted))
         updateFiller()
@@ -1751,6 +1729,22 @@ final class MacTimelineGeneration: @unchecked Sendable {
         return "a short quote \(before) pt, the same message's longer quote \(after) pt (the same height again would be the first's: stale)"
     }
     #endif
+}
+
+extension MacTimelineTableController {
+    // The chat's rows come back after a search, so those keep what was measured. Of any other row that left nothing stays,
+    // and its next revision tells a measurement still running from one made after its return.
+    private func forgetUnlisted() {
+        layouts = layouts.filter { indexByID[$0.key] != nil }
+        layoutWidths = layoutWidths.filter { indexByID[$0.key] != nil }
+        staged = staged.filter { indexByID[$0.key] != nil }
+        unsettled = unsettled.filter { layouts[$0] != nil }
+        guard !context.isFiltered else { return }
+        let gone = inputs.keys.filter { indexByID[$0] == nil }
+        for id in gone { inputs[id] = nil }
+        mainMeasurer.forget(gone)
+        bumpRevisions(gone)
+    }
 }
 
 // Where the unread divider puts the reader, and what they have seen.

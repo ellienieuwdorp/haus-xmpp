@@ -133,3 +133,16 @@ final class MacTimelineScroller: NSScroller {
         settle()
     }
 }
+
+final class MacTimelineClipView: NSClipView {
+    override class var isCompatibleWithResponsiveScrolling: Bool { true }
+}
+
+final class MacTimelineRootView: NSView {
+    var endedLiveResize: () -> Void = {}
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        endedLiveResize()
+    }
+}
