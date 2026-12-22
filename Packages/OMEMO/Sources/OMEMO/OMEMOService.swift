@@ -88,30 +88,6 @@ public actor OMEMOService {
         return result
     }
 
-    // A new key is stored `.undecided`, flagged `identityChanged` when the device had another key before; a returning
-    // key moves to the end and needs review again unless it is still the last key.
-    func mergeDevice(_ bundle: XMPPOMEMOBundle, owner: String, profile: XMPPOMEMOProfile, id: UInt32,
-                     into state: inout AccountEncryptionState) {
-        if let index = state.devices.firstIndex(where: { $0.jid == owner && $0.profile == profile && $0.deviceID == id && $0.identityKey == bundle.identityKey }) {
-            let lastIdentity = state.devices.last { $0.jid == owner && $0.profile == profile && $0.deviceID == id }?.identityKey
-            var returning = state.devices.remove(at: index)
-            if lastIdentity != bundle.identityKey {
-                returning.trust = .undecided
-                returning.identityChanged = true
-            }
-            returning.active = true
-            // The last record tracks the most recently observed key, so A→B→A needs one review.
-            state.devices.append(returning)
-            state.bundles[returning.id] = bundle
-        } else {
-            let changed = state.devices.contains { $0.jid == owner && $0.profile == profile && $0.deviceID == id }
-            let device = EncryptionDevice(jid: owner, profile: profile, deviceID: id, identityKey: bundle.identityKey,
-                                          trust: .undecided, active: true, identityChanged: changed)
-            state.devices.append(device)
-            state.bundles[device.id] = bundle
-        }
-    }
-
     public func overview(account: String, peer: String) async throws -> EncryptionOverview {
         let (_, state) = try await load(account)
         return try overview(state, account: account, peer: peer,
@@ -157,14 +133,15 @@ public actor OMEMOService {
         try await setTrust(account: account, deviceIDs: [deviceID], trust: trust)
     }
 
-    /// One decision for several fingerprint-scoped identifiers, saved together or not at all.
+    /// One decision for several fingerprint-scoped identifiers, saved together or not at all. It holds for the same key
+    /// in the other OMEMO version too.
     public func setTrust(account: String, deviceIDs: [String], trust: DeviceTrust) async throws {
         try await gate.run {
             let (revision, old) = try await self.load(account)
             var state = old
             for deviceID in deviceIDs {
                 guard let index = state.devices.firstIndex(where: { $0.id == deviceID }), state.devices[index].active else { throw OMEMOError.identityChanged }
-                state.devices[index].trust = trust
+                state.decide(trust, about: state.devices[index])
             }
             try await self.save(state, revision: revision, account: account)
         }
@@ -248,6 +225,8 @@ public actor OMEMOService {
                 state.devices[index].active = false
                 state.devices[index].trust = .rejected
             }
+            // Also when the other version's list still has to change.
+            state.decide(.rejected, about: selected)
             try await save(state, revision: revision, account: account)
         }
 
@@ -345,19 +324,24 @@ public actor OMEMOService {
                 do {
                     try Task.checkCancellation()
                     let wire = try await self.store.encryptedOutgoing(accountID: account, messageID: message.id)
-                    let saved = try wire.map { try JSONDecoder().decode(PreparedEnvelope.self, from: $0) }
-                    let refresh = [message.chatID, saved?.envelope.profile.rawValue ?? "selected"].joined(separator: " ")
-                    if !refreshed.contains(refresh) {
+                    var saved = try wire.map { try JSONDecoder().decode(PreparedEnvelope.self, from: $0) }
+                    func refresh() async throws {
+                        let refresh = [message.chatID, saved?.envelope.profile.rawValue ?? "selected"].joined(separator: " ")
+                        guard !refreshed.contains(refresh) else { return }
                         try await self.refreshUnlessCurrent(account: account, peer: message.chatID, profile: saved?.envelope.profile, transport: transport,
                                                             updateSelection: saved == nil)
                         refreshed.insert(refresh)
                     }
-                    if let saved {
-                        let (_, state) = try await self.load(account)
-                        let candidates = state.devices.filter { $0.profile == saved.envelope.profile && $0.active && ($0.jid == message.chatID || $0.jid == account) }
-                        guard !candidates.contains(where: { $0.trust == .undecided }) else { throw OMEMOError.trustRequired }
-                        guard candidates.filter({ $0.trust.permitsEncryption }).map(\.id).sorted() == saved.recipientIdentities.sorted() else { throw OMEMOError.recipientSetChanged }
-                    } else {
+                    try await refresh()
+                    if let sealed = saved, try await self.recipientsChanged(since: sealed, peer: message.chatID, account: account) {
+                        if try await self.store.discardUnsentCiphertext(accountID: account, messageID: message.id) {
+                            saved = nil
+                            try await refresh()
+                        } else {
+                            try await self.validatePrepared(sealed, state: try await self.load(account).1, account: account)
+                        }
+                    }
+                    if saved == nil {
                         let dropped = try await self.sealLocked(message)
                         if dropped.reply { droppedReplies.insert(message.id) }
                         if dropped.linkPreview { droppedLinkPreviews.insert(message.id) }
@@ -521,7 +505,11 @@ public actor OMEMOService {
                     try await refreshUnlessCurrent(account: account, peer: update.chatID, profile: profile, transport: transport, updateSelection: false)
                     refreshed.insert([update.chatID, profile.rawValue])
                 }
-                if let saved = try await sealedUpdate(account: account, updateID: update.id) {
+                var saved = try await sealedUpdate(account: account, updateID: update.id)
+                // A queued update was never written, so a device trusted since gets it too.
+                if let sealed = saved, try await recipientsChanged(since: sealed, peer: update.chatID, account: account),
+                   try await store.discardUnsentUpdateWire(accountID: account, updateID: update.id) { saved = nil }
+                if let saved {
                     let (_, state) = try await load(account)
                     try validatePrepared(saved, state: state, account: account)
                 } else {
@@ -726,23 +714,19 @@ public actor OMEMOService {
         return saved.envelope
     }
 
-    private func validatePrepared(_ saved: PreparedEnvelope, state: AccountEncryptionState, account: String) throws {
-        let owners = Set(saved.recipientIdentities.compactMap { id in state.devices.first { $0.id == id }?.jid }).union([account])
-        let current = state.devices.filter { owners.contains($0.jid) && $0.profile == saved.envelope.profile && $0.active }
-        guard !current.contains(where: { $0.trust == .undecided }), try saved.envelope.senderDeviceID == localDeviceID(state, saved.envelope.profile),
-              current.filter({ $0.trust.permitsEncryption }).map(\.id).sorted() == saved.recipientIdentities.sorted() else { throw OMEMOError.recipientSetChanged }
-        for id in saved.recipientIdentities {
-            guard let device = state.devices.first(where: { $0.id == id }), device.active, device.trust.permitsEncryption else { throw OMEMOError.trustRequired }
-        }
-    }
-
-    /// Ciphertext from an unknown or unapproved sender device is retained before any network request or trust wait.
-    /// An approved device decrypts without that write; any failure still leaves a placeholder or retained row before
+    /// Ciphertext from an unknown or untrusted sender device is retained before any network request or trust wait.
+    /// A trusted device decrypts without that write; any failure still leaves a placeholder or retained row before
     /// the error, or nothing durable only when storage failed (the caller must then not acknowledge the stanza).
     /// `sentAt` comes from a validated archive or delivery context, never a peer's delay element; it can correct a
     /// retained arrival time before retry.
     public func receive(account: String, message: XMPPEncryptedMessage, transport: any OMEMOTransport, sentAt: Date? = nil) async throws -> Bool {
-        try await gate.run { try await self.receiveLocked(account: account, message: message, sentAt: sentAt, transport: transport) }
+        try await gate.run { try await self.receiveUnderCurrentKey(account: account, message: message, sentAt: sentAt, transport: transport) }
+    }
+
+    private func receiveUnderCurrentKey(account: String, message: XMPPEncryptedMessage, sentAt: Date?, transport: any OMEMOTransport) async throws -> Bool {
+        do { return try await receiveLocked(account: account, message: message, sentAt: sentAt, transport: transport) } catch is ReplacedIdentity {
+            return try await receiveLocked(account: account, message: message, sentAt: sentAt, transport: transport)
+        }
     }
 
     private func receiveLocked(account: String, message: XMPPEncryptedMessage, sentAt: Date?, transport: any OMEMOTransport) async throws -> Bool {
@@ -805,8 +789,8 @@ public actor OMEMOService {
             guard try await store.replacePendingEncryptedIncomingContext(accountID: account, sender: sender, digest: digest,
                     expectedWire: previous.wire, wire: JSONEncoder().encode(retained)) else { throw OMEMOError.concurrentChange }
         }
-        // Retention is decided before any network await or trust wait. An approved sender identity decrypts without
-        // PEP (inactive approved devices may have delayed traffic); unknown ones need discovery and explicit approval.
+        // Retention is decided before any network await or trust wait. A trusted sender identity decrypts without PEP
+        // (inactive trusted devices may have delayed traffic); unknown ones need discovery first.
         let profile = message.envelope.profile
         let known = initialState.devices.last {
             $0.jid == sender && $0.profile == profile && $0.deviceID == message.envelope.senderDeviceID
@@ -863,7 +847,7 @@ public actor OMEMOService {
             if device.trust == .rejected {
                 return try await recordRejectedDevice(account: account, message: message, sender: sender, digest: digest, sentAt: retained.sentAt)
             }
-            guard device.trust.permitsEncryption else {
+            guard device.trust.permitsEncryption, try await !waitsForAcceptance(message, from: device, account: account, state: state) else {
                 guard try await hold(.trustPending) else { return false }
                 throw OMEMOError.trustRequired
             }
@@ -923,7 +907,7 @@ public actor OMEMOService {
 
     // The archive walk's rule for one entry: durable placeholders and retained ciphertext are outcomes too.
     func receiveArchivedOne(_ item: ArchivedEncryptedMessage, account: String, transport: any OMEMOTransport) async throws {
-        do { _ = try await receiveLocked(account: account, message: item.message, sentAt: item.sentAt, transport: transport) }
+        do { _ = try await receiveUnderCurrentKey(account: account, message: item.message, sentAt: item.sentAt, transport: transport) }
         catch OMEMOError.notForThisDevice, OMEMOError.undecryptable { return }
         catch {
             guard try await hasDurableIncomingDisposition(account: account, message: item.message) else { throw error }
@@ -1088,14 +1072,12 @@ public actor OMEMOService {
                     continue
                 }
                 let value = try JSONDecoder().decode(RetainedEnvelope.self, from: item.wire)
+                let message = value.message(digest: item.digest)
                 let (_, state) = try await load(account)
-                if let device = state.devices.last(where: { $0.jid == item.sender && $0.profile == value.envelope.profile
-                                                            && $0.deviceID == value.envelope.senderDeviceID }),
-                   device.trust == .undecided {
+                if try await waitsForUser(message, account: account, state: state) {
                     try await awaitTrustDecision(item, account: account)
                     continue
                 }
-                let message = value.message(digest: item.digest)
                 _ = try await Self.$requestsRepairs.withValue(false) {
                     try await receive(account: account, message: message, transport: transport, sentAt: value.sentAt)
                 }

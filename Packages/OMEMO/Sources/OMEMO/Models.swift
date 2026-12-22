@@ -3,9 +3,10 @@ import MessageStore
 import XMPPProtocol
 import OMEMOCrypto
 
-public enum DeviceTrust: String, Codable, Sendable {
-    case undecided, accepted, verified, rejected
-    public var permitsEncryption: Bool { self == .accepted || self == .verified }
+public enum DeviceTrust: String, Sendable {
+    /// `automatic` is the policy's own choice (`DeviceTrustPolicy.swift`); the user made every other but `undecided`.
+    case undecided, automatic, accepted, verified, rejected
+    public var permitsEncryption: Bool { self == .automatic || self == .accepted || self == .verified }
 }
 
 extension EncryptionDevice {
@@ -14,7 +15,7 @@ extension EncryptionDevice {
     public func isLeftOutOfGroups(account: String) -> Bool { jid == account && trust == .rejected }
 }
 
-public struct EncryptionDevice: Identifiable, Codable, Sendable, Equatable {
+public struct EncryptionDevice: Identifiable, Sendable, Equatable {
     public var id: String { "\(jid)|\(profile.rawValue)|\(deviceID)|\(identityKey.map { String(format: "%02x", $0) }.joined())" }
     public let jid: String
     public let profile: XMPPOMEMOProfile
@@ -23,16 +24,51 @@ public struct EncryptionDevice: Identifiable, Codable, Sendable, Equatable {
     public var trust: DeviceTrust
     public var active: Bool
     public var identityChanged: Bool
+    /// When this key was first seen; nil for one an earlier version stored.
+    public var addedAt: Date?
     /// Public for sample data and app tests. A value made here changes nothing stored: trust is only ever set through
     /// `OMEMOService.setTrust` by the identifier of a stored record.
     public init(jid: String, profile: XMPPOMEMOProfile, deviceID: UInt32, identityKey: Data, trust: DeviceTrust,
-                active: Bool, identityChanged: Bool) {
+                active: Bool, identityChanged: Bool, addedAt: Date? = nil) {
         self.jid = jid; self.profile = profile; self.deviceID = deviceID; self.identityKey = identityKey
         self.trust = trust; self.active = active; self.identityChanged = identityChanged
+        self.addedAt = addedAt
     }
     public var fingerprint: String {
         guard let bytes = try? OMEMOEngine.fingerprintBytes(for: identityKey, profile: profile.crypto) else { return "Invalid identity" }
         return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+}
+
+extension EncryptionDevice: Codable {
+    enum CodingKeys: String, CodingKey { case jid, profile, deviceID, identityKey, trust, automatic, active, identityChanged, addedAt }
+
+    // A reader without automatic trust fails on a trust it does not know, so it is stored as undecided beside a key such a
+    // reader ignores: it asks about the device.
+    public func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(jid, forKey: .jid)
+        try values.encode(profile, forKey: .profile)
+        try values.encode(deviceID, forKey: .deviceID)
+        try values.encode(identityKey, forKey: .identityKey)
+        try values.encode((trust == .automatic ? .undecided : trust).rawValue, forKey: .trust)
+        if trust == .automatic { try values.encode(true, forKey: .automatic) }
+        try values.encode(active, forKey: .active)
+        try values.encode(identityChanged, forKey: .identityChanged)
+        try values.encodeIfPresent(addedAt, forKey: .addedAt)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        guard let stored = DeviceTrust(rawValue: try values.decode(String.self, forKey: .trust)) else {
+            throw DecodingError.dataCorruptedError(forKey: .trust, in: values, debugDescription: "Unknown trust")
+        }
+        let automatic = try values.decodeIfPresent(Bool.self, forKey: .automatic) ?? false
+        self.init(jid: try values.decode(String.self, forKey: .jid), profile: try values.decode(XMPPOMEMOProfile.self, forKey: .profile),
+                  deviceID: try values.decode(UInt32.self, forKey: .deviceID), identityKey: try values.decode(Data.self, forKey: .identityKey),
+                  trust: stored == .undecided && automatic ? .automatic : stored, active: try values.decode(Bool.self, forKey: .active),
+                  identityChanged: try values.decode(Bool.self, forKey: .identityChanged),
+                  addedAt: try values.decodeIfPresent(Date.self, forKey: .addedAt))
     }
 }
 
@@ -110,11 +146,14 @@ struct AccountEncryptionState: Codable {
     // When a device's message could not be read, by device record, and the last repair tried, by device.
     var brokenSessions: [String: Date] = [:]
     var repairAttempts: [String: Date] = [:]
+    // Owners the user verified a device of. Kept apart from the devices: a server that withdraws or replaces the verified
+    // one must not get another trusted automatically.
+    var verifiedOwners: Set<String> = []
     init(engines: [String: Data]) { self.engines = engines }
     enum CodingKeys: String, CodingKey {
         case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
-        case brokenSessions, repairAttempts
+        case brokenSessions, repairAttempts, verifiedOwners
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -131,7 +170,10 @@ struct AccountEncryptionState: Codable {
         awaitingKeys = try values.decodeIfPresent(Set<String>.self, forKey: .awaitingKeys) ?? []
         brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]
         repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
+        verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners) ?? []
+        verifiedOwners.formUnion(devices.filter { $0.trust == .verified }.map(\.jid))
         normalizeOwners()
+        settleTrust()
     }
 
     // Stored state may name owners and rooms unnormalised. Engine session addresses stay opaque (another spelling
@@ -139,13 +181,13 @@ struct AccountEncryptionState: Codable {
     private mutating func normalizeOwners() {
         func normal(_ jid: String) -> String { JID.normalizedBare(jid) ?? jid }
         guard devices.contains(where: { normal($0.jid) != $0.jid }) || profiles.keys.contains(where: { normal($0) != $0 })
-                || incompatiblePeers.keys.contains(where: { normal($0) != $0 })
+                || incompatiblePeers.keys.contains(where: { normal($0) != $0 }) || verifiedOwners.contains(where: { normal($0) != $0 })
                 || groupRooms.contains(where: { normal($0.key) != $0.key || $0.value.contains { normal($0) != $0 } }) else { return }
         var seen = Set(devices.filter { normal($0.jid) == $0.jid }.map(\.id))
         devices = devices.compactMap { device in
             guard normal(device.jid) != device.jid else { return device }
             let moved = EncryptionDevice(jid: normal(device.jid), profile: device.profile, deviceID: device.deviceID, identityKey: device.identityKey,
-                                         trust: device.trust, active: device.active, identityChanged: device.identityChanged)
+                                         trust: device.trust, active: device.active, identityChanged: device.identityChanged, addedAt: device.addedAt)
             guard seen.insert(moved.id).inserted else { return nil }
             if bundles[moved.id] == nil { bundles[moved.id] = bundles[device.id] }
             bundles[device.id] = nil
@@ -156,6 +198,7 @@ struct AccountEncryptionState: Codable {
         }
         profiles = rekeyed(profiles)
         incompatiblePeers = rekeyed(incompatiblePeers)
+        verifiedOwners = Set(verifiedOwners.map(normal))
         groupRooms = rekeyed(groupRooms).mapValues { members in members.map(normal).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } } }
     }
 }

@@ -185,7 +185,7 @@ extension OMEMOService {
                 } else { missing += 1 }
                 continue
             }
-            mergeDevice(bundle, owner: owner, profile: profile, id: id, into: &state)
+            state.observe(bundle, owner: owner, profile: profile, id: id, at: now())
         }
         return (missing, unanswered)
     }

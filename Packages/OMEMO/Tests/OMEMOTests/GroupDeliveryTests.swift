@@ -45,7 +45,7 @@ import XMPPProtocol
 
     // Two people are added while we are connected, and the second also has a device no room message can be encrypted to.
     // That never holds the first one's message.
-    func testBothMembersAddedWhileConnectedAreHeardOnceTrusted() async throws {
+    func testBothMembersAddedWhileConnectedAreHeardAtOnce() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
         let room = RoomFixture(), bt = GroupTransport(base: f.bTransport, room: room)
@@ -56,14 +56,7 @@ import XMPPProtocol
         await room.setMembers([f.alice, f.bob, carol, dave])
         let second = try await speak("From Dave", as: dave, member(dave, f, room: room))
         await f.server.publish(dave, [4_242], .legacy)
-        for message in [first, second] {
-            do { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: bt); XCTFail("A new member needs a trust decision") }
-            catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
-        }
-        for device in try await f.b.cachedGroupDevices(account: f.bob, room: roomID) where device.trust == .undecided {
-            try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted)
-        }
-        try await f.b.retryPendingIncoming(account: f.bob, transport: bt, reasons: [.trustPending])
+        for message in [first, second] { _ = try await f.b.receiveGroup(account: f.bob, message: message, transport: bt) }
         let bodies = try await f.bStore.messages(accountID: f.bob, chatID: roomID).map(\.body)
         XCTAssertEqual(Set(bodies), ["From Carol", "From Dave"])
     }

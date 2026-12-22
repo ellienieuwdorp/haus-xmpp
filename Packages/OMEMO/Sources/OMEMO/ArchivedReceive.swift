@@ -87,7 +87,8 @@ extension OMEMOService {
               try await !store.hasEncryptedIncoming(accountID: account, sender: sender, digest: digest),
               try await store.pendingEncryptedIncoming(accountID: account, sender: sender, digest: digest) == nil,
               let device = state.devices.last(where: { $0.jid == sender && $0.profile == profile && $0.deviceID == message.envelope.senderDeviceID }),
-              device.trust.permitsEncryption, !device.identityChanged else { return false }
+              device.trust.permitsEncryption, !device.identityChanged,
+              try await !waitsForAcceptance(message, from: device, account: account, state: state) else { return false }
         let engine: OMEMOEngine
         if let held = batch.engines[profile] { engine = held } else {
             engine = try liveEngine(state, profile, account: account)

@@ -183,6 +183,10 @@ final class ServiceFixture {
         try await bStore.acquireTransportOwnership()
         try await a.initialize(account: alice, transport: aTransport)
         try await b.initialize(account: bob, transport: bTransport)
+        if !trust {
+            try await holdNewDevices(of: bob, in: a, account: alice)
+            try await holdNewDevices(of: alice, in: b, account: bob)
+        }
         let aOverview = try await a.refreshDevices(account: alice, peer: bob, profile: profile, transport: aTransport)
         let bOverview = try await b.refreshDevices(account: bob, peer: alice, profile: profile, transport: bTransport)
         guard trust else { return }
@@ -629,6 +633,7 @@ final class ServiceTests: XCTestCase {
         let carolService = OMEMOService(store: carolStore, protection: f.protection)
         let transport = TestTransport(account: carol, server: f.server)
         try await carolService.initialize(account: carol, transport: transport)
+        try await f.holdNewDevices(of: carol, in: f.a, account: f.alice)
         try await f.aStore.upsertChat(accountID: f.alice, chatID: carol, title: "Carol")
         let blocked = StoredMessage(id: "blocked-first", accountID: f.alice, chatID: carol, senderID: f.alice, body: "Wait for device acceptance", sentAt: Date(timeIntervalSince1970: 0), isOutgoing: true)
         _ = try await f.aStore.enqueueOutgoing(blocked)
@@ -683,8 +688,8 @@ final class ServiceTests: XCTestCase {
         let original = try await f.a.outgoingEnvelope(account: f.alice, messageID: queued.id)
         let legacy = try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .legacy, transport: f.aTransport)
         expectEqual(legacy.profile, .legacy)
-        // A trust decision about a different profile must not rewrite the prepared ciphertext.
-        for device in legacy.devices where device.active { try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .rejected) }
+        // Selecting another version and verifying the devices there must not rewrite the prepared ciphertext.
+        for device in legacy.devices where device.active { try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .verified) }
         let prepared = try await f.a.prepareAvailableMessages(account: f.alice, transport: f.aTransport)
         expectTrue(prepared.messageIDs.contains(queued.id))
         expectTrue(prepared.blockedChats.isEmpty)
@@ -699,7 +704,7 @@ final class ServiceTests: XCTestCase {
     // approving it decrypts the messages without changing the chat's sending version.
     func testOtherVersionDeviceHoldingIncomingMessagesIsOfferedForReviewAndReleasesThem() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.legacy)
+        try await f.initialize(.legacy, trust: false)
         // Alice now sends with OMEMO 2; Bob's chat with her stays on the legacy version.
         for device in try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport).devices where device.active {
             try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
@@ -1272,6 +1277,7 @@ final class ServiceTests: XCTestCase {
         try await f.bStore.acquireTransportOwnership()
         try await f.a.initialize(account: f.alice, transport: f.aTransport)
         try await f.b.initialize(account: f.bob, transport: f.bTransport)
+        try await f.bStore.upsertChat(accountID: f.bob, chatID: f.alice, title: "Alice")
         // Alice knows and trusts Bob; Bob has never refreshed Alice.
         for device in try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport).devices where device.active {
             try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
@@ -1289,10 +1295,9 @@ final class ServiceTests: XCTestCase {
             let retained = try await bStore.pendingEncryptedIncoming(accountID: bob, sender: alice, digest: digest)
             await log.note(retained == nil ? "not retained" : "retained \(retained!.reason.rawValue)")
         }
-        do { _ = try await f.b.receive(account: f.bob, message: message, transport: counting); XCTFail("New device needs a trust decision") }
-        catch { expectEqual(error as? OMEMOError, .trustRequired) }
+        expectTrue(try await f.b.receive(account: f.bob, message: message, transport: counting))
         let aliceID = envelope.senderDeviceID
-        expectEqual(await log.calls, [.devices(f.alice, .modern), .bundle(f.alice, aliceID, .modern)])
+        expectEqual(await log.fetches, [.devices(f.alice, .modern), .bundle(f.alice, aliceID, .modern)])
         expectEqual(await log.notes, ["retained keysPending"])
         let (_, state) = try await f.b.load(f.bob)
         let stored = state.devices.filter { $0.jid == f.alice }
@@ -1300,20 +1305,14 @@ final class ServiceTests: XCTestCase {
         let device = try unwrap(stored.first)
         expectEqual(device.deviceID, aliceID)
         expectEqual(device.profile, .modern)
-        expectEqual(device.trust, .undecided)
+        expectEqual(device.trust, .automatic)
         expectTrue(device.active)
         expectFalse(device.identityChanged)
         // Selection and incompatibility stay with the sending path's full refresh.
         expectNil(state.profiles[f.alice])
         expectNil(state.incompatiblePeers[f.alice])
-        expectTrue(try await f.b.hasDurableIncomingDisposition(account: f.bob, message: message))
-        expectEqual(try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).map(\.reason), [.trustPending])
-        try await f.b.setTrust(account: f.bob, deviceID: device.id, trust: .accepted)
-        try await f.b.retryPendingIncoming(account: f.bob, transport: counting)
         expectEqual(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body), [outgoing.body])
         expectTrue(try await f.bStore.pendingEncryptedIncoming(accountID: f.bob).isEmpty)
-        // The retry found the device known and approved: no further lookups (only our own prekey bundle is republished).
-        expectEqual(await log.fetches.count, 2)
     }
 
     func testCommitFailureAfterSkippedRetentionWithholdsTheDisposition() async throws {

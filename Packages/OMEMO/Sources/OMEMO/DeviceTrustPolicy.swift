@@ -1,0 +1,95 @@
+import Foundation
+import MessageStore
+import OMEMOCrypto
+import XMPPProtocol
+
+// A new device is trusted automatically until the user verified one of its owner's devices. A changed key always waits.
+// Both OMEMO versions of a device share one identity, so a decision about a key holds in both.
+extension AccountEncryptionState {
+    mutating func settleTrust() {
+        for index in devices.indices where devices[index].trust == .undecided { devices[index].trust = settledTrust(of: devices[index]) }
+    }
+
+    private func settledTrust(of device: EncryptionDevice) -> DeviceTrust {
+        let identity = device.identity
+        let records = devices.filter { $0.jid == device.jid && $0.deviceID == device.deviceID }
+        let others = records.filter { $0.profile != device.profile }
+        if let twin = others.last(where: { $0.identity == identity }) {
+            if twin.trust == .rejected { return .rejected }
+            // The decision must be later than every key this version had: a key that returns is a changed key.
+            let replaced = records.filter { $0.profile == device.profile && $0.id != device.id }
+            if twin.trust.permitsEncryption, others.last?.id == twin.id,
+               replaced.allSatisfy({ key in others.contains { $0.identity == key.identity } }) { return twin.trust }
+        }
+        guard !device.identityChanged, records.allSatisfy({ $0.identity == identity }), !verifiedOwners.contains(device.jid) else { return .undecided }
+        return .automatic
+    }
+
+    // The last record is the key seen most recently, the only one encrypted to.
+    mutating func observe(_ bundle: XMPPOMEMOBundle, owner: String, profile: XMPPOMEMOProfile, id: UInt32, at date: Date) {
+        let records = devices.filter { $0.jid == owner && $0.deviceID == id }
+        let last = records.last { $0.profile == profile }
+        var device = records.first { $0.profile == profile && $0.identityKey == bundle.identityKey }
+            ?? EncryptionDevice(jid: owner, profile: profile, deviceID: id, identityKey: bundle.identityKey, trust: .undecided, active: true,
+                                identityChanged: false, addedAt: date)
+        // Without a key of its own, this version compares with the other one's.
+        if last.map({ $0.id != device.id }) ?? records.contains(where: { $0.identity != device.identity }) {
+            device.identityChanged = true
+            if device.trust != .rejected { device.trust = .undecided }
+        }
+        device.active = true
+        for index in devices.indices where devices[index].jid == owner && devices[index].profile == profile && devices[index].deviceID == id {
+            devices[index].active = false
+        }
+        devices.removeAll { $0.id == device.id }
+        if device.trust == .undecided {
+            devices.append(device)
+            device.trust = settledTrust(of: device)
+            devices.removeLast()
+        }
+        devices.append(device)
+        bundles[device.id] = bundle
+    }
+
+    mutating func decide(_ trust: DeviceTrust, about device: EncryptionDevice) {
+        for index in devices.indices where devices[index].jid == device.jid && devices[index].deviceID == device.deviceID
+            && devices[index].identity == device.identity { devices[index].trust = trust }
+        noteDecision(about: device.jid)
+    }
+
+    // An owner stays guarded while one of their devices still waits: no other decision may answer for it.
+    mutating func noteDecision(about owner: String) {
+        let owned = devices.filter { $0.jid == owner }
+        if owned.contains(where: { $0.trust == .verified }) {
+            verifiedOwners.insert(owner)
+        } else if !owned.contains(where: { $0.active && $0.trust == .undecided }) {
+            verifiedOwners.remove(owner)
+        }
+    }
+}
+
+extension EncryptionDevice {
+    // Equal in both versions for one device, unlike `identityKey`, whose encoding differs.
+    var identity: Data { (try? OMEMOEngine.fingerprintBytes(for: identityKey, profile: profile.crypto)) ?? identityKey }
+}
+
+extension OMEMOService {
+    func waitsForUser(_ message: XMPPEncryptedMessage, account: String, state: AccountEncryptionState) async throws -> Bool {
+        guard let device = state.devices.last(where: { $0.jid == bare(message.from) && $0.profile == message.envelope.profile
+                                                       && $0.deviceID == message.envelope.senderDeviceID }) else { return false }
+        if device.trust == .undecided { return true }
+        return try await waitsForAcceptance(message, from: device, account: account, state: state)
+    }
+
+    // Opening a stranger's message answers it with key material, so a message request keeps it sealed. Members of a shared
+    // group get key material anyway.
+    func waitsForAcceptance(_ message: XMPPEncryptedMessage, from device: EncryptionDevice, account: String,
+                            state: AccountEncryptionState) async throws -> Bool {
+        guard device.trust == .automatic, device.jid != account else { return false }
+        if message.envelope.payload == nil {
+            guard message.envelope.keys.contains(where: \.keyExchange) else { return false }
+            if state.groupRooms.values.contains(where: { $0.contains(device.jid) }) { return false }
+        }
+        return try await !store.takesPart(accountID: account, chatID: device.jid)
+    }
+}

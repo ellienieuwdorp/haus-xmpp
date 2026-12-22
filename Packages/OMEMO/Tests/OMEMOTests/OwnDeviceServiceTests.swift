@@ -10,8 +10,8 @@ import OMEMOCrypto
 final class OwnDeviceServiceTests: XCTestCase {
     let carol = "carol@localhost"
 
-    // Alice's second installation, unreviewed; both installations advertise in both versions.
-    private func addUnreviewedSecondDevice(_ f: ServiceFixture) async throws -> UInt32 {
+    // Alice's second installation; both installations advertise in both versions.
+    private func addSecondDevice(_ f: ServiceFixture) async throws -> UInt32 {
         let store = try f.openStore("alice-second.sqlite")
         try await store.acquireTransportOwnership()
         let second = OMEMOService(store: store, protection: f.protection)
@@ -40,17 +40,17 @@ final class OwnDeviceServiceTests: XCTestCase {
         return message.id
     }
 
-    // A new installation appears in both versions as one undecided identity without opening a chat or choosing a
-    // version; a later key change is a new undecided record.
-    func testRefreshStoresOtherInstallationsUndecidedAndFlagsChangedKeys() async throws {
+    // A new installation appears in both versions as one automatically trusted identity without opening a chat or
+    // choosing a version; a later key change is a new undecided record.
+    func testRefreshTrustsOtherInstallationsAndFlagsChangedKeys() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
-        let second = try await addUnreviewedSecondDevice(f)
+        let second = try await addSecondDevice(f)
         let local = try await f.a.localIdentity(account: f.alice, profile: .modern).deviceID
 
         let devices = try await f.a.refreshOwnDevices(account: f.alice, transport: f.aTransport)
         XCTAssertEqual(Set(devices.map(\.profile)), [.legacy, .modern])
-        XCTAssertTrue(devices.allSatisfy { $0.deviceID == second && $0.jid == f.alice && $0.active && $0.trust == .undecided && !$0.identityChanged })
+        XCTAssertTrue(devices.allSatisfy { $0.deviceID == second && $0.jid == f.alice && $0.active && $0.trust == .automatic && !$0.identityChanged })
         XCTAssertFalse(devices.contains { $0.deviceID == local })
         // The same identity reads as one fingerprint in both versions.
         XCTAssertEqual(Set(devices.map(\.fingerprint)).count, 1)
@@ -78,7 +78,8 @@ final class OwnDeviceServiceTests: XCTestCase {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
         try await addCarol(f, profile: .modern)
-        let second = try await addUnreviewedSecondDevice(f)
+        try await f.holdNewDevices(of: f.alice, in: f.a, account: f.alice)
+        let second = try await addSecondDevice(f)
         let devices = try await f.a.refreshOwnDevices(account: f.alice, transport: f.aTransport)
         let toBob = try await queue(f, to: f.bob)
         let toCarol = try await queue(f, to: carol)
@@ -104,7 +105,7 @@ final class OwnDeviceServiceTests: XCTestCase {
     func testRejectedOwnDeviceIsLeftOutWhileDirectSendingContinues() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
-        let second = try await addUnreviewedSecondDevice(f)
+        let second = try await addSecondDevice(f)
         let devices = try await f.a.refreshOwnDevices(account: f.alice, transport: f.aTransport)
         try await f.a.setTrust(account: f.alice, deviceIDs: devices.map(\.id), trust: .rejected)
         let toBob = try await queue(f, to: f.bob)
@@ -121,6 +122,7 @@ final class OwnDeviceServiceTests: XCTestCase {
     func testRemovingAnUndecidedDeviceReleasesHeldSendsAndAReturnStaysUntrusted() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
+        try await f.holdNewDevices(of: f.alice, in: f.a, account: f.alice)
         let store = try f.openStore("alice-second.sqlite")
         try await store.acquireTransportOwnership()
         let secondService = OMEMOService(store: store, protection: f.protection)
@@ -165,7 +167,8 @@ final class OwnDeviceServiceTests: XCTestCase {
     func testDecisionWithAStaleIdentifierChangesNothing() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
-        _ = try await addUnreviewedSecondDevice(f)
+        try await f.holdNewDevices(of: f.alice, in: f.a, account: f.alice)
+        _ = try await addSecondDevice(f)
         let devices = try await f.a.refreshOwnDevices(account: f.alice, transport: f.aTransport)
         do {
             try await f.a.setTrust(account: f.alice, deviceIDs: devices.map(\.id) + ["\(f.alice)|modern|1|00"], trust: .accepted)
@@ -179,7 +182,7 @@ final class OwnDeviceServiceTests: XCTestCase {
     func testRefreshDoesNotHoldTheGateDuringNetworkRequests() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
-        _ = try await addUnreviewedSecondDevice(f)
+        _ = try await addSecondDevice(f)
         let probe = GateProbe()
         let service = f.a, account = f.alice
         let transport = CountingTransport(base: f.aTransport, log: TransportLog()) { _, _ in

@@ -177,6 +177,7 @@ final class ArchivedReceiveTests: XCTestCase {
     func testUnreviewedDeviceWaitsInArchiveOrder() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.legacy)
+        try await f.holdNewDevices(of: f.alice, in: f.b, account: f.bob)
         let store = try f.openStore("alice-second.sqlite")
         try await store.acquireTransportOwnership()
         let second = OMEMOService(store: store, protection: f.protection)

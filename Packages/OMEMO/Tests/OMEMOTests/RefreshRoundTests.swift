@@ -82,8 +82,8 @@ private func sameCalls(_ a: [TransportLog.Call], _ b: [TransportLog.Call]) -> Bo
         XCTAssertEqual(overview.devices.filter { $0.jid == f.bob && $0.active }.map(\.trust), [.accepted])
     }
 
-    // A device the list newly names is asked in a second round and is stored undecided.
-    func testANewlyListedDeviceIsAskedInASecondRoundAndStaysUndecided() async throws {
+    // A device the list newly names is asked in a second round and is trusted automatically.
+    func testANewlyListedDeviceIsAskedInASecondRound() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.modern)
         let store = try f.openStore("bob-second.sqlite")
@@ -101,8 +101,8 @@ private func sameCalls(_ a: [TransportLog.Call], _ b: [TransportLog.Call]) -> Bo
         XCTAssertEqual(asked.count, 6)
         XCTAssertEqual(asked.last, .bundle(f.bob, secondID, .modern))
         let added = try XCTUnwrap(overview.devices.first { $0.jid == f.bob && $0.deviceID == secondID })
-        XCTAssertEqual(added.trust, .undecided)
-        XCTAssertTrue(overview.needsTrust)
+        XCTAssertEqual(added.trust, .automatic)
+        XCTAssertFalse(overview.needsTrust)
     }
 
     // A room's members are read together, the account's own lists once for all of them.
