@@ -76,8 +76,10 @@ struct KeyRecoveryView: View {
         items.append(Consequence(symbol: "plus.circle", text: plan.account.isEmpty
             ? "A new encryption device is created the next time you sign in."
             : "A new encryption device is created for \(plan.account)."))
-        items.append(Consequence(symbol: "person.2", text: "Your contacts and your other devices will see a new device to review before they can send to it."))
-        items.append(Consequence(symbol: "checkmark.shield", text: "The devices you reviewed or verified are forgotten here. You’ll review your contacts’ devices again before you send."))
+        items.append(Consequence(symbol: "person.2", text: "Your contacts and your other devices will see a new device. "
+            + "Anyone who verified you may have to approve it before they can write to you."))
+        items.append(Consequence(symbol: "checkmark.shield", text: "The devices you verified or blocked are forgotten here. "
+            + "Your contacts’ devices are trusted automatically again until you verify one."))
         if plan.waitingMessages > 0 {
             items.append(Consequence(symbol: "envelope.badge", text: plan.waitingMessages == 1
                 ? "1 message waiting to be decrypted can’t be read any more and is shown as unreadable."
@@ -95,7 +97,7 @@ struct KeyRecoveryView: View {
                 : "Encryption is also reset for \(plan.otherAccounts) other accounts used on this \(ThisDevice.noun)."))
         }
         items.append(Consequence(symbol: "iphone.slash", text: plan.retiresOldDevices
-            ? "The old device is removed from your account’s device list when you’re next online. If another device still uses it, it comes back as a device to review."
+            ? "The old device is removed from your account’s device list when you’re next online. If it’s still in use, it comes back as a new device."
             : "The old device stays in your account’s device list until you remove it from a chat’s Devices & Encryption."))
         return items
     }
