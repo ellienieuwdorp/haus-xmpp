@@ -117,9 +117,21 @@ def run(out, tag, cmd):
                 print(f"STALL {silent:.0f}s after: {state['text'][:200]}", flush=True)
                 stacks(out, state["captures"])
 
+    deadline = float(os.environ.get("BENCH_DEADLINE", "0"))
+
+    def limit():
+        if not state["done"]:
+            print(f"DEADLINE {deadline:.0f}s after: {state['text'][:200]}", flush=True)
+            stacks(out, 9)
+            process.terminate()
+
     if tag == "test":
         threading.Thread(target=watch, daemon=True).start()
     process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if tag == "test" and deadline:
+        timer = threading.Timer(deadline, limit)
+        timer.daemon = True
+        timer.start()
     with open(os.path.join(out, f"{tag}.log"), "a") as log:
         for line in process.stdout:
             now = time.time()
@@ -136,7 +148,7 @@ def run(out, tag, cmd):
 
 def report(out):
     trial = json.loads(os.environ.get("TRIAL", "{}"))
-    result = {"trial": trial, "image": os.environ.get("ImageVersion"), "marks": [(round(t, 1), n) for t, n in marks(out)]}
+    result = {"trial": trial, "arm": os.environ.get("ARM"), "position": int(os.environ.get("POSITION", "0")), "image": os.environ.get("ImageVersion"), "marks": [(round(t, 1), n) for t, n in marks(out)]}
     log = os.path.join(out, "test.log")
     if os.path.exists(log):
         for line in open(log, errors="replace"):
@@ -152,7 +164,11 @@ def report(out):
         result["lockdown"] = sum("com.apple.instruments" in l for l in open(log, errors="replace"))
     bundle = os.path.join(out, "lifecycle.xcresult")
     if os.path.isdir(bundle):
-        nodes, cases = json.loads(sh("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle, "--format", "json", timeout=180))["testNodes"], []
+        found = sh("xcrun", "xcresulttool", "get", "test-results", "tests", "--path", bundle, "--format", "json", timeout=180)
+        try:
+            nodes, cases = json.loads(found)["testNodes"], []
+        except ValueError:
+            nodes, cases = [], []
         while nodes:
             node = nodes.pop()
             if node["nodeType"] == "Test Case":

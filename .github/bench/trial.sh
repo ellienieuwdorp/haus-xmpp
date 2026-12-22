@@ -1,26 +1,23 @@
 #!/usr/bin/env bash
-# One benchmark trial on a fresh hosted runner. TRIAL is a JSON object from plan.json:
-#   mode     stock     one `xcodebuild test`, as in apps.yml
-#            split     build-for-testing, boot, test-without-building
-#            overlap   boots while build-for-testing runs, then test-without-building
-#            products  boot and test-without-building, from the products the build job uploaded
-#            restored  products, on a device whose data was booted once, archived and unpacked again
-#            build     only builds: compares index store, compilation cache and incremental cases
-#            packages  every package's tests, one after another in one shared scratch folder
-#   slim     none | native (simctl boot --disabledJob) | simslim (the pinned release)
-#   device   a device type to create instead of the first iPhone on the runtime
+# One benchmark job on a fresh hosted runner. TRIAL is a JSON object from plan.json:
+#   mode  stock     one `xcodebuild test`, as in apps.yml
+#         series    one build-for-testing, then each of `arms` on a simulator of its own, in the order given
+#         build     only builds: compares index store, compilation cache and incremental cases
+#         packages  every package's tests, one after another in one shared scratch folder
+#   arms  none | native (simctl boot --disabledJob) | simslim (the pinned release) | restored (booted once, archived
+#         and unpacked again), each optionally with a device type after a colon
 set -euo pipefail
 
 here=.github/bench
-out="$RUNNER_TEMP/bench"
+root="$RUNNER_TEMP/bench"
+out="$root"
 mkdir -p "$out"
 bench() { python3 -I "$here/bench.py" "$@"; }
 mark() { python3 -I -c 'import sys,time; print(f"{time.time():.3f}", sys.argv[1])' "$1" >> "$out/marks"; echo "== $1"; }
 field() { python3 -I -c 'import json,os,sys; print(json.loads(os.environ["TRIAL"]).get(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
 
 mode=$(field mode stock)
-slim=$(field slim none)
-device=$(field device "")
+slim=none
 project=(-project HausXMPP.xcodeproj -scheme HausXMPPLifecycle -derivedDataPath build/DerivedData)
 
 mark setup
@@ -55,6 +52,19 @@ boot() {
       SIMSLIM_BOOT_TIMEOUT=8m "$RUNNER_TEMP/simslim" on "$UDID" --profile "$here/simslim-profile.json"
       "$RUNNER_TEMP/simslim" verify "$UDID" --profile "$here/simslim-profile.json"
       return ;;
+    restored)
+      local data="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data" archive="$RUNNER_TEMP/device.tar.zst"
+      slim=none
+      mark first-boot; boot
+      mark settle; sleep 45
+      mark shutdown; xcrun simctl shutdown "$UDID"
+      mark archive; du -sh "$data"
+      tar -C "$data" --use-compress-program "zstd -T0 -3" -cf "$archive" .
+      ls -lh "$archive"
+      rm -rf "$data"; mkdir "$data"
+      mark unpack; tar -C "$data" --use-compress-program "zstd -d -T0" -xpf "$archive"
+      rm "$archive"
+      mark boot ;;
   esac
   xcrun simctl boot "$UDID" ${flags[@]+"${flags[@]}"}
   xcrun simctl bootstatus "$UDID" -d | tail -4
@@ -69,76 +79,70 @@ run_tests() {
     -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO
 }
 
-bench sample "$out" &
-sampler=$!
-finish() {
-  local status=$?
+start_sampler() { bench sample "$out" & sampler=$!; }
+stop_sampler() {
   mark report
   kill -TERM "$sampler" 2>/dev/null || true
   wait "$sampler" || true
   bench report "$out" || true
   mark end
+}
+finish() {
+  local status=$?
+  out="$root"
+  stop_sampler
   exit "$status"
 }
-trap finish EXIT
 
-if [[ "$mode" != packages ]]; then
-  chosen=$(pick)
-  UDID=${chosen%% *}
-  if [[ -n "$device" ]]; then
-    runtime=$(cut -d' ' -f2 <<< "$chosen")
-    UDID=$(xcrun simctl create bench "$device" "$runtime")
-  fi
-  test -n "$UDID"
-  echo "Simulator: $chosen, using $UDID ${device:-}"
-fi
-if [[ "$slim" == simslim ]]; then
-  archive="$RUNNER_TEMP/simslim.tar.gz"
-  curl -fsSL --retry 2 --retry-all-errors --connect-timeout 10 --max-time 30 -o "$archive" \
-    "https://github.com/MobAI-App/simslim/releases/download/v0.18.0/simslim-v0.18.0-macos-arm64.tar.gz"
-  echo "d161ce938945239bbaaea767969c56235cff4ed7605c0d60324a2646263c0020  $archive" | shasum -a 256 -c -
-  tar -xzf "$archive" -C "$RUNNER_TEMP" simslim
-fi
+chosen=$(pick)
+UDID=${chosen%% *}
+runtime=$(cut -d' ' -f2 <<< "$chosen")
+phone=$(cut -d' ' -f3- <<< "$chosen")
+test -n "$UDID"
+echo "Simulator: $chosen"
 
 case "$mode" in
   stock)
+    start_sampler; trap finish EXIT
     mark build-and-test
     bench run "$out" test xcodebuild test "${project[@]}" -destination "platform=iOS Simulator,id=$UDID" \
       -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO
     ;;
-  split)
+  series)
+    if [[ "$TRIAL" == *simslim* ]]; then
+      archive="$RUNNER_TEMP/simslim.tar.gz"
+      curl -fsSL --retry 2 --retry-all-errors --connect-timeout 10 --max-time 30 -o "$archive" \
+        "https://github.com/MobAI-App/simslim/releases/download/v0.18.0/simslim-v0.18.0-macos-arm64.tar.gz"
+      echo "d161ce938945239bbaaea767969c56235cff4ed7605c0d60324a2646263c0020  $archive" | shasum -a 256 -c -
+      tar -xzf "$archive" -C "$RUNNER_TEMP" simslim
+    fi
     mark build; build
-    mark boot; boot
-    mark test; run_tests
-    ;;
-  overlap)
-    mark build
-    boot > "$out/boot.txt" 2>&1 &
-    booting=$!
-    build
-    mark boot-rest; wait "$booting"; cat "$out/boot.txt"
-    mark test; run_tests
-    ;;
-  products)
-    mark boot; boot
-    mark test; run_tests
-    ;;
-  restored)
-    data="$HOME/Library/Developer/CoreSimulator/Devices/$UDID/data"
-    mark first-boot; boot
-    mark settle; sleep 60
-    mark shutdown; xcrun simctl shutdown "$UDID"
-    mark archive
-    du -sh "$data"
-    tar -C "$data" --use-compress-program "zstd -T0 -3" -cf "$RUNNER_TEMP/device.tar.zst" .
-    ls -lh "$RUNNER_TEMP/device.tar.zst"
-    rm -rf "$data"; mkdir "$data"
-    mark unpack; tar -C "$data" --use-compress-program "zstd -d -T0" -xpf "$RUNNER_TEMP/device.tar.zst"
-    mark boot; boot
-    mark test; run_tests
+    mark built
+    export BENCH_DEADLINE=720
+    failed=()
+    position=0
+    while IFS=: read -r -u 3 kind model; do
+      position=$((position + 1))
+      export ARM="$kind${model:+ on $model}" POSITION=$position
+      out="$root/$position-$kind"
+      mkdir -p "$out"
+      echo "::group::$position: $ARM"
+      slim=$kind
+      UDID=$(xcrun simctl create "bench-$position" "${model:-$phone}" "$runtime")
+      start_sampler
+      mark boot; boot
+      mark test; run_tests || failed+=("$ARM")
+      stop_sampler
+      rm -rf "$out/lifecycle.xcresult"
+      xcrun simctl shutdown "$UDID" || true
+      xcrun simctl delete "$UDID"
+      echo "::endgroup::"
+      sleep 15
+    done 3< <(python3 -I -c 'import json,os; print("\n".join(json.loads(os.environ["TRIAL"])["arms"]))')
+    if [[ ${#failed[@]} -gt 0 ]]; then echo "::error::Failed: ${failed[*]}"; exit 1; fi
     ;;
   build)
-    export NSUnbufferedIO=YES
+    start_sampler; trap finish EXIT
     cache=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
     fresh() { rm -rf build/DerivedData; mark "$1"; shift; build "$@"; }
     fresh plain-1
@@ -154,6 +158,7 @@ case "$mode" in
     fresh plain-2
     ;;
   packages)
+    start_sampler; trap finish EXIT
     for package in XMPPProtocol MessageStore OMEMOCrypto OMEMO MessagingCore MediaImport; do
       mark "$package"
       bench run "$out" "swift" swift test --package-path "Packages/$package" --scratch-path "$RUNNER_TEMP/spm" --parallel

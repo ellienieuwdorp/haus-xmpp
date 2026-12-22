@@ -1,8 +1,8 @@
 {
   "parallel": 2,
-  "builds": ["27"],
+  "builds": [],
   "trials": [
-    {"name": "smoke none", "mode": "products", "xcode": "27"},
-    {"name": "smoke native", "mode": "products", "slim": "native", "xcode": "27"}
+    {"name": "series 1", "mode": "series", "xcode": "27", "arms": ["none", "native", "simslim"]},
+    {"name": "stock 1", "mode": "stock", "xcode": "27"}
   ]
 }
