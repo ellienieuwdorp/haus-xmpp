@@ -56,6 +56,13 @@ struct ChatListView: View {
                 isBlocked: model.isBlocked(chat.id))
     }
 
+    private func unmute(_ chatID: String) {
+        Task {
+            do { try await Task.sleep(for: pinCommitDelay) } catch { return }
+            await model.unmuteChat(chatID)
+        }
+    }
+
     var body: some View {
         // The empty states are overlays: swapping the content view would crossfade the title bar and toolbar when the
         // first rows arrive.
@@ -65,6 +72,9 @@ struct ChatListView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                     .listRowSeparator(.hidden)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 8, trailing: 16))
+            }
+            if search.isEmpty, model.showsSignInPaused {
+                SignInPausedCard(model: model).modifier(ReviewCardRow())
             }
             if showsOwnDeviceReview {
                 OwnDeviceReviewCard(candidates: model.ownDeviceReview,
@@ -103,12 +113,7 @@ struct ChatListView: View {
                         }.tint(Color(uiColor: AccentTheme.current.tint))
                         // One neutral tint for both states, so it never reads as a second pin beside the accent.
                         if chat.notification.isMuted() {
-                            Button("Unmute", systemImage: "bell") {
-                                Task {
-                                    try? await Task.sleep(for: pinCommitDelay)
-                                    await model.unmuteChat(chat.id)
-                                }
-                            }.tint(Color(.systemGray))
+                            Button("Unmute", systemImage: "bell") { unmute(chat.id) }.tint(Color(.systemGray))
                         } else {
                             Button("Mute", systemImage: "bell.slash") { muting = chat.id }.tint(Color(.systemGray))
                         }

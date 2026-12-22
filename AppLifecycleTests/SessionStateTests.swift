@@ -2,6 +2,7 @@ import XCTest
 import MessagingCore
 import XMPPProtocol
 import MessageStore
+import OMEMO
 @testable import HausXMPP
 
 final class SessionStateTests: XCTestCase {
@@ -33,6 +34,80 @@ final class SessionStateTests: XCTestCase {
         let forgotUnused = await model.forgetUnusedAccount(account)
         XCTAssertTrue(forgotUnused)
         XCTAssertEqual(model.accountID, "")
+    }
+
+    @MainActor func testARefusedDowngradeKeepsTheAccountSignedInAndRetrying() async throws {
+        let model = try await unreachableAccount()
+        _ = await model.signInFailed(XMPPClientError.authenticationDowngrade, account: model.accountID, manual: false, token: UUID())
+        XCTAssertFalse(model.signInPaused, "an attempt that a sign-out or another one replaced")
+        await refuse(model, XMPPClientError.authenticationDowngrade)
+        XCTAssertTrue(model.showsSignInPaused)
+        XCTAssertFalse(model.signInRequested, "nothing asks for the password")
+        XCTAssertTrue(model.wantsConnection, "the app keeps trying")
+        XCTAssertFalse(model.expectsConnection, "the extension shows what is pushed meanwhile")
+
+        // The spinner marks real attempts. Try Again does not wait for the backoff, and a retry that fails in another way
+        // leaves the card up.
+        await until(model) { $0.session.isConnectable && !$0.isSettlingConnection }
+        for _ in 0..<10 { model.reconnection.attemptStarted() }
+        model.connectionChanged(.disconnected(nil))
+        XCTAssertGreaterThanOrEqual(model.reconnection.nextDelay(), .seconds(60))
+        model.networkBecameReachable()
+        XCTAssertEqual(model.reconnection.attempt, 0)
+        await until(model) { $0.session.isConnecting && $0.isSettlingConnection }
+        XCTAssertTrue(model.showsSignInPaused)
+        await until(model) { $0.session.isConnectable }
+        XCTAssertTrue(model.showsSignInPaused)
+
+        await refuse(model, XMPPClientError.authenticationFailed)
+        XCTAssertFalse(model.showsSignInPaused)
+        XCTAssertTrue(model.signInRequested, "a refused password is asked for")
+        XCTAssertFalse(model.wantsConnection)
+    }
+
+    @MainActor func testDisconnectingAndSigningOutTakeThePausedCardAway() async throws {
+        let model = try await unreachableAccount()
+        await refuse(model, XMPPClientError.authenticationDowngrade)
+        await model.disconnect()
+        XCTAssertFalse(model.showsSignInPaused, "nothing keeps trying")
+        model.reconnect()
+        XCTAssertTrue(model.showsSignInPaused)
+        await model.signOut()
+        XCTAssertFalse(model.showsSignInPaused)
+    }
+
+    @MainActor private func refuse(_ model: AppModel, _ error: XMPPClientError) async {
+        _ = await model.signInFailed(error, account: model.accountID, manual: false, token: model.generation)
+    }
+
+    @MainActor private func until(_ model: AppModel, _ condition: @escaping @MainActor (AppModel) -> Bool) async {
+        let met = expectation(description: "the session gets there")
+        let watch = Task {
+            for await reached in Observations({ condition(model) }) where reached { return met.fulfill() }
+        }
+        await fulfillment(of: [met], timeout: 30)
+        watch.cancel()
+    }
+
+    // Signed in with data here, on a server nothing listens at.
+    @MainActor private func unreachableAccount() async throws -> AppModel {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = try MessageStore(url: directory.appending(path: "messages.sqlite")), model = AppModel()
+        model.store = store
+        model.engine.encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
+        model.engine.outboxSender = OutboxSender(store: store)
+        addTeardownBlock { @MainActor in
+            await model.signOut()
+            try await store.close()
+            try FileManager.default.removeItem(at: directory)
+        }
+        try await store.upsertChat(accountID: "alice@example.org", chatID: "bob@example.org", title: "Bob")
+        let connected = await model.connect(username: "alice@example.org", password: "synthetic",
+                                            server: XMPPEndpoint(host: "127.0.0.1", port: 1, security: .directTLS))
+        XCTAssertFalse(connected)
+        XCTAssertTrue(model.wantsConnection)
+        return model
     }
 
     func testReconnectDelayIsImmediateThenDoublesAndCapsAtAMinute() {
@@ -109,9 +184,10 @@ final class SessionStateTests: XCTestCase {
         XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.authenticationFailed))
         XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.serverUnverified))
         XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.authenticationUnavailable))
-        XCTAssertTrue(AppModel.isAuthenticationFailure(XMPPClientError.authenticationDowngrade))
         // A server that cannot check the password at the moment is retried with backoff, not a password prompt.
         XCTAssertFalse(AppModel.isAuthenticationFailure(XMPPClientError.authenticationRetryable))
+        // Refused before the password was sent, so it says nothing about the password.
+        XCTAssertFalse(AppModel.isAuthenticationFailure(XMPPClientError.authenticationDowngrade))
         XCTAssertFalse(AppModel.isAuthenticationFailure(XMPPClientError.encryptionUnavailable))
         XCTAssertFalse(AppModel.isAuthenticationFailure(XMPPClientError.timedOut))
         XCTAssertFalse(AppModel.isAuthenticationFailure(XMPPClientError.connectionClosed))

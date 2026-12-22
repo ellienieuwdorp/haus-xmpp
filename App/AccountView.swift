@@ -1,6 +1,7 @@
 import MessageStore
 import OMEMO
 import SwiftUI
+import XMPPProtocol
 
 // One header for the Settings row, the Account page and the Mac's account sheet.
 struct AccountSummary: View {
@@ -13,7 +14,9 @@ struct AccountSummary: View {
     private var domain: String { model.accountID.split(separator: "@").dropFirst().first.map(String.init) ?? "" }
 
     private var status: (color: Color, text: String) {
-        switch model.session {
+        // Steady through the retries, each of which would otherwise read "Connecting…" for a moment.
+        if model.showsSignInPaused { return (.orange, AppModel.failureMessage(for: XMPPClientError.authenticationDowngrade)) }
+        return switch model.session {
         case .ready: (.green, "Connected · \(domain)")
         case .connecting, .connected: (.orange, model.session.label)
         case .needsAttention, .receiving: (.red, model.session.label)
@@ -190,9 +193,10 @@ struct AccountView: View {
                 .foregroundStyle(.primary)
                 .listRowButton()
                 .accessibilityIdentifier("reconnect")
-        } else if !model.session.isConnecting, !model.wantsConnection {
+        } else if model.showsSignInPaused || (!model.session.isConnecting && !model.wantsConnection) {
             // Nothing reconnects by itself: the password was refused, or a first sign-in never connected and left none
-            // to retry with. A dropped network retries on its own and offers nothing here.
+            // to retry with. A paused account may need another server, and signing in again keeps what it refuses.
+            // A dropped network retries on its own and offers nothing here.
             Button("Sign in again…", action: signIn)
                 .foregroundStyle(.primary)
                 .listRowButton()

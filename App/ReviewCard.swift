@@ -13,15 +13,16 @@ struct ReviewCard: View {
     let title: String
     let message: String
     let primary: Action
-    let secondary: Action
+    var secondary: Action?
 
     // The system's secondary label is under 4.5:1 on a light surface.
     private static let messageColor = Color.primary.opacity(0.72)
 
     #if os(iOS)
-    private static let buttonPadding: CGFloat = 4, padding: CGFloat = 14, cornerRadius: CGFloat = 26
+    // The button style adds 14 pt around a label, which makes 44.
+    private static let buttonPadding: CGFloat = 4, labelHeight: CGFloat = 30, padding: CGFloat = 14, cornerRadius: CGFloat = 26
     #else
-    private static let buttonPadding: CGFloat = 0, padding: CGFloat = 12, cornerRadius: CGFloat = 16
+    private static let buttonPadding: CGFloat = 0, labelHeight: CGFloat = 0, padding: CGFloat = 12, cornerRadius: CGFloat = 16
     #endif
 
     var body: some View {
@@ -42,7 +43,7 @@ struct ReviewCard: View {
             }
             HStack(spacing: 8) {
                 button(primary).filledActionStyle()
-                button(secondary).buttonStyle(.bordered).tint(.primary)
+                if let secondary { button(secondary).buttonStyle(.bordered).tint(.primary) }
             }
             .buttonBorderShape(.capsule)
         }
@@ -55,7 +56,7 @@ struct ReviewCard: View {
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous) }
 
     private func button(_ action: Action) -> some View {
-        Button(action: action.perform) { Text(action.title).frame(maxWidth: .infinity).padding(.vertical, Self.buttonPadding) }
+        Button(action: action.perform) { Text(action.title).padding(.vertical, Self.buttonPadding).frame(maxWidth: .infinity, minHeight: Self.labelHeight) }
             .accessibilityIdentifier(action.identifier)
     }
 }

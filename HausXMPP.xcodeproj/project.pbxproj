@@ -449,6 +449,7 @@
 		7F39EC44E879FBE330AFDBE2 /* WebMAttachmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 67873556C4DB4FD574751741 /* WebMAttachmentTests.swift */; };
 		7FFC4EC5F01132F274E4FE22 /* AttachmentPanelUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B95C6EE7F3E7728C7B101AA /* AttachmentPanelUITests.swift */; };
 		800E2835E9FA0BA3F9757E94 /* MediaGalleryStripTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAA3D39932ADC3D482C29E16 /* MediaGalleryStripTests.swift */; };
+		802A97995AB1075868F72FAD /* SignInPausedCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB4D19CF59AC5CED5C7DADF8 /* SignInPausedCard.swift */; };
 		804EBC92B70962A43700B05A /* MediaGalleryPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4482D98B08F76812009482E8 /* MediaGalleryPage.swift */; };
 		807043B8680A0061D1D7FDB5 /* LICENSE.dav1d in Resources */ = {isa = PBXBuildFile; fileRef = C9B88DF40B6D46BB055B563C /* LICENSE.dav1d */; };
 		80BA44EA84FF126F72FB607D /* AnimatedImageFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5AD14CE4FCFCB49BBE9465A7 /* AnimatedImageFrames.swift */; };
@@ -460,6 +461,7 @@
 		82EB053D7387F2D6209E77DD /* ConvertedVideo.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35022D66D45378B6CE5C4E78 /* ConvertedVideo.swift */; };
 		83099DACEAAD44544800A25C /* BlockedAddresses.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7BD0CDB24630A5C7CD70BF3 /* BlockedAddresses.swift */; };
 		833B827AAF8F37EE8C534376 /* ShareSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = A04A71B76287B28E38FFC45D /* ShareSupport.swift */; };
+		8409EC3EA70434E751E3792A /* SignInPausedCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB4D19CF59AC5CED5C7DADF8 /* SignInPausedCard.swift */; };
 		842F151C6102E91695D4644B /* SuggestedConversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8957AEFF4C56C2F0CB0CC95F /* SuggestedConversation.swift */; };
 		84B03B69C4BAB758E600236D /* MacTimelineLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = 620520C549A95017A32A2888 /* MacTimelineLayout.swift */; };
 		85F52E9644512896B007F55E /* ExtensionGiveWay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5F9D39C2C7AF060665844BD /* ExtensionGiveWay.swift */; };
@@ -1291,6 +1293,7 @@
 		B85F32157CF9C9927AC3AE36 /* MediaApprovalTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaApprovalTests.swift; sourceTree = "<group>"; };
 		B9FEF204D46583DD64A51C67 /* AccountScopeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountScopeTests.swift; sourceTree = "<group>"; };
 		BA0C15A8FA36DB3678A98DEC /* MacShareDebug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacShareDebug.swift; sourceTree = "<group>"; };
+		BB4D19CF59AC5CED5C7DADF8 /* SignInPausedCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInPausedCard.swift; sourceTree = "<group>"; };
 		BC97F708041BB1F5644B5077 /* MacChatActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacChatActions.swift; sourceTree = "<group>"; };
 		BCBE2EE10C63807F3591D2F1 /* NotificationService.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NotificationService.entitlements; sourceTree = "<group>"; };
 		BCD0E4604FD6642FC2575569 /* ShareFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFlowTests.swift; sourceTree = "<group>"; };
@@ -2106,6 +2109,7 @@
 				4AE59BD38D134F3C88543871 /* SessionState.swift */,
 				403EE7CC9A9B69EE2AFAED05 /* SettingsPages.swift */,
 				97458A0AF66A781FDEE95E70 /* SettingsView.swift */,
+				BB4D19CF59AC5CED5C7DADF8 /* SignInPausedCard.swift */,
 				65AE7349FD1FCD92862145CE /* SignInView.swift */,
 				00C1B18785C8674EA1593E42 /* SignOutCleanup.swift */,
 				E0542EFEBF2C47D95B56AA1F /* StorageParking.swift */,
@@ -2847,6 +2851,7 @@
 				DE945F171D7F6572525A29B9 /* SharedSession.swift in Sources */,
 				F412496B7E47C33C79167A90 /* SharedStorage.swift in Sources */,
 				C5F3752FF2E9043A3AAA2C61 /* ShorteningDialog.swift in Sources */,
+				8409EC3EA70434E751E3792A /* SignInPausedCard.swift in Sources */,
 				75903C047102BA2ECDC5E97E /* SignInView.swift in Sources */,
 				FEF393AFD146F5C75B0CF999 /* SignOutCleanup.swift in Sources */,
 				0F8480E6869C49D731AA25F6 /* StorageParking.swift in Sources */,
@@ -3452,6 +3457,7 @@
 				AF8853E57ECFFA85DE4D6292 /* SharedSession.swift in Sources */,
 				EBF622495D3C9114DF5289C2 /* SharedStorage.swift in Sources */,
 				CA05BC8ECD16BAD802C7AB11 /* ShorteningDialog.swift in Sources */,
+				802A97995AB1075868F72FAD /* SignInPausedCard.swift in Sources */,
 				C61AEC84C08FD9BEC13BA69A /* SignInView.swift in Sources */,
 				304B4012CB14B8FB28F7CAB8 /* SignOutCleanup.swift in Sources */,
 				DD28F30C79391392CD5BA40B /* StorageParking.swift in Sources */,

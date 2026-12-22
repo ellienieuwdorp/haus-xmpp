@@ -15,13 +15,17 @@ final class AccessibilityAuditUITests: XCTestCase {
     @MainActor func testSampleScreens() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-demo-request", "-demo-unread", "-demo-reactions", "-demo-unreadable", "-demo-failed", "-demo-own-device"]
+        app.launchArguments = ["-demo", "-demo-request", "-demo-unread", "-demo-reactions", "-demo-unreadable", "-demo-failed", "-demo-own-device",
+                               "-demo-sign-in-paused"]
         app.isolateMessageStorage()
         app.resetAuthorizationStatus(for: .photos)
         app.launch()
         let request = app.buttons["chat.robin@preview.local"]
         XCTAssertTrue(request.waitForExistence(timeout: 60))
         try audit(app, "Chats")
+        let retry = app.buttons["signInPaused.retry"], review = app.buttons["ownDeviceReview.open"]
+        XCTAssertGreaterThanOrEqual(retry.frame.height.rounded(), 44)
+        XCTAssertLessThan(retry.frame.maxY, review.frame.minY, "the connection comes before the devices")
 
         request.tap()
         XCTAssertTrue(app.buttons["acceptRequest"].waitForExistence(timeout: 60))

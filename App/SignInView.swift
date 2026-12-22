@@ -14,6 +14,8 @@ struct SignInView: View {
     @State private var showingRestore = false
     // What was tried is no longer what the fields hold.
     @State private var edited = false
+    // This form's own attempt closes it when it succeeds.
+    @State private var trying = false
     // What the fields held when the sheet opened (a lab UI test fills them in).
     private let untouched: [String]
     #if os(macOS)
@@ -78,6 +80,8 @@ struct SignInView: View {
         page
             .onChange(of: [address, password, server, port, "\(security)"]) { edited = true }
             .onChange(of: problem, initial: true) { announceProblem() }
+            // The app's own retry got through, and nothing typed here is waiting to be sent.
+            .onChange(of: model.signInPaused) { _, paused in if !paused, model.session.isConnected, !edited, !trying { dismiss() } }
     }
 
     private var page: some View {
@@ -204,11 +208,12 @@ struct SignInView: View {
     private func connect() {
         model.signInProblem = nil
         edited = false
+        trying = true
         Task {
             if await model.connect(username: address, password: password, server: manualServer) {
                 password = ""
                 dismiss()
-            }
+            } else { trying = false }
         }
     }
 
