@@ -1,0 +1,21 @@
+{
+  "parallel": 4,
+  "builds": ["27", "27.2"],
+  "trials": [
+    {"name": "stock 1", "mode": "stock", "xcode": "27"},
+    {"name": "products none 1", "mode": "products", "xcode": "27"},
+    {"name": "products native 1", "mode": "products", "slim": "native", "xcode": "27"},
+    {"name": "products simslim 1", "mode": "products", "slim": "simslim", "xcode": "27"},
+    {"name": "products 27.2 none 1", "mode": "products", "xcode": "27.2"},
+    {"name": "restored 1", "mode": "restored", "xcode": "27"},
+    {"name": "products iPhone 15 1", "mode": "products", "device": "iPhone 15", "xcode": "27"},
+    {"name": "build 1", "mode": "build", "xcode": "27"},
+    {"name": "packages 1", "mode": "packages", "xcode": "27"},
+    {"name": "products 27.2 native 1", "mode": "products", "slim": "native", "xcode": "27.2"},
+    {"name": "products none 2", "mode": "products", "xcode": "27"},
+    {"name": "products native 2", "mode": "products", "slim": "native", "xcode": "27"},
+    {"name": "products simslim 2", "mode": "products", "slim": "simslim", "xcode": "27"},
+    {"name": "products 27.2 none 2", "mode": "products", "xcode": "27.2"},
+    {"name": "stock 2", "mode": "stock", "xcode": "27"}
+  ]
+}
