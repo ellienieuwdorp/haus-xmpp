@@ -5,7 +5,7 @@
 #
 # Security properties, for anyone changing this file:
 # - Every job runs on a GitHub-hosted runner, a fresh VM per job; no job may target a self-hosted runner.
-# - Pull requests, from forks too, get exactly the same jobs as pushes. They run with a read-only token and no secrets.
+# - Pull requests, from forks too, run with a read-only token and no secrets.
 #   There is no `pull_request_target` or `workflow_run` trigger, and the workflow uses no secrets at all.
 # - The token can only read the repository (`contents: read`), and checkout doesn't keep it in .git/config.
 # - Actions are pinned to full commit SHAs.
@@ -42,6 +42,7 @@ on:
       - 'HausXMPP.xcodeproj/**'
       - 'Config/**'
       - '.github/workflows/apps.yml'
+      - '.github/simslim-lifecycle.json'
   pull_request:
     paths:
       - 'App/**'
@@ -66,6 +67,7 @@ on:
       - 'HausXMPP.xcodeproj/**'
       - 'Config/**'
       - '.github/workflows/apps.yml'
+      - '.github/simslim-lifecycle.json'
   workflow_dispatch:
 
 permissions: {}
@@ -101,7 +103,14 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
 
   lifecycle:
-    name: Lifecycle tests
+    name: ${{ matrix.trial == 'stock 1' && 'Lifecycle tests' || format('Lifecycle tests ({0})', matrix.trial) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Keep the original check on every run. Only the benchmark PR uses extra runners.
+        trial: >-
+          ${{ fromJSON(github.head_ref == 'ci/simslim-lifecycle' && github.event.pull_request.head.repo.full_name == github.repository
+            && '["stock 1","slim 1","slim 2","stock 2","stock 3","slim 3"]' || '["stock 1"]') }}
     runs-on: xcode-27
     timeout-minutes: 60
     permissions:
@@ -113,7 +122,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Show the toolchain
-        run: xcodebuild -version
+        env:
+          TRIAL: ${{ matrix.trial }}
+        run: |
+          echo "$TRIAL on $ImageVersion"
+          sw_vers
+          sysctl hw.memsize hw.ncpu vm.swapusage
+          xcodebuild -version
       - name: Pick a simulator
         id: simulator
         # The first iPhone on the newest iOS runtime the pinned Xcode supports: none newer than its simulator SDK.
@@ -129,7 +144,7 @@ jobs:
           for runtime in sorted(runtimes, key=version, reverse=True):
               phones = [device for device in devices[runtime] if device["name"].startswith("iPhone")]
               if phones:
-                  print(phones[0]["udid"], runtime)
+                  print(phones[0]["udid"], runtime, phones[0]["name"], phones[0]["state"])
                   break
           ')
           test -n "$udid"
@@ -138,27 +153,82 @@ jobs:
       # Simulator builds are signed ad hoc, which needs no development team or certificate. The tests need that
       # signature: it carries the Keychain and App Group entitlements they exercise.
       - name: Test
+        if: startsWith(matrix.trial, 'stock')
         env:
           UDID: ${{ steps.simulator.outputs.udid }}
         run: |
           xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
             -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData \
             -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" -parallel-testing-enabled NO -quiet
+      - name: Install SimSlim
+        if: startsWith(matrix.trial, 'slim')
+        env:
+          VERSION: 0.18.0
+          SHA256: d161ce938945239bbaaea767969c56235cff4ed7605c0d60324a2646263c0020
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 --retry-all-errors --connect-timeout 10 --max-time 30 -o simslim.tar.gz \
+            "https://github.com/MobAI-App/simslim/releases/download/v$VERSION/simslim-v$VERSION-macos-arm64.tar.gz"
+          echo "$SHA256  simslim.tar.gz" | shasum -a 256 -c -
+          tar -xzf simslim.tar.gz simslim
+          ./simslim --version
+      - name: Build before booting the simulator
+        if: startsWith(matrix.trial, 'slim')
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
+            -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath build/DerivedData -quiet
+      # Starting another shell after first boot can take minutes on a busy runner.
+      - name: Boot with SimSlim and run the compiled tests
+        if: startsWith(matrix.trial, 'slim')
+        env:
+          UDID: ${{ steps.simulator.outputs.udid }}
+          SIMSLIM_BOOT_TIMEOUT: 5m
+        run: |
+          plans=(build/DerivedData/Build/Products/HausXMPPLifecycle_*.xctestrun)
+          if [[ ${#plans[@]} != 1 || ! -f "${plans[0]}" ]]; then
+            echo "::error::Expected one compiled lifecycle test plan"
+            exit 1
+          fi
+          xcrun simctl list devices available --json | python3 -I -c '
+          import json, os, sys
+          devices = json.load(sys.stdin)["devices"]
+          phone = next(d for group in devices.values() for d in group if d["udid"] == os.environ["UDID"])
+          if phone["state"] != "Shutdown":
+              sys.exit("SimSlim requires a shut-down device for this comparison")
+          '
+          slim="$RUNNER_TEMP/simslim"
+          profile=.github/simslim-lifecycle.json
+          time "$slim" on "$UDID" --profile "$profile"
+          "$slim" verify "$UDID" --profile "$profile"
+          "$slim" doctor "$UDID" --requires push,universal-links,keychain-sync,icloud,contacts,photos,imessage,files-recents
+          time xcodebuild test-without-building -xctestrun "${plans[0]}" \
+            -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$RUNNER_TEMP/lifecycle.xcresult" \
+            -parallel-testing-enabled NO -quiet
       - name: Report lifecycle timings
         if: ${{ !cancelled() }}
         run: |
+          sysctl vm.swapusage
+          vm_stat | grep -E 'Pageouts|Swapouts|Compressions'
           bundle="$RUNNER_TEMP/lifecycle.xcresult"
           test -d "$bundle" || exit 0
           xcrun xcresulttool get test-results tests --path "$bundle" --format json | python3 -I -c '
-          import json, sys
+          import collections, hashlib, json, sys
           nodes = json.load(sys.stdin)["testNodes"]
           cases = []
+          results = []
           while nodes:
               node = nodes.pop()
               if node["nodeType"] == "Test Case":
                   cases.append((node["durationInSeconds"], node["nodeIdentifier"]))
+                  results.append((node["nodeIdentifier"], node["result"]))
               else:
                   nodes.extend(node.get("children", []))
+          if not cases:
+              sys.exit("No lifecycle cases in the result bundle")
+          print(collections.Counter(result for _, result in results))
+          print("Case and outcome SHA-256:", hashlib.sha256(json.dumps(sorted(results)).encode()).hexdigest())
           print(f"{len(cases)} cases, {sum(t for t, _ in cases):.1f}s in test cases")
           for seconds, name in sorted(cases, reverse=True)[:10]:
               print(f"{seconds:6.2f}s  {name}")
