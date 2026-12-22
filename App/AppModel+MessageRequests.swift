@@ -32,8 +32,10 @@ extension AppModel {
             stored = try await store.chats(accountID: account)
             guard accountID == account else { return stored }
         }
-        let joined = Self.sendersJoined(stored.filter { $0.request == nil }.map(\.id), shown: chats, retained: retained, rooms: rooms)
-        if !joined.isEmpty { Task { await openHeldMessages(from: joined) } }
+        let held = retained.isEmpty ? [:] : try await store.heldMessages(accountID: account)
+        guard accountID == account else { return stored }
+        let senders = Self.sendersToOpen(stored.filter { $0.request == nil }.map(\.id), shown: chats, retained: retained, held: held, rooms: rooms)
+        if !senders.isEmpty { Task { await openHeldMessages(from: senders) } }
         return stored
     }
 
