@@ -5,22 +5,6 @@ import MessageStore
 @testable import OMEMO
 @testable import MessagingCore
 
-// `NullTransport` in a room whose only member is the account.
-private struct RoomTransport: OMEMOGroupTransport {
-    let base: NullTransport
-    func refreshGroupRoom(_ room: String) throws -> XMPPGroupRoomSnapshot {
-        try XMPPGroupRoomSnapshot(room: room, members: [base.account], revision: 1, joined: false)
-    }
-    func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
-        try await base.fetchOMEMODevices(for: jid, profile: profile)
-    }
-    func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
-        try await base.fetchOMEMOBundle(for: jid, deviceID: deviceID, profile: profile)
-    }
-    func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws { try await base.publishOMEMODevices(devices, profile: profile) }
-    func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { try await base.publishOMEMOBundle(bundle) }
-}
-
 struct StreamPersistenceTests {
     private func fixture() async throws -> (MessageStore, StreamPersistence) {
         let store = try MessageStore(url: FileManager.default.temporaryDirectory.appending(path: "stream-adapter-\(UUID()).sqlite"))
