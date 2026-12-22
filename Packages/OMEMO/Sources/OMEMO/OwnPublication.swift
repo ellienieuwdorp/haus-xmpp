@@ -11,7 +11,8 @@ extension OMEMOService {
         let local = try await gate.run { try await self.prepareIdentityLocked(account: account) }
         async let legacy = observeOwnPublication(account: account, profile: .legacy, deviceID: local, transport: transport)
         async let modern = observeOwnPublication(account: account, profile: .modern, deviceID: local, transport: transport)
-        let observed = [try await legacy, try await modern]
+        // OMEMO 2 first: listed in legacy OMEMO alone, even briefly, this device takes its chats there.
+        let observed = [try await modern, try await legacy]
         try await gate.run { try await self.reconcileOwnPublicationsLocked(observed, account: account, deviceID: local, transport: transport) }
     }
 
