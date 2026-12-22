@@ -43,10 +43,12 @@ import Observation
     @ObservationIgnored private var slow: Task<Void, Never>?
     @ObservationIgnored private var refresh: Task<Void, Never>?
     @ObservationIgnored private var isStale = false
+    // The newest state of the chat a load told of, which every search ends up covering.
+    @ObservationIgnored private var revision = 0
     // The chat's next load searches again.
     @ObservationIgnored private var hasFailed = false
-    // Counts up as a search starts or closes, so a move from before ends nothing of a later one.
-    @ObservationIgnored private var generation = 0
+    // Counts moves through the matches, and up as a search starts or closes, so an earlier move does nothing more.
+    @ObservationIgnored private var moves = 0
     @ObservationIgnored private var isMoving = false
 
     init(clock: any Clock<Duration> = ContinuousClock()) { self.clock = clock }
@@ -79,8 +81,8 @@ import Observation
         search?.cancel()
         refresh?.cancel()
         slow?.cancel()
-        generation += 1
-        (search, refresh, slow, isStale, isMoving, hasFailed) = (nil, nil, nil, false, false, false)
+        moves += 1
+        (search, refresh, slow, isStale, isMoving, hasFailed, revision) = (nil, nil, nil, false, false, false, 0)
         if isSlow { isSlow = false }
     }
 
@@ -98,8 +100,11 @@ import Observation
             (hits, range) = (found, newest)
             results = Results(query: query, page: page, count: found.hits.count,
                               listing: TimelineListing(id: .init(isResults: true, serial: serial), place: .newest), isWholeHistory: isWhole)
+            search = nil
+            chatChanged(to: revision)
         } catch {
             guard !Task.isCancelled else { return }
+            search = nil
             slow?.cancel()
             isSlow = false
             guard !(error is CancellationError) else { return }
@@ -108,11 +113,13 @@ import Observation
         }
     }
 
-    // What is listed is read again at once, for an edit or a star to show; then the chat is searched again.
-    func chatChanged(to revision: Int) {
+    // What is listed is read again at once, for an edit or a star to show; then the chat is searched again. A search still
+    // running does so as it ends.
+    func chatChanged(to latest: Int) {
         guard let scope else { return }
+        revision = max(revision, latest)
         if hasFailed { return start(query, in: scope) }
-        guard results != nil, revision != hits.revision else { return }
+        guard search == nil, results != nil, hits.revision < revision else { return }
         isStale = true
         guard refresh == nil else { return }
         let query = query
@@ -153,42 +160,50 @@ import Observation
     func loadOlder() async -> Bool {
         guard range.lowerBound > 0 else { return false }
         let first = max(0, range.lowerBound - TimelineWindow.page)
-        await move(to: first..<min(range.upperBound, first + TimelineWindow.capacity))
+        _ = await move(to: first..<min(range.upperBound, first + TimelineWindow.capacity))
         return true
     }
 
     func loadNewer() async {
         guard range.upperBound < hits.hits.count else { return }
         let last = min(hits.hits.count, range.upperBound + TimelineWindow.newerPage)
-        await move(to: max(range.lowerBound, last - TimelineWindow.capacity)..<last)
+        _ = await move(to: max(range.lowerBound, last - TimelineWindow.capacity)..<last)
     }
 
+    // The reader asked for it, so it takes over from a page still loading, and starts over when the matches change under it.
     func showNewest() async {
-        let count = hits.hits.count
-        await move(to: max(0, count - TimelineWindow.page)..<count, place: .newest)
+        var isDone = false
+        while !isDone {
+            let count = hits.hits.count
+            isDone = await move(to: max(0, count - TimelineWindow.page)..<count, place: .newest)
+        }
     }
 
-    private func move(to next: Range<Int>, place: TimelineListing.Place? = nil) async {
-        guard !isMoving, let scope else { return }
-        let started = generation
+    // False when the matches it was for are no longer the ones listed.
+    private func move(to next: Range<Int>, place: TimelineListing.Place? = nil) async -> Bool {
+        guard place != nil || !isMoving, let scope else { return true }
+        moves += 1
+        let started = moves
         isMoving = true
-        defer { if generation == started { isMoving = false } }
+        defer { if moves == started { isMoving = false } }
         // A page that fails is asked for again at the next scroll.
-        do { try await load(next, in: scope, place: place) } catch { return }
+        do { return try await load(next, in: scope, place: place) || moves != started } catch { return true }
     }
 
-    private func load(_ next: Range<Int>, in scope: Scope, place: TimelineListing.Place? = nil) async throws {
-        guard let source else { return }
-        let asked = (hits: hits, query: query, range: range)
+    @discardableResult
+    private func load(_ next: Range<Int>, in scope: Scope, place: TimelineListing.Place? = nil) async throws -> Bool {
+        guard let source else { return true }
+        let asked = (hits: hits, query: query, range: range, move: moves)
         let page = try await source.page(of: asked.hits.hits[next], in: scope)
         try Task.checkCancellation()
-        guard asked.query == query, asked.hits == hits, asked.range == range, scope == self.scope else { return }
+        guard asked.query == query, asked.hits == hits, asked.range == range, asked.move == moves, scope == self.scope else { return false }
         range = next
         results?.page = page
         results?.listing.hasNewer = next.upperBound < hits.hits.count
-        guard let place else { return }
+        guard let place else { return true }
         serial += 1
         results?.listing.id.serial = serial
         results?.listing.place = place
+        return true
     }
 }
