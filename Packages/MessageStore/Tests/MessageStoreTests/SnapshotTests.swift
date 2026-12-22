@@ -8,9 +8,9 @@ import Testing
 struct SnapshotTests {
     private let previousVersion = 21
 
-    // A previous build's store (a real schema-21, 23, 24, 25 or 26 file, `writePreviousReleaseStore`) with its three
-    // messages with Bob in the main file and `walMessages` more committed through a connection that stays open, so
-    // they exist only as WAL frames. Returns that connection; close it with `sqlite3_close`.
+    // A released build's store from `writePreviousReleaseStore` with its three messages with Bob in the main file
+    // and `walMessages` more committed through a connection that stays open, so they exist only as WAL frames.
+    // Returns that connection. Close it with `sqlite3_close`.
     private func previousBuildStore(at url: URL, schema: Int = 21, walMessages: Int) async throws -> OpaquePointer? {
         try writePreviousReleaseStore(at: url, schema: schema)
         // As that build wrote the account: schema 21 kept the spelling as typed, later ones the normal form.
@@ -89,15 +89,17 @@ struct SnapshotTests {
     // Every previous build's real store, frames still in its WAL included, migrates to the current schema under the
     // lease, under the normal account spelling, with every message and the state that build kept. The only upgrades a
     // real store can take start here: no store below schema 21 exists.
-    @Test(arguments: [21, 23, 24, 25, 26, 27]) func upgradeAfterTheSnapshotNeedsTheLeaseAndReachesTheCurrentSchema(schema: Int) async throws {
+    @Test(arguments: [21, 23, 24, 25, 26, 27, 35]) func upgradeAfterTheSnapshotNeedsTheLeaseAndReachesTheCurrentSchema(schema: Int) async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let url = directory.appending(path: "messages.sqlite")
         sqlite3_close(try await previousBuildStore(at: url, schema: schema, walMessages: 2))
         // The extension must refuse this same file without writing before the app upgrades it.
-        let before = bytes(url)
-        #expect(throws: MessageStoreError.upgradeRequired(schema)) { _ = try MessageStore(url: url, schema: .currentOnly) }
-        #expect(bytes(url) == before)
+        if schema < MessageStore.currentSchemaVersion {
+            let before = bytes(url)
+            #expect(throws: MessageStoreError.upgradeRequired(schema)) { _ = try MessageStore(url: url, schema: .currentOnly) }
+            #expect(bytes(url) == before)
+        }
         #expect(sqliteRows(url: url, sql: "PRAGMA user_version") == [["\(schema)"]])
         let store = try MessageStore(url: url, schema: .asIs)
         await #expect(throws: MessageStoreError.transportOwnershipRequired) { try await store.upgradeSchema() }

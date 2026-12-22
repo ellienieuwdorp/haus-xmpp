@@ -64,6 +64,32 @@ struct VideoSizePlanTests {
         #expect(fast.width == 1920 && fast.frameRate == 60, "never above 60")
     }
 
+    // Rates rounded timestamps report, low light, a mostly still recording, slow motion and a composition.
+    @Test(arguments: [(30.0, 31, true), (60, 60, true), (60.003, 61, true), (27, 30, true), (10.8, 60, false), (34, 240, false),
+                      (240, 240, false), (30, nil, false)] as [(Double, Int?, Bool)])
+    func framesKeepTheirTimesOnlyWhenSpreadEvenly(rate: Double, busiest: Int?, keeps: Bool) throws {
+        var source = VideoSizePlan.Source(width: 1920, height: 1080, frameRate: rate, busiestSecond: busiest, seconds: 10, videoBitRate: 2_000_000)
+        let plan = try #require(encoded(VideoSizePlan.plan(source, limit: 32 * Self.mebibyte)))
+        #expect(plan.preservesFrameTiming == keeps)
+        source.busiestSecond = nil
+        let resampled = try #require(encoded(VideoSizePlan.plan(source, limit: 32 * Self.mebibyte)))
+        #expect(plan.videoBitRate == resampled.videoBitRate && plan.width == resampled.width, "the size a trim promises does not depend on it")
+    }
+
+    @Test func aSourceCappedAtThirtyIsResampled() throws {
+        let sixty = VideoSizePlan.Source(width: 1920, height: 1080, frameRate: 60, busiestSecond: 60, seconds: 60)
+        #expect(try !#require(encoded(VideoSizePlan.plan(sixty, limit: 10 * Self.mebibyte))).preservesFrameTiming)
+    }
+
+    @Test func theBusiestSecondIsFoundWhereverItIsAndNotInOneShortGap() {
+        var even = (0..<120).map { (Double($0) / 60 * 1000).rounded() / 1000 }
+        #expect(VideoSizePlan.busiestSecond(of: even) == 60)
+        #expect(VideoSizePlan.busiestSecond(of: [0, 1, 2] + even.map { $0 + 3 } + [6, 7]) == 60)
+        even[50] = even[49] + 0.002
+        #expect(VideoSizePlan.busiestSecond(of: even.reversed()) <= 61, "in decode order too")
+        #expect(VideoSizePlan.busiestSecond(of: []) == 0)
+    }
+
     @Test(arguments: [24.0, 25, 29.97, 30])
     func aRateOfThirtyOrLessIsNeverChanged(rate: Double) throws {
         let source = VideoSizePlan.Source(width: 1920, height: 1080, frameRate: rate, seconds: 60)

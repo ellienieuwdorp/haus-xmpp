@@ -122,6 +122,7 @@
 		1E94F2DA3E1C5E7B4F05F0A1 /* MessageRequestViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4624258DA28483518CCA8703 /* MessageRequestViews.swift */; };
 		1E9B63C71292738BBB2C161F /* CropStageLayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A48E21446F7969133B50BD9 /* CropStageLayer.swift */; };
 		1ECC9981CD306392B0B90743 /* AttachmentSendLabUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1855DE3A5B4667032083D97 /* AttachmentSendLabUITests.swift */; };
+		1F2747DF4DE787E42D7E51A6 /* schema-35.sql in Resources */ = {isa = PBXBuildFile; fileRef = A3D03FAC2923217A126CEFCB /* schema-35.sql */; };
 		1F4411B74F9F015277672A10 /* AppModel+Replies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 55290E729461F343556D3F70 /* AppModel+Replies.swift */; };
 		1F4BBC2BA3DB5929DA85B868 /* LastSeen.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB0B97AF3403EEDD27A52DA9 /* LastSeen.swift */; };
 		1F579E46241650F3955C2FAE /* KeyRecoveryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 429A77E75FD76C077B26B4D8 /* KeyRecoveryView.swift */; };
@@ -1262,6 +1263,7 @@
 		A30F5EC1BE6CAD1654139384 /* LinkPreviewFetchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkPreviewFetchTests.swift; sourceTree = "<group>"; };
 		A343A9DA78C53CC95A484980 /* MediaImport */ = {isa = PBXFileReference; lastKnownFileType = folder; name = MediaImport; path = Packages/MediaImport; sourceTree = SOURCE_ROOT; };
 		A39CD7D5EC3E4CE71B683D27 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		A3D03FAC2923217A126CEFCB /* schema-35.sql */ = {isa = PBXFileReference; path = "schema-35.sql"; sourceTree = "<group>"; };
 		A496781BD920B997FD51CD12 /* LICENSE.libvorbis */ = {isa = PBXFileReference; path = LICENSE.libvorbis; sourceTree = "<group>"; };
 		A4D58701C743B4C1C79D20B9 /* AppModel+ConversationSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+ConversationSource.swift"; sourceTree = "<group>"; };
 		A5E408B62A510F3B497AE648 /* MacDeviceReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDeviceReview.swift; sourceTree = "<group>"; };
@@ -1633,6 +1635,7 @@
 				5015CB16252FAF14A52FA6C2 /* schema-25.sql */,
 				26A8B05EE05B5CD4A3A80D8C /* schema-26.sql */,
 				7B3C004718658551080F9C62 /* schema-27.sql */,
+				A3D03FAC2923217A126CEFCB /* schema-35.sql */,
 			);
 			name = Fixtures;
 			path = Packages/MessageStore/Tests/MessageStoreTests/Fixtures;
@@ -2601,6 +2604,7 @@
 				1D0263E6B7BE0943133AE0BC /* schema-25.sql in Resources */,
 				69BA6567985D286516D0911D /* schema-26.sql in Resources */,
 				BA91D08F338E8E8D5F595885 /* schema-27.sql in Resources */,
+				1F2747DF4DE787E42D7E51A6 /* schema-35.sql in Resources */,
 				139A22CE85CCF0786A7F9FDF /* vp8-opus.webm in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

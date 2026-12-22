@@ -10,13 +10,16 @@ public struct VideoSizePlan: Sendable, Equatable {
         public var height: Int
         /// Zero when the track does not say.
         public var frameRate: Double
+        /// The most frames in any one second; nil when unknown.
+        public var busiestSecond: Int?
         public var seconds: Double
         /// The video track's own bitrate, when the container records it.
         public var videoBitRate: Int?
         public var hasAudio: Bool
 
-        public init(width: Int, height: Int, frameRate: Double, seconds: Double, videoBitRate: Int? = nil, hasAudio: Bool = true) {
-            self.width = width; self.height = height; self.frameRate = frameRate; self.seconds = seconds
+        public init(width: Int, height: Int, frameRate: Double, busiestSecond: Int? = nil, seconds: Double, videoBitRate: Int? = nil,
+                    hasAudio: Bool = true) {
+            self.width = width; self.height = height; self.frameRate = frameRate; self.busiestSecond = busiestSecond; self.seconds = seconds
             self.videoBitRate = videoBitRate; self.hasAudio = hasAudio
         }
     }
@@ -32,6 +35,8 @@ public struct VideoSizePlan: Sendable, Equatable {
     public let width: Int
     public let height: Int
     public let frameRate: Double
+    /// Every source frame is kept at its own time instead of resampling to `frameRate`.
+    public let preservesFrameTiming: Bool
     public let videoBitRate: Int
     public let audioBitRate: Int
     public let seconds: Double
@@ -50,6 +55,10 @@ public struct VideoSizePlan: Sendable, Equatable {
     static let lowAudioBelow = 600_000
     static let baseFrameRate = 30.0
     static let highestFrameRate = 60.0
+    // Containers round timestamps, so a 30 or 60 frame source can report slightly more.
+    static let frameRateRounding = 1.01
+    // The bitrate is planned for `frameRate`, so frames that bunch up more than this would each get too little of it.
+    static let highestBunching = 1.25
 
     /// The plan for the whole source, or how much of it fits.
     public static func plan(_ source: Source, limit: Int) -> Outcome {
@@ -104,8 +113,22 @@ public struct VideoSizePlan: Sendable, Equatable {
         }
         var capped = min(video, Int(ceilingBitsPerPixel * Double(size.width * size.height) * rate))
         if let own = source.videoBitRate, own > 0 { capped = min(capped, own) }
-        return VideoSizePlan(width: size.width, height: size.height, frameRate: rate, videoBitRate: capped, audioBitRate: audio,
-                             seconds: source.seconds)
+        let isEven = source.busiestSecond.map { Double($0) <= rate * highestBunching + 1 } ?? false
+        let keepsTiming = isEven && source.frameRate > 0 && source.frameRate <= rate * frameRateRounding
+        return VideoSizePlan(width: size.width, height: size.height, frameRate: rate, preservesFrameTiming: keepsTiming,
+                             videoBitRate: capped, audioBitRate: audio, seconds: source.seconds)
+    }
+
+    /// `Source.busiestSecond` for frames shown at `times`, in seconds.
+    public static func busiestSecond(of times: [Double]) -> Int {
+        let times = times.sorted()
+        var first = 0, most = 0
+        for last in times.indices {
+            // A millisecond for rounded timestamps.
+            while times[last] - times[first] > 1.001 { first += 1 }
+            most = max(most, last - first)
+        }
+        return most
     }
 
     // The longest stretch that fits at the smallest rung, 30 frames a second and 0.05 bits per pixel.

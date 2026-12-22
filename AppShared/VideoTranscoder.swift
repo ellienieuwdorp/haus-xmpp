@@ -22,7 +22,22 @@ enum VideoTranscoder {
         let seconds = kept.map { $0.isValid && !$0.isEmpty ? $0.duration.seconds : 0 } ?? duration.seconds
         guard seconds.isFinite, seconds > 0, abs(display.width) >= 2, abs(display.height) >= 2 else { throw AttachmentPreparer.Failure.unreadable }
         return VideoSizePlan.Source(width: Int(abs(display.width).rounded()), height: Int(abs(display.height).rounded()), frameRate: Double(rate),
-                                    seconds: seconds, videoBitRate: dataRate > 0 ? Int(dataRate) : nil, hasAudio: hasAudio)
+                                    busiestSecond: try await busiestSecond(of: track), seconds: seconds,
+                                    videoBitRate: dataRate > 0 ? Int(dataRate) : nil, hasAudio: hasAudio)
+    }
+
+    // Walks the sample table without reading any picture. Unknown for a composition, as slow motion arrives, and for
+    // edits that change the speed: neither plays at the samples' own pace.
+    static func busiestSecond(of track: AVAssetTrack) async throws -> Int? {
+        let (hasCursors, segments) = try await track.load(.canProvideSampleCursors, .segments)
+        let changesSpeed = segments.contains { !$0.isEmpty && $0.timeMapping.source.duration != $0.timeMapping.target.duration }
+        guard hasCursors, !changesSpeed, let cursor = track.makeSampleCursorAtFirstSampleInDecodeOrder() else { return nil }
+        var times: [Double] = []
+        repeat {
+            try Task.checkCancellation()
+            times.append(cursor.presentationTimeStamp.seconds)
+        } while cursor.stepInDecodeOrder(byCount: 1) == 1
+        return VideoSizePlan.busiestSecond(of: times)
     }
 
     // The deadline bounds a stalled decoder or encoder; reading and writing stop as soon as the task is cancelled.
@@ -111,9 +126,12 @@ enum VideoTranscoder {
             return AVVideoCompositionInstruction(configuration: .init(layerInstructions: layers, timeRange: instruction.timeRange))
         }
         configuration.renderSize = CGSize(width: plan.width, height: plan.height)
-        // Built from the asset, the composition times its frames by the source track, which would keep every frame.
-        configuration.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
-        configuration.frameDuration = CMTime(value: 1000, timescale: CMTimeScale((plan.frameRate * 1000).rounded()))
+        // Built from the asset, the composition times its frames by the source track. A fixed grid can skip pictures with
+        // rounded timestamps even at the source's own rate.
+        if !plan.preservesFrameTiming {
+            configuration.sourceTrackIDForFrameTiming = kCMPersistentTrackID_Invalid
+            configuration.frameDuration = CMTime(value: 1000, timescale: CMTimeScale((plan.frameRate * 1000).rounded()))
+        }
         configuration.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2
         configuration.colorTransferFunction = AVVideoTransferFunction_ITU_R_709_2
         configuration.colorYCbCrMatrix = AVVideoYCbCrMatrix_ITU_R_709_2
