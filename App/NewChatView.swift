@@ -45,7 +45,7 @@ struct NewChatView: View {
                 #endif
                 TextField("Name or address", text: $recipient)
                     #if os(iOS)
-                    .textInputAutocapitalization(.never)
+                    .textInputAutocapitalization(.never).keyboardType(.emailAddress)
                     #endif
                     .autocorrectionDisabled()
                     .onSubmit {
