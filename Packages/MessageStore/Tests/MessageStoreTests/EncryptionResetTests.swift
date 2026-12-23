@@ -90,7 +90,7 @@ struct EncryptionResetTests {
 
             let discarded = EncryptionReset.Discarded(accountID: account, revision: 2, placeholders: [], consumed: [])
             try await store.resetEncryption(EncryptionReset(discarded: [discarded], replacement: nil))
-            #expect(sqliteRows(url: url, sql: "SELECT id,state,rejection FROM outgoing_updates ORDER BY id")
+            #expect(sqliteRows(url: url, sql: "SELECT id,state,rejection FROM outgoing_updates WHERE kind NOT IN ('receipt','marker') ORDER BY id")
                     == [["edit-photo", "failed", MessageStore.encryptionResetRejection], ["edit-text", "queued", "NULL"]])
             // The file shows its old caption again.
             #expect(try await store.eventsForChat(accountID: account, chatID: peer, messageIDs: ["photo", "text"]).keys.sorted() == ["text"])
@@ -123,11 +123,15 @@ struct EncryptionResetTests {
                                                             replacement: nil))
 
             let failed = MessageStore.encryptionResetRejection
-            #expect(sqliteRows(url: url, sql: "SELECT id,state,rejection FROM outgoing_updates ORDER BY id")
+            #expect(sqliteRows(url: url, sql: "SELECT id,state,rejection FROM outgoing_updates WHERE kind NOT IN ('receipt','marker') ORDER BY id")
                     == [["edit", "queued", "NULL"], ["group reaction", "queued", "NULL"], ["reaction", "failed", failed], ["unsend", "failed", failed]])
             #expect(try await store.reactions(accountID: account, chatID: peer, messageID: "theirs").isEmpty)
             #expect(try await store.returnedRevisions(accountID: account, chatID: peer) == ["mine": ReturnedRevision(body: nil, rejection: failed)])
-            #expect(try await store.enqueueReceipt(accountID: account, chatID: peer, targetMessageID: "theirs", kind: .marker) != nil, "Read again")
+            // The chat may be in legacy OMEMO now, so reading it again says nothing about what was read before.
+            for kind in [StoredUpdate.Kind.receipt, .marker] {
+                #expect(try await store.enqueueReceipt(accountID: account, chatID: peer, targetMessageID: "theirs", kind: kind) == nil)
+                #expect(try await store.queuedUpdates(accountID: account, kind: kind).isEmpty)
+            }
         }
     }
 

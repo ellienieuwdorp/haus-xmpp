@@ -20,12 +20,12 @@ extension MessageStore {
             UPDATE outbox SET state='failed',attempt_id=NULL,rejection=?2
             WHERE sequence IN (SELECT o.sequence FROM outbox o WHERE o.state IN ('queued','failed') AND \(Self.hasFile))
             """, [account, rejection])
-        // The state knew which were made in OMEMO 2, so none of a direct chat goes out: legacy OMEMO would send it readable.
-        try connection.execute("DELETE FROM outgoing_updates WHERE account_id=? AND state='queued' AND kind IN ('keyTransport','receipt','marker')", [account])
+        // Which were made in OMEMO 2 is lost, and legacy OMEMO sends them readable. A failed receipt keeps another from being queued.
+        try connection.execute("DELETE FROM outgoing_updates WHERE account_id=? AND state='queued' AND kind='keyTransport'", [account])
         let lost = try connection.query("""
             SELECT u.id FROM outgoing_updates u WHERE u.account_id=?1 AND u.state='queued' AND (
                 u.kind='correction' AND EXISTS (SELECT 1 FROM attachments a WHERE a.account_id=?1 AND a.message_id=u.target_message_id)
-                OR u.kind IN ('reaction','retraction')
+                OR u.kind IN ('reaction','retraction','receipt','marker')
                     AND NOT EXISTS (SELECT 1 FROM group_message_references g WHERE g.account_id=?1 AND g.message_id=u.target_message_id))
             """, [account])
         for id in lost.map({ $0[0].string }) {
