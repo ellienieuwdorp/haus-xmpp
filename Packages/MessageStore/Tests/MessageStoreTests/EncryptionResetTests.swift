@@ -97,6 +97,40 @@ struct EncryptionResetTests {
         }
     }
 
+    // Which updates were made in OMEMO 2 is lost with the state, and legacy OMEMO would send them readable. A group has no
+    // readable form.
+    @Test func resetSendsNoUpdateOfADirectChat() async throws {
+        let room = "room@groups.localhost"
+        try await withEncryptedStore(account: account, chats: [(peer, "Bob"), (room, "Group")]) { store, url in
+            func reaction(_ id: String, _ chat: String, to target: String, _ wireID: String) -> StoredReactionUpdate {
+                StoredReactionUpdate(id: id, accountID: account, chatID: chat, targetMessageID: target, targetWireID: wireID, actorID: account,
+                                     reactions: ["👍"], createdAt: Date(timeIntervalSince1970: 1_000))
+            }
+            for (id, chat, isOwn) in [("theirs", peer, false), ("mine", peer, true), ("edited", peer, true), ("grouped", room, false)] {
+                _ = try await store.insertMessage(StoredMessage(id: id, accountID: account, chatID: chat, senderID: isOwn ? account : peer, body: "Hi",
+                                                                isOutgoing: isOwn, wireID: id))
+            }
+            _ = sqliteRows(url: url, sql: "INSERT INTO group_message_references VALUES('\(account)','\(room)','grouped','stanza')")
+            try await store.enqueueReaction(reaction("reaction", peer, to: "theirs", "theirs"))
+            try await store.enqueueReaction(reaction("group reaction", room, to: "grouped", "stanza"), groupRoom: room)
+            try await store.enqueueMessageUpdate(accountID: account, id: "unsend", kind: .retraction, chatID: peer, targetMessageID: "mine")
+            try await store.enqueueMessageUpdate(accountID: account, id: "edit", kind: .correction, chatID: peer, targetMessageID: "edited", body: "Hello")
+            for kind in [StoredUpdate.Kind.receipt, .marker] {
+                #expect(try await store.enqueueReceipt(accountID: account, chatID: peer, targetMessageID: "theirs", kind: kind) != nil)
+            }
+
+            try await store.resetEncryption(EncryptionReset(discarded: [.init(accountID: account, revision: 1, placeholders: [], consumed: [])],
+                                                            replacement: nil))
+
+            let failed = MessageStore.encryptionResetRejection
+            #expect(sqliteRows(url: url, sql: "SELECT id,state,rejection FROM outgoing_updates ORDER BY id")
+                    == [["edit", "queued", "NULL"], ["group reaction", "queued", "NULL"], ["reaction", "failed", failed], ["unsend", "failed", failed]])
+            #expect(try await store.reactions(accountID: account, chatID: peer, messageID: "theirs").isEmpty)
+            #expect(try await store.returnedRevisions(accountID: account, chatID: peer) == ["mine": ReturnedRevision(body: nil, rejection: failed)])
+            #expect(try await store.enqueueReceipt(accountID: account, chatID: peer, targetMessageID: "theirs", kind: .marker) != nil, "Read again")
+        }
+    }
+
     @Test func resetChangesNothingWhenTheRowMovedOnOrTheNewIDWasUsedBefore() async throws {
         try await withEncryptedStore(account: account, chats: [(peer, "Bob")]) { store, _ in
             try await store.recordEncryptionDeviceID(accountID: account, deviceID: 111)

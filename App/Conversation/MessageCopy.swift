@@ -18,13 +18,13 @@ struct RetryCopy {
     let title: String
     let button: String
     let explanation: String
-    // Setting encryption up again took the keys it needs, so the store refuses a retry.
+    // Setting encryption up again took the keys it needs, so the store refuses a retry. An unsend needs none.
     let isPossible: Bool
 
     init(_ message: ChatMessage?, isGroup: Bool) {
         let returned = message?.returnedRevision
         let rejection = returned?.rejection ?? message?.rejection
-        isPossible = rejection != MessageStore.encryptionResetRejection
+        isPossible = rejection != MessageStore.encryptionResetRejection || returned.map { $0.body == nil } == true
         let reason = rejection.map { RejectionCopy.reason($0, isGroup: isGroup) }
         switch returned {
         case let returned? where returned.body == nil:
@@ -36,6 +36,8 @@ struct RetryCopy {
             explanation = reason
         } else if let returned, rejection == MessageStore.olderEncryptionRejection {
             explanation = "\(returned.notice). This chat now uses older encryption, so servers can see which message you take back."
+        } else if let returned, rejection == MessageStore.encryptionResetRejection {
+            explanation = "\(returned.notice). Encryption was set up again before it was sent."
         } else if let returned, let reason {
             explanation = "\(returned.notice). \(reason) Trying again only helps once that has changed."
         } else if let reason {
