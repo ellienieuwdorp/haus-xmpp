@@ -28,8 +28,12 @@ extension OMEMOWire {
         return labels
     }
 
+    // XML 1.0 §3.3.3: a bare line break or tab in an attribute reads as a space, which the signature does not cover.
     static func attributes(of label: XMPPOMEMODeviceLabel?) -> String {
-        label.map { " label='\(xmlEscaped($0.text))' labelsig='\($0.signature.base64EncodedString())'" } ?? ""
+        label.map { label in
+            let text = xmlEscaped(label.text).unicodeScalars.map { "\t\n\r".unicodeScalars.contains($0) ? "&#\($0.value);" : String($0) }.joined()
+            return " label='\(text)' labelsig='\(label.signature.base64EncodedString())'"
+        } ?? ""
     }
 }
 

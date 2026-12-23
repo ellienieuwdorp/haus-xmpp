@@ -162,7 +162,7 @@ private func bundle(_ profile: XMPPOMEMOProfile) -> XMPPOMEMOBundle {
 }
 
 @Test func signedDeviceLabelsKeepTheirTextAndNeedASignature() throws {
-    let label = XMPPOMEMODeviceLabel(text: "Bob's <\"tablet\"> & 📱", signature: Data(repeating: 7, count: 64))
+    let label = XMPPOMEMODeviceLabel(text: "Bob's <\"tablet\"> & 📱\r\n\tat home\n", signature: Data(repeating: 7, count: 64))
     let xml = try OMEMOWire.devicesXML([33, 11], labels: [11: label], profile: .modern)
     func labels(_ xml: String) throws -> [UInt32: XMPPOMEMODeviceLabel]? {
         let items = "<items node='\(XMPPOMEMOProfile.modern.devicesNode)'><item id='current'>\(xml)</item></items>"
