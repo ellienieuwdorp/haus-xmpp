@@ -121,6 +121,8 @@ public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
     case unavailable, noDevices, trustRequired, identityChanged, notForThisDevice
     /// Sending waits for devices in `EncryptionOverview.withheldDevices`.
     case versionChoiceRequired
+    /// Sending waits for a server to say which devices of the account or the contact read only legacy OMEMO.
+    case listUnanswered(isOwn: Bool)
     /// Group members, by address, with no keys or with a device that reads only the other OMEMO version.
     case membersWithoutKeys([String])
     /// Permanently unreadable here (a trusted device's ciphertext failed to decrypt, or keys addressed this device
@@ -139,6 +141,7 @@ public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
         case .membersWithoutKeys: "Some members can’t receive encrypted messages yet. Messages are sent once they can."
         case .trustRequired: "Review the encryption devices before sending or opening messages."
         case .versionChoiceRequired: "Newer encryption is missing for a device. Choose in the chat whether to wait."
+        case .listUnanswered(let isOwn): "Messages wait until \(isOwn ? "your" : "their") server answers."
         case .identityChanged: "A device’s encryption identity changed. Compare its new fingerprint before continuing."
         case .notForThisDevice: "This message was not encrypted for this device."
         case .undecryptable: "This message could not be decrypted on this device."

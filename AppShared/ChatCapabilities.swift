@@ -91,9 +91,10 @@ struct EncryptionAttention: Equatable {
     private(set) var diagnostics = ""
     private(set) var heldForTrust: Set<String> = []
     private(set) var groupProblems: [String: String] = [:]
-    // Direct chats whose messages wait because no keys are published for the address.
-    private(set) var waitingForKeys: Set<String> = []
-    private var foundWithoutKeys: Set<String> = []
+    // Direct chats whose messages wait for keys or a server, which the user can do nothing about.
+    private(set) var waits: [String: OMEMOError] = [:]
+    private var foundWaits: [String: OMEMOError] = [:]
+    private static let quietWaits: [OMEMOError] = [.noDevices, .listUnanswered(isOwn: true), .listUnanswered(isOwn: false)]
     // Every connection and retry checks the keys again; a failure alerts once until they are good.
     private var alertedKeys = false
 
@@ -116,17 +117,17 @@ struct EncryptionAttention: Equatable {
     mutating func hold(_ blocked: [String: String], shownChat: String?) -> Set<String> {
         let trust = Set(blocked.filter { Self.needsTrustDecision(issue: $0.value) }.keys)
         heldForTrust.formUnion(trust)
-        let keyless = blocked.filter { $0.value == OMEMOError.noDevices.errorDescription }.keys
-        waitingForKeys.formUnion(keyless)
-        foundWithoutKeys.formUnion(keyless)
+        let found = blocked.compactMapValues { text in Self.quietWaits.first { $0.errorDescription == text } }
+        waits.merge(found) { $1 }
+        foundWaits.merge(found) { $1 }
         if let shownChat, let reason = blocked[shownChat] { diagnostics = reason }
         return trust
     }
 
     mutating func settlePass(heldForTrust held: Set<String>) {
         heldForTrust = held
-        waitingForKeys = foundWithoutKeys
-        foundWithoutKeys = []
+        waits = foundWaits
+        foundWaits = [:]
     }
 
     mutating func trustDecided(in chatID: String) { heldForTrust.remove(chatID) }

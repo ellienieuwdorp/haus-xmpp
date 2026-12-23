@@ -87,7 +87,10 @@ extension OMEMOService {
         }
         guard let profile = state.profiles[peer] else { return }
         try state.requireDevices(of: owners, profile)
-        guard state.awaitingKeys.isDisjoint(with: owners.map(AccountEncryptionState.legacyOnlyKey)) else { throw XMPPClientError.timedOut }
+        // In legacy OMEMO the lookups above already cover every device.
+        let unanswered = owners.filter { state.awaitingKeys.contains(AccountEncryptionState.legacyOnlyKey($0)) }
+        guard profile == .modern, !unanswered.isEmpty else { return }
+        throw OMEMOError.listUnanswered(isOwn: unanswered == [account])
     }
 
     // Every member's devices as a chat refresh with that member stores them, the account's own read once for all.

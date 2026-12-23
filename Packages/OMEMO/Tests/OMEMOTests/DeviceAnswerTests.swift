@@ -231,6 +231,26 @@ private struct AnsweringTransport: OMEMOGroupTransport, WrapsTestTransport {
         XCTAssertNotNil(keys, "nobody there is known to use legacy OMEMO")
     }
 
+    // The contact's list or the account's own: a chat already in legacy OMEMO has nothing to learn from it.
+    func testAMissingLegacyListHoldsOnlyChatsInOMEMO2AndNamesItsServer() async throws {
+        for own in [false, true] {
+            let (f, transport) = try await fixture(.modern)
+            _ = try await f.addSecondAliceDevice()
+            _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
+            let carol = "carol@localhost"
+            _ = try await f.addLegacyOnlyDevice(of: carol)
+            try await f.aStore.upsertChat(accountID: f.alice, chatID: carol, title: "Carol")
+            _ = try await f.a.refreshDevices(account: f.alice, peer: carol, transport: transport)
+            await transport.answers.setListMissing(true, of: own ? f.alice : f.bob, .legacy)
+            _ = try await f.queue()
+            _ = try await f.aStore.enqueueOutgoing(StoredMessage(id: "carol", accountID: f.alice, chatID: carol, senderID: f.alice, body: "Hi",
+                                                                 isOutgoing: true))
+            let pass = try await f.a.prepareAvailableMessages(account: f.alice, transport: transport)
+            XCTAssertEqual(pass.blockedChats, [f.bob: "Messages wait until \(own ? "your" : "their") server answers."])
+            XCTAssertEqual(pass.messageIDs, ["carol"])
+        }
+    }
+
     func testAnEmptiedOwnListNeverChangesAChatsVersion() async throws {
         let (f, transport) = try await fixture(.modern)
         _ = try await f.addSecondAliceDevice()
