@@ -26,7 +26,7 @@ private actor Stream {
     }
 }
 
-private struct StreamTransport: OMEMOGroupTransport {
+private struct StreamTransport: OMEMOGroupTransport, WrapsTestTransport {
     let base: TestTransport
     let stream: Stream
     var members: [String] = []

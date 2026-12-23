@@ -96,7 +96,7 @@ struct PEPPublicationWireTests {
         let server = try await LoopbackServer.start()
         let client = server.client()
         try await online(client, on: server)
-        async let published: Void = client.publishOMEMODevices([3, 7], replacing: [3, 5, 7], profile: .legacy)
+        async let published: Void = client.publishOMEMODeviceList(XMPPOMEMODeviceList(devices: [3, 7]), replacing: [3, 5, 7], profile: .legacy)
         #expect(try devices(in: await answer(server, refusing: "conflict")) == [3, 7])
         let configuration = try await answer(server)
         #expect(configuration.children.first?.children.first?.name == "configure")

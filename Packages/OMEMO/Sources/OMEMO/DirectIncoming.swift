@@ -92,9 +92,10 @@ extension OMEMOService {
         return state.groupRooms[stored.chatID] == nil && state.profiles[stored.chatID] != nil
     }
 
-    func noteOpened(_ decrypted: DecryptedIncoming, from device: EncryptionDevice, sentAt: Date?, receipt: Bool, state: inout AccountEncryptionState) {
-        state.sessionWorks(device, sentAt: sentAt ?? now())
-        if receipt, let stored = decrypted.stored { state.notePrivateReceipts(for: [stored]) }
+    func noteOpened(_ message: XMPPEncryptedMessage, as decrypted: DecryptedIncoming, from device: EncryptionDevice, sentAt: Date?,
+                    state: inout AccountEncryptionState) {
+        state.sessionWorks(device, sentAt: sentAt ?? now(), content: message.envelope.payload != nil)
+        if queuesReceipt(decrypted, for: message, state: state), let stored = decrypted.stored { state.notePrivateReceipts(for: [stored]) }
     }
 
     // The empty message that answers a prekey message, so the sender's session stops sending prekeys.

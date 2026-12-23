@@ -65,6 +65,7 @@ extension OwnDeviceReview {
                                           localFingerprint: sampleIdentities[0].modern.map { String(format: "%02x", $0) }.joined(),
                                           devices: [device(peer, 5120, 0, .automatic, .legacy), older], isPeerKnown: true)
         overview.legacyOnlyDevices = [older]
+        overview.unconfirmedDevices = [older]
         return overview
     }
 

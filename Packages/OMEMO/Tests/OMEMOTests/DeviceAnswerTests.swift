@@ -35,7 +35,7 @@ private actor Answers {
     func check(_ device: UInt32) throws { if let error = failures[device] { throw error } }
 }
 
-private struct AnsweringTransport: OMEMOGroupTransport {
+private struct AnsweringTransport: OMEMOGroupTransport, WrapsTestTransport {
     let base: TestTransport
     let answers = Answers()
     var members: [String] = []

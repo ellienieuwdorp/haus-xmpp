@@ -5,9 +5,10 @@ struct DeviceVersions: Equatable {
     let isPeers: Bool
     let legacy: DeviceTrust?
     let modern: DeviceTrust?
+    var proven = true
 }
 
-// A direct chat sends in OMEMO 2 when every trusted device in it, own ones included, reads it. A trusted device that reads
+// A direct chat sends in OMEMO 2 when every trusted device in it, own ones included, is known to read it. A trusted device that reads
 // only legacy OMEMO takes the chat there; one that waits for review or is rejected never does.
 enum EncryptionVersionPolicy {
     // `settled` is false while an answer about some device or list is missing: then nothing changes.
@@ -25,7 +26,7 @@ enum EncryptionVersionPolicy {
         if trusted.contains(where: { $0.modern == nil || $0.modern == .rejected }) { return .legacy }
         // The device publishes another key in OMEMO 2 than the trusted one: neither a reason to ask nor to change.
         if !settled || trusted.contains(where: { $0.modern == .undecided }) { return current ?? .legacy }
-        return .modern
+        return trusted.allSatisfy(\.proven) ? .modern : .legacy
     }
 }
 
@@ -34,8 +35,9 @@ extension AccountEncryptionState {
         Set([account, peer]).sorted().flatMap { owner in
             let active = devices.filter { $0.jid == owner && ($0.active || withheld.contains($0.id)) }
             return Set(active.map(\.deviceID)).sorted().map { id in
-                func trust(_ profile: XMPPOMEMOProfile) -> DeviceTrust? { active.last { $0.deviceID == id && $0.profile == profile }?.trust }
-                return DeviceVersions(isPeers: owner == peer, legacy: trust(.legacy), modern: trust(.modern))
+                func record(_ profile: XMPPOMEMOProfile) -> EncryptionDevice? { active.last { $0.deviceID == id && $0.profile == profile } }
+                let modern = record(.modern)
+                return DeviceVersions(isPeers: owner == peer, legacy: record(.legacy)?.trust, modern: modern?.trust, proven: modern.map(isProven) ?? false)
             }
         }
     }
@@ -53,6 +55,14 @@ extension AccountEncryptionState {
         devices.filter { device in
             device.active && device.profile == .legacy && (device.jid == account || device.jid == peer)
                 && !devices.contains { $0.active && $0.profile == .modern && $0.jid == device.jid && $0.deviceID == device.deviceID }
+        }
+    }
+
+    func unconfirmedDevices(account: String, peer: String) -> [EncryptionDevice] {
+        let listed = devices.filter { $0.active && $0.profile == .modern && isProven($0) }
+        return devices.filter { device in
+            device.active && device.profile == .legacy && device.trust.permitsEncryption && (device.jid == account || device.jid == peer)
+                && !listed.contains { $0.jid == device.jid && $0.deviceID == device.deviceID }
         }
     }
 

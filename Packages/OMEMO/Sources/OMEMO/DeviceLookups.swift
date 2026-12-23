@@ -21,12 +21,16 @@ struct DeviceLookups: Sendable {
     let transport: any OMEMOTransport
     let connection: UUID?
 
-    private var lists: [List: Result<[UInt32]?, any Error>] = [:]
+    private var lists: [List: Result<XMPPOMEMODeviceList?, any Error>] = [:]
     private var bundles: [Bundle: Result<XMPPOMEMOBundle?, any Error>] = [:]
 
     func list(_ owner: String, _ profile: XMPPOMEMOProfile) throws -> [UInt32]? {
         guard let answer = lists[List(owner: owner, profile: profile)] else { throw OMEMOError.unavailable }
-        return try answer.get()
+        return try answer.get()?.devices
+    }
+
+    func labels(_ owner: String, _ profile: XMPPOMEMOProfile) -> [UInt32: XMPPOMEMODeviceLabel] {
+        (try? lists[List(owner: owner, profile: profile)]?.get())?.labels ?? [:]
     }
 
     func bundle(_ owner: String, _ deviceID: UInt32, _ profile: XMPPOMEMOProfile) throws -> XMPPOMEMOBundle? {
@@ -54,7 +58,7 @@ struct DeviceLookups: Sendable {
             case bundle(Bundle)
         }
         enum Answer: Sendable {
-            case list(List, Result<[UInt32]?, any Error>)
+            case list(List, Result<XMPPOMEMODeviceList?, any Error>)
             case bundle(Bundle, Result<XMPPOMEMOBundle?, any Error>)
         }
         var pending = wanted.filter { lists[$0] == nil }.map(Lookup.list) + wantedBundles.filter { bundles[$0] == nil }.map(Lookup.bundle)
@@ -65,7 +69,7 @@ struct DeviceLookups: Sendable {
                 group.addTask {
                     switch lookup {
                     case .list(let key):
-                        do { return .list(key, .success(try await transport.publishedOMEMODevices(for: key.owner, profile: key.profile))) }
+                        do { return .list(key, .success(try await transport.publishedOMEMODeviceList(for: key.owner, profile: key.profile))) }
                         catch { return .list(key, .failure(error)) }
                     case .bundle(let key):
                         do {
@@ -176,6 +180,7 @@ extension OMEMOService {
                                                     skipping: owner == account ? skipped : [], into: &state) { id in
                 try answers.bundle(owner, id, profile)
             }
+            state.notePublishedLabels(answers.labels(owner, profile), of: owner)
             if merged.missing > 0 { result.unavailable[owner] = merged.missing }
             if merged.missing > 0 || merged.unanswered { result.incomplete.insert(owner) }
             result.awaited[owner] = merged.awaited

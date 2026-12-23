@@ -11,7 +11,7 @@ extension AccountEncryptionState {
             guard device.trust.permitsEncryption, verifiedOwners.contains(device.jid) || verifiedOwners.contains(peer) else { return nil }
             let identity = device.identity
             return devices.last { $0.jid == device.jid && $0.profile == .modern && $0.deviceID == device.deviceID && $0.identity == identity
-                && $0.trust.permitsEncryption && !olderAllowed.contains($0.id) }
+                && $0.trust.permitsEncryption && isProven($0) && !olderAllowed.contains($0.id) }
         }
     }
 }

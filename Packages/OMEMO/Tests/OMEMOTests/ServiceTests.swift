@@ -22,6 +22,7 @@ private func replacementBundle(_ profile: XMPPOMEMOProfile, deviceID: UInt32) th
 
 actor PublicationServer {
     var lists: [String: [UInt32]] = [:]
+    var labels: [String: [UInt32: XMPPOMEMODeviceLabel]]? = [:]
     var bundles: [String: XMPPOMEMOBundle] = [:]
     func devices(_ jid: String, _ profile: XMPPOMEMOProfile) -> [UInt32] { lists[jid + profile.rawValue] ?? [] }
     func bundle(_ jid: String, _ id: UInt32, _ profile: XMPPOMEMOProfile) throws -> XMPPOMEMOBundle {
@@ -52,7 +53,7 @@ private actor EnqueueOnFirstFetch {
         _ = try await store.enqueueOutgoing(message)
     }
 }
-private struct InjectingTransport: OMEMOTransport {
+private struct InjectingTransport: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let injection: EnqueueOnFirstFetch
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
@@ -70,7 +71,7 @@ struct OfflineTransport: OMEMOTransport {
     func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws { throw OMEMOError.unavailable }
     func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { throw OMEMOError.unavailable }
 }
-private struct RegisterDuringBundlePublication: OMEMOTransport {
+private struct RegisterDuringBundlePublication: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let otherDevice: UInt32
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] { try await base.fetchOMEMODevices(for: jid, profile: profile) }
@@ -101,7 +102,7 @@ actor TransportLog {
     func record(_ call: Call) { calls.append(call) }
     func note(_ text: String) { notes.append(text) }
 }
-struct CountingTransport: OMEMOTransport {
+struct CountingTransport: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let log: TransportLog
     var beforeBundle: (@Sendable (String, UInt32) async throws -> Void)? = nil
@@ -132,7 +133,7 @@ private actor OnFirstFetch {
         try await action()
     }
 }
-private struct InterleavingTransport: OMEMOTransport {
+private struct InterleavingTransport: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let first: OnFirstFetch
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
@@ -148,8 +149,7 @@ private struct InterleavingTransport: OMEMOTransport {
 final class ServiceFixture {
     let directory: URL
     let server = PublicationServer()
-    let alice = "alice@localhost"
-    let bob = "bob@localhost"
+    let alice = "alice@localhost", bob = "bob@localhost"
     let aStore: MessageStore
     let bStore: MessageStore
     let a: OMEMOService

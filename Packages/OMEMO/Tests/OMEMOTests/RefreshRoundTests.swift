@@ -32,7 +32,7 @@ private actor HeldLookups {
     }
 }
 
-private struct RoundTransport: OMEMOGroupTransport {
+private struct RoundTransport: OMEMOGroupTransport, WrapsTestTransport {
     let base: TestTransport
     let held: HeldLookups
     var members: [String] = []

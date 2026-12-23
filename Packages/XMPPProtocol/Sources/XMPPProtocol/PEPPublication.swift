@@ -78,29 +78,7 @@ extension XMPPClient {
     }
 
     public func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws {
-        try await publish(deviceList(devices, profile: profile), on: generation)
-    }
-
-    /// `known` is the list `devices` was made from. If the node has to be prepared first, the same change is made to the list
-    /// as it is by then.
-    public func publishOMEMODevices(_ devices: [UInt32], replacing known: [UInt32], profile: XMPPOMEMOProfile) async throws {
-        guard let account = OMEMOWire.bareJID(boundJID) else { throw XMPPClientError.notConnected }
-        let token = generation
-        try await publish(deviceList(devices, profile: profile), on: token) {
-            let latest = try await self.fetchOMEMODevices(for: account, profile: profile, on: token)
-            let removed = Set(known).subtracting(devices), added = Set(devices).subtracting(known).subtracting(latest)
-            return try await self.deviceList(latest.filter { !removed.contains($0) } + added.sorted(), profile: profile).item
-        }
-    }
-
-    private func deviceList(_ devices: [UInt32], profile: XMPPOMEMOProfile) throws -> PEPPublication {
-        let item = "<item id='current'>\(try OMEMOWire.devicesXML(devices, profile: profile))</item>"
-        return PEPPublication(node: profile.devicesNode, item: item, access: .open)
-    }
-
-    private func fetchOMEMODevices(for account: String, profile: XMPPOMEMOProfile, on token: UUID) async throws -> [UInt32] {
-        guard generation == token else { throw XMPPClientError.connectionClosed }
-        return try await fetchOMEMODevices(for: account, profile: profile)
+        try await publish(deviceList(XMPPOMEMODeviceList(devices: devices), profile: profile), on: generation)
     }
 
     public func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws {
@@ -110,7 +88,7 @@ extension XMPPClient {
                                          holdsMany: modern), on: generation)
     }
 
-    private func publish(_ publication: PEPPublication, on token: UUID, latestItem: (@Sendable () async throws -> String)? = nil) async throws {
+    func publish(_ publication: PEPPublication, on token: UUID, latestItem: (@Sendable () async throws -> String)? = nil) async throws {
         try await publication.publish(latestItem: latestItem) { try await self.sendPublication($0, on: token) }
     }
 

@@ -14,7 +14,7 @@ actor RoomFixture {
         return try .init(room: room, members: members, revision: 1, joined: true)
     }
 }
-struct GroupTransport: OMEMOGroupTransport {
+struct GroupTransport: OMEMOGroupTransport, WrapsTestTransport {
     let base: TestTransport
     let room: RoomFixture
     var log: TransportLog? = nil

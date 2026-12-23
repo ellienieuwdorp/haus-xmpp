@@ -10,7 +10,7 @@ private func expectTrue(_ a: Bool, file: StaticString = #filePath, line: UInt = 
 private func expectFalse(_ a: Bool, file: StaticString = #filePath, line: UInt = #line) { XCTAssertFalse(a, file: file, line: line) }
 private func unwrap<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) throws -> T { try XCTUnwrap(value, file: file, line: line) }
 
-private struct RoomTransport: OMEMOGroupTransport {
+private struct RoomTransport: OMEMOGroupTransport, WrapsTestTransport {
     let base: TestTransport
     let room: String
     let members: [String]

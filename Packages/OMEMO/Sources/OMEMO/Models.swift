@@ -93,6 +93,8 @@ public struct EncryptionOverview: Sendable {
     public var isPeerKnown = false
     /// Listed devices, not rejected, that read only legacy OMEMO: a trusted one keeps the chat in it.
     public var legacyOnlyDevices: [EncryptionDevice] = []
+    /// Trusted devices that keep a chat in legacy OMEMO: those that read only it, and those not known to read OMEMO 2.
+    public var unconfirmedDevices: [EncryptionDevice] = []
     /// OMEMO 2 devices of someone verified that were taken off their list while their legacy OMEMO stays: a chat in OMEMO 2
     /// waits for them, or for `OMEMOService.useOlderEncryption`.
     public var withheldDevices: [EncryptionDevice] = []
@@ -178,11 +180,13 @@ struct AccountEncryptionState: Codable {
     var privateUpdates: Set<String> = []
     // OMEMO 2 device records the user no longer waits for (`VersionChoice.swift`), until they are listed again.
     var olderAllowed: Set<String> = []
-    init(engines: [String: Data]) { self.engines = engines }
+    // OMEMO 2 device records known to read what is sent in it (`ModernProof.swift`). Nil until `load` seeds it.
+    var provenDevices: Set<String>?
+    init(engines: [String: Data]) { self.engines = engines; provenDevices = [] }
     enum CodingKeys: String, CodingKey {
         case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
-        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates, olderAllowed
+        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates, olderAllowed, provenDevices
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -202,6 +206,7 @@ struct AccountEncryptionState: Codable {
         removedRooms = try values.decodeIfPresent(Set<String>.self, forKey: .removedRooms) ?? []
         privateUpdates = try values.decodeIfPresent(Set<String>.self, forKey: .privateUpdates) ?? []
         olderAllowed = try values.decodeIfPresent(Set<String>.self, forKey: .olderAllowed) ?? []
+        provenDevices = try values.decodeIfPresent(Set<String>.self, forKey: .provenDevices)
         // A version that does not write this key keeps the rejected devices, whose owners may have been in it.
         verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners)
             ?? Set(devices.filter { $0.trust == .rejected }.map(\.jid))

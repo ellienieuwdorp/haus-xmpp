@@ -10,8 +10,9 @@ public protocol OMEMOTransport: Sendable {
     func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]?
     func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle
     func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws
-    /// `known` is the published list `devices` was made from; devices others listed since then stay listed.
-    func publishOMEMODevices(_ devices: [UInt32], replacing known: [UInt32], profile: XMPPOMEMOProfile) async throws
+    func publishedOMEMODeviceList(for jid: String, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMODeviceList?
+    /// `known` is the published list `list` was made from; devices others listed since then stay listed.
+    func publishOMEMODeviceList(_ list: XMPPOMEMODeviceList, replacing known: [UInt32], profile: XMPPOMEMOProfile) async throws
     func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws
     /// Nil when the transport cannot vouch for lookups it answered; every refresh then asks again.
     func omemoDeviceEpoch() async -> XMPPDeviceEpoch?
@@ -120,7 +121,7 @@ public actor OMEMOService {
         var profiles: [XMPPOMEMOProfile] = []
         // Legacy OMEMO first: listed there alone, even briefly, the device would take chats to it.
         for profile in [XMPPOMEMOProfile.legacy, .modern] {
-            let ids = try await ownList(account: account, profile: profile, transport: transport)
+            let ids = try await ownList(account: account, profile: profile, transport: transport).devices
             if ids.contains(selected.deviceID) {
                 let bundle = try await transport.fetchOMEMOBundle(for: account, deviceID: selected.deviceID, profile: profile)
                 try Self.validateBundle(bundle, id: selected.deviceID, profile: profile)
@@ -135,14 +136,16 @@ public actor OMEMOService {
         for profile in profiles {
             var confirmed = false
             for _ in 0..<3 {
-                let latest = try await ownList(account: account, profile: profile, transport: transport)
-                if !latest.contains(selected.deviceID) { confirmed = true; break }
+                var latest = try await ownList(account: account, profile: profile, transport: transport)
+                let known = latest.devices
+                if !known.contains(selected.deviceID) { confirmed = true; break }
                 let bundle = try await transport.fetchOMEMOBundle(for: account, deviceID: selected.deviceID, profile: profile)
                 guard try OMEMOEngine.fingerprintBytes(for: bundle.identityKey, profile: profile.crypto) == fingerprint else {
                     throw OMEMOError.identityChanged
                 }
-                try await transport.publishOMEMODevices(latest.filter { $0 != selected.deviceID }, replacing: latest, profile: profile)
-                let after = try await ownList(account: account, profile: profile, transport: transport)
+                latest.devices = known.filter { $0 != selected.deviceID }
+                try await transport.publishOMEMODeviceList(latest, replacing: known, profile: profile)
+                let after = try await ownList(account: account, profile: profile, transport: transport).devices
                 if !after.contains(selected.deviceID) { confirmed = true; break }
             }
             guard confirmed else { throw OMEMOError.concurrentChange }
@@ -172,46 +175,6 @@ public actor OMEMOService {
 
     private func hasPublishedBundle(account: String, profile: XMPPOMEMOProfile) -> Bool {
         publishedBundles[account]?.contains(profile) == true
-    }
-
-    // `removingRetired` (connection setup only, so it never trades publications with a restored old installation)
-    // also drops `pending` given-up IDs. A `removed` ID listed again becomes `reclaimed` and is left alone. Removal is
-    // best effort: an ID still listed after three tries stays `pending` for the next connection.
-    func maintainLocalAdvertisementLocked(account: String, profile: XMPPOMEMOProfile, transport: any OMEMOTransport,
-                                                  removingRetired: Bool) async throws {
-        let (_, state) = try await load(account)
-        let local = try engine(state, profile)
-        var pending = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.pending])
-        var removed = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.removed])
-        var localListed = false
-        for _ in 0..<3 {
-            let latest = try await readOwnDevices(account: account, profile: profile, transport: transport, removed: &removed)
-            localListed = latest.contains(local.deviceID)
-            let removing = removingRetired ? pending.intersection(latest) : []
-            if localListed, removing.isEmpty { return }
-            let wanted = Set(latest).subtracting(removing).union([local.deviceID])
-            guard wanted.count <= 200 else { throw OMEMOError.invalidContent }
-            try await transport.publishOMEMODevices(wanted.sorted(), replacing: latest, profile: profile)
-            let confirmed = try await readOwnDevices(account: account, profile: profile, transport: transport, removed: &removed)
-            let gone = removing.subtracting(confirmed)
-            if !gone.isEmpty {
-                try await store.advanceRetiredOwnDevices(accountID: account, profile: profile.rawValue, deviceIDs: gone, to: .removed)
-                pending.subtract(gone)
-                removed.formUnion(gone)
-                justUnlisted.formUnion(gone)
-            }
-            localListed = confirmed.contains(local.deviceID)
-            if localListed, !removingRetired || pending.isDisjoint(with: confirmed) { return }
-        }
-        if localListed { return }
-        throw OMEMOError.concurrentChange
-    }
-
-    private func readOwnDevices(account: String, profile: XMPPOMEMOProfile, transport: any OMEMOTransport,
-                                removed: inout Set<UInt32>) async throws -> [UInt32] {
-        let list = try validatedDevices(await transport.fetchOMEMODevices(for: account, profile: profile))
-        try await reclaimListed(list, account: account, profile: profile, removed: &removed)
-        return list
     }
 
     func validatedDevices(_ ids: [UInt32]) throws -> [UInt32] {
@@ -776,7 +739,7 @@ public actor OMEMOService {
             try local.replenishPreKeys()
             state.engines[profile.rawValue] = try local.snapshot()
             if key.keyExchange { state.pendingBundlePublications.insert(profile.rawValue) }
-            noteOpened(decrypted, from: device, sentAt: sentAt, receipt: queuesReceipt(decrypted, for: message, state: state), state: &state)
+            noteOpened(message, as: decrypted, from: device, sentAt: sentAt, state: &state)
             do {
                 try await store.commitEncryptedIncoming(accountID: account, sender: sender, digest: digest, expectedRevision: revision,
                                                         state: encode(state, account: account), message: decrypted.stored, control: control,
@@ -1009,7 +972,8 @@ public actor OMEMOService {
             throw OMEMOError.unavailable
         }
         do {
-            let state = try JSONDecoder().decode(AccountEncryptionState.self, from: protection.open(row.data, account: account, sealedAs: row.sealedAccount))
+            var state = try JSONDecoder().decode(AccountEncryptionState.self, from: protection.open(row.data, account: account, sealedAs: row.sealedAccount))
+            state.seedProvenDevices(account: account)
             guard state.format == 1 else { throw OMEMOError.stateUnavailable }
             remember(state, revision: row.revision, account: account)
             return (row.revision, state)

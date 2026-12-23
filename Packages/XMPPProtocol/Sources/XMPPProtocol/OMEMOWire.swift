@@ -150,10 +150,10 @@ enum OMEMOWire {
             guard seen.insert("\(key.recipientJID ?? "")/\(key.deviceID)").inserted else { throw XMPPIQError.malformedResponse }
         }
     }
-    static func devicesXML(_ devices: [UInt32], profile: XMPPOMEMOProfile) throws -> String {
+    static func devicesXML(_ devices: [UInt32], labels: [UInt32: XMPPOMEMODeviceLabel] = [:], profile: XMPPOMEMOProfile) throws -> String {
         guard devices.count <= maximumDevices, Set(devices).count == devices.count, devices.allSatisfy(validID) else { throw XMPPIQError.malformedResponse }
         let name = profile == .legacy ? "list" : "devices"
-        return "<\(name) xmlns='\(profile.namespace)'>" + devices.sorted().map { "<device id='\($0)'/>" }.joined() + "</\(name)>"
+        return "<\(name) xmlns='\(profile.namespace)'>" + devices.sorted().map { "<device id='\($0)'\(attributes(of: labels[$0]))/>" }.joined() + "</\(name)>"
     }
     // The one item of a device list's `<items/>`, fetched or pushed. Legacy clients publish it under other IDs too.
     // The account's own list is written back with changes, so it is read strictly: skipped entries would be deleted.
@@ -178,7 +178,6 @@ enum OMEMOWire {
         let values = try node.children.map { child in
             guard child.name == "device", child.namespace == profile.namespace, child.children.isEmpty,
                   child.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw XMPPIQError.malformedResponse }
-            // Never surface a server-controlled label before its signature has been verified.
             return try id(child.attributes["id"])
         }
         guard Set(values).count == values.count else { throw XMPPIQError.malformedResponse }

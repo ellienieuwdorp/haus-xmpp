@@ -4693,7 +4693,7 @@
   "file_length": [
    [
     "",
-    897
+    866
    ]
   ],
   "function_body_length": [
@@ -4735,7 +4735,7 @@
   "type_body_length": [
    [
     "public actor OMEMOService {",
-    858
+    826
    ]
   ]
  },
@@ -5795,7 +5795,7 @@
   "file_length": [
    [
     "",
-    1100
+    1088
    ]
   ],
   "function_body_length": [
@@ -5842,10 +5842,6 @@
     0
    ],
    [
-    "let response = try await requestIQ(type: \"get\", to: jid, payload: \"<pubsub xmlns='\\(OMEMOWire.pubsub)'><items node='\\(profile.devicesNode)' max_items='1'/></pubsub>\")",
-    0
-   ],
-   [
     "public init(id: String, from: String, to: String?, body: String, originID: String? = nil, type: String? = nil, provenance: XMPPMessageProvenance = .direct) {",
     0
    ],
@@ -5857,7 +5853,7 @@
   "type_body_length": [
    [
     "public actor XMPPClient {",
-    985
+    973
    ]
   ]
  },

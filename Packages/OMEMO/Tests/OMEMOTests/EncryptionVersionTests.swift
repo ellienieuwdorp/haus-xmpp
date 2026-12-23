@@ -12,6 +12,7 @@ private func own(_ legacy: DeviceTrust?, _ modern: DeviceTrust?) -> DeviceVersio
 private func unwrap<T>(_ value: T?, line: UInt = #line) throws -> T { try XCTUnwrap(value, line: line) }
 
 private let both = peer(.automatic, .automatic)
+private let unproven = DeviceVersions(isPeers: true, legacy: .automatic, modern: .automatic, proven: false)
 
 @Test(arguments: [
     // Every trusted device reads OMEMO 2, whatever the chat used before.
@@ -23,6 +24,10 @@ private let both = peer(.automatic, .automatic)
     ([both, peer(.automatic, nil)], true, [.legacy, .legacy, .legacy]),
     ([both, own(.accepted, nil)], true, [.legacy, .legacy, .legacy]),
     ([both, peer(.verified, .rejected)], true, [.legacy, .legacy, .legacy]),
+    // One that publishes OMEMO 2 beside legacy OMEMO without having shown that it reads it, or publishes it alone.
+    ([unproven], true, [.legacy, .legacy, .legacy]),
+    ([both, unproven], false, [.legacy, .legacy, .modern]),
+    ([DeviceVersions(isPeers: true, legacy: nil, modern: .automatic, proven: false)], true, [.modern, .modern, .modern]),
     // One that waits for review or was rejected has no say.
     ([both, peer(.undecided, nil)], true, [.modern, .modern, .modern]),
     ([both, own(.undecided, nil)], true, [.modern, .modern, .modern]),

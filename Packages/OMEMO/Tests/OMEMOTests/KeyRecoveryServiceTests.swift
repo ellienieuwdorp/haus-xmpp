@@ -16,7 +16,7 @@ private func otherClientBundle(_ profile: XMPPOMEMOProfile, deviceID: UInt32) th
 }
 
 // Writes back `putBack` after every device-list publication, like a client with a stale read-modify-write.
-private struct StaleListTransport: OMEMOTransport {
+private struct StaleListTransport: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let putBack: UInt32
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] { try await base.fetchOMEMODevices(for: jid, profile: profile) }
