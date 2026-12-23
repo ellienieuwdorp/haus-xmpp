@@ -169,7 +169,7 @@ public actor OMEMOService {
     public func maintainLocalAdvertisement(account: String, profile: XMPPOMEMOProfile, transport: any OMEMOTransport) async throws {
         try await gate.run {
             guard await self.hasPublishedBundle(account: account, profile: profile) else { return }
-            try await self.maintainLocalAdvertisementLocked(account: account, profile: profile, transport: transport, removingRetired: false)
+            _ = try await self.maintainLocalAdvertisementLocked(account: account, profile: profile, transport: transport, removingRetired: false)
         }
     }
 

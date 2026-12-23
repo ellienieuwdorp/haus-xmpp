@@ -22,7 +22,23 @@ private struct StaleListTransport: OMEMOTransport, WrapsTestTransport {
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] { try await base.fetchOMEMODevices(for: jid, profile: profile) }
     func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle { try await base.fetchOMEMOBundle(for: jid, deviceID: deviceID, profile: profile) }
     func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws {
-        try await base.publishOMEMODevices((devices + [putBack]).sorted(), profile: profile)
+        try await base.publishOMEMODevices(Set(devices + [putBack]).sorted(), profile: profile)
+    }
+    func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { try await base.publishOMEMOBundle(bundle) }
+}
+
+// The devices listed in legacy OMEMO alone after each change of a list.
+private struct LegacyOnlyRecorder: OMEMOTransport, WrapsTestTransport {
+    actor Seen { var ids: Set<UInt32> = []; func note(_ new: Set<UInt32>) { ids.formUnion(new) } }
+    let base: TestTransport
+    let seen = Seen()
+    func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] { try await base.fetchOMEMODevices(for: jid, profile: profile) }
+    func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
+        try await base.fetchOMEMOBundle(for: jid, deviceID: deviceID, profile: profile)
+    }
+    func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws {
+        try await base.publishOMEMODevices(devices, profile: profile)
+        await seen.note(Set(base.server.devices(base.account, .legacy)).subtracting(await base.server.devices(base.account, .modern)))
     }
     func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { try await base.publishOMEMOBundle(bundle) }
 }
@@ -95,7 +111,10 @@ final class KeyRecoveryServiceTests: XCTestCase {
             XCTAssertFalse(listed.contains(newID))
         }
 
-        try await recovered.initialize(account: f.bob, transport: f.bTransport)
+        let recorder = LegacyOnlyRecorder(base: f.bTransport)
+        try await recovered.initialize(account: f.bob, transport: recorder)
+        let legacyOnly = await recorder.seen.ids
+        XCTAssertEqual(legacyOnly, [], "Contacts would take their chats to legacy OMEMO")
         for profile in XMPPOMEMOProfile.allCases {
             let listed = await f.server.devices(f.bob, profile)
             XCTAssertTrue(listed.contains(newID), "\(profile) lists the new device")

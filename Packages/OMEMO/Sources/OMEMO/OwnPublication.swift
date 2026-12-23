@@ -11,7 +11,6 @@ extension OMEMOService {
         let local = try await gate.run { try await self.prepareIdentityLocked(account: account) }
         async let legacy = observeOwnPublication(account: account, profile: .legacy, deviceID: local, transport: transport)
         async let modern = observeOwnPublication(account: account, profile: .modern, deviceID: local, transport: transport)
-        // OMEMO 2 first: listed in legacy OMEMO alone, even briefly, this device takes its chats there.
         let observed = [try await modern, try await legacy]
         try await gate.run { try await self.reconcileOwnPublicationsLocked(observed, account: account, deviceID: local, transport: transport) }
     }
@@ -77,8 +76,14 @@ extension OMEMOService {
                                                 transport: any OMEMOTransport) async throws {
         // Either version's mismatch fails closed before anything is written in the other.
         for publication in observed { _ = try await verifyOwnPublicationLocked(publication, account: account, deviceID: deviceID) }
-        for publication in observed {
-            try await reconcileOwnPublicationLocked(publication, account: account, deviceID: deviceID, transport: transport)
+        for publication in observed { try await publishOwnBundleLocked(publication, account: account, deviceID: deviceID, transport: transport) }
+        // A device listed in legacy OMEMO alone, even briefly, takes chats there: added to OMEMO 2 first, removed from it last.
+        for publication in observed where !publication.list.devices.contains(deviceID) {
+            _ = try await maintainLocalAdvertisementLocked(account: account, profile: publication.profile, transport: transport, removingRetired: false)
+        }
+        var stillListed: Set<UInt32> = []
+        for publication in observed.reversed() {
+            stillListed = try await settleOwnListLocked(publication, account: account, transport: transport, keeping: stillListed)
         }
     }
 
@@ -100,24 +105,14 @@ extension OMEMOService {
         return (state, engine, published)
     }
 
-    private func reconcileOwnPublicationLocked(_ observed: OwnPublication, account: String, deviceID: UInt32,
-                                               transport: any OMEMOTransport) async throws {
+    private func publishOwnBundleLocked(_ observed: OwnPublication, account: String, deviceID: UInt32, transport: any OMEMOTransport) async throws {
         let profile = observed.profile
         let (state, engine, published) = try await verifyOwnPublicationLocked(observed, account: account, deviceID: deviceID)
-        let listed = observed.list.devices.contains(deviceID)
         let local = wireBundle(try engine.bundle(), profile: profile)
         let pending = state.pendingBundlePublications.contains(profile.rawValue)
         // Missing, older (a consumed prekey, a rotated signed prekey) or another identity's under an unlisted ID.
         if pending || published != local { try await transport.publishOMEMOBundle(local) }
         publishedBundles[account, default: []].insert(profile)
-        let retired = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.pending])
-        if !listed || !retired.isDisjoint(with: observed.list.devices) || !carriesOwnLabel(observed.list, engine, profile) {
-            // The list changes: another client may have registered since it was read, so it is read again first.
-            try await maintainLocalAdvertisementLocked(account: account, profile: profile, transport: transport, removingRetired: true)
-        } else {
-            var removed = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.removed])
-            try await reclaimListed(observed.list.devices, account: account, profile: profile, removed: &removed)
-        }
         guard pending else { return }
         let (publishedRevision, publishedOld) = try await load(account)
         var cleared = publishedOld
@@ -125,16 +120,31 @@ extension OMEMOService {
         try await save(cleared, revision: publishedRevision, account: account)
     }
 
+    // Returns the given-up IDs this version still lists.
+    private func settleOwnListLocked(_ observed: OwnPublication, account: String, transport: any OMEMOTransport,
+                                     keeping: Set<UInt32>) async throws -> Set<UInt32> {
+        let profile = observed.profile, local = try engine(try await load(account).1, profile)
+        let retired = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.pending])
+        let lacksLabel = observed.list.devices.contains(local.deviceID) && !carriesOwnLabel(observed.list, local, profile)
+        if lacksLabel || !retired.isDisjoint(with: observed.list.devices) {
+            // The list changes: another client may have registered since it was read, so it is read again first.
+            return try await maintainLocalAdvertisementLocked(account: account, profile: profile, transport: transport, removingRetired: true, keeping: keeping)
+        }
+        var removed = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.removed])
+        try await reclaimListed(observed.list.devices, account: account, profile: profile, removed: &removed)
+        return []
+    }
+
     // `removingRetired` (connection setup only, so it never trades publications with a restored old installation)
     // also drops `pending` given-up IDs. A `removed` ID listed again becomes `reclaimed` and is left alone. Removal is
-    // best effort: an ID still listed after three tries stays `pending` for the next connection.
+    // best effort: an ID still listed after three tries, returned here, stays `pending` for the next connection.
     func maintainLocalAdvertisementLocked(account: String, profile: XMPPOMEMOProfile, transport: any OMEMOTransport,
-                                                  removingRetired: Bool) async throws {
+                                          removingRetired: Bool, keeping: Set<UInt32> = []) async throws -> Set<UInt32> {
         let (_, state) = try await load(account)
         let local = try engine(state, profile)
-        var pending = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.pending])
+        var pending = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.pending]).subtracting(keeping)
         var removed = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.removed])
-        var localListed = false
+        var localListed = false, left: Set<UInt32> = []
         for _ in 0..<3 {
             var list = try await readOwnDevices(account: account, profile: profile, transport: transport, removed: &removed)
             let latest = list.devices
@@ -142,7 +152,7 @@ extension OMEMOService {
             let removing = removingRetired ? pending.intersection(latest) : []
             // A server that drops labels gets one per connection, not one per change of the list.
             let labelled = carriesOwnLabel(list, local, profile)
-            if localListed, removing.isEmpty, labelled || !removingRetired { return }
+            if localListed, removing.isEmpty, labelled || !removingRetired { return [] }
             if !labelled { list.labels[local.deviceID] = try XMPPOMEMODeviceLabel(signedBy: local) }
             let wanted = Set(latest).subtracting(removing).union([local.deviceID])
             guard wanted.count <= 200 else { throw OMEMOError.invalidContent }
@@ -157,9 +167,10 @@ extension OMEMOService {
                 justUnlisted.formUnion(gone)
             }
             localListed = confirmed.contains(local.deviceID)
-            if localListed, !removingRetired || pending.isDisjoint(with: confirmed) { return }
+            left = pending.intersection(confirmed)
+            if localListed, !removingRetired || left.isEmpty { return [] }
         }
-        if localListed { return }
+        if localListed { return left }
         throw OMEMOError.concurrentChange
     }
 
