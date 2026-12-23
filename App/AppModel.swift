@@ -149,7 +149,7 @@ final class AppModel {
     // account replaces it.
     private(set) var encryptionOverviewChatID: String?
     private(set) var encryptionOverview: EncryptionOverview?
-    private(set) var encryptionAttention = EncryptionAttention()
+    var encryptionAttention = EncryptionAttention()
     @ObservationIgnored let bookmarks = BookmarkWork()
     var encryptionDiagnostics: String { encryptionAttention.diagnostics }
     // Opening a chat or popping back reuses the refresh; a reconnect (new generation) fetches again.

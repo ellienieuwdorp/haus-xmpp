@@ -10,6 +10,7 @@ struct EncryptionDetailsView: View {
 
     var body: some View {
         GroupedList {
+            VersionChoiceSection(model: model, chatID: chatID)
             if let overview = model.shownOverview(for: chatID) {
                 let notes = EncryptionVersionCopy.notes(overview, account: model.accountID, peer: chatID, name: name)
                 if !notes.isEmpty {

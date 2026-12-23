@@ -635,7 +635,7 @@
   "file_length": [
    [
     "",
-    547
+    540
    ]
   ],
   "line_length": [
@@ -4705,14 +4705,6 @@
   "line_length": [
    [
     "? placeholder(for: message, account: account, reason: .retentionLimit, sentAt: retained.sentAt, key: .ciphertext(sender: sender, digest: digest)) : nil",
-    0
-   ],
-   [
-    "catch let error as OMEMOError where error == .trustRequired || error == .recipientSetChanged || error == .unsupportedEncryptedReactions { return false }",
-    0
-   ],
-   [
-    "catch let error as OMEMOError where error == .trustRequired || error == .recipientSetChanged || error == .unsupportedEncryptedReactions || error == .unsupportedMessageUpdate { return false }",
     0
    ],
    [

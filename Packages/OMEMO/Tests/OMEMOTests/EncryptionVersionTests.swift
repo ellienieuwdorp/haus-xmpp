@@ -45,15 +45,19 @@ func aChatsVersionFollowsItsTrustedDevices(devices: [DeviceVersions], settled: B
 }
 
 extension ServiceFixture {
-    // A client of `owner` that publishes, sends and reads legacy OMEMO only.
+    // A client of `owner` that publishes, sends and reads legacy OMEMO, and OMEMO 2 only if asked.
     func addLegacyOnlyDevice(of owner: String) async throws -> (service: OMEMOService, store: MessageStore, id: UInt32) {
+        try await addDevice(of: owner, readsModern: false)
+    }
+
+    func addDevice(of owner: String, readsModern: Bool) async throws -> (service: OMEMOService, store: MessageStore, id: UInt32) {
         let transport = TestTransport(account: owner, server: server)
         let store = try openStore("\(UUID().uuidString).sqlite")
         try await store.acquireTransportOwnership()
         let service = OMEMOService(store: store, protection: protection)
         let modern = await server.devices(owner, .modern)
         try await service.initialize(account: owner, transport: transport)
-        await server.publish(owner, modern, .modern)
+        if !readsModern { await server.publish(owner, modern, .modern) }
         return (service, store, try await service.localIdentity(account: owner, profile: .legacy).deviceID)
     }
 
@@ -290,6 +294,46 @@ extension ServiceFixture {
             let retried = try await f.a.queueRetraction(account: f.alice, chatID: f.bob, messageID: own.id)
             let next = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport)
             XCTAssertTrue(next.messageIDs.contains(retried))
+        }
+    }
+
+    // One altered OMEMO 2 list: theirs names only an invented device, or the own one lacks a device.
+    func testAHiddenDeviceOfSomeoneVerifiedHoldsTheChatUntilTheUserChooses() async throws {
+        for own in [false, true] {
+            let f = try await fixture()
+            let second = own ? try await f.addDevice(of: f.alice, readsModern: true).id : nil
+            let bob = try unwrap(try await overview(f).devices.first { $0.jid == f.bob })
+            try await f.a.setTrust(account: f.alice, deviceID: bob.id, trust: .verified)
+            let owner = own ? f.alice : f.bob, hidden = second ?? bob.deviceID
+            let listed = await f.server.devices(owner, .modern)
+            let altered = listed.filter { $0 != hidden } + (own ? [] : [4711])
+            await f.server.publish(owner, altered, .modern)
+
+            let message = try await f.queue()
+            for _ in 0..<2 {
+                let held = try await f.seal(message)
+                XCTAssertNil(held)
+            }
+            var seen = try await f.a.overview(account: f.alice, peer: f.bob)
+            XCTAssertEqual(seen.profile, .modern)
+            XCTAssertTrue(seen.needsVersionChoice)
+            XCTAssertEqual(seen.withheldDevices.map(\.deviceID), [hidden])
+            XCTAssertFalse(seen.needsTrust)
+
+            try await f.a.useOlderEncryption(account: f.alice, peer: f.bob)
+            let sent = try unwrap(try await f.seal(message))
+            XCTAssertEqual(sent.profile, .legacy)
+            XCTAssertTrue(sent.keys.contains { $0.deviceID == hidden })
+            seen = try await overview(f)
+            XCTAssertFalse(seen.needsVersionChoice)
+
+            // Listed again it brings OMEMO 2 back, and hidden once more it asks once more.
+            await f.server.publish(owner, listed, .modern)
+            let back = try await f.seal(try await f.queue("Listed again"))
+            XCTAssertEqual(back?.profile, .modern)
+            await f.server.publish(owner, altered, .modern)
+            seen = try await overview(f)
+            XCTAssertTrue(seen.needsVersionChoice)
         }
     }
 

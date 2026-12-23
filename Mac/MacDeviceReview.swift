@@ -16,7 +16,10 @@ struct MacDeviceReviewBanner: View {
     // Messages from a device in the other version are held until it is decided.
     private var readingWaits: Bool { !isGroup && model.encryptionOverview(for: chatID)?.needsIncomingReview == true }
     private var waiting: [EncryptionDevice] { MacDeviceReviewSheet.waiting(model: model, chatID: chatID) }
-    private var shows: Bool { !model.isDemo && !model.isMessageRequest(chatID) && (sendingWaits || readingWaits) && !dismissed }
+    private var choice: VersionChoice? { model.versionChoice(in: chatID) }
+    private var shows: Bool {
+        !dismissed && (choice != nil || !model.isDemo && !model.isMessageRequest(chatID) && (sendingWaits || readingWaits))
+    }
 
     // Every device sending waits for is the account's.
     private var ownDevicesOnly: Bool {
@@ -64,11 +67,11 @@ struct MacDeviceReviewBanner: View {
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .padding(.horizontal, 16).padding(.top, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("deviceReview.card")
+        .accessibilityIdentifier(choice == nil ? "deviceReview.card" : "versionChoice.card")
     }
 
     private var icon: some View {
-        Image(systemName: "exclamationmark.shield")
+        Image(systemName: choice == nil ? "exclamationmark.shield" : VersionChoice.symbol)
             .font(.system(size: 15, weight: .semibold)).foregroundStyle(.orange)
             .frame(width: 30, height: 30).background(.orange.opacity(0.15), in: Circle())
             .accessibilityHidden(true)
@@ -76,21 +79,30 @@ struct MacDeviceReviewBanner: View {
 
     private var message: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(ChatDeviceReview.headline(sendingWaits: sendingWaits, isGroup: isGroup, ownDevicesOnly: ownDevicesOnly,
+            Text(choice?.title ?? ChatDeviceReview.headline(sendingWaits: sendingWaits, isGroup: isGroup, ownDevicesOnly: ownDevicesOnly,
                                            identityChanged: ChatDeviceReview.identityChanged(waiting), title: title))
                 .font(.callout.weight(.semibold))
-            Text(ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: ChatDeviceReview.identityChanged(waiting), isGroup: isGroup))
+            Text(choice?.message
+                ?? ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: ChatDeviceReview.identityChanged(waiting), isGroup: isGroup))
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            Button("Later") { withAnimation { dismissed = true } }
-                .accessibilityIdentifier("deviceReview.later")
-            Button("Review…") { reviewing = true }
-                .buttonStyle(.borderedProminent)
-                .accessibilityIdentifier("deviceReview.open")
+            if choice != nil {
+                Button(VersionChoice.send) { Task { await model.useOlderEncryption(in: chatID) } }
+                    .accessibilityIdentifier("versionChoice.send")
+                Button(VersionChoice.wait) { withAnimation { dismissed = true } }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("versionChoice.wait")
+            } else {
+                Button("Later") { withAnimation { dismissed = true } }
+                    .accessibilityIdentifier("deviceReview.later")
+                Button("Review…") { reviewing = true }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("deviceReview.open")
+            }
         }
         .fixedSize()
     }

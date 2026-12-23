@@ -459,7 +459,7 @@ public actor OMEMOService {
                   intention.isOutgoing, intention.senderID == account,
                   intention.chatID == bare(recipient), saved.envelope == envelope else { return false }
             do { return try await outgoingEnvelope(account: account, messageID: messageID) == envelope }
-            catch let error as OMEMOError where error == .trustRequired || error == .recipientSetChanged || error == .unsupportedEncryptedReactions { return false }
+            catch let error as OMEMOError where error.refusesReplay { return false }
         }
         guard let update = try await store.update(accountID: account, updateID: messageID), update.chatID == bare(recipient),
               let wire = try await store.updateWire(accountID: account, updateID: messageID) else { return false }
@@ -468,7 +468,7 @@ public actor OMEMOService {
             guard let saved = try? JSONDecoder().decode(PreparedEnvelope.self, from: wire), saved.groupMembers == nil, saved.envelope == envelope,
                   replaces == nil || (update.kind == .correction && replaces == update.targetWireID) else { return false }
             do { return try await outgoingUpdateEnvelope(account: account, updateID: messageID) == envelope }
-            catch let error as OMEMOError where error == .trustRequired || error == .recipientSetChanged || error == .unsupportedEncryptedReactions || error == .unsupportedMessageUpdate { return false }
+            catch let error as OMEMOError where error.refusesReplay { return false }
         case .keyTransport:
             // Header-only, no recipient set to re-derive: exact bytes, addressed to one device we may still encrypt to.
             guard (try? JSONDecoder().decode(XMPPOMEMOEnvelope.self, from: wire)) == envelope, envelope.keys.count == 1 else { return false }

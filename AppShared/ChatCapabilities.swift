@@ -19,7 +19,7 @@ struct DeviceTrustFacts: Equatable {
     init(_ overview: EncryptionOverview, peer: String) {
         // Only devices that sending is for or waits on decide the pill, never one held for reading.
         self.init(peerTrust: overview.devices.filter { $0.jid == peer && $0.active && overview.concernsSending($0) }.map(\.trust),
-                  needsReview: overview.needsTrust, peerKnown: overview.isPeerKnown)
+                  needsReview: overview.needsTrust || overview.needsVersionChoice, peerKnown: overview.isPeerKnown)
     }
 
     init(_ group: GroupChatState, account: String) {
@@ -85,7 +85,7 @@ struct ChatCapabilities: Equatable {
     }
 }
 
-// Only a queued send waiting for a fingerprint decision marks a chat for review; other problems are footer text.
+// Only a queued send waiting for the user's decision marks a chat for review; other problems are footer text.
 // Nothing here changes stored trust, so a transient problem never moves the pill.
 struct EncryptionAttention: Equatable {
     private(set) var diagnostics = ""
@@ -99,7 +99,7 @@ struct EncryptionAttention: Equatable {
 
     // The outbox reports holds as user-facing text, so a trust hold is recognised by that text.
     static func needsTrustDecision(issue: String) -> Bool {
-        [OMEMOError.trustRequired, .identityChanged].contains { $0.errorDescription == issue }
+        [OMEMOError.trustRequired, .identityChanged, .versionChoiceRequired].contains { $0.errorDescription == issue }
     }
 
     mutating func note(_ text: String) { diagnostics = text }

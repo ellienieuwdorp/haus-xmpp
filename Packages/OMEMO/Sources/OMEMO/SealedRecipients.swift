@@ -21,3 +21,9 @@ extension OMEMOService {
         }
     }
 }
+
+extension OMEMOError {
+    var refusesReplay: Bool {
+        [.trustRequired, .versionChoiceRequired, .recipientSetChanged, .unsupportedEncryptedReactions, .unsupportedMessageUpdate].contains(self)
+    }
+}

@@ -30,9 +30,9 @@ enum EncryptionVersionPolicy {
 }
 
 extension AccountEncryptionState {
-    func deviceVersions(account: String, peer: String) -> [DeviceVersions] {
+    func deviceVersions(account: String, peer: String, withheld: Set<String>) -> [DeviceVersions] {
         Set([account, peer]).sorted().flatMap { owner in
-            let active = devices.filter { $0.jid == owner && $0.active }
+            let active = devices.filter { $0.jid == owner && ($0.active || withheld.contains($0.id)) }
             return Set(active.map(\.deviceID)).sorted().map { id in
                 func trust(_ profile: XMPPOMEMOProfile) -> DeviceTrust? { active.last { $0.deviceID == id && $0.profile == profile }?.trust }
                 return DeviceVersions(isPeers: owner == peer, legacy: trust(.legacy), modern: trust(.modern))
@@ -42,10 +42,11 @@ extension AccountEncryptionState {
 
     // `announced`: the own OMEMO 2 list names this device, so others can answer in it.
     func version(account: String, peer: String, announced: Bool) -> XMPPOMEMOProfile {
-        let current = profiles[peer]
+        let current = profiles[peer], withheld = Set(withheldDevices(account: account, peer: peer).map(\.id))
         let answered = awaitingKeys.isDisjoint(with: Set([account, peer]).flatMap { [Self.listKey($0, .modern), Self.legacyOnlyKey($0)] })
-        return EncryptionVersionPolicy.version(current: current, devices: deviceVersions(account: account, peer: peer),
-                                               settled: answered && (announced || current == .modern))
+        let version = EncryptionVersionPolicy.version(current: current, devices: deviceVersions(account: account, peer: peer, withheld: withheld),
+                                                      settled: answered && (announced || current == .modern))
+        return current == .legacy && !withheld.isEmpty ? .legacy : version
     }
 
     func legacyOnlyDevices(account: String, peer: String) -> [EncryptionDevice] {
@@ -60,6 +61,7 @@ extension AccountEncryptionState {
         let recipients = devices.filter { $0.profile == profile && $0.active && ($0.jid == peer || $0.jid == account) }
         let others = profile == .modern ? legacyOnlyDevices(account: account, peer: peer) : []
         guard !(recipients + others).contains(where: { $0.trust == .undecided }) else { throw OMEMOError.trustRequired }
+        if profile == .modern, !withheldDevices(account: account, peer: peer).isEmpty { throw OMEMOError.versionChoiceRequired }
         return recipients.filter { $0.trust.permitsEncryption }
     }
 }

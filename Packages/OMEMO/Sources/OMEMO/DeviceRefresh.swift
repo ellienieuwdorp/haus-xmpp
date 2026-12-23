@@ -73,6 +73,7 @@ extension OMEMOService {
         result.isPeerKnown = state.incompatiblePeers[peer] != nil || state.profiles[peer] != nil || state.devices.contains { $0.jid == peer }
         result.holdsNewDevices = state.verifiedOwners.contains(peer)
         result.legacyOnlyDevices = legacyOnly.filter { $0.trust != .rejected }
+        result.withheldDevices = profile == .modern ? state.withheldDevices(account: account, peer: peer) : []
         return result
     }
 

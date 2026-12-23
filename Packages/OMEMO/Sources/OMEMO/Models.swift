@@ -93,6 +93,9 @@ public struct EncryptionOverview: Sendable {
     public var isPeerKnown = false
     /// Listed devices, not rejected, that read only legacy OMEMO: a trusted one keeps the chat in it.
     public var legacyOnlyDevices: [EncryptionDevice] = []
+    /// OMEMO 2 devices of someone verified that were taken off their list while their legacy OMEMO stays: a chat in OMEMO 2
+    /// waits for them, or for `OMEMOService.useOlderEncryption`.
+    public var withheldDevices: [EncryptionDevice] = []
     /// The peer's new devices wait for a decision, because the user verified one of theirs before.
     public var holdsNewDevices = false
 
@@ -107,12 +110,15 @@ public struct EncryptionOverview: Sendable {
         device.profile == profile || legacyOnlyDevices.contains { $0.id == device.id }
     }
     public var needsTrust: Bool { devices.contains { concernsSending($0) && $0.active && $0.trust == .undecided } }
+    public var needsVersionChoice: Bool { profile == .modern && !withheldDevices.isEmpty }
     /// Messages sent in the other version are held until one of these devices is decided.
     public var needsIncomingReview: Bool { devices.contains { !concernsSending($0) && $0.active && $0.trust == .undecided } }
 }
 
 public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
     case unavailable, noDevices, trustRequired, identityChanged, notForThisDevice
+    /// Sending waits for devices in `EncryptionOverview.withheldDevices`.
+    case versionChoiceRequired
     /// Group members, by address, with no keys or with a device that reads only the other OMEMO version.
     case membersWithoutKeys([String])
     /// Permanently unreadable here (a trusted device's ciphertext failed to decrypt, or keys addressed this device
@@ -130,6 +136,7 @@ public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
         case .noDevices: "No encryption keys were found. The address may be wrong, or encryption isn’t set up there yet. Messages are sent once it is."
         case .membersWithoutKeys: "Some members can’t receive encrypted messages yet. Messages are sent once they can."
         case .trustRequired: "Review the encryption devices before sending or opening messages."
+        case .versionChoiceRequired: "Newer encryption is missing for a device. Choose in the chat whether to wait."
         case .identityChanged: "A device’s encryption identity changed. Compare its new fingerprint before continuing."
         case .notForThisDevice: "This message was not encrypted for this device."
         case .undecryptable: "This message could not be decrypted on this device."
@@ -169,11 +176,13 @@ struct AccountEncryptionState: Codable {
     var verifiedOwners: Set<String> = []
     // Updates queued while their chat was in OMEMO 2 (`PrivateUpdates.swift`).
     var privateUpdates: Set<String> = []
+    // OMEMO 2 device records the user no longer waits for (`VersionChoice.swift`), until they are listed again.
+    var olderAllowed: Set<String> = []
     init(engines: [String: Data]) { self.engines = engines }
     enum CodingKeys: String, CodingKey {
         case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
-        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates
+        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates, olderAllowed
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -192,6 +201,7 @@ struct AccountEncryptionState: Codable {
         repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
         removedRooms = try values.decodeIfPresent(Set<String>.self, forKey: .removedRooms) ?? []
         privateUpdates = try values.decodeIfPresent(Set<String>.self, forKey: .privateUpdates) ?? []
+        olderAllowed = try values.decodeIfPresent(Set<String>.self, forKey: .olderAllowed) ?? []
         // A version that does not write this key keeps the rejected devices, whose owners may have been in it.
         verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners)
             ?? Set(devices.filter { $0.trust == .rejected }.map(\.jid))

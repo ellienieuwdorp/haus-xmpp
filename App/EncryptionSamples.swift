@@ -4,12 +4,13 @@ import OMEMO
 import XMPPProtocol
 
 extension AppModel {
-    // The samples have no encryption store; `-demo-devices` and `-demo-older-encryption` (Debug) give Alex's chat devices to show.
+    // The samples have no encryption store; `-demo-devices`, `-demo-older-encryption` and `-demo-hidden-device` (Debug) give Alex's chat devices to show.
     func shownOverview(for chatID: String) -> EncryptionOverview? {
         #if DEBUG
         if isDemo, chatID == DemoSamples.alex {
             let arguments = ProcessInfo.processInfo.arguments
             if arguments.contains("-demo-devices") { return OwnDeviceReview.sampleOverview(account: accountID, peer: chatID) }
+            if arguments.contains("-demo-hidden-device") { return OwnDeviceReview.sampleHiddenOverview(account: accountID, peer: chatID) }
             if arguments.contains("-demo-older-encryption") { return OwnDeviceReview.sampleOlderOverview(account: accountID, peer: chatID) }
         }
         #endif
@@ -64,6 +65,15 @@ extension OwnDeviceReview {
                                           localFingerprint: sampleIdentities[0].modern.map { String(format: "%02x", $0) }.joined(),
                                           devices: [device(peer, 5120, 0, .automatic, .legacy), older], isPeerKnown: true)
         overview.legacyOnlyDevices = [older]
+        return overview
+    }
+
+    static func sampleHiddenOverview(account: String, peer: String) -> EncryptionOverview {
+        let hidden = device(peer, 5120, 0, .verified, active: false)
+        var overview = EncryptionOverview(profile: .modern, localDeviceID: 31337,
+                                          localFingerprint: sampleIdentities[0].modern.map { String(format: "%02x", $0) }.joined(),
+                                          devices: [hidden, device(account, 48213, 1, .accepted)], isPeerKnown: true)
+        overview.withheldDevices = [hidden]
         return overview
     }
 

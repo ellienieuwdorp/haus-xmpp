@@ -51,6 +51,21 @@ final class ChatDeviceReviewTests: XCTestCase {
         XCTAssertEqual(notes(.modern, [], missed: [contact: 1]), ["1 of Alex’s devices can’t read what is sent here."])
     }
 
+    // Whose device is missing is named, and a device that waits for approval is asked about first.
+    func testAHiddenDeviceAsksInsteadOfFallingBack() {
+        var overview = EncryptionOverview(profile: .modern, localDeviceID: 1, localFingerprint: "", devices: [], isPeerKnown: true)
+        XCTAssertNil(VersionChoice(overview, account: account, name: "Alex"))
+        overview.withheldDevices = [device(contact, 4, trust: .verified, active: false)]
+        XCTAssertEqual(VersionChoice(overview, account: account, name: "Alex")?.title, "Newer encryption is missing for Alex")
+        XCTAssertTrue(DeviceTrustFacts(overview, peer: contact).needsReview)
+        overview.withheldDevices = [device(account, 4, trust: .accepted, active: false)]
+        XCTAssertEqual(VersionChoice(overview, account: account, name: "Alex")?.title, "Newer encryption is missing for your other device")
+
+        var asking = EncryptionOverview(profile: .modern, localDeviceID: 1, localFingerprint: "", devices: [device(contact, 5)], isPeerKnown: true)
+        asking.withheldDevices = overview.withheldDevices
+        XCTAssertNil(VersionChoice(asking, account: account, name: "Alex"))
+    }
+
     // One that reads only older encryption is reviewed as the new device it is, not as one that only sent something.
     func testAWaitingLegacyOnlyDeviceHoldsSending() {
         let trusted = device(contact, 4, trust: .verified), waiting = device(contact, 5, .legacy)

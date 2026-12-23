@@ -344,7 +344,7 @@ struct ConversationView: View {
         model.requestRoute(route)
     }
 
-    private var showsReview: Bool { !model.isDemo && !reviewDismissed && model.showsDeviceReview(chatID) }
+    private var showsReview: Bool { !reviewDismissed && (model.versionChoice(in: chatID) != nil || !model.isDemo && model.showsDeviceReview(chatID)) }
     private var bannerState: [Bool] { [showingSearch, starredOnly, showsReview] }
     private var bannerTransition: AnyTransition {
         reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity)
@@ -381,25 +381,15 @@ struct ConversationView: View {
                         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                         .transition(bannerTransition)
                     }
-                    if showsReview { trustReviewCard.transition(bannerTransition) }
+                    if showsReview {
+                        ChatReviewCard(model: model, chatID: chatID, title: title) { showDetails(encryptionRoute) } later: { reviewDismissed = true }
+                            .transition(bannerTransition)
+                    }
                 }
             }
             .padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 8)
             .transition(bannerTransition)
         }
-    }
-
-    private var trustReviewCard: some View {
-        // With no send waiting, only reading waits: the messages came from a device in the OMEMO version this chat does not
-        // send with.
-        let sendingWaits = model.encryptionNeedsReview, identityChanged = model.encryptionReviewIdentityChanged
-        return ReviewCard(symbol: "exclamationmark.shield",
-                          title: ChatDeviceReview.headline(sendingWaits: sendingWaits, isGroup: isGroup, ownDevicesOnly: model.encryptionReviewIsOwnDevice,
-                                                           identityChanged: identityChanged, title: title),
-                          message: ChatDeviceReview.explanation(sendingWaits: sendingWaits, identityChanged: identityChanged, isGroup: isGroup),
-                          primary: .init(title: "Review device", identifier: "deviceReview.open") { showDetails(encryptionRoute) },
-                          secondary: .init(title: "Later", identifier: "deviceReview.later") { reviewDismissed = true })
-            .accessibilityIdentifier("deviceReview.card")
     }
 }
 

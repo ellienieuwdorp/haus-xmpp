@@ -217,6 +217,7 @@ extension OMEMOService {
             }
             state.observe(bundle, owner: owner, profile: profile, id: id, at: now())
         }
+        if profile == .modern { state.olderAllowed.subtract(state.devices.filter(\.active).map(\.id)) }
         if !awaited.isEmpty { state.awaitingKeys.insert(key) }
         return (missing, unanswered, awaited)
     }
