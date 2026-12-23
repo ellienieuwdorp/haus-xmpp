@@ -33,14 +33,14 @@ enum EncryptionVersionCopy {
     static func notes(_ overview: EncryptionOverview, account: String, peer: String, name: String) -> [String] {
         var notes: [String] = []
         if overview.profile == .legacy, overview.isPeerKnown {
-            let owners = Set(overview.legacyOnlyDevices.filter(\.trust.permitsEncryption).map(\.jid))
+            let owners = Set(overview.unconfirmedDevices.map(\.jid))
             let reason = switch (owners.contains(account), owners.contains(peer) && peer != account) {
-            case (true, true): "You and \(name) have devices that only support older encryption, so this chat uses it."
-            case (true, false): "One of your devices only supports older encryption, so this chat uses it."
-            case (false, true): "\(name) has a device that only supports older encryption, so this chat uses it."
+            case (true, true): "You and \(name) have devices not known to support newer encryption, so this chat uses the older kind."
+            case (true, false): "One of your devices isn’t known to support newer encryption, so this chat uses the older kind."
+            case (false, true): "\(name) has a device not known to support newer encryption, so this chat uses the older kind."
             case (false, false): "This chat uses older encryption."
             }
-            notes.append("\(reason) Messages stay encrypted, but servers can see reactions and receipts.")
+            notes.append("\(reason) Messages stay encrypted, but servers can see reactions, receipts and unsends.")
         }
         let missed = [(account, "your"), (peer, "\(name)’s")].compactMap { owner, label in
             overview.otherVersionOnlyDevices[owner].map { "\($0) of \(label) devices" }

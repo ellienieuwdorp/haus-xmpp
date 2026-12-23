@@ -38,15 +38,16 @@ final class ChatDeviceReviewTests: XCTestCase {
             var overview = EncryptionOverview(profile: profile, localDeviceID: 1, localFingerprint: "", devices: legacyOnly,
                                               hasIncompatibleDevices: !missed.isEmpty, isPeerKnown: true)
             overview.legacyOnlyDevices = legacyOnly
+            overview.unconfirmedDevices = legacyOnly.filter(\.trust.permitsEncryption)
             overview.otherVersionOnlyDevices = missed
             return EncryptionVersionCopy.notes(overview, account: account, peer: contact, name: "Alex")
         }
         let theirs = device(contact, 4, .legacy, trust: .automatic), own = device(account, 5, .legacy, trust: .accepted)
         XCTAssertEqual(notes(.modern, []), [])
         XCTAssertEqual(notes(.modern, [device(contact, 4, .legacy)]), [], "The review card asks about it")
-        XCTAssertEqual(notes(.legacy, [theirs]), ["Alex has a device that only supports older encryption, so this chat uses it. "
-            + "Messages stay encrypted, but servers can see reactions and receipts."])
-        XCTAssertTrue(notes(.legacy, [own])[0].hasPrefix("One of your devices only supports"))
+        XCTAssertEqual(notes(.legacy, [theirs]), ["Alex has a device not known to support newer encryption, so this chat uses the older kind. "
+            + "Messages stay encrypted, but servers can see reactions, receipts and unsends."])
+        XCTAssertTrue(notes(.legacy, [own])[0].hasPrefix("One of your devices isn’t known to support"))
         XCTAssertTrue(notes(.legacy, [own, theirs])[0].hasPrefix("You and Alex have devices"))
         XCTAssertEqual(notes(.modern, [], missed: [contact: 1]), ["1 of Alex’s devices can’t read what is sent here."])
     }

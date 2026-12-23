@@ -15,7 +15,7 @@ struct VersionChoice: Equatable {
         let whose = overview.withheldDevices.contains { $0.jid != account } ? name : "your other device"
         title = "Newer encryption is missing for \(whose)"
         message = "Your messages wait on this \(ThisDevice.noun). It may come back by itself, or a server may be hiding it. "
-            + "Older encryption still hides messages, but servers can see reactions and receipts."
+            + "Older encryption still hides messages, but servers can see reactions, receipts and unsends."
     }
 }
 

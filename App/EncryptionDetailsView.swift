@@ -81,7 +81,7 @@ struct EncryptionDetailsView: View {
             return "\(missing) advertised \(missing == 1 ? "device has" : "devices have") no published keys. Ask them to open their chat app so it republishes them."
         }
         if owner == model.accountID { return "No other devices found" }
-        return "No encryption devices are published for this address. Ask them to open their app so it publishes keys. Nothing is ever sent unencrypted."
+        return "No encryption devices are published for this address. Ask them to open their app so it publishes keys. Messages are never sent unencrypted."
     }
 
     @ViewBuilder private func devices(_ devices: [EncryptionDevice], owner: String, identifier: String = "encryptionDevice") -> some View {
