@@ -1,3 +1,4 @@
+import Foundation
 import MessageStore
 
 // Trying a returned edit or unsend again, beside sending a failed message again.
@@ -12,6 +13,24 @@ extension RejectedOutgoing {
         let failure = revision.map { $0.body == nil ? "unsent" : "edited" } ?? "delivered"
         return "A message to \(name) wasn't \(failure). \(RejectionCopy.reason(rejection, isGroup: isGroup)) You can retry it from the message."
     }
+}
+
+extension [RejectedOutgoing] {
+    func alert(isGroup: (String) -> Bool, name: (String) -> String) -> String {
+        if count == 1 { return self[0].alert(name: name(self[0].chatID), isGroup: isGroup(self[0].chatID)) }
+        let what = ["message", "edit", "unsend", "reaction"].compactMap { noun in
+            let count = filter { $0.noun == noun }.count
+            return count == 0 ? nil : "\(count) \(noun)\(count == 1 ? "" : "s")"
+        }.formatted(.list(type: .and))
+        let chats = Set(map(\.chatID)), names = chats.map(name).sorted().formatted(.list(type: .and))
+        let reasons = Set(map { RejectionCopy.reason($0.rejection, isGroup: isGroup($0.chatID)) }).sorted().joined(separator: " ")
+        let retry = allSatisfy(\.isWithdrawnReaction) ? "" : " What you can retry is marked in the chat."
+        return "\(what) in your \(chats.count == 1 ? "chat" : "chats") with \(names) weren’t sent. \(reasons)\(retry)"
+    }
+}
+
+extension RejectedOutgoing {
+    fileprivate var noun: String { isWithdrawnReaction ? "reaction" : revision.map { $0.body == nil ? "unsend" : "edit" } ?? "message" }
 }
 
 struct RetryCopy {

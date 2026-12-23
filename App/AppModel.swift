@@ -2476,7 +2476,7 @@ final class AppModel {
                 guard let self, self.generation == token else { return }
                 self.error = "This chat switched to an older encryption version, so a file you sent as a reply goes without it. Reply again with a caption to quote the message."
             },
-            failed: { [weak self] messages in if let self, generation == token, let first = messages.first { showFailure(first) } },
+            failed: { [weak self] messages in if let self, generation == token { showFailures(messages) } },
             didChange: { [weak self] in await self?.refresh() })
     }
 
@@ -3731,7 +3731,7 @@ extension AppModel: NotificationActionEnvironment {
                                                        timeout: session.budget.remaining(at: .now, atMost: .seconds(3)))
         let drain = OutboxDrain(account: session.account, client: client, encryption: encryption, store: store,
                                 sender: outboxSender, joinedGroups: session.joinedRooms)
-        do { _ = try await drain.run(OutboxDrain.Hooks(failed: { [weak self] in $0.first.map { self?.showFailure($0) } })) }
+        do { _ = try await drain.run(OutboxDrain.Hooks(failed: { [weak self] in self?.showFailures($0) })) }
         catch { Self.syncLog.notice("notification action outbox: \(ConnectionSetup.detail(error), privacy: .public)") }
     }
 
