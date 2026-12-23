@@ -86,8 +86,9 @@ struct EncryptionDetailsView: View {
 
     @ViewBuilder private func devices(_ devices: [EncryptionDevice], owner: String, identifier: String = "encryptionDevice") -> some View {
         if devices.isEmpty { Text(emptyExplanation(for: owner)).foregroundStyle(.secondary) }
+        let hidden = model.shownOverview(for: chatID)?.withheldDevices ?? []
         ForEach(devices) { device in
-            Button { selectedDevice = device } label: { DeviceRow(device: device) }
+            Button { selectedDevice = device } label: { DeviceRow(device: device, status: hidden.contains(device) ? VersionChoice.missing : nil) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("\(identifier).\(device.deviceID)")
         }

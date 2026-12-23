@@ -5,6 +5,7 @@ import SwiftUI
 // A device of someone verified is off the newer list, by a fault or on purpose: sending waits or goes on with older encryption.
 struct VersionChoice: Equatable {
     static let wait = "Wait", send = "Send Anyway", symbol = "lock.trianglebadge.exclamationmark"
+    static let missing = "Newer encryption missing"
 
     let title: String
     let message: String

@@ -74,7 +74,7 @@ extension OwnDeviceReview {
         var overview = EncryptionOverview(profile: .modern, localDeviceID: 31337,
                                           localFingerprint: sampleIdentities[0].modern.map { String(format: "%02x", $0) }.joined(),
                                           devices: [hidden, device(account, 48213, 1, .accepted)], isPeerKnown: true)
-        overview.withheldDevices = [hidden]
+        overview.withheldDevices = [hidden]; overview.holdsNewDevices = true
         return overview
     }
 
