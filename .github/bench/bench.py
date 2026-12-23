@@ -140,7 +140,7 @@ def run(out, tag, cmd):
                 print(f"GAP {quiet:.1f}s after: {state['text'][:160]}", flush=True)
             state.update(last=now, text=line.strip())
             log.write(f"{now:.3f} {line}")
-            if re.search(r"error:|\*\* |unable to connect|Restarting after|timed out|crashed", line):
+            if re.search(r"error: |\*\* |unable to connect|Restarting after|timed out|crashed", line):
                 print(line.rstrip()[:400], flush=True)
     state["done"] = True
     return process.wait()

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One benchmark job on a fresh hosted runner. TRIAL is a JSON object from plan.json:
-#   mode  stock     one `xcodebuild test`, as in apps.yml
+#   mode  stock     one `xcodebuild test`, as in apps.yml; `boot` can start the simulator first with fewer services:
+#                   native waits for it, early leaves it booting while the build runs
 #         series    one build-for-testing, then each of `arms` on a simulator of its own, in the order given
 #         build     only builds: compares index store, compilation cache and incremental cases
 #         packages  every package's tests, one after another in one shared scratch folder
@@ -67,7 +68,14 @@ boot() {
       mark boot ;;
   esac
   xcrun simctl boot "$UDID" ${flags[@]+"${flags[@]}"}
+  [[ "${1:-}" != --no-wait ]] || return 0
   xcrun simctl bootstatus "$UDID" -d | tail -4
+}
+
+# A developer's Mac clones the unused simulator in BENCH_CLONE, under a name its clean-up knows.
+new_device() {
+  if [[ -n "${BENCH_CLONE:-}" ]]; then xcrun simctl clone "$BENCH_CLONE" "agent-bench-$1"
+  else xcrun simctl create "bench-$1" "$2" "$runtime"; fi
 }
 
 build() { bench run "$out" build xcodebuild build-for-testing "${project[@]}" -destination "platform=iOS Simulator,id=$UDID" "$@"; }
@@ -79,7 +87,8 @@ run_tests() {
     -destination "platform=iOS Simulator,id=$UDID" -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO
 }
 
-start_sampler() { bench sample "$out" & sampler=$!; }
+# Not through `bench`: a background function runs in a subshell, which would take the signal instead of the sampler.
+start_sampler() { python3 -I "$here/bench.py" sample "$out" & sampler=$!; }
 stop_sampler() {
   mark report
   kill -TERM "$sampler" 2>/dev/null || true
@@ -103,7 +112,13 @@ echo "Simulator: $chosen"
 
 case "$mode" in
   stock)
+    [[ -z "${BENCH_CLONE:-}" ]] || UDID=$(new_device stock "$phone")
     start_sampler; trap finish EXIT
+    case "$(field boot none)" in
+      none) ;;
+      native) slim=native; mark boot; boot ;;
+      early) slim=native; mark boot; boot --no-wait ;;
+    esac
     mark build-and-test
     bench run "$out" test xcodebuild test "${project[@]}" -destination "platform=iOS Simulator,id=$UDID" \
       -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO
@@ -128,7 +143,7 @@ case "$mode" in
       mkdir -p "$out"
       echo "::group::$position: $ARM"
       slim=$kind
-      UDID=$(xcrun simctl create "bench-$position" "${model:-$phone}" "$runtime")
+      UDID=$(new_device "$position" "${model:-$phone}")
       start_sampler
       mark boot; boot
       mark test; run_tests || failed+=("$ARM")
