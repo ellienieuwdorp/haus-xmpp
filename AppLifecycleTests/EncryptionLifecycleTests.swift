@@ -297,29 +297,37 @@ private func keyQuery(_ id: String) -> [String: Any] {
 private func deleteKey(_ id: String) { _ = SecItemDelete(keyQuery(id) as CFDictionary) }
 
 actor LifecyclePublicationServer {
-    private var lists: [String: [UInt32]] = [:]
+    private var lists: [String: XMPPOMEMODeviceList] = [:]
     private var bundles: [String: XMPPOMEMOBundle] = [:]
     private var hidesModern = false
     func setHidesModern(_ hides: Bool) { hidesModern = hides }
-    func devices(_ account: String, _ profile: XMPPOMEMOProfile) -> [UInt32] {
-        hidesModern && profile == .modern ? [] : lists[account + profile.rawValue] ?? []
+    func devices(_ account: String, _ profile: XMPPOMEMOProfile) -> XMPPOMEMODeviceList {
+        hidesModern && profile == .modern ? XMPPOMEMODeviceList(devices: []) : lists[account + profile.rawValue] ?? XMPPOMEMODeviceList(devices: [])
     }
     func bundle(_ account: String, _ profile: XMPPOMEMOProfile, _ id: UInt32) throws -> XMPPOMEMOBundle {
         guard let value = bundles[account + profile.rawValue + String(id)] else { throw OMEMOError.noDevices }
         return value
     }
-    func publish(_ account: String, _ ids: [UInt32], _ profile: XMPPOMEMOProfile) { lists[account + profile.rawValue] = ids }
+    func publish(_ account: String, _ list: XMPPOMEMODeviceList, _ profile: XMPPOMEMOProfile) { lists[account + profile.rawValue] = list }
     func publish(_ account: String, _ bundle: XMPPOMEMOBundle) { bundles[account + bundle.profile.rawValue + String(bundle.deviceID)] = bundle }
 }
 
 struct LocalPublicationFixture: OMEMOTransport {
     let account: String
     var server = LifecyclePublicationServer()
-    func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async -> [UInt32] { await server.devices(jid, profile) }
+    func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async -> [UInt32] { await server.devices(jid, profile).devices }
+    func publishedOMEMODeviceList(for jid: String, profile: XMPPOMEMOProfile) async -> XMPPOMEMODeviceList? {
+        await server.devices(jid, profile)
+    }
     func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
         try await server.bundle(jid, profile, deviceID)
     }
-    func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async { await server.publish(account, devices, profile) }
+    func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async {
+        await server.publish(account, XMPPOMEMODeviceList(devices: devices), profile)
+    }
+    func publishOMEMODeviceList(_ list: XMPPOMEMODeviceList, replacing _: [UInt32], profile: XMPPOMEMOProfile) async {
+        await server.publish(account, list, profile)
+    }
     func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async { await server.publish(account, bundle) }
 }
 
