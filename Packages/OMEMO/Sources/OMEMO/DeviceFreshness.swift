@@ -23,6 +23,8 @@ struct DeviceFreshness {
         let reading: Reading
         let otherVersionOnly: Bool
         let incomplete: Bool
+        let absent: Bool
+        let announced: Bool
     }
 
     var now: @Sendable () -> Duration = { ContinuousClock.now - DeviceFreshness.origin }
@@ -33,7 +35,8 @@ struct DeviceFreshness {
         answered = answered.filter { $0.value.reading.epoch.isUnchanged(since: reading.epoch) }
         for owner in owners {
             answered[Key(account: account, owner: owner, profile: profile)] = Answer(
-                reading: reading, otherVersionOnly: refreshed.otherVersionOnly[owner] != nil, incomplete: refreshed.incomplete.contains(owner))
+                reading: reading, otherVersionOnly: refreshed.otherVersionOnly[owner] != nil, incomplete: refreshed.incomplete.contains(owner),
+                absent: refreshed.absent.contains(owner), announced: refreshed.announced)
         }
     }
 
@@ -44,8 +47,15 @@ struct DeviceFreshness {
         return owners.allSatisfy { owner in
             guard let answer = answered[Key(account: account, owner: owner, profile: profile)],
                   epoch.isUnchanged(since: answer.reading.epoch), !(compatible && answer.otherVersionOnly) else { return false }
-            return (!answer.incomplete && epoch.notifies(owner, profile: profile)) || now - answer.reading.at < Self.window
+            // An owner whose other list is announced announces a first one too.
+            let announced = answer.absent ? epoch.notifies(owner, profile: profile == .legacy ? .modern : .legacy)
+                : !answer.incomplete && epoch.notifies(owner, profile: profile)
+            return announced || now - answer.reading.at < Self.window
         }
+    }
+
+    func announced(_ account: String) -> Bool {
+        answered[Key(account: account, owner: account, profile: .modern)]?.announced ?? true
     }
 
     mutating func forget(_ owner: String, account: String) {
@@ -55,7 +65,8 @@ struct DeviceFreshness {
     // A refresh elsewhere, such as an extension's, left a hold this stream's complete answer contradicts.
     mutating func forgetHeld(_ state: AccountEncryptionState, account: String) {
         answered = answered.filter { key, answer in
-            key.account != account || answer.incomplete || (try? state.requireDevices(of: [key.owner], key.profile)) != nil
+            key.account != account || answer.incomplete || ((try? state.requireDevices(of: [key.owner], key.profile)) != nil
+                && !(key.profile == .legacy && state.awaitingKeys.contains(AccountEncryptionState.legacyOnlyKey(key.owner))))
         }
     }
 }
@@ -63,17 +74,23 @@ struct DeviceFreshness {
 extension OMEMOService {
     func useDeviceClock(_ now: @escaping @Sendable () -> Duration) { freshDevices.now = now }
 
-    func refreshUnlessCurrent(account: String, peer: String, profile requested: XMPPOMEMOProfile?, transport: any OMEMOTransport,
-                              updateSelection: Bool) async throws {
+    func refreshUnlessCurrent(account: String, peer: String, transport: any OMEMOTransport) async throws {
         let owners = Array(Set([account, peer]))
         var (_, state) = try await load(account)
         freshDevices.forgetHeld(state, account: account)
         let epoch = await transport.omemoDeviceEpoch()
-        if (requested ?? state.profiles[peer]).map({ freshDevices.current(owners, account: account, profile: $0, epoch: epoch) }) != true {
-            _ = try await refreshLocked(account: account, peer: peer, profile: requested, transport: transport, updateSelection: updateSelection)
+        let current = XMPPOMEMOProfile.allCases.allSatisfy { freshDevices.current(owners, account: account, profile: $0, epoch: epoch) }
+        // A decision or another chat's refresh since may call for another version.
+        if !current || state.profiles[peer] != state.version(account: account, peer: peer, announced: freshDevices.announced(account)) {
+            _ = try await refreshLocked(account: account, peer: peer, profile: nil, transport: transport)
             (_, state) = try await load(account)
         }
-        if let profile = requested ?? state.profiles[peer] { try state.requireDevices(of: owners, profile) }
+        guard let profile = state.profiles[peer] else { return }
+        try state.requireDevices(of: owners, profile)
+        // In legacy OMEMO the lookups above already cover every device.
+        let unanswered = owners.filter { state.awaitingKeys.contains(AccountEncryptionState.legacyOnlyKey($0)) }
+        guard profile == .modern, !unanswered.isEmpty else { return }
+        throw OMEMOError.listUnanswered(isOwn: unanswered == [account])
     }
 
     // Every member's devices as a chat refresh with that member stores them, the account's own read once for all.

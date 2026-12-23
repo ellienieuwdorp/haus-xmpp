@@ -14,6 +14,22 @@ final class SessionStateTests: XCTestCase {
         XCTAssertNil(model.error)
     }
 
+    // Falling back to older encryption undoes everything that waited at once.
+    @MainActor func testOneAlertTellsOfEverythingAPassUndid() {
+        let model = AppModel(), older = MessageStore.olderEncryptionRejection
+        func reaction(_ chat: String) -> RejectedOutgoing { .init(chatID: chat, messageID: nil, rejection: older, isWithdrawnReaction: true) }
+        let unsend = RejectedOutgoing(chatID: "bob@localhost", messageID: nil, rejection: older, revision: .init(body: nil, rejection: older))
+        let hooks = model.outboxHooks(token: model.generation)
+        hooks.failed?([])
+        XCTAssertNil(model.error)
+        hooks.failed?([reaction("bob@localhost")])
+        XCTAssertEqual(model.error, "Your reaction in the chat with bob wasn't sent. "
+            + "This chat now uses older encryption, where servers could see it.")
+        hooks.failed?([reaction("bob@localhost"), unsend, reaction("alex@localhost")])
+        XCTAssertEqual(model.error, "1 unsend and 2 reactions in your chats with alex and bob weren’t sent. "
+            + "This chat now uses older encryption, where servers could see it. What you can retry is marked in the chat.")
+    }
+
     // Only a signed-out app offers sign-in, samples and a restore, so a refused first sign-in leaves no account selected.
     @MainActor func testARefusedFirstSignInLeavesNoAccountSelected() async throws {
         let model = AppModel(), saved = model.preferences.string(forKey: "lastAccount")

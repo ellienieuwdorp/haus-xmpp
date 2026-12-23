@@ -113,9 +113,9 @@ extension OMEMOService {
         batch.append(EncryptedIncomingCommit(sender: sender, digest: digest, message: decrypted.stored, reaction: decrypted.reaction,
                                              event: decrypted.event, archiveStanzaID: decrypted.stored == nil ? nil : message.archiveStanzaID,
                                              readMarker: decrypted.readMarker,
-                                             queuesReceipt: queuesReceipt(decrypted, message: message, sender: sender, peer: peer, state: state)),
+                                             queuesReceipt: queuesReceipt(decrypted, for: message, state: state)),
                      from: item)
-        batch.read.append((device, item.sentAt ?? now()))
+        batch.read.append((device, item.sentAt ?? now(), message.envelope.payload != nil))
         if key.keyExchange {
             batch.preKeyProfiles.insert(profile)
             // One answer per device: it is encrypted after every message the batch read from that device.
@@ -154,7 +154,8 @@ extension OMEMOService {
                 try engine.replenishPreKeys()
                 state.engines[profile.rawValue] = try engine.snapshot()
             }
-            for (device, sentAt) in batch.read { state.sessionWorks(device, sentAt: sentAt) }
+            for (device, sentAt, content) in batch.read { state.sessionWorks(device, sentAt: sentAt, content: content) }
+            state.notePrivateReceipts(for: batch.commits.filter(\.queuesReceipt).compactMap(\.message))
             for profile in batch.preKeyProfiles { state.pendingBundlePublications.insert(profile.rawValue) }
             try await store.commitEncryptedIncoming(accountID: account, expectedRevision: base.revision, state: encode(state, account: account),
                                                     commits: batch.commits, controls: controls)
@@ -186,7 +187,7 @@ private final class ReceiveBatch {
     var events: Set<[String]> = []
     var answers: [(address: DeviceAddress, profile: XMPPOMEMOProfile)] = []
     var preKeyProfiles: Set<XMPPOMEMOProfile> = []
-    var read: [(EncryptionDevice, Date)] = []
+    var read: [(EncryptionDevice, Date, Bool)] = []
 
     func append(_ commit: EncryptedIncomingCommit, from item: ArchivedEncryptedMessage) {
         commits.append(commit)

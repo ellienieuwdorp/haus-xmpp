@@ -18,7 +18,8 @@ extension AccountEncryptionState {
     }
 
     // Whoever repaired it. An older message says nothing about a session that broke since.
-    mutating func sessionWorks(_ device: EncryptionDevice, sentAt: Date) {
+    mutating func sessionWorks(_ device: EncryptionDevice, sentAt: Date, content: Bool = false) {
+        if content, device.profile == .modern { noteProof(of: device) }
         if let brokenAt = brokenSessions[device.id], brokenAt <= sentAt { brokenSessions[device.id] = nil }
         if let index = devices.firstIndex(where: { $0.id == device.id }) { devices[index].identityChanged = false }
     }

@@ -98,15 +98,15 @@ extension XCUIApplication {
         return composer
     }
 
-    func selectModernOMEMO() {
-        let version = buttons.matching(NSPredicate(format: "label CONTAINS %@", "OMEMO · compatible")).firstMatch
-        for _ in 0..<5 { if version.isHittable { break }; swipeUp() }
-        XCTAssertTrue(version.isHittable)
-        version.tap()
-        XCTAssertTrue(buttons["OMEMO 2"].waitForExistence(timeout: 5))
-        buttons["OMEMO 2"].tap()
+    // Both sides read OMEMO 2, so their chat uses it.
+    func waitForModernOMEMO() {
         let rows = encryptionDeviceRows(group: false)
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15))
+        // The row reads as one element, its value beside or inside the label.
+        let row = NSPredicate(format: "label BEGINSWITH 'Encryption version' AND (label CONTAINS 'OMEMO 2' OR value CONTAINS 'OMEMO 2')")
+        let version = descendants(matching: .any).matching(row).firstMatch
+        for _ in 0..<5 { if version.isHittable { break }; swipeUp() }
+        XCTAssertTrue(version.waitForExistence(timeout: 15))
         for _ in 0..<5 { if rows.firstMatch.isHittable { break }; swipeDown() }
     }
 

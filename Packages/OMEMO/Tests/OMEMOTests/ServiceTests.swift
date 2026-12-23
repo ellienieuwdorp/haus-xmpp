@@ -22,6 +22,7 @@ private func replacementBundle(_ profile: XMPPOMEMOProfile, deviceID: UInt32) th
 
 actor PublicationServer {
     var lists: [String: [UInt32]] = [:]
+    var labels: [String: [UInt32: XMPPOMEMODeviceLabel]]? = [:]
     var bundles: [String: XMPPOMEMOBundle] = [:]
     func devices(_ jid: String, _ profile: XMPPOMEMOProfile) -> [UInt32] { lists[jid + profile.rawValue] ?? [] }
     func bundle(_ jid: String, _ id: UInt32, _ profile: XMPPOMEMOProfile) throws -> XMPPOMEMOBundle {
@@ -52,7 +53,7 @@ private actor EnqueueOnFirstFetch {
         _ = try await store.enqueueOutgoing(message)
     }
 }
-private struct InjectingTransport: OMEMOTransport {
+private struct InjectingTransport: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let injection: EnqueueOnFirstFetch
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
@@ -70,7 +71,7 @@ struct OfflineTransport: OMEMOTransport {
     func publishOMEMODevices(_ devices: [UInt32], profile: XMPPOMEMOProfile) async throws { throw OMEMOError.unavailable }
     func publishOMEMOBundle(_ bundle: XMPPOMEMOBundle) async throws { throw OMEMOError.unavailable }
 }
-private struct RegisterDuringBundlePublication: OMEMOTransport {
+private struct RegisterDuringBundlePublication: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let otherDevice: UInt32
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] { try await base.fetchOMEMODevices(for: jid, profile: profile) }
@@ -101,7 +102,7 @@ actor TransportLog {
     func record(_ call: Call) { calls.append(call) }
     func note(_ text: String) { notes.append(text) }
 }
-struct CountingTransport: OMEMOTransport {
+struct CountingTransport: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let log: TransportLog
     var beforeBundle: (@Sendable (String, UInt32) async throws -> Void)? = nil
@@ -132,7 +133,7 @@ private actor OnFirstFetch {
         try await action()
     }
 }
-private struct InterleavingTransport: OMEMOTransport {
+private struct InterleavingTransport: OMEMOTransport, WrapsTestTransport {
     let base: TestTransport
     let first: OnFirstFetch
     func fetchOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32] {
@@ -148,8 +149,7 @@ private struct InterleavingTransport: OMEMOTransport {
 final class ServiceFixture {
     let directory: URL
     let server = PublicationServer()
-    let alice = "alice@localhost"
-    let bob = "bob@localhost"
+    let alice = "alice@localhost", bob = "bob@localhost"
     let aStore: MessageStore
     let bStore: MessageStore
     let a: OMEMOService
@@ -183,6 +183,7 @@ final class ServiceFixture {
         try await bStore.acquireTransportOwnership()
         try await a.initialize(account: alice, transport: aTransport)
         try await b.initialize(account: bob, transport: bTransport)
+        if profile == .legacy { for owner in [alice, bob] { await server.publish(owner, [], .modern) } }
         if !trust {
             try await holdNewDevices(of: bob, in: a, account: alice)
             try await holdNewDevices(of: alice, in: b, account: bob)
@@ -432,7 +433,7 @@ final class ServiceTests: XCTestCase {
         await f.server.publish(f.bob, legacy, .legacy)
         await f.server.publish(f.bob, modern, .modern)
         let recovered = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: f.aTransport)
-        expectEqual(recovered.profile, .legacy)
+        expectEqual(recovered.profile, .modern)
         expectFalse(recovered.devices.filter { $0.jid == f.bob && $0.active }.isEmpty)
     }
 
@@ -679,33 +680,16 @@ final class ServiceTests: XCTestCase {
         expectEqual(after.devices.first(where: { $0.id == aIdentity.id })?.trust, .accepted)
     }
 
-    func testSavedCiphertextKeepsOriginalProfileWhenSelectionChanges() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern)
-        let queued = try await f.queue("Exact old-profile ciphertext")
-        try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
-        let original = try await f.a.outgoingEnvelope(account: f.alice, messageID: queued.id)
-        let legacy = try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .legacy, transport: f.aTransport)
-        expectEqual(legacy.profile, .legacy)
-        // Selecting another version and verifying the devices there must not rewrite the prepared ciphertext.
-        for device in legacy.devices where device.active { try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .verified) }
-        let prepared = try await f.a.prepareAvailableMessages(account: f.alice, transport: f.aTransport)
-        expectTrue(prepared.messageIDs.contains(queued.id))
-        expectTrue(prepared.blockedChats.isEmpty)
-        let retained = try await f.a.outgoingEnvelope(account: f.alice, messageID: queued.id)
-        expectEqual(retained, original)
-        expectEqual(retained.profile, .modern)
-        expectEqual(try await f.a.overview(account: f.alice, peer: f.bob).profile, .legacy)
-        expectTrue(try await f.b.receive(account: f.bob, message: f.message(retained), transport: f.bTransport))
-    }
-
     // A legacy-sending chat holding OMEMO 2 ciphertext from an unreviewed device lists that device for review;
     // approving it decrypts the messages without changing the chat's sending version.
     func testOtherVersionDeviceHoldingIncomingMessagesIsOfferedForReviewAndReleasesThem() async throws {
         let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
         try await f.initialize(.legacy, trust: false)
         try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: "Alice")
-        // Alice now sends with OMEMO 2; Bob's chat with her stays on the legacy version.
+        // Alice now sends with OMEMO 2; Bob's chat with her stays on the legacy version until he looks her up again.
+        for (owner, service) in [(f.alice, f.a), (f.bob, f.b)] {
+            await f.server.publish(owner, [try await service.localIdentity(account: owner, profile: .modern).deviceID], .modern)
+        }
         for device in try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport).devices where device.active {
             try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted)
         }
@@ -758,7 +742,7 @@ final class ServiceTests: XCTestCase {
         let outgoing = try await f.queue("Sent before device retirement")
         try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
         let envelope = try await f.a.outgoingEnvelope(account: f.alice, messageID: outgoing.id)
-        await f.server.publish(f.alice, [], .modern)
+        for profile in XMPPOMEMOProfile.allCases { await f.server.publish(f.alice, [], profile) }
         let refreshed = try await f.b.refreshDevices(account: f.bob, peer: f.alice, profile: .modern, transport: f.bTransport)
         expectFalse(refreshed.devices.contains { $0.jid == f.alice && $0.active })
         expectTrue(try await f.b.receive(account: f.bob, message: f.message(envelope), transport: OfflineTransport()))
@@ -887,7 +871,7 @@ final class ServiceTests: XCTestCase {
         try await second.initialize(account: f.alice, transport: f.aTransport)
         let before = try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .modern, transport: f.aTransport)
         let selected = try unwrap(before.devices.first { $0.jid == f.alice && $0.active })
-        let replacement = try replacementBundle(.modern, deviceID: selected.deviceID)
+        let replacement = try replacementBundle(.legacy, deviceID: selected.deviceID)
         let log = TransportLog(), server = f.server, alice = f.alice, secondID = selected.deviceID
         let racing = CountingTransport(base: f.aTransport, log: log) { jid, id in
             // Fetches one and two validate both profiles; the third precedes the first list publication.

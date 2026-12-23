@@ -34,23 +34,25 @@ extension OMEMOService {
         let (revision, old) = try await load(account)
         var state = old
         for profile in XMPPOMEMOProfile.allCases {
-            // Without a published list the stored devices stay as they are.
-            guard let ids = try lookups.list(account, profile) else { continue }
+            // Without a published list, or with one emptied alone, the stored devices stay as they are.
+            guard let ids = try lookups.answeredList(account, profile) else { continue }
             // Read again under the gate: a device reclaimed since the fetch was not asked and is kept as stored until the
             // next refresh.
             let skipping = try await skippedOwnDevices(state, account: account, profile: profile)
             _ = try await mergeAdvertised(ids, of: DeviceLookups.List(owner: account, profile: profile), skipping: skipping, into: &state) {
                 lookups.asked(account, $0, profile) ? try lookups.bundle(account, $0, profile) : nil
             }
+            state.notePublishedLabels(lookups.labels(account, profile), of: account)
         }
         try await save(state, revision: revision, account: account)
         return try ownDevices(state, account: account)
     }
 
     // No published list is no proof that a device left it.
-    func ownList(account: String, profile: XMPPOMEMOProfile, transport: any OMEMOTransport) async throws -> [UInt32] {
-        guard let list = try await transport.publishedOMEMODevices(for: account, profile: profile) else { throw OMEMOError.unavailable }
-        return try validatedDevices(list)
+    func ownList(account: String, profile: XMPPOMEMOProfile, transport: any OMEMOTransport) async throws -> XMPPOMEMODeviceList {
+        guard let list = try await transport.publishedOMEMODeviceList(for: account, profile: profile) else { throw OMEMOError.unavailable }
+        _ = try validatedDevices(list.devices)
+        return list
     }
 
     // Own devices given up by `startOver` and not seen reclaimed stay out of review while a list still names them.

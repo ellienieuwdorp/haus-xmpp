@@ -34,7 +34,7 @@ extension OMEMOService {
         defer { justUnlisted = [] }
         for profile in XMPPOMEMOProfile.allCases {
             guard let retired = try await load(account).1.retiredBundles[profile.rawValue], !retired.isEmpty else { continue }
-            let listed = try await ownList(account: account, profile: profile, transport: transport)
+            let listed = try await ownList(account: account, profile: profile, transport: transport).devices
             // Still to be taken out of the list, after another client put it back.
             let pending = try await store.retiredOwnDevices(accountID: account, profile: profile.rawValue, statuses: [.pending])
             var settled = retired.intersection(listed).subtracting(pending)

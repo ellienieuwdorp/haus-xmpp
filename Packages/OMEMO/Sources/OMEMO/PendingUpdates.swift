@@ -2,11 +2,20 @@ import Foundation
 import MessageStore
 import XMPPProtocol
 
+extension StoredMessage {
+    /// Whether a reaction, edit or retraction may name this message inside an envelope. OMEMO 2 authenticates the ID it is
+    /// named by. One sent in legacy OMEMO has only its stanza's, which the caller checks to name one stored message.
+    public var takesEncryptedUpdates: Bool {
+        encryptionProfile == XMPPOMEMOProfile.modern.rawValue ? wireIDAuthenticated : encryptionProfile == XMPPOMEMOProfile.legacy.rawValue
+    }
+}
+
 extension OMEMOService {
     // A correction has a body, so it is encrypted for legacy peers too (`plain` is nil) and its reference rides
     // outside.
     struct PendingUpdate {
         let id: String; let chatID: String; let kind: StoredUpdate.Kind
+        var privateKey: String?
         let plain: (() throws -> String)?
         let plaintext: (_ modern: Bool) throws -> Data
         var dropsLinkPreview: (_ modern: Bool) -> Bool = { _ in false }
@@ -26,6 +35,7 @@ extension OMEMOService {
             guard let target = update.targetWireID else { return nil }
             let kind: MessageContent.Receipt.Kind = update.kind == .marker ? .displayed : .delivered
             return PendingUpdate(id: update.id, chatID: update.chatID, kind: update.kind,
+                                 privateKey: update.targetMessageID.map(AccountEncryptionState.receiptKey),
                                  plain: { try XMPPClient.receiptXML(to: update.chatID, targetID: target, kind: kind, id: update.id) },
                                  plaintext: { _ in
                                      try EncryptedContent.encodeReceipt(targetWireID: target, kind: kind, sender: account, recipient: update.chatID,
@@ -70,7 +80,8 @@ extension OMEMOService {
         guard let profile = isGroup ? .modern : state.profiles[chatID],
               let target = try await store.message(accountID: account, messageID: messageID),
               target.chatID == chatID, target.isOutgoing, target.senderID == account,
-              profile == .legacy || (target.encryptionProfile == XMPPOMEMOProfile.modern.rawValue && target.wireIDAuthenticated != isGroup),
+              profile == .legacy || (isGroup ? target.encryptionProfile == XMPPOMEMOProfile.modern.rawValue && !target.wireIDAuthenticated
+                  : target.takesEncryptedUpdates),
               // Until a room returns the message, nobody in it can tell which one an update means.
               let wireID = isGroup ? try await store.reactionReference(accountID: account, messageID: messageID) : target.wireID,
               try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID)?.id == target.id
@@ -86,10 +97,43 @@ extension OMEMOService {
             preview = StoredLinkPreview(shown.metadata, source: .own)
         }
         do {
-            _ = try await store.enqueueMessageUpdate(accountID: account, id: id, kind: kind, chatID: chatID, targetMessageID: messageID, body: body,
-                                                     linkPreview: preview)
+            let enqueue: @Sendable (isolated MessageStore) throws -> Bool = { [preview] store in
+                try store.enqueueMessageUpdate(accountID: account, id: id, kind: kind, chatID: chatID, targetMessageID: messageID, body: body,
+                                               linkPreview: preview)
+            }
+            _ = kind == .retraction ? try await queuePrivate(id, chatID: chatID, account: account, enqueue) : try await enqueue(store)
         } catch MessageStoreError.invalidValue { throw OMEMOError.unsupportedMessageUpdate }
         return id
+    }
+
+    func queueReactionsLocked(account: String, chatID: String, messageID: String, reactions: [String]) async throws -> String {
+        let (_, state) = try await load(account)
+        if state.groupRooms[chatID] != nil {
+            return try await queueGroupReactionsLocked(account: account, room: chatID, messageID: messageID, reactions: reactions)
+        }
+        // Legacy peers (Conversations) only accept plain XEP-0444.
+        guard let profile = state.profiles[chatID],
+              let target = try await store.message(accountID: account, messageID: messageID),
+              target.chatID == chatID, let wireID = target.wireID,
+              profile == .legacy || target.takesEncryptedUpdates,
+              let unique = try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID), unique.id == target.id
+        else { throw OMEMOError.unsupportedEncryptedReactions }
+        let values = try ReactionContent.normalized(reactions)
+        let update = StoredReactionUpdate(id: UUID().uuidString, accountID: account, chatID: chatID,
+                                           targetMessageID: messageID, targetWireID: wireID, actorID: account,
+                                           reactions: values, createdAt: Date())
+        _ = try await queuePrivate(update.id, chatID: chatID, account: account) { try $0.enqueueReaction(update) }
+        return update.id
+    }
+
+    func queueReceiptLocked(account: String, chatID: String, messageID: String, kind: StoredUpdate.Kind) async throws -> String? {
+        let (_, state) = try await load(account)
+        guard state.groupRooms[chatID] == nil, state.profiles[chatID] != nil else { return nil }
+        do {
+            return try await queuePrivate(AccountEncryptionState.receiptKey(messageID), chatID: chatID, account: account) {
+                try $0.enqueueReceipt(accountID: account, chatID: chatID, targetMessageID: messageID, kind: kind)
+            }
+        } catch MessageStoreError.invalidValue { return nil }
     }
 
     // The client checks a room and its members before it writes, and reports those failures only as `XMPPGroupError`.

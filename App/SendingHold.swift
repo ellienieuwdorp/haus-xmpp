@@ -6,7 +6,8 @@ extension AppModel {
     func sendingHold(in chatID: String) -> String? {
         guard !isDemo, !composerless(chatID) else { return nil }
         if let group = groupChats[chatID] { return group.withoutKeys.isEmpty ? nil : missingKeys(of: group.withoutKeys) }
-        return encryptionAttention.waitingForKeys.contains(chatID) ? OMEMOError.noDevices.errorDescription : nil
+        guard let wait = encryptionAttention.waits[chatID] else { return nil }
+        return wait == .listUnanswered(isOwn: false) ? "Messages wait until \(chatName(for: chatID))’s server answers." : wait.errorDescription
     }
 
     func missingKeys(of members: [String]) -> String {

@@ -2500,7 +2500,7 @@ final class Connection: @unchecked Sendable {
     // A transaction whose rollback failed would keep SQLite's locks, so the connection closes instead, which rolls it
     // back; its store reopens on the next call.
     func transaction<T>(begin: String = "BEGIN IMMEDIATE", _ body: () throws -> T) throws -> T {
-        try execute(begin)
+        if inTransaction { return try body() }; try execute(begin) // Inside another, it is part of that one.
         do { let value = try body(); try execute("COMMIT"); return value }
         catch {
             // The body's error is what the caller needs; a failed close leaves the connection to its deinit.

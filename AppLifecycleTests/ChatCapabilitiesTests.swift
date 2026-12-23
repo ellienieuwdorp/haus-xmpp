@@ -240,16 +240,17 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertEqual(encryption(), .encrypted(verified: false))
     }
 
-    func testAMessageWaitingForKeysIsNotedUntilAPassFindsThem() throws {
+    func testAMessageWaitingForKeysOrAServerIsNotedUntilAPassGetsThem() throws {
         var attention = EncryptionAttention()
-        let noDevices = try XCTUnwrap(OMEMOError.noDevices.errorDescription)
-        for _ in 0..<2 {
-            attention.hold(["bob@example.org": noDevices], shownChat: nil)
-            attention.settlePass(heldForTrust: [])
-            XCTAssertEqual(attention.waitingForKeys, ["bob@example.org"])
+        for wait in [OMEMOError.noDevices, .listUnanswered(isOwn: false), .listUnanswered(isOwn: true)] {
+            for _ in 0..<2 {
+                attention.hold(["bob@example.org": try XCTUnwrap(wait.errorDescription)], shownChat: nil)
+                attention.settlePass(heldForTrust: [])
+                XCTAssertEqual(attention.waits, ["bob@example.org": wait])
+            }
         }
         attention.settlePass(heldForTrust: [])
-        XCTAssertEqual(attention.waitingForKeys, [])
+        XCTAssertEqual(attention.waits, [:])
     }
 
     // The group pill follows `groupRecipients`: an undecided own device and another member's rejected device still hold

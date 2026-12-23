@@ -3,9 +3,9 @@ import XMPPProtocol
 
 extension OMEMOService {
     func recipientsChanged(since saved: PreparedEnvelope, peer: String, account: String) async throws -> Bool {
-        let current = try await load(account).1.devices.filter { $0.profile == saved.envelope.profile && $0.active && ($0.jid == peer || $0.jid == account) }
-        guard !current.contains(where: { $0.trust == .undecided }) else { throw OMEMOError.trustRequired }
-        return current.filter { $0.trust.permitsEncryption }.map(\.id).sorted() != saved.recipientIdentities.sorted()
+        let state = try await load(account).1, version = state.profiles[peer] ?? saved.envelope.profile
+        let current = try state.directRecipients(account: account, peer: peer, version)
+        return version != saved.envelope.profile || current.map(\.id).sorted() != saved.recipientIdentities.sorted()
     }
 
     // Ciphertext that may have been written keeps its recipients: a device trusted since misses this one message, and one no
@@ -19,5 +19,11 @@ extension OMEMOService {
             guard let device = state.devices.first(where: { $0.id == id }), device.active,
                   device.trust.permitsEncryption else { throw OMEMOError.trustRequired }
         }
+    }
+}
+
+extension OMEMOError {
+    var refusesReplay: Bool {
+        [.trustRequired, .versionChoiceRequired, .recipientSetChanged, .unsupportedEncryptedReactions, .unsupportedMessageUpdate].contains(self)
     }
 }

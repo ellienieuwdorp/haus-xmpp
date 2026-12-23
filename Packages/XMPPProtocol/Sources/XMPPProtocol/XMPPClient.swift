@@ -1060,22 +1060,6 @@ public actor XMPPClient {
         return Set(features.compactMap { $0.attributes["var"] })
     }
 
-    /// Nil when no list is published: no node, or a node without an item. A published list can be empty.
-    public func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]? {
-        guard OMEMOWire.bareJID(jid) == jid else { throw XMPPClientError.invalidConfiguration }
-        do {
-            let response = try await requestIQ(type: "get", to: jid, payload: "<pubsub xmlns='\(OMEMOWire.pubsub)'><items node='\(profile.devicesNode)' max_items='1'/></pubsub>")
-            let isOwn = jid == OMEMOWire.bareJID(boundJID)
-            return try Self.logged(response, "\(profile.rawValue) device list") { try Self.decodeDeviceList(response, profile: profile, isOwn: isOwn) }
-        } catch XMPPIQError.stanza(condition: "item-not-found") { return nil }
-    }
-
-    // A node with no item publishes no list, like a missing node.
-    static func decodeDeviceList(_ response: XMLNode, profile: XMPPOMEMOProfile, isOwn: Bool = false) throws -> [UInt32]? {
-        let items = try pubsubItems(response, node: profile.devicesNode)
-        return items.children.isEmpty ? nil : try OMEMOWire.parseDeviceItem(items, profile: profile, isOwn: isOwn)
-    }
-
     public func fetchOMEMOBundle(for jid: String, deviceID: UInt32, profile: XMPPOMEMOProfile) async throws -> XMPPOMEMOBundle {
         guard OMEMOWire.bareJID(jid) == jid, OMEMOWire.validID(deviceID) else { throw XMPPClientError.invalidConfiguration }
         let node = profile.bundlesNode(deviceID: deviceID)
@@ -1105,7 +1089,7 @@ public actor XMPPClient {
     }
 
     // Attributes hold contact and room JIDs: a response that fails to decode is logged by `shape` and `what` alone.
-    private static func logged<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
+    static func logged<T>(_ response: XMLNode, _ what: String, _ decode: () throws -> T) throws -> T {
         do { return try decode() }
         catch XMPPIQError.malformedResponse {
             #if canImport(os)
@@ -1122,7 +1106,7 @@ public actor XMPPClient {
         return node.name + (node.children.isEmpty ? "" : "#\(node.children.count)[\(children)]")
     }
 
-    private static func pubsubItems(_ response: XMLNode, node: String) throws -> XMLNode {
+    static func pubsubItems(_ response: XMLNode, node: String) throws -> XMLNode {
         let pubsub = try OMEMOWire.singleton(response, "pubsub", OMEMOWire.pubsub)
         let items = try OMEMOWire.singleton(pubsub, "items", OMEMOWire.pubsub)
         guard items.attributes["node"] == node else { throw XMPPIQError.malformedResponse }

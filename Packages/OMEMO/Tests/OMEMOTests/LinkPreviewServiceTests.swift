@@ -79,8 +79,7 @@ final class LinkPreviewServiceTests: XCTestCase {
         XCTAssertEqual(queued?.linkPreview, ownPreview(), "Queued on modern, the edit keeps the preview")
 
         // The chat falls back to legacy before the edit is sealed.
-        let legacy = try await f.a.refreshDevices(account: f.alice, peer: f.bob, profile: .legacy, transport: f.aTransport)
-        for device in legacy.devices where device.active { try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .accepted) }
+        _ = try await f.addLegacyOnlyDevice(of: f.bob)
         let prepared = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport)
         XCTAssertTrue(prepared.messageIDs.contains(id))
         XCTAssertEqual(prepared.droppedLinkPreviews, [id])

@@ -45,7 +45,7 @@ struct TimelineAlbum: Equatable {
         let endsWide = !hasCaption && (last.message.securityNotice != nil || last.message.returned != nil)
         let members = tiles.enumerated().map { index, tile in
             TimelineRow(message: tile.message, dateHeader: tile.dateHeader, startsRun: tile.startsRun, endsRun: last.endsRun,
-                        showsUnreadDivider: tile.showsUnreadDivider,
+                        showsUnreadDivider: tile.showsUnreadDivider, startsOlderEncryption: tile.startsOlderEncryption,
                         album: TimelineAlbum(id: first.message.id, index: index, count: tiles.count, hasCaption: hasCaption, endsWide: endsWide))
         }
         var row = members.first

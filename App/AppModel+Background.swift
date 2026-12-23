@@ -272,12 +272,17 @@ extension AppModel {
     }
 
     // An alert where it can be seen (iOS in front; a Mac with a window on screen), else a notice.
-    func showFailure(_ rejected: RejectedOutgoing) {
+    func showFailure(_ rejected: RejectedOutgoing) { showFailures([rejected]) }
+
+    // One alert for everything a pass undid; a second would replace the first.
+    func showFailures(_ rejected: [RejectedOutgoing]) {
+        guard !rejected.isEmpty else { return }
         guard Self.attention.showsDeliveryAlert(lifecycle) else {
             return postNotice(NotificationIdentity.returned(accountID: accountID), NotificationPlanner.returnedBody)
         }
-        let name = chats.first { $0.id == rejected.chatID }?.displayTitle ?? AppModel.displayName(for: rejected.chatID, title: nil)
-        self.error = rejected.alert(name: name, isGroup: isGroup(rejected.chatID))
+        self.error = rejected.alert(isGroup: isGroup) { chat in
+            chats.first { $0.id == chat }?.displayTitle ?? AppModel.displayName(for: chat, title: nil)
+        }
     }
 
     // Nothing after a notification action sends a returned message again before the app opens.

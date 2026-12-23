@@ -17,9 +17,9 @@ struct DeviceTrustFacts: Equatable {
     }
 
     init(_ overview: EncryptionOverview, peer: String) {
-        // Only the sending profile's devices decide the pill, never one held for reading in the other profile.
-        self.init(peerTrust: overview.devices.filter { $0.jid == peer && $0.active && $0.profile == overview.profile }.map(\.trust), needsReview: overview.needsTrust,
-                  peerKnown: overview.isPeerKnown)
+        // Only devices that sending is for or waits on decide the pill, never one held for reading.
+        self.init(peerTrust: overview.devices.filter { $0.jid == peer && $0.active && overview.concernsSending($0) }.map(\.trust),
+                  needsReview: overview.needsTrust || overview.needsVersionChoice, peerKnown: overview.isPeerKnown)
     }
 
     init(_ group: GroupChatState, account: String) {
@@ -85,21 +85,22 @@ struct ChatCapabilities: Equatable {
     }
 }
 
-// Only a queued send waiting for a fingerprint decision marks a chat for review; other problems are footer text.
+// Only a queued send waiting for the user's decision marks a chat for review; other problems are footer text.
 // Nothing here changes stored trust, so a transient problem never moves the pill.
 struct EncryptionAttention: Equatable {
     private(set) var diagnostics = ""
     private(set) var heldForTrust: Set<String> = []
     private(set) var groupProblems: [String: String] = [:]
-    // Direct chats whose messages wait because no keys are published for the address.
-    private(set) var waitingForKeys: Set<String> = []
-    private var foundWithoutKeys: Set<String> = []
+    // Direct chats whose messages wait for keys or a server, which the user can do nothing about.
+    private(set) var waits: [String: OMEMOError] = [:]
+    private var foundWaits: [String: OMEMOError] = [:]
+    private static let quietWaits: [OMEMOError] = [.noDevices, .listUnanswered(isOwn: true), .listUnanswered(isOwn: false)]
     // Every connection and retry checks the keys again; a failure alerts once until they are good.
     private var alertedKeys = false
 
     // The outbox reports holds as user-facing text, so a trust hold is recognised by that text.
     static func needsTrustDecision(issue: String) -> Bool {
-        [OMEMOError.trustRequired, .identityChanged].contains { $0.errorDescription == issue }
+        [OMEMOError.trustRequired, .identityChanged, .versionChoiceRequired].contains { $0.errorDescription == issue }
     }
 
     mutating func note(_ text: String) { diagnostics = text }
@@ -116,17 +117,17 @@ struct EncryptionAttention: Equatable {
     mutating func hold(_ blocked: [String: String], shownChat: String?) -> Set<String> {
         let trust = Set(blocked.filter { Self.needsTrustDecision(issue: $0.value) }.keys)
         heldForTrust.formUnion(trust)
-        let keyless = blocked.filter { $0.value == OMEMOError.noDevices.errorDescription }.keys
-        waitingForKeys.formUnion(keyless)
-        foundWithoutKeys.formUnion(keyless)
+        let found = blocked.compactMapValues { text in Self.quietWaits.first { $0.errorDescription == text } }
+        waits.merge(found) { $1 }
+        foundWaits.merge(found) { $1 }
         if let shownChat, let reason = blocked[shownChat] { diagnostics = reason }
         return trust
     }
 
     mutating func settlePass(heldForTrust held: Set<String>) {
         heldForTrust = held
-        waitingForKeys = foundWithoutKeys
-        foundWithoutKeys = []
+        waits = foundWaits
+        foundWaits = [:]
     }
 
     mutating func trustDecided(in chatID: String) { heldForTrust.remove(chatID) }

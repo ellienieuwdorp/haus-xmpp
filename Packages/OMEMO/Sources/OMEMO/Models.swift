@@ -76,8 +76,9 @@ public struct EncryptionOverview: Sendable {
     public let profile: XMPPOMEMOProfile
     public let localDeviceID: UInt32
     public let localFingerprint: String
-    /// The selected version's devices of both owners (the recipients of new messages), followed by any device of the
-    /// other version whose retained incoming ciphertext for this chat waits on its trust decision.
+    /// The selected version's devices of both owners (the recipients of new messages), any that reads only legacy OMEMO
+    /// and holds an OMEMO 2 chat for review, then those of the other version whose retained incoming ciphertext for this
+    /// chat waits on their trust decision.
     public let devices: [EncryptionDevice]
     /// Some device of either owner is published only in the other OMEMO version. Informational: sending goes ahead
     /// to the devices of this version.
@@ -90,6 +91,13 @@ public struct EncryptionOverview: Sendable {
     /// A device refresh for this peer has completed, so an empty or unusable device list is an answer rather than
     /// "not fetched yet".
     public var isPeerKnown = false
+    /// Listed devices, not rejected, that read only legacy OMEMO: a trusted one keeps the chat in it.
+    public var legacyOnlyDevices: [EncryptionDevice] = []
+    /// Trusted devices that keep a chat in legacy OMEMO: those that read only it, and those not known to read OMEMO 2.
+    public var unconfirmedDevices: [EncryptionDevice] = []
+    /// OMEMO 2 devices, known from before, that can't be sent to in it now while their legacy OMEMO stays, when someone is
+    /// verified: a chat in OMEMO 2 waits for them, or for `OMEMOService.useOlderEncryption`.
+    public var withheldDevices: [EncryptionDevice] = []
     /// The peer's new devices wait for a decision, because the user verified one of theirs before.
     public var holdsNewDevices = false
 
@@ -99,13 +107,22 @@ public struct EncryptionOverview: Sendable {
         self.hasIncompatibleDevices = hasIncompatibleDevices; self.isPeerKnown = isPeerKnown
     }
 
-    public var needsTrust: Bool { devices.contains { $0.profile == profile && $0.active && $0.trust == .undecided } }
+    /// New messages go to this device, or wait for a decision about it.
+    public func concernsSending(_ device: EncryptionDevice) -> Bool {
+        device.profile == profile || legacyOnlyDevices.contains { $0.id == device.id }
+    }
+    public var needsTrust: Bool { devices.contains { concernsSending($0) && $0.active && $0.trust == .undecided } }
+    public var needsVersionChoice: Bool { profile == .modern && !withheldDevices.isEmpty }
     /// Messages sent in the other version are held until one of these devices is decided.
-    public var needsIncomingReview: Bool { devices.contains { $0.profile != profile && $0.active && $0.trust == .undecided } }
+    public var needsIncomingReview: Bool { devices.contains { !concernsSending($0) && $0.active && $0.trust == .undecided } }
 }
 
 public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
     case unavailable, noDevices, trustRequired, identityChanged, notForThisDevice
+    /// Sending waits for devices in `EncryptionOverview.withheldDevices`.
+    case versionChoiceRequired
+    /// Sending waits for a server to say which devices of the account or the contact read only legacy OMEMO.
+    case listUnanswered(isOwn: Bool)
     /// Group members, by address, with no keys or with a device that reads only the other OMEMO version.
     case membersWithoutKeys([String])
     /// Permanently unreadable here (a trusted device's ciphertext failed to decrypt, or keys addressed this device
@@ -123,6 +140,8 @@ public enum OMEMOError: Error, Equatable, Sendable, LocalizedError {
         case .noDevices: "No encryption keys were found. The address may be wrong, or encryption isn’t set up there yet. Messages are sent once it is."
         case .membersWithoutKeys: "Some members can’t receive encrypted messages yet. Messages are sent once they can."
         case .trustRequired: "Review the encryption devices before sending or opening messages."
+        case .versionChoiceRequired: "Newer encryption is missing for a device. Choose in the chat whether to wait."
+        case .listUnanswered(let isOwn): "Messages wait until \(isOwn ? "your" : "their") server answers."
         case .identityChanged: "A device’s encryption identity changed. Compare its new fingerprint before continuing."
         case .notForThisDevice: "This message was not encrypted for this device."
         case .undecryptable: "This message could not be decrypted on this device."
@@ -160,11 +179,17 @@ struct AccountEncryptionState: Codable {
     // Owners the user verified a device of. Kept apart from the devices: a server that withdraws or replaces the verified
     // one must not get another trusted automatically.
     var verifiedOwners: Set<String> = []
-    init(engines: [String: Data]) { self.engines = engines }
+    // Updates queued while their chat was in OMEMO 2 (`PrivateUpdates.swift`).
+    var privateUpdates: Set<String> = []
+    // OMEMO 2 device records the user verified before a changed key or a lower decision.
+    var verifiedBefore: Set<String> = []
+    // OMEMO 2 device records known to read what is sent in it (`ModernProof.swift`). Nil until `load` seeds it.
+    var provenDevices: Set<String>?
+    init(engines: [String: Data]) { self.engines = engines; provenDevices = [] }
     enum CodingKeys: String, CodingKey {
         case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
-        case brokenSessions, repairAttempts, verifiedOwners, removedRooms
+        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates, verifiedBefore, provenDevices
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -182,6 +207,9 @@ struct AccountEncryptionState: Codable {
         brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]
         repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
         removedRooms = try values.decodeIfPresent(Set<String>.self, forKey: .removedRooms) ?? []
+        privateUpdates = try values.decodeIfPresent(Set<String>.self, forKey: .privateUpdates) ?? []
+        verifiedBefore = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedBefore) ?? []
+        provenDevices = try values.decodeIfPresent(Set<String>.self, forKey: .provenDevices)
         // A version that does not write this key keeps the rejected devices, whose owners may have been in it.
         verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners)
             ?? Set(devices.filter { $0.trust == .rejected }.map(\.jid))
@@ -258,7 +286,7 @@ public struct EncryptionPreparation: Sendable {
     /// Messages and corrections sealed without their queued link preview after a legacy fallback. The stored
     /// preview is dropped too, so the sender's bubble shows what the peer got.
     public var droppedLinkPreviews: Set<String> = []
-    /// Messages failed because their recipient's address takes none.
+    /// Messages failed because their recipient's address takes none, or reactions and unsends that would now go out readable.
     public var failed: [RejectedOutgoing] = []
 }
 

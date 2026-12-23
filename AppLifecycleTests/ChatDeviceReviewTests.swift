@@ -33,6 +33,57 @@ final class ChatDeviceReviewTests: XCTestCase {
         XCTAssertTrue(ChatDeviceReview.explanation(sendingWaits: true, identityChanged: false, isGroup: true).hasPrefix("Check its fingerprint"))
     }
 
+    func testDetailsSayWhyAChatUsesOlderEncryption() {
+        func notes(_ profile: XMPPOMEMOProfile, _ legacyOnly: [EncryptionDevice], missed: [String: Int] = [:]) -> [String] {
+            var overview = EncryptionOverview(profile: profile, localDeviceID: 1, localFingerprint: "", devices: legacyOnly,
+                                              hasIncompatibleDevices: !missed.isEmpty, isPeerKnown: true)
+            overview.legacyOnlyDevices = legacyOnly
+            overview.unconfirmedDevices = legacyOnly.filter(\.trust.permitsEncryption)
+            overview.otherVersionOnlyDevices = missed
+            return EncryptionVersionCopy.notes(overview, account: account, peer: contact, name: "Alex")
+        }
+        let theirs = device(contact, 4, .legacy, trust: .automatic), own = device(account, 5, .legacy, trust: .accepted)
+        XCTAssertEqual(notes(.modern, []), [])
+        XCTAssertEqual(notes(.modern, [device(contact, 4, .legacy)]), [], "The review card asks about it")
+        XCTAssertEqual(notes(.legacy, [theirs]), ["Newer encryption can’t be used with one of Alex’s devices, so this chat uses the older kind. "
+            + "Messages stay encrypted, but servers can see reactions, receipts and unsends."])
+        XCTAssertTrue(notes(.legacy, [own])[0].hasPrefix("Newer encryption can’t be used with one of your devices, so"))
+        XCTAssertTrue(notes(.legacy, [own, theirs])[0].hasPrefix("Newer encryption can’t be used with one of your devices and one of Alex’s, so"))
+        XCTAssertEqual(notes(.modern, [], missed: [contact: 1]), ["1 of Alex’s devices can’t read what is sent here."])
+    }
+
+    // Whose device is missing is named, and a device that waits for approval is asked about first.
+    func testAHiddenDeviceAsksInsteadOfFallingBack() {
+        var overview = EncryptionOverview(profile: .modern, localDeviceID: 1, localFingerprint: "", devices: [], isPeerKnown: true)
+        XCTAssertNil(VersionChoice(overview, account: account, name: "Alex"))
+        let theirs = device(contact, 4, trust: .verified, active: false), own = device(account, 4, trust: .accepted, active: false)
+        overview.withheldDevices = [own, theirs]
+        let both = VersionChoice(overview, account: account, name: "Alex")
+        XCTAssertEqual(both?.title, "Newer encryption is missing for Alex and your other device")
+        XCTAssertEqual(both?.devices, [own.id, theirs.id])
+        overview.withheldDevices = [theirs]
+        XCTAssertEqual(VersionChoice(overview, account: account, name: "Alex")?.title, "Newer encryption is missing for Alex")
+        XCTAssertTrue(DeviceTrustFacts(overview, peer: contact).needsReview)
+        overview.withheldDevices = [own]
+        XCTAssertEqual(VersionChoice(overview, account: account, name: "Alex")?.title, "Newer encryption is missing for your other device")
+
+        var asking = EncryptionOverview(profile: .modern, localDeviceID: 1, localFingerprint: "", devices: [device(contact, 5)], isPeerKnown: true)
+        asking.withheldDevices = overview.withheldDevices
+        XCTAssertNil(VersionChoice(asking, account: account, name: "Alex"))
+    }
+
+    // One that reads only older encryption is reviewed as the new device it is, not as one that only sent something.
+    func testAWaitingLegacyOnlyDeviceHoldsSending() {
+        let trusted = device(contact, 4, trust: .verified), waiting = device(contact, 5, .legacy)
+        var overview = EncryptionOverview(profile: .modern, localDeviceID: 1, localFingerprint: "", devices: [trusted, waiting], isPeerKnown: true)
+        XCTAssertFalse(overview.needsTrust)
+        XCTAssertTrue(overview.needsIncomingReview)
+        overview.legacyOnlyDevices = [waiting]
+        XCTAssertTrue(overview.needsTrust)
+        XCTAssertFalse(overview.needsIncomingReview)
+        XCTAssertEqual(DeviceTrustFacts(overview, peer: contact).peerTrust, [.verified, .undecided])
+    }
+
     // Chat details count a device that joined others lately and was trusted without a question, never as verified.
     func testADeviceAddedBesideKnownOnesIsCalledNewForAWeek() {
         let now = Date(timeIntervalSince1970: 1_790_000_000), yesterday = now.addingTimeInterval(-86_400)

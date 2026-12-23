@@ -47,6 +47,7 @@ extension AccountEncryptionState {
         // Without a key of its own, this version compares with the other one's.
         if last.map({ $0.id != device.id }) ?? records.contains(where: { $0.identity != device.identity }) {
             device.identityChanged = true
+            if device.trust == .verified, profile == .modern { verifiedBefore.insert(device.id) }
             if device.trust != .rejected { device.trust = .undecided }
         }
         device.active = true
@@ -63,10 +64,26 @@ extension AccountEncryptionState {
         bundles[device.id] = bundle
     }
 
+    // Every key seen under the ID goes, and the selected one in the other version too, whose list may still have to change.
+    mutating func retire(_ device: EncryptionDevice, from profile: XMPPOMEMOProfile) {
+        for index in devices.indices where devices[index].jid == device.jid && devices[index].profile == profile
+            && devices[index].deviceID == device.deviceID {
+            devices[index].active = false
+            change(index, to: .rejected)
+        }
+        decide(.rejected, about: device)
+    }
+
+    private mutating func change(_ index: Int, to trust: DeviceTrust) {
+        let device = devices[index]
+        if device.trust == .verified, trust != .verified, device.profile == .modern { verifiedBefore.insert(device.id) }
+        devices[index].trust = trust
+    }
+
     // Losing the verified device leaves its owner guarded. Accepting a waiting one ends that, unless another still waits.
     mutating func decide(_ trust: DeviceTrust, about device: EncryptionDevice) {
         for index in devices.indices where devices[index].jid == device.jid && devices[index].identity == device.identity
-            && (trust == .rejected || devices[index].deviceID == device.deviceID) { devices[index].trust = trust }
+            && (trust == .rejected || devices[index].deviceID == device.deviceID) { change(index, to: trust) }
         let owned = devices.filter { $0.jid == device.jid }
         if owned.contains(where: { $0.trust == .verified }) {
             verifiedOwners.insert(device.jid)

@@ -14,7 +14,7 @@ extension AppModel {
     // A 1:1 chat's sending then waits only on the account's own devices, so the card must not name the contact.
     var encryptionReviewIsOwnDevice: Bool {
         guard let chat = encryptionOverviewChatID, !isGroup(chat), let overview = encryptionOverview(for: chat) else { return false }
-        let undecided = overview.devices.filter { $0.profile == overview.profile && $0.active && $0.trust == .undecided }
+        let undecided = overview.devices.filter { overview.concernsSending($0) && $0.active && $0.trust == .undecided }
         return !undecided.isEmpty && undecided.allSatisfy { $0.jid == accountID }
     }
 
