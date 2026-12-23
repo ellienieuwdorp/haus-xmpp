@@ -131,6 +131,25 @@ struct EncryptionResetTests {
         }
     }
 
+    @Test func encryptionStateAndWhatItCoversAreSavedTogetherOrNotAtAll() async throws {
+        try await withEncryptedStore(account: account, chats: [(peer, "Bob")]) { [account, peer] store, _ in
+            _ = try await store.insertMessage(StoredMessage(id: "theirs", accountID: account, chatID: peer, senderID: peer, body: "Hi", isOutgoing: false,
+                                                            wireID: "w"))
+            func queue(_ target: String) async throws {
+                try await store.savingEncryptionState(accountID: account, expectedRevision: 1, data: Data([7])) { store in
+                    _ = try store.enqueueReaction(StoredReactionUpdate(id: "r", accountID: account, chatID: peer, targetMessageID: "theirs",
+                                                                       targetWireID: target,
+                                                                       actorID: account, reactions: ["👍"], createdAt: Date(timeIntervalSince1970: 1_000)))
+                }
+            }
+            await #expect(throws: MessageStoreError.invalidValue) { try await queue("missing") }
+            #expect(try await store.encryptionState(accountID: account)?.revision == 1)
+            try await queue("w")
+            #expect(try await store.encryptionState(accountID: account)?.data == Data([7]))
+            #expect(try await store.unsentUpdateNames(accountID: account).map(\.id) == ["r"])
+        }
+    }
+
     @Test func resetChangesNothingWhenTheRowMovedOnOrTheNewIDWasUsedBefore() async throws {
         try await withEncryptedStore(account: account, chats: [(peer, "Bob")]) { store, _ in
             try await store.recordEncryptionDeviceID(accountID: account, deviceID: 111)

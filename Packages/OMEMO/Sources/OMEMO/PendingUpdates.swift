@@ -96,10 +96,12 @@ extension OMEMOService {
            EncryptedContent.linkMetadataRides(shown.metadata, body: body, modern: true, fileSharing: target.attachment != nil) {
             preview = StoredLinkPreview(shown.metadata, source: .own)
         }
-        if kind == .retraction { try await notePrivateUpdate(id, chatID: chatID, account: account) }
         do {
-            _ = try await store.enqueueMessageUpdate(accountID: account, id: id, kind: kind, chatID: chatID, targetMessageID: messageID, body: body,
-                                                     linkPreview: preview)
+            let enqueue: @Sendable (isolated MessageStore) throws -> Bool = { [preview] store in
+                try store.enqueueMessageUpdate(accountID: account, id: id, kind: kind, chatID: chatID, targetMessageID: messageID, body: body,
+                                               linkPreview: preview)
+            }
+            _ = kind == .retraction ? try await queuePrivate(id, chatID: chatID, account: account, enqueue) : try await enqueue(store)
         } catch MessageStoreError.invalidValue { throw OMEMOError.unsupportedMessageUpdate }
         return id
     }
@@ -120,17 +122,18 @@ extension OMEMOService {
         let update = StoredReactionUpdate(id: UUID().uuidString, accountID: account, chatID: chatID,
                                            targetMessageID: messageID, targetWireID: wireID, actorID: account,
                                            reactions: values, createdAt: Date())
-        try await notePrivateUpdate(update.id, chatID: chatID, account: account)
-        _ = try await store.enqueueReaction(update)
+        _ = try await queuePrivate(update.id, chatID: chatID, account: account) { try $0.enqueueReaction(update) }
         return update.id
     }
 
     func queueReceiptLocked(account: String, chatID: String, messageID: String, kind: StoredUpdate.Kind) async throws -> String? {
         let (_, state) = try await load(account)
         guard state.groupRooms[chatID] == nil, state.profiles[chatID] != nil else { return nil }
-        try await notePrivateUpdate(AccountEncryptionState.receiptKey(messageID), chatID: chatID, account: account)
-        do { return try await store.enqueueReceipt(accountID: account, chatID: chatID, targetMessageID: messageID, kind: kind) }
-        catch MessageStoreError.invalidValue { return nil }
+        do {
+            return try await queuePrivate(AccountEncryptionState.receiptKey(messageID), chatID: chatID, account: account) {
+                try $0.enqueueReceipt(accountID: account, chatID: chatID, targetMessageID: messageID, kind: kind)
+            }
+        } catch MessageStoreError.invalidValue { return nil }
     }
 
     // The client checks a room and its members before it writes, and reports those failures only as `XMPPGroupError`.

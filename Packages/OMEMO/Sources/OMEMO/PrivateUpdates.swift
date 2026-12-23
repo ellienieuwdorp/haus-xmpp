@@ -13,13 +13,18 @@ extension AccountEncryptionState {
 }
 
 extension OMEMOService {
-    // Written first: a crash in between leaves a key without an update, which the next pass forgets.
-    func notePrivateUpdate(_ key: String, chatID: String, account: String) async throws {
+    // Queues an update together with its key: an extension ending an outbox pass between two writes would forget the key.
+    func queuePrivate<T: Sendable>(_ key: String, chatID: String, account: String,
+                                   _ enqueue: @Sendable (isolated MessageStore) throws -> T) async throws -> T {
         let (revision, old) = try await load(account)
-        guard old.groupRooms[chatID] == nil, old.profiles[chatID] == .modern, !old.privateUpdates.contains(key) else { return }
+        guard old.groupRooms[chatID] == nil, old.profiles[chatID] == .modern else { return try await enqueue(store) }
         var state = old
         state.privateUpdates.insert(key)
-        try await save(state, revision: revision, account: account)
+        do {
+            let queued = try await store.savingEncryptionState(accountID: account, expectedRevision: revision, data: encode(state, account: account), enqueue)
+            committed(state, revision: revision, account: account)
+            return queued
+        } catch { forgetState(account); throw error }
     }
 
     // A plain update has no recipient devices to look up.
