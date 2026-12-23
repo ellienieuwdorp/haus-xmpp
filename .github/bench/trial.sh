@@ -5,6 +5,7 @@
 #                   store; `cache` yes compiles through a cache kept between jobs, after an `edit` to app or base code
 #         series    one build-for-testing, then each of `arms` on a simulator of its own, in the order given
 #         build     only builds: compares index store, compilation cache and incremental cases
+#         apps      the iOS device build and the Mac tests, as in apps.yml; takes `index`, `cache` and `edit` too
 #         packages  every package's tests, one after another in one shared scratch folder
 #   arms  none | fewer (services switched off in launchd_sim's own store) | simslim (the pinned release) | restored
 #         (booted once, archived and unpacked again), each optionally with a device type after a colon
@@ -104,6 +105,17 @@ edit() {
   esac
 }
 
+# The extra build settings a trial asks for, and its source edit.
+prepare_settings() {
+  settings=()
+  [[ "$(field index yes)" == yes ]] || settings+=(COMPILER_INDEX_STORE_ENABLE=NO)
+  if [[ "$(field cache no)" == yes ]]; then
+    settings+=("${cache[@]}")
+    du -sh "$RUNNER_TEMP/cas" 2>/dev/null || echo "No compile cache to start from"
+  fi
+  edit "$(field edit none)"
+}
+
 cache=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
 build() { bench run "$out" build xcodebuild build-for-testing "${project[@]}" -destination "platform=iOS Simulator,id=$UDID" "$@"; }
 
@@ -157,13 +169,7 @@ case "$mode" in
       fewer) switch_off ;;
       early) slim=fewer; mark boot; boot --no-wait ;;
     esac
-    settings=()
-    [[ "$(field index yes)" == yes ]] || settings+=(COMPILER_INDEX_STORE_ENABLE=NO)
-    if [[ "$(field cache no)" == yes ]]; then
-      settings+=("${cache[@]}")
-      du -sh "$RUNNER_TEMP/cas" 2>/dev/null || echo "No compile cache to start from"
-    fi
-    edit "$(field edit none)"
+    prepare_settings
     mark build-and-test
     bench run "$out" test xcodebuild test "${project[@]}" ${settings[@]+"${settings[@]}"} -destination "platform=iOS Simulator,id=$UDID" \
       -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO || failed=$?
@@ -217,6 +223,18 @@ case "$mode" in
     fresh cache-base-package-edit COMPILER_INDEX_STORE_ENABLE=NO "${cache[@]}"
     git checkout -q -- App; rm Packages/XMPPProtocol/Sources/XMPPProtocol/BenchmarkEdit.swift
     fresh plain-2
+    ;;
+  apps)
+    start_sampler; trap finish EXIT
+    prepare_settings
+    settings+=(CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO "CODE_SIGN_IDENTITY=")
+    mark device
+    bench run "$out" device xcodebuild build -project HausXMPP.xcodeproj -scheme HausXMPP -configuration Debug \
+      -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData "${settings[@]}"
+    mark mac
+    bench run "$out" mac xcodebuild test -project HausXMPP.xcodeproj -scheme HausXMPPMac -destination 'platform=macOS' \
+      -derivedDataPath build/DerivedData "${settings[@]}"
+    grep -E 'Executed [1-9]|Test run with' "$out/mac.log" | tail -3
     ;;
   packages)
     start_sampler; trap finish EXIT

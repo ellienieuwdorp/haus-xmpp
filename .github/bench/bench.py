@@ -67,12 +67,14 @@ def sample(out):
         while not stop.is_set():
             now, rows = time.time(), processes()
             phase = (marks(out) or [(0, "start")])[-1][1]
-            resident = collections.Counter()
+            resident, burst = collections.Counter(), collections.Counter()
             for pid, _, rss, cpu, command in rows:
                 name = label(command)
                 resident[name] += rss
                 # CPU time from before the first sample is not this trial's.
-                used[phase][name] += max(0.0, cpu - seen.get((pid, name), 0.0 if started else cpu))
+                spent = max(0.0, cpu - seen.get((pid, name), 0.0 if started else cpu))
+                used[phase][name] += spent
+                burst[name] += spent
                 seen[(pid, name)] = cpu
                 first.setdefault(name, now)
             started = True
@@ -81,6 +83,7 @@ def sample(out):
             vm = dict(re.findall(r'"?([\w -]+)"?:\s+(\d+)\.', sh("vm_stat")))
             log.write(json.dumps({
                 "t": now, "phase": phase, "load": "%.1f" % os.getloadavg()[0], "procs": len(rows),
+                "top": [(name, round(cpu)) for name, cpu in burst.most_common(6) if cpu >= 1],
                 "sim": sum(1 for r in rows if label(r[4]).startswith("sim:")),
                 "free": int(vm.get("Pages free", 0)), "compressor": int(vm.get("Pages occupied by compressor", 0)),
                 "swapouts": int(vm.get("Swapouts", 0)), "pageins": int(vm.get("Pageins", 0)), "took": time.time() - now}) + "\n")
@@ -212,6 +215,9 @@ def report(out):
             print(f"CPU in {phase}: " + ", ".join(f"{n} {s:.0f}s" for n, s in top[:22] if s >= 1))
         print("Peak RSS MB: " + ", ".join(f"{n} {r}" for n, r in data["rss_mb"][:14]))
     samples = [json.loads(l) for l in open(os.path.join(out, "samples.jsonl"))] if os.path.exists(os.path.join(out, "samples.jsonl")) else []
+    for s in samples:
+        busiest = ", ".join(f"{name} {cpu}s" for name, cpu in s["top"])
+        print(f"{s['t'] - samples[0]['t']:5.0f}s {s['phase']} load {s['load']} sim {s['sim']} | {busiest}")
     if samples:
         result["peak"] = {"load": max(float(s["load"]) for s in samples), "procs": max(s["procs"] for s in samples),
                           "sim": max(s["sim"] for s in samples),
