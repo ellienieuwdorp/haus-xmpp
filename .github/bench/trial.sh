@@ -2,7 +2,8 @@
 # One benchmark job on a fresh hosted runner. TRIAL is a JSON object from plan.json:
 #   mode  stock     one `xcodebuild test`, as in apps.yml; `boot` can be fewer, which switches services off beforehand, or
 #                   early, which also boots the simulator while the build runs; `index` no leaves out the index
-#                   store; `cache` yes compiles through a cache kept between jobs, after an `edit` to app or base code
+#                   store; `cache` yes compiles through a cache kept between jobs, after an `edit` to app or base code;
+#                   `plain` yes leaves out all monitoring and prints as little as apps.yml does
 #         series    one build-for-testing, then each of `arms` on a simulator of its own, in the order given
 #         build     only builds: compares index store, compilation cache and incremental cases
 #         apps      the iOS device build and the Mac tests, as in apps.yml; takes `index`, `cache` and `edit` too
@@ -127,11 +128,14 @@ run_tests() {
 }
 
 # Not through `bench`: a background function runs in a subshell, which would take the signal instead of the sampler.
-start_sampler() { python3 -I "$here/bench.py" sample "$out" & sampler=$!; }
+sampler=
+start_sampler() { [[ "$plain" == no ]] || return 0; python3 -I "$here/bench.py" sample "$out" & sampler=$!; }
 stop_sampler() {
   mark report
-  kill -TERM "$sampler" 2>/dev/null || true
-  wait "$sampler" || true
+  if [[ -n "$sampler" ]]; then
+    kill -TERM "$sampler" 2>/dev/null || true
+    wait "$sampler" || true
+  fi
   bench report "$out" || true
   mark end
 }
@@ -139,19 +143,23 @@ finish() {
   local status=$?
   out="$root"
   stop_sampler
-  kill "$watchdog" 2>/dev/null || true
+  [[ -z "$watchdog" ]] || kill "$watchdog" 2>/dev/null || true
   exit "$status"
 }
 
 # Ahead of the simulator's hundreds of processes, so the job can still report when they take the whole machine.
-if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+plain=$(field plain no)
+if [[ -n "${GITHUB_ACTIONS:-}" && "$plain" == no ]]; then
   # pgrep leaves out its own ancestors, which these are, unless told otherwise.
   runner=$(pgrep -af 'Runner\.(Listener|Worker)' | tr '\n' ' ') || true
   # shellcheck disable=SC2086 # One argument per process.
   sudo -n renice -n -15 -p $runner || true
 fi
-python3 -I "$here/bench.py" watchdog "$RUNNER_TEMP/bench-child" $$ "${BENCH_LIMIT:-2100}" & watchdog=$!
-trap 'kill "$watchdog" 2>/dev/null || true' EXIT
+watchdog=
+if [[ "$plain" == no ]]; then
+  python3 -I "$here/bench.py" watchdog "$RUNNER_TEMP/bench-child" $$ "${BENCH_LIMIT:-2100}" & watchdog=$!
+fi
+trap '[[ -z "$watchdog" ]] || kill "$watchdog" 2>/dev/null || true' EXIT
 
 chosen=$(pick)
 UDID=${chosen%% *}
@@ -171,9 +179,15 @@ case "$mode" in
     esac
     prepare_settings
     mark build-and-test
-    bench run "$out" test xcodebuild test "${project[@]}" ${settings[@]+"${settings[@]}"} -destination "platform=iOS Simulator,id=$UDID" \
-      -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO || failed=$?
-    running_services
+    command=(xcodebuild test "${project[@]}" ${settings[@]+"${settings[@]}"} -destination "platform=iOS Simulator,id=$UDID"
+      -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO)
+    if [[ "$plain" == no ]]; then
+      bench run "$out" test "${command[@]}" || failed=$?
+      running_services
+    else
+      "${command[@]}" -quiet 2>&1 | sed 's/^/0 /' > "$out/test.log" || failed=$?
+      grep -E 'elapsed -- Testing started|error: ' "$out/test.log" | head -20 || true
+    fi
     exit "${failed:-0}"
     ;;
   series)
