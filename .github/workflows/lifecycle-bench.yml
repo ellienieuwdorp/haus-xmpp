@@ -1,0 +1,108 @@
+# Lifecycle and build timing experiments, for the measurement pull request from ci/lifecycle-bench alone.
+# .github/bench/plan.json lists the trials and .github/bench/trial.sh runs one.
+#
+# As in apps.yml: GitHub-hosted runners only, a read-only token, no secrets, actions pinned to full commit SHAs.
+name: Lifecycle benchmark
+
+on:
+  pull_request:
+    paths: ['.github/bench/**', '.github/workflows/lifecycle-bench.yml']
+
+permissions: {}
+
+concurrency:
+  group: lifecycle-bench
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan
+    if: github.head_ref == 'ci/lifecycle-bench' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      trials: ${{ steps.read.outputs.trials }}
+      builds: ${{ steps.read.outputs.builds }}
+      parallel: ${{ steps.read.outputs.parallel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: read
+        run: jq -r '"trials=\(.trials | tojson)", "builds=\(.builds | tojson)", "parallel=\(.parallel)"' .github/bench/plan.json >> "$GITHUB_OUTPUT"
+
+  # One compiled test plan per Xcode, so trials that only boot and test share the same products.
+  products:
+    name: Products (Xcode ${{ matrix.xcode }})
+    needs: plan
+    if: needs.plan.outputs.builds != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        xcode: ${{ fromJSON(needs.plan.outputs.builds) }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build
+        run: |
+          xcodebuild build-for-testing -project HausXMPP.xcodeproj -scheme HausXMPPLifecycle \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData -quiet ONLY_ACTIVE_ARCH=YES ARCHS=arm64
+          tar -cf products.tar build/DerivedData/Build/Products
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: products-${{ matrix.xcode }}
+          path: products.tar
+          retention-days: 7
+
+  trial:
+    name: ${{ matrix.trial.name }}
+    needs: [plan, products]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.products.result != 'failure' }}
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.parallel) }}
+      matrix:
+        trial: ${{ fromJSON(needs.plan.outputs.trials) }}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.trial.xcode }}.app/Contents/Developer
+      TRIAL: ${{ toJSON(matrix.trial) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.trial.mode == 'products' || matrix.trial.mode == 'restored'
+        with:
+          name: products-${{ matrix.trial.xcode }}
+      - name: Unpack the products
+        if: matrix.trial.mode == 'products' || matrix.trial.mode == 'restored'
+        run: tar -xf products.tar && rm products.tar
+      # Only for trials that name a cache: paths and key come from plan.json.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.trial.cache_key
+        with:
+          path: ${{ matrix.trial.cache_path }}
+          key: ${{ matrix.trial.cache_key }}
+      - name: Trial
+        run: .github/bench/trial.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: bench-${{ matrix.trial.name }}
+          path: |
+            ${{ runner.temp }}/bench
+            !${{ runner.temp }}/bench/lifecycle.xcresult
+          retention-days: 14

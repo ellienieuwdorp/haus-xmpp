@@ -1,0 +1,16 @@
+{
+  "parallel": 3,
+  "builds": [],
+  "trials": [
+    {"name": "plain stock 1", "mode": "stock", "xcode": "27", "plain": "yes"},
+    {"name": "plain both 1", "mode": "stock", "xcode": "27", "plain": "yes", "boot": "fewer", "cache": "yes", "edit": "app", "cache_key": "bench-cas-1", "cache_path": "~/work/_temp/cas"},
+    {"name": "plain stock 2", "mode": "stock", "xcode": "27", "plain": "yes"},
+    {"name": "plain both 2", "mode": "stock", "xcode": "27", "plain": "yes", "boot": "fewer", "cache": "yes", "edit": "app", "cache_key": "bench-cas-1", "cache_path": "~/work/_temp/cas"},
+    {"name": "plain stock 3", "mode": "stock", "xcode": "27", "plain": "yes"},
+    {"name": "plain both 3", "mode": "stock", "xcode": "27", "plain": "yes", "boot": "fewer", "cache": "yes", "edit": "app", "cache_key": "bench-cas-1", "cache_path": "~/work/_temp/cas"},
+    {"name": "plain stock 4", "mode": "stock", "xcode": "27", "plain": "yes"},
+    {"name": "plain both 4", "mode": "stock", "xcode": "27", "plain": "yes", "boot": "fewer", "cache": "yes", "edit": "app", "cache_key": "bench-cas-1", "cache_path": "~/work/_temp/cas"},
+    {"name": "plain stock 5", "mode": "stock", "xcode": "27", "plain": "yes"},
+    {"name": "plain both 5", "mode": "stock", "xcode": "27", "plain": "yes", "boot": "fewer", "cache": "yes", "edit": "app", "cache_key": "bench-cas-1", "cache_path": "~/work/_temp/cas"}
+  ]
+}

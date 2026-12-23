@@ -1,0 +1,12 @@
+{
+  "name": "haus-lifecycle",
+  "except": [
+    "search", "icloud", "store", "pim", "web", "family", "photos",
+    "messaging", "connectivity", "telemetry", "mdm", "other"
+  ],
+  "keep": [
+    "com.apple.corespeechd",
+    "com.apple.voiced",
+    "com.apple.voicebankingd"
+  ]
+}
