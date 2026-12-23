@@ -31,15 +31,16 @@ public struct OutboxDrain: Sendable {
         public var groupFailed: @MainActor @Sendable (_ room: String, _ error: any Error) -> Set<String> = { room, _ in [room] }
         /// Files queued as replies that went without the reply because their chat fell back to legacy OMEMO.
         public var repliesDropped: @MainActor @Sendable (_ messageIDs: Set<String>) -> Void = { _ in }
-        /// Messages that won't be sent, if any, for their reasons.
-        public var failed: @MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void = { _ in }
+        /// Messages, reactions and unsends that won't be sent, if any, for their reasons. Without it, what the user has to
+        /// hear about stays queued where that is possible.
+        public var failed: (@MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void)?
         public var didChange: @Sendable () async -> Void = {}
 
         public init(hold: @escaping @MainActor @Sendable (_ blocked: [String: String]) -> Set<String> = { Set($0.keys) },
                     groupPrepared: @escaping @MainActor @Sendable (_ room: String) -> Void = { _ in },
                     groupFailed: @escaping @MainActor @Sendable (_ room: String, _ error: any Error) -> Set<String> = { room, _ in [room] },
                     repliesDropped: @escaping @MainActor @Sendable (_ messageIDs: Set<String>) -> Void = { _ in },
-                    failed: @escaping @MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void = { _ in },
+                    failed: (@MainActor @Sendable (_ messages: [RejectedOutgoing]) -> Void)? = nil,
                     didChange: @escaping @Sendable () async -> Void = {}) {
             self.hold = hold; self.groupPrepared = groupPrepared; self.groupFailed = groupFailed
             self.repliesDropped = repliesDropped; self.failed = failed; self.didChange = didChange
@@ -51,7 +52,7 @@ public struct OutboxDrain: Sendable {
         let account = account, client = client, encryption = encryption, joinedGroups = joinedGroups
         let start = Date()
         let preparation = try await encryption.prepareAvailableMessages(account: account, transport: client)
-        await hooks.failed(preparation.failed)
+        await hooks.failed?(preparation.failed)
         var heldForTrust = await hooks.hold(preparation.blockedChats)
         if !preparation.droppedReplies.isEmpty { await hooks.repliesDropped(preparation.droppedReplies) }
         let requestAcknowledgement: @Sendable () async -> Void = {
@@ -96,9 +97,12 @@ public struct OutboxDrain: Sendable {
                 }, didChange: hooks.didChange)
             }
         }
-        await hooks.failed(try await store.postponeRetries(accountID: account, chatIDs: joinedGroups.union(preparation.blockedChats.keys), dueBy: start))
+        let expired = try await store.postponeRetries(accountID: account, chatIDs: joinedGroups.union(preparation.blockedChats.keys), dueBy: start)
+        await hooks.failed?(expired)
         // Preparation seals; the flush re-validates and sends.
-        let updates = try await encryption.prepareAvailableUpdates(account: account, transport: client, deferringReceipts: defersReceipts)
+        let updates = try await encryption.prepareAvailableUpdates(account: account, transport: client, deferringReceipts: defersReceipts,
+                                                                    withdrawing: hooks.failed != nil)
+        await hooks.failed?(updates.failed)
         heldForTrust.formUnion(await hooks.hold(updates.blockedChats))
         let group = try await prepareGroupUpdates(hooks)
         heldForTrust.formUnion(group.held)

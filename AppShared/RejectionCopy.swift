@@ -7,6 +7,7 @@ enum RejectionCopy {
         case "blocked": "You blocked this contact."
         // Not a server's answer: what it needs to be sent went with the old encryption.
         case MessageStore.encryptionResetRejection: "Encryption was set up again before delivery was confirmed. If it didn’t arrive, send it as a new message."
+        case MessageStore.olderEncryptionRejection: "This chat now uses older encryption, where servers could see it."
         case "item-not-found", "service-unavailable", "gone", "jid-malformed", "registration-required", "subscription-required":
             isGroup ? "The group isn't available." : "This address doesn't exist or isn't accepting messages."
         case "remote-server-not-found": "Their server couldn't be found."

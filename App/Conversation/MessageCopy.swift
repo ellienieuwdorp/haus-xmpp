@@ -8,6 +8,7 @@ extension ReturnedRevision {
 
 extension RejectedOutgoing {
     func alert(name: String, isGroup: Bool) -> String {
+        if isWithdrawnReaction { return "Your reaction in the chat with \(name) wasn't sent. \(RejectionCopy.reason(rejection, isGroup: isGroup))" }
         let failure = revision.map { $0.body == nil ? "unsent" : "edited" } ?? "delivered"
         return "A message to \(name) wasn't \(failure). \(RejectionCopy.reason(rejection, isGroup: isGroup)) You can retry it from the message."
     }
@@ -33,6 +34,8 @@ struct RetryCopy {
         }
         if !isPossible, let reason {
             explanation = reason
+        } else if let returned, rejection == MessageStore.olderEncryptionRejection {
+            explanation = "\(returned.notice). This chat now uses older encryption, so servers can see which message you take back."
         } else if let returned, let reason {
             explanation = "\(returned.notice). \(reason) Trying again only helps once that has changed."
         } else if let reason {

@@ -347,26 +347,6 @@ public actor OMEMOService {
         try await gate.run { try await self.queueReactionsLocked(account: account, chatID: chatID, messageID: messageID, reactions: reactions) }
     }
 
-    private func queueReactionsLocked(account: String, chatID: String, messageID: String, reactions: [String]) async throws -> String {
-        let (_, state) = try await load(account)
-        if state.groupRooms[chatID] != nil {
-            return try await queueGroupReactionsLocked(account: account, room: chatID, messageID: messageID, reactions: reactions)
-        }
-        // Legacy peers (Conversations) only accept plain XEP-0444.
-        guard let profile = state.profiles[chatID],
-              let target = try await store.message(accountID: account, messageID: messageID),
-              target.chatID == chatID, let wireID = target.wireID,
-              profile == .legacy || target.takesEncryptedUpdates,
-              let unique = try await store.reactionTarget(accountID: account, chatID: chatID, wireID: wireID), unique.id == target.id
-        else { throw OMEMOError.unsupportedEncryptedReactions }
-        let values = try ReactionContent.normalized(reactions)
-        let update = StoredReactionUpdate(id: UUID().uuidString, accountID: account, chatID: chatID,
-                                           targetMessageID: messageID, targetWireID: wireID, actorID: account,
-                                           reactions: values, createdAt: Date())
-        _ = try await store.enqueueReaction(update)
-        return update.id
-    }
-
     /// XEP-0424 retraction of an own message: inside the envelope for modern peers, a plain stanza for legacy peers.
     /// Projected immediately, sent through the outbox.
     @discardableResult
@@ -388,49 +368,41 @@ public actor OMEMOService {
         try await gate.run { try await self.queueReceiptLocked(account: account, chatID: chatID, messageID: messageID, kind: kind) }
     }
 
-    private func queueReceiptLocked(account: String, chatID: String, messageID: String, kind: StoredUpdate.Kind) async throws -> String? {
-        let (_, state) = try await load(account)
-        guard state.groupRooms[chatID] == nil, state.profiles[chatID] != nil else { return nil }
-        do { return try await store.enqueueReceipt(accountID: account, chatID: chatID, targetMessageID: messageID, kind: kind) }
-        catch MessageStoreError.invalidValue { return nil }
-    }
-
     /// Seals direct reactions, receipts, retractions and corrections (plain wire for legacy peers, envelope for
     /// modern ones) and returns every update the drain may claim. Key transports are sealed at creation. With
-    /// `deferringReceipts`, receipts and markers stay queued, unsealed and unclaimable, for a later pass.
-    public func prepareAvailableUpdates(account: String, transport: any OMEMOTransport, deferringReceipts: Bool = false) async throws -> EncryptionPreparation {
-        try await gate.run { try await self.prepareUpdatesLocked(account: account, transport: transport, deferringReceipts: deferringReceipts) }
+    /// `deferringReceipts`, receipts and markers stay queued, unsealed and unclaimable, for a later pass. Without
+    /// `withdrawing`, what would now go out readable stays queued for a pass that can tell the user.
+    public func prepareAvailableUpdates(account: String, transport: any OMEMOTransport, deferringReceipts: Bool = false,
+                                        withdrawing: Bool = true) async throws -> EncryptionPreparation {
+        try await gate.run {
+            try await self.prepareUpdatesLocked(account: account, transport: transport, deferringReceipts: deferringReceipts, withdrawing: withdrawing)
+        }
     }
 
-    private func prepareUpdatesLocked(account: String, transport: any OMEMOTransport, deferringReceipts: Bool) async throws -> EncryptionPreparation {
+    private func prepareUpdatesLocked(account: String, transport: any OMEMOTransport, deferringReceipts: Bool,
+                                      withdrawing: Bool) async throws -> EncryptionPreparation {
         let rooms = try await knownGroupRooms(account: account)
         let queued = try await pendingUpdates(account: account, deferringReceipts: deferringReceipts).filter { rooms[$0.chatID] == nil }
         var ready = Set(try await store.queuedUpdates(accountID: account, kind: .keyTransport).map(\.id)), blocked: [String: String] = [:]
         var droppedLinkPreviews = Set<String>()
         var failure: OMEMOError?
+        var failed: [RejectedOutgoing] = []
         // A chat's devices are fetched once per pass, as for messages, not once per update.
         var refreshed = Set<String>()
         for update in queued {
             do {
                 try Task.checkCancellation()
-                var selected = try await load(account).1.profiles[update.chatID]
-                // A plain update has no recipient devices to look up.
-                if selected != nil, selected != .legacy || update.plain == nil, !refreshed.contains(update.chatID) {
-                    try await refreshUnlessCurrent(account: account, peer: update.chatID, transport: transport)
-                    refreshed.insert(update.chatID)
-                    selected = try await load(account).1.profiles[update.chatID]
-                }
-                guard let profile = selected else {
-                    throw update.kind == .retraction || update.kind == .correction ? OMEMOError.unsupportedMessageUpdate : .unsupportedEncryptedReactions
-                }
+                let isPrivate = try await isPrivate(update, account: account)
+                let profile = try await version(for: update, account: account, isPrivate: isPrivate, transport: transport, refreshed: &refreshed)
                 let legacy = profile == .legacy
                 if legacy, let plain = update.plain {
-                    // Legacy peers (Conversations) only speak unencrypted XEP-0444/0184/0424; the exact stanza is the wire.
-                    let wire = Data(try plain().utf8)
-                    if let sealed = try await store.updateWire(accountID: account, updateID: update.id), sealed != wire {
-                        _ = try await store.discardUnsentUpdateWire(accountID: account, updateID: update.id)
+                    if isPrivate {
+                        guard withdrawing else { continue }
+                        if let undone = try await store.withdrawQueuedUpdate(accountID: account, updateID: update.id) { failed.append(undone) }
+                        continue
                     }
-                    try await store.sealQueuedUpdate(accountID: account, updateID: update.id, wire: wire)
+                    // Legacy peers (Conversations) only speak unencrypted XEP-0444/0184/0424; the exact stanza is the wire.
+                    try await store.sealQueuedUpdate(accountID: account, updateID: update.id, wire: Data(try plain().utf8))
                     ready.insert(update.id)
                     continue
                 }
@@ -458,7 +430,9 @@ public actor OMEMOService {
                 blocked[update.chatID] = (error as? OMEMOError)?.errorDescription ?? "The private update remains queued."
             }
         }
-        return EncryptionPreparation(messageIDs: ready, blockedChats: blocked, failure: failure, droppedLinkPreviews: droppedLinkPreviews)
+        try await forgetSettledUpdates(account: account)
+        return EncryptionPreparation(messageIDs: ready, blockedChats: blocked, failure: failure, droppedLinkPreviews: droppedLinkPreviews,
+                                     failed: failed)
     }
 
     /// Stream Management may retransmit a journaled stanza only when it is exactly one durable outgoing row: a plain
@@ -780,7 +754,6 @@ public actor OMEMOService {
             let address = DeviceAddress(jid: sender, deviceID: device.deviceID)
             // Outside the failure handler: malformed stored key bytes are a state problem, not this message's.
             try local.trustIdentity(device.identityKey, for: address, resetSession: device.identityChanged)
-            state.sessionWorks(device, sentAt: sentAt ?? now())
             let key = addressedKeys[0]
             let decrypted: DecryptedIncoming
             do {
@@ -803,13 +776,14 @@ public actor OMEMOService {
             try local.replenishPreKeys()
             state.engines[profile.rawValue] = try local.snapshot()
             if key.keyExchange { state.pendingBundlePublications.insert(profile.rawValue) }
+            noteOpened(decrypted, from: device, sentAt: sentAt, receipt: queuesReceipt(decrypted, for: message, state: state), state: &state)
             do {
                 try await store.commitEncryptedIncoming(accountID: account, sender: sender, digest: digest, expectedRevision: revision,
                                                         state: encode(state, account: account), message: decrypted.stored, control: control,
                                                         reaction: decrypted.reaction, event: decrypted.event,
                                                         archiveStanzaID: decrypted.stored == nil ? nil : message.archiveStanzaID,
                                                         readMarker: decrypted.readMarker,
-                                                        queuesReceipt: queuesReceipt(decrypted, message: message, sender: sender, peer: peer, state: state))
+                                                        queuesReceipt: queuesReceipt(decrypted, for: message, state: state))
             } catch { forgetState(account); throw error }
             local.keepChange()
             kept = true

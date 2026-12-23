@@ -11,12 +11,16 @@ public struct RejectedOutgoing: Sendable, Equatable {
     public let revision: ReturnedRevision?
     /// The message is queued to be sent again later instead.
     public let isRetried: Bool
-    public init(chatID: String, messageID: String?, rejection: String, revision: ReturnedRevision? = nil, isRetried: Bool = false) {
+    /// A reaction this device withdrew unsent.
+    public let isWithdrawnReaction: Bool
+    public init(chatID: String, messageID: String?, rejection: String, revision: ReturnedRevision? = nil, isRetried: Bool = false,
+                isWithdrawnReaction: Bool = false) {
         self.chatID = chatID; self.messageID = messageID; self.rejection = rejection; self.revision = revision; self.isRetried = isRetried
+        self.isWithdrawnReaction = isWithdrawnReaction
     }
 
     /// A returned reaction or receipt only disappears.
-    public var showsFailure: Bool { !isRetried && (messageID != nil || revision != nil) }
+    public var showsFailure: Bool { !isRetried && (messageID != nil || revision != nil || isWithdrawnReaction) }
 }
 
 /// An edit or unsend of ours that a server returned, so the message shows as it was.
@@ -73,6 +77,34 @@ extension MessageStore {
         }
         if let returned, returned.isRetried || returned.showsFailure { sawReturn = true }
         return returned
+    }
+
+    /// `rejection` of an update made in OMEMO 2 whose chat went back to legacy OMEMO, where servers would read it.
+    public static let olderEncryptionRejection = "older-encryption"
+
+    /// Fails a queued update, which was never written, for `olderEncryptionRejection`; a reaction or unsend stops showing.
+    /// Its row stays, so reading the chat again queues no other receipt. Nil when nothing the user did was undone.
+    public func withdrawQueuedUpdate(accountID: String, updateID: String) throws -> RejectedOutgoing? {
+        try requireTransportOwnership()
+        let rejection = Self.olderEncryptionRejection
+        let withdrawn = try connection.transaction { () -> RejectedOutgoing? in
+            guard let update = try update(accountID: accountID, updateID: updateID), update.transportState == .queued else { return nil }
+            try connection.execute("UPDATE outgoing_updates SET state='failed',wire=NULL,rejection=? WHERE account_id=? AND id=?",
+                                   [.text(rejection), .text(accountID), .text(updateID)])
+            guard update.kind == .reaction || update.kind == .retraction else { return nil }
+            try withdrawReturnedEvent(accountID: accountID, updateID: updateID)
+            let revision = try update.targetMessageID.flatMap { try returnedRevisions(accountID: accountID, chatID: update.chatID)[$0] }
+            return RejectedOutgoing(chatID: update.chatID, messageID: nil, rejection: rejection, revision: update.kind == .retraction ? revision : nil,
+                                    isWithdrawnReaction: update.kind == .reaction)
+        }
+        if withdrawn?.showsFailure == true { sawReturn = true }
+        return withdrawn
+    }
+
+    /// Queued updates and those being written, by ID and by the message each is about.
+    public func unsentUpdateNames(accountID: String) throws -> [(id: String, target: String)] {
+        try connection.query("SELECT id,target_message_id FROM outgoing_updates WHERE account_id=? AND state IN ('queued','submitting')", [.text(accountID)])
+            .map { ($0[0].string, $0[1].optionalString ?? "") }
     }
 
     /// By message, the newest edit or unsend when it was returned and nothing newer replaced it.

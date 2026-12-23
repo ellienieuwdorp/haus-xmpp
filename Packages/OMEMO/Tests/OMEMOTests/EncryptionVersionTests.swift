@@ -181,8 +181,8 @@ extension ServiceFixture {
         }
     }
 
-    // Queued for one version, sealed for the other: private to the last OMEMO 2 device, plain only for a legacy chat.
-    func testQueuedUpdatesFollowTheChatsVersion() async throws {
+    // Made in a legacy chat and still queued when it moves, an update goes along encrypted.
+    func testQueuedUpdatesFollowTheChatIntoOMEMO2() async throws {
         let f = try await fixture()
         func stanza(_ envelope: XMPPOMEMOEnvelope, _ id: String) -> XMPPEncryptedMessage {
             XMPPEncryptedMessage(id: id, from: f.alice + "/phone", to: f.bob, originID: nil, envelope: envelope)
@@ -207,13 +207,8 @@ extension ServiceFixture {
         _ = try await overview(f)
         version = try await wire()
         XCTAssertEqual(version, .modern)
-        await f.server.publish(f.bob, await f.server.devices(f.bob, .legacy) + [added.id], .legacy)
-        version = try await wire()
-        XCTAssertNil(version)
 
         // Every kind of update about a message sent in legacy OMEMO reaches it from an OMEMO 2 chat.
-        await f.remove(added.id, of: f.bob)
-        _ = try await overview(f)
         let edit = try await f.a.queueCorrection(account: f.alice, chatID: f.bob, messageID: old.id, body: "Edited in OMEMO 2")
         _ = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport)
         for id in [reaction, edit] {
@@ -225,6 +220,61 @@ extension ServiceFixture {
         let events = try await f.bStore.events(accountID: f.bob, chatID: f.alice, messageID: stored.id)
         XCTAssertEqual(stored.applying(events).body, "Edited in OMEMO 2")
         XCTAssertEqual(events.compactMap(AuthenticatedReaction.init).map(\.reactions), [["👍"]])
+    }
+
+    // Whatever takes the chat to legacy OMEMO, a server that wants to read them included.
+    func testWhatWasDoneInOMEMO2IsUndoneRatherThanSentReadable() async throws {
+        for sealedBefore in [false, true] {
+            let f = try await fixture()
+            let own = try await f.queue("Unsend me"), edited = try await f.queue("Edit me")
+            for message in [own, edited] {
+                _ = try await f.seal(message)
+                let claimed = try await f.aStore.claimNextOutgoing(accountID: f.alice, messageIDs: [message.id])
+                _ = try await f.aStore.finishOutgoingSubmission(XCTUnwrap(claimed))
+            }
+            try await f.bStore.createChatIfMissing(accountID: f.bob, chatID: f.alice, title: "Alice")
+            _ = try await f.bStore.enqueueOutgoing(StoredMessage(id: "theirs", accountID: f.bob, chatID: f.alice, senderID: f.bob, body: "Hi",
+                                                                 isOutgoing: true))
+            _ = try await f.b.prepareAvailableMessages(account: f.bob, transport: f.bTransport)
+            let sent = try await f.b.outgoingEnvelope(account: f.bob, messageID: "theirs")
+            let arriving = XMPPEncryptedMessage(id: "theirs", from: f.bob + "/phone", to: f.alice, originID: nil, envelope: sent, requestsReceipt: true)
+            _ = try await f.a.receive(account: f.alice, message: arriving, transport: f.aTransport)
+            let theirs = try unwrap(try await f.aStore.messages(accountID: f.alice, chatID: f.bob).first { !$0.isOutgoing })
+
+            let reaction = try await f.a.queueReactions(account: f.alice, chatID: f.bob, messageID: theirs.id, reactions: ["👍"])
+            let marker = try unwrap(try await f.a.queueReceipt(account: f.alice, chatID: f.bob, messageID: theirs.id, kind: .marker))
+            let unsend = try await f.a.queueRetraction(account: f.alice, chatID: f.bob, messageID: own.id)
+            let edit = try await f.a.queueCorrection(account: f.alice, chatID: f.bob, messageID: edited.id, body: "Edited")
+            let receipts = try await f.aStore.queuedReceipts(accountID: f.alice).map(\.id)
+            XCTAssertEqual(receipts.count, 2)
+            if sealedBefore { _ = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport) }
+
+            _ = try await f.addLegacyOnlyDevice(of: f.bob)
+            let pass = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport)
+            XCTAssertTrue(pass.messageIDs.contains(edit) && pass.messageIDs.isDisjoint(with: [reaction, unsend] + receipts))
+            XCTAssertEqual(pass.failed.map(\.rejection), Array(repeating: MessageStore.olderEncryptionRejection, count: 2))
+            XCTAssertEqual(pass.failed.map(\.isWithdrawnReaction), [true, false])
+            XCTAssertTrue(pass.failed.allSatisfy(\.showsFailure))
+            for id in [reaction, unsend] + receipts {
+                let wire = try await f.aStore.updateWire(accountID: f.alice, updateID: id)
+                XCTAssertNil(wire)
+                let state = try await f.aStore.update(accountID: f.alice, updateID: id)?.transportState
+                XCTAssertEqual(state, .failed)
+            }
+            let reactions = try await f.aStore.reactions(accountID: f.alice, chatID: f.bob, messageID: theirs.id)
+            XCTAssertTrue(reactions.isEmpty)
+            let returned = try await f.aStore.returnedRevisions(accountID: f.alice, chatID: f.bob)
+            XCTAssertEqual(returned, [own.id: ReturnedRevision(body: nil, rejection: MessageStore.olderEncryptionRejection)])
+            let again = try await f.a.queueReceipt(account: f.alice, chatID: f.bob, messageID: theirs.id, kind: .marker)
+            XCTAssertNil(again, "\(marker) is not sent readable the next time the chat is read")
+            let remembered = try await f.a.load(f.alice).1.privateUpdates
+            XCTAssertTrue(remembered.isEmpty)
+
+            // Done again in the chat as it is now.
+            let retried = try await f.a.queueRetraction(account: f.alice, chatID: f.bob, messageID: own.id)
+            let next = try await f.a.prepareAvailableUpdates(account: f.alice, transport: f.aTransport)
+            XCTAssertTrue(next.messageIDs.contains(retried))
+        }
     }
 
     // Rooms have no legacy form to fall back to.

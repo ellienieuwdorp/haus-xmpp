@@ -113,7 +113,7 @@ extension OMEMOService {
         batch.append(EncryptedIncomingCommit(sender: sender, digest: digest, message: decrypted.stored, reaction: decrypted.reaction,
                                              event: decrypted.event, archiveStanzaID: decrypted.stored == nil ? nil : message.archiveStanzaID,
                                              readMarker: decrypted.readMarker,
-                                             queuesReceipt: queuesReceipt(decrypted, message: message, sender: sender, peer: peer, state: state)),
+                                             queuesReceipt: queuesReceipt(decrypted, for: message, state: state)),
                      from: item)
         batch.read.append((device, item.sentAt ?? now()))
         if key.keyExchange {
@@ -155,6 +155,7 @@ extension OMEMOService {
                 state.engines[profile.rawValue] = try engine.snapshot()
             }
             for (device, sentAt) in batch.read { state.sessionWorks(device, sentAt: sentAt) }
+            state.notePrivateReceipts(for: batch.commits.filter(\.queuesReceipt).compactMap(\.message))
             for profile in batch.preKeyProfiles { state.pendingBundlePublications.insert(profile.rawValue) }
             try await store.commitEncryptedIncoming(accountID: account, expectedRevision: base.revision, state: encode(state, account: account),
                                                     commits: batch.commits, controls: controls)

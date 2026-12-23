@@ -167,11 +167,13 @@ struct AccountEncryptionState: Codable {
     // Owners the user verified a device of. Kept apart from the devices: a server that withdraws or replaces the verified
     // one must not get another trusted automatically.
     var verifiedOwners: Set<String> = []
+    // Updates queued while their chat was in OMEMO 2 (`PrivateUpdates.swift`).
+    var privateUpdates: Set<String> = []
     init(engines: [String: Data]) { self.engines = engines }
     enum CodingKeys: String, CodingKey {
         case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
-        case brokenSessions, repairAttempts, verifiedOwners, removedRooms
+        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -189,6 +191,7 @@ struct AccountEncryptionState: Codable {
         brokenSessions = try values.decodeIfPresent([String: Date].self, forKey: .brokenSessions) ?? [:]
         repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
         removedRooms = try values.decodeIfPresent(Set<String>.self, forKey: .removedRooms) ?? []
+        privateUpdates = try values.decodeIfPresent(Set<String>.self, forKey: .privateUpdates) ?? []
         // A version that does not write this key keeps the rejected devices, whose owners may have been in it.
         verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners)
             ?? Set(devices.filter { $0.trust == .rejected }.map(\.jid))
@@ -265,7 +268,7 @@ public struct EncryptionPreparation: Sendable {
     /// Messages and corrections sealed without their queued link preview after a legacy fallback. The stored
     /// preview is dropped too, so the sender's bubble shows what the peer got.
     public var droppedLinkPreviews: Set<String> = []
-    /// Messages failed because their recipient's address takes none.
+    /// Messages failed because their recipient's address takes none, or reactions and unsends that would now go out readable.
     public var failed: [RejectedOutgoing] = []
 }
 
