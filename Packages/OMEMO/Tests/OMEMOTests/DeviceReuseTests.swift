@@ -13,9 +13,9 @@ private actor Stream {
 
     func set(_ epoch: XMPPDeviceEpoch?) { self.epoch = epoch }
     func move() { epoch = epoch.map { XMPPDeviceEpoch(session: $0.session, changes: $0.changes + 1, notified: $0.notified) } }
-    func notify(_ owners: [String]) {
+    func notify(_ owners: [String], except silent: String? = nil) {
         // A notification is itself a device-list event.
-        let notified = Set(owners.flatMap { owner in XMPPOMEMOProfile.allCases.map { DeviceListObservation.key(owner, $0) } })
+        let notified = Set(owners.flatMap { owner in XMPPOMEMOProfile.allCases.map { DeviceListObservation.key(owner, $0) } }).subtracting([silent ?? ""])
         epoch = epoch.map { XMPPDeviceEpoch(session: $0.session, changes: $0.changes + 1, notified: notified) }
     }
     func onNextLookup(_ change: @escaping @Sendable (XMPPDeviceEpoch?) -> XMPPDeviceEpoch?) { duringLookup = change }
@@ -30,6 +30,11 @@ private struct StreamTransport: OMEMOGroupTransport {
     let base: TestTransport
     let stream: Stream
     var members: [String] = []
+    var withoutList: Set<String> = []
+    func publishedOMEMODevices(for jid: String, profile: XMPPOMEMOProfile) async throws -> [UInt32]? {
+        let devices = try await fetchOMEMODevices(for: jid, profile: profile)
+        return withoutList.contains(AccountEncryptionState.listKey(jid, profile)) ? nil : devices
+    }
     func refreshGroupRoom(_ room: String) async throws -> XMPPGroupRoomSnapshot {
         await stream.readRoom()
         return try XMPPGroupRoomSnapshot(room: room, members: members, revision: 1, joined: true)
@@ -129,6 +134,35 @@ private struct StreamTransport: OMEMOGroupTransport {
         try await expectLookups(0, f, stream, transport, "inside")
         clock.advance(DeviceFreshness.window)
         try await expectLookups(7, f, stream, transport, "after the window")
+    }
+
+    func testAnAnswerThatKeepsAChatInLegacyIsNotAskedForAgain() async throws {
+        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
+        try await f.initialize(.legacy)
+        try await f.publishModern()
+        let stream = Stream(), clock = clock, transport = StreamTransport(base: f.aTransport, stream: stream)
+        await f.a.useDeviceClock { clock.now() }
+        // The own OMEMO 2 list leaves this device out, so nobody could answer in it.
+        await f.server.publish(f.alice, [4_242], .modern)
+        await stream.notify([f.alice, f.bob])
+        try await expectLookups(6, f, stream, transport, "first")
+        try await expectLookups(0, f, stream, transport, "again")
+    }
+
+    // Once two connections found no list, the contact is one without OMEMO 2, whose first list would be announced.
+    func testAContactWhoGaveUpOMEMO2IsAskedAgainOnlyWhenTheyAnnounceAChange() async throws {
+        let (f, stream, base) = try await fixture(); addTeardownBlock { try await f.cleanup() }
+        var transport = base
+        try await expectLookups(6, f, stream, transport, "both versions")
+        transport.withoutList = [AccountEncryptionState.listKey(f.bob, .modern)]
+        for _ in 0..<2 {
+            await stream.set(XMPPDeviceEpoch(session: UUID(), changes: 0, notified: []))
+            _ = try await pass(f, stream, transport, "none on this connection")
+        }
+        await stream.notify([f.alice, f.bob], except: DeviceListObservation.key(f.bob, .modern))
+        try await expectLookups(5, f, stream, transport, "notified")
+        clock.advance(.seconds(3_600))
+        try await expectLookups(0, f, stream, transport, "an hour later")
     }
 
     // An event that arrives while the lookups are out may postdate their answers: nothing is recorded.

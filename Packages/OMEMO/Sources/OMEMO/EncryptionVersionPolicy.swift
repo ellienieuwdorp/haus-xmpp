@@ -41,7 +41,7 @@ extension AccountEncryptionState {
     }
 
     // `announced`: the own OMEMO 2 list names this device, so others can answer in it.
-    func version(account: String, peer: String, announced: Bool = true) -> XMPPOMEMOProfile {
+    func version(account: String, peer: String, announced: Bool) -> XMPPOMEMOProfile {
         let current = profiles[peer]
         let answered = awaitingKeys.isDisjoint(with: Set([account, peer]).flatMap { [Self.listKey($0, .modern), Self.legacyOnlyKey($0)] })
         return EncryptionVersionPolicy.version(current: current, devices: deviceVersions(account: account, peer: peer),

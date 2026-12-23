@@ -26,17 +26,17 @@ extension OMEMOService {
             do {
                 answers[other] = try await mergeRefreshed(owners, account: account, profile: other, lookups: lookups, into: &both)
                 state = both
-                state.awaitLegacyOnly(answers[.legacy]?.awaited ?? [:], of: owners)
-                let announced = try lookups.list(account, .modern)?.contains(localDeviceID(state, .modern)) == true
-                profile = state.version(account: account, peer: peer, announced: announced)
+                state.awaitLegacyOnly(answers[.legacy]?.awaited ?? [:], lookups, of: owners)
+                profile = state.version(account: account, peer: peer, announced: answers[.modern]?.announced == true)
             } catch is CancellationError { throw CancellationError() } catch {
                 // The other version's records stay as they were.
+                for owner in owners where state.missesLegacyList(of: owner, lookups) { state.awaitingKeys.insert(AccountEncryptionState.legacyOnlyKey(owner)) }
             }
         }
         var refreshed = answers[profile] ?? RefreshedOwners()
-        // A device that reads only legacy OMEMO and has keys there is never passed over: it is asked about or decides.
+        // One that reads only legacy OMEMO and waits for review or is rejected is not passed over by accident.
         if profile == .modern {
-            for device in state.legacyOnlyDevices(account: account, peer: peer) {
+            for device in state.legacyOnlyDevices(account: account, peer: peer) where !device.trust.permitsEncryption {
                 refreshed.otherVersionOnly[device.jid] = refreshed.otherVersionOnly[device.jid].flatMap { $0 > 1 ? $0 - 1 : nil }
             }
         }

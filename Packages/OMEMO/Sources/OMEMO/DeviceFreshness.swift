@@ -24,6 +24,7 @@ struct DeviceFreshness {
         let otherVersionOnly: Bool
         let incomplete: Bool
         let absent: Bool
+        let announced: Bool
     }
 
     var now: @Sendable () -> Duration = { ContinuousClock.now - DeviceFreshness.origin }
@@ -35,7 +36,7 @@ struct DeviceFreshness {
         for owner in owners {
             answered[Key(account: account, owner: owner, profile: profile)] = Answer(
                 reading: reading, otherVersionOnly: refreshed.otherVersionOnly[owner] != nil, incomplete: refreshed.incomplete.contains(owner),
-                absent: refreshed.absent.contains(owner))
+                absent: refreshed.absent.contains(owner), announced: refreshed.announced)
         }
     }
 
@@ -51,6 +52,10 @@ struct DeviceFreshness {
                 : !answer.incomplete && epoch.notifies(owner, profile: profile)
             return announced || now - answer.reading.at < Self.window
         }
+    }
+
+    func announced(_ account: String) -> Bool {
+        answered[Key(account: account, owner: account, profile: .modern)]?.announced ?? true
     }
 
     mutating func forget(_ owner: String, account: String) {
@@ -76,7 +81,7 @@ extension OMEMOService {
         let epoch = await transport.omemoDeviceEpoch()
         let current = XMPPOMEMOProfile.allCases.allSatisfy { freshDevices.current(owners, account: account, profile: $0, epoch: epoch) }
         // A decision or another chat's refresh since may call for another version.
-        if !current || state.profiles[peer] != state.version(account: account, peer: peer) {
+        if !current || state.profiles[peer] != state.version(account: account, peer: peer, announced: freshDevices.announced(account)) {
             _ = try await refreshLocked(account: account, peer: peer, profile: nil, transport: transport)
             (_, state) = try await load(account)
         }

@@ -99,10 +99,12 @@ extension OMEMOService {
         var otherVersionOnly: [String: Int] = [:]
         // Some listed device's keys, or the list itself, did not come back.
         var incomplete: Set<String> = []
-        // Of these, owners without a list who never had a device in this version.
+        // Of these, owners without a list who have no device in this version.
         var absent: Set<String> = []
         // Listed devices whose keys a message needs while their lookup went unanswered.
         var awaited: [String: Set<UInt32>] = [:]
+        // The account's own list names this device.
+        var announced = false
     }
 
     func listLookups(_ owners: [String]) -> [DeviceLookups.List] {
@@ -132,7 +134,6 @@ extension OMEMOService {
         return wanted
     }
 
-    // The other version's list only feeds the incompatibility hint, and tells an empty list from a lost one.
     func mergeRefreshed(_ owners: [String], account: String, profile: XMPPOMEMOProfile, lookups: DeviceLookups,
                         into state: inout AccountEncryptionState) async throws -> RefreshedOwners {
         var lookups = lookups
@@ -148,11 +149,12 @@ extension OMEMOService {
             if published == nil {
                 result.incomplete.insert(owner)
                 if state.keepsDevices(withoutListOf: owner, profile, account: account, connection: lookups.connection) { continue }
-                if !state.devices.contains(where: { $0.jid == owner && $0.profile == profile }) { result.absent.insert(owner) }
+                result.absent.insert(owner)
             }
             let ids = try validatedDevices(published ?? [])
             guard ids.count <= 200 else { throw OMEMOError.invalidContent }
             listed[owner] = ids
+            if owner == account { result.announced = try ids.contains(localDeviceID(state, profile)) }
             result.advertised[owner] = ids.count
             let otherIDs = (try? validatedDevices(lookups.list(owner, otherProfile) ?? [])) ?? []
             // Device IDs do not prove identity across profiles, so an other-version-only device is never encrypted to.
@@ -220,7 +222,7 @@ extension OMEMOService {
     }
 
     // XEP-0060 §6.5.9: the server's answer about this node, which asking again does not change.
-    private static let refusals: Set<String> = ["item-not-found", "not-authorized", "not-allowed", "forbidden", "payment-required",
+    static let refusals: Set<String> = ["item-not-found", "not-authorized", "not-allowed", "forbidden", "payment-required",
                                                 "feature-not-implemented", "bad-request", "not-acceptable"]
 
     // Nil when the device has no usable keys: none published, refused, unreadable or failing verification.
@@ -251,13 +253,23 @@ extension OMEMOService {
 }
 
 extension AccountEncryptionState {
-    // In `awaitingKeys`: some device whose legacy keys are awaited has none in OMEMO 2, so it may read nothing else.
+    // In `awaitingKeys`: the owner may have a device that reads nothing but legacy OMEMO, whose keys or list are awaited.
     static func legacyOnlyKey(_ owner: String) -> String { "legacy-only " + owner }
 
-    mutating func awaitLegacyOnly(_ awaited: [String: Set<UInt32>], of owners: [String]) {
+    // Whether a device that reads only legacy OMEMO may be on a list the server did not show: any, when it gave no answer,
+    // and one beside those known, when it has no readable list. XEP-0060 refusals are answers.
+    func missesLegacyList(of owner: String, _ lookups: DeviceLookups) -> Bool {
+        let knowsSome = devices.contains { $0.jid == owner && $0.profile == .legacy && $0.active }
+        do { return try lookups.list(owner, .legacy) == nil && knowsSome }
+        catch XMPPIQError.malformedResponse { return knowsSome }
+        catch XMPPIQError.stanza(let condition) { return !OMEMOService.refusals.contains(condition) }
+        catch { return true }
+    }
+
+    mutating func awaitLegacyOnly(_ awaited: [String: Set<UInt32>], _ lookups: DeviceLookups, of owners: [String]) {
         for owner in owners {
             let modern = devices.filter { $0.jid == owner && $0.profile == .modern && $0.active }.map(\.deviceID)
-            if awaited[owner, default: []].isSubset(of: modern) { awaitingKeys.remove(Self.legacyOnlyKey(owner)) }
+            if awaited[owner, default: []].isSubset(of: modern), !missesLegacyList(of: owner, lookups) { awaitingKeys.remove(Self.legacyOnlyKey(owner)) }
             else { awaitingKeys.insert(Self.legacyOnlyKey(owner)) }
         }
     }

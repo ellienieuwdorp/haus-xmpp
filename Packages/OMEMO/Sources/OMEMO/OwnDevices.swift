@@ -34,8 +34,8 @@ extension OMEMOService {
         let (revision, old) = try await load(account)
         var state = old
         for profile in XMPPOMEMOProfile.allCases {
-            // Without a published list the stored devices stay as they are.
-            guard let ids = try lookups.list(account, profile) else { continue }
+            // Without a published list, or with one emptied alone, the stored devices stay as they are.
+            guard let ids = try lookups.answeredList(account, profile) else { continue }
             // Read again under the gate: a device reclaimed since the fetch was not asked and is kept as stored until the
             // next refresh.
             let skipping = try await skippedOwnDevices(state, account: account, profile: profile)

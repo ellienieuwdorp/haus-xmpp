@@ -159,6 +159,22 @@ extension ServiceFixture {
         }
     }
 
+    // A contact who reads only OMEMO 2 has no other version, so the own device that reads only legacy OMEMO is reported.
+    func testAnOwnDeviceThatCannotReadAnOMEMO2OnlyContactIsReported() async throws {
+        let f = try await fixture()
+        let bob = try await f.b.localIdentity(account: f.bob, profile: .legacy).deviceID
+        await f.remove(bob, of: f.bob)
+        let own = try await f.addLegacyOnlyDevice(of: f.alice)
+        var seen = try await overview(f)
+        XCTAssertEqual(seen.profile, .modern)
+        XCTAssertEqual(seen.otherVersionOnlyDevices, [f.alice: 1])
+        XCTAssertTrue(seen.hasIncompatibleDevices)
+        let device = try unwrap(try await f.a.load(f.alice).1.devices.first { $0.deviceID == own.id })
+        try await f.a.setTrust(account: f.alice, deviceID: device.id, trust: .rejected)
+        seen = try await overview(f)
+        XCTAssertFalse(seen.hasIncompatibleDevices)
+    }
+
     // Sending waits for the review of a verified contact's new device, whichever version it reads.
     func testAVerifiedContactsNewLegacyOnlyDeviceNeverDecides() async throws {
         for trust in [DeviceTrust.accepted, .rejected] {

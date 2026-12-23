@@ -199,6 +199,49 @@ private struct AnsweringTransport: OMEMOGroupTransport {
         XCTAssertEqual(keys?.contains(added.id), true)
     }
 
+    func testAnUnreadableLegacyListHoldsAChatInOMEMO2ThatItMayTakeToLegacy() async throws {
+        let malformed: any Error = XMPPIQError.malformedResponse
+        for error: any Error in [XMPPClientError.timedOut, XMPPIQError.stanza(condition: "internal-server-error"), malformed] {
+            let (f, transport) = try await fixture(.modern)
+            _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
+            let added = try await f.addLegacyOnlyDevice(of: f.bob)
+            await transport.answers.failList(of: f.bob, .legacy, error)
+            var keys = try await recipients(f, transport)
+            XCTAssertNil(keys, "\(error)")
+            await transport.answers.failList(of: f.bob, .legacy, nil)
+            keys = try await recipients(f, transport)
+            XCTAssertEqual(keys?.contains(added.id), true, "\(error)")
+        }
+        let (f, transport) = try await fixture(.modern)
+        await transport.answers.failList(of: f.bob, .legacy, XMPPIQError.stanza(condition: "forbidden"))
+        var keys = try await recipients(f, transport)
+        XCTAssertNotNil(keys, "a refusal is an answer")
+        await transport.answers.failList(of: f.bob, .legacy, nil)
+        _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
+
+        // Gone, it holds the chat until a second connection finds none either.
+        await transport.answers.setListMissing(true, of: f.bob, .legacy)
+        keys = try await recipients(f, transport)
+        XCTAssertNil(keys)
+        await transport.answers.reconnect()
+        keys = try await recipients(f, transport)
+        XCTAssertNotNil(keys)
+        await transport.answers.reconnect()
+        keys = try await recipients(f, transport)
+        XCTAssertNotNil(keys, "nobody there is known to use legacy OMEMO")
+    }
+
+    func testAnEmptiedOwnListNeverChangesAChatsVersion() async throws {
+        let (f, transport) = try await fixture(.modern)
+        _ = try await f.addSecondAliceDevice()
+        await f.server.publish(f.alice, [], .modern)
+        let own = try await f.a.refreshOwnDevices(account: f.alice, transport: transport)
+        XCTAssertTrue(own.contains { $0.profile == .modern } && own.filter { $0.profile == .modern }.allSatisfy(\.active))
+        _ = try await recipients(f, transport)
+        let version = try await f.a.overview(account: f.alice, peer: f.bob).profile
+        XCTAssertEqual(version, .modern)
+    }
+
     func testAMissingOwnListNeverDropsAnotherOwnDevice() async throws {
         let (f, transport) = try await fixture(.modern)
         let second = try await f.addSecondAliceDevice()
