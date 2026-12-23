@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # One benchmark job on a fresh hosted runner. TRIAL is a JSON object from plan.json:
-#   mode  stock     one `xcodebuild test`, as in apps.yml; `boot` can start the simulator first with fewer services:
-#                   native waits for it, early leaves it booting while the build runs
+#   mode  stock     one `xcodebuild test`, as in apps.yml; `boot` can be fewer, which switches services off beforehand, or
+#                   early, which also boots the simulator while the build runs
 #         series    one build-for-testing, then each of `arms` on a simulator of its own, in the order given
 #         build     only builds: compares index store, compilation cache and incremental cases
 #         packages  every package's tests, one after another in one shared scratch folder
-#   arms  none | native (simctl boot --disabledJob) | simslim (the pinned release) | restored (booted once, archived
-#         and unpacked again), each optionally with a device type after a colon
+#   arms  none | fewer (services switched off in launchd_sim's own store) | simslim (the pinned release) | restored
+#         (booted once, archived and unpacked again), each optionally with a device type after a colon
 set -euo pipefail
 
 here=.github/bench
@@ -18,6 +18,8 @@ mark() { python3 -I -c 'import sys,time; print(f"{time.time():.3f}", sys.argv[1]
 field() { python3 -I -c 'import json,os,sys; print(json.loads(os.environ["TRIAL"]).get(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
 
 mode=$(field mode stock)
+export BENCH_DEADLINE=720
+[[ "$mode" != stock ]] || BENCH_DEADLINE=1500
 slim=none
 project=(-project HausXMPP.xcodeproj -scheme HausXMPPLifecycle -derivedDataPath build/DerivedData)
 
@@ -43,12 +45,28 @@ for runtime in sorted(runtimes, key=version, reverse=True):
 '
 }
 
+# launchd_sim reads this store when it starts, however the simulator is booted. `simctl boot --disabledJob` is
+# accepted but switches nothing off.
+switch_off() {
+  python3 -I -c '
+import os, plistlib, sys
+store = f"/private/var/tmp/com.apple.CoreSimulator.SimDevice.{sys.argv[1]}"
+os.makedirs(store, mode=0o700, exist_ok=True)
+with open(f"{store}/disabled.plist", "wb") as file:
+    plistlib.dump({label: True for label in open(sys.argv[2]).read().split()}, file)
+' "$UDID" "$here/disabled-jobs.txt"
+}
+
+running_services() {
+  bench limit 90 xcrun simctl spawn "$UDID" launchctl list > "$out/services.txt" || return 0
+  echo "SERVICES $(awk '$1 != "-"' "$out/services.txt" | wc -l) running, on the switch-off list:" \
+    "$(awk '$1 != "-" { print $3 }' "$out/services.txt" | grep -cFxf "$here/disabled-jobs.txt" || true)"
+}
+
 boot() {
-  local flags=() job
   case "$slim" in
     none) ;;
-    native)
-      while read -r job; do flags+=("--disabledJob=$job"); done < "$here/disabled-jobs.txt" ;;
+    fewer) switch_off ;;
     simslim)
       SIMSLIM_BOOT_TIMEOUT=8m "$RUNNER_TEMP/simslim" on "$UDID" --profile "$here/simslim-profile.json"
       "$RUNNER_TEMP/simslim" verify "$UDID" --profile "$here/simslim-profile.json"
@@ -67,9 +85,9 @@ boot() {
       rm "$archive"
       mark boot ;;
   esac
-  xcrun simctl boot "$UDID" ${flags[@]+"${flags[@]}"}
+  bench limit 240 xcrun simctl boot "$UDID"
   [[ "${1:-}" != --no-wait ]] || return 0
-  xcrun simctl bootstatus "$UDID" -d | tail -4
+  bench limit 480 xcrun simctl bootstatus "$UDID" -d
 }
 
 # A developer's Mac clones the unused simulator in BENCH_CLONE, under a name its clean-up knows.
@@ -100,8 +118,18 @@ finish() {
   local status=$?
   out="$root"
   stop_sampler
+  kill "$watchdog" 2>/dev/null || true
   exit "$status"
 }
+
+# Ahead of the simulator's hundreds of processes, so the job can still report when they take the whole machine.
+if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
+  runner=$(pgrep -f 'Runner\.(Listener|Worker)' | tr '\n' ' ')
+  # shellcheck disable=SC2086 # One argument per process.
+  sudo -n renice -n -15 -p $runner || true
+fi
+python3 -I "$here/bench.py" watchdog "$RUNNER_TEMP/bench-child" $$ "${BENCH_LIMIT:-2100}" & watchdog=$!
+trap 'kill "$watchdog" 2>/dev/null || true' EXIT
 
 chosen=$(pick)
 UDID=${chosen%% *}
@@ -116,12 +144,14 @@ case "$mode" in
     start_sampler; trap finish EXIT
     case "$(field boot none)" in
       none) ;;
-      native) slim=native; mark boot; boot ;;
-      early) slim=native; mark boot; boot --no-wait ;;
+      fewer) switch_off ;;
+      early) slim=fewer; mark boot; boot --no-wait ;;
     esac
     mark build-and-test
     bench run "$out" test xcodebuild test "${project[@]}" -destination "platform=iOS Simulator,id=$UDID" \
-      -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO
+      -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO || failed=$?
+    running_services
+    exit "${failed:-0}"
     ;;
   series)
     if [[ "$TRIAL" == *simslim* ]]; then
@@ -133,7 +163,6 @@ case "$mode" in
     fi
     mark build; build
     mark built
-    export BENCH_DEADLINE=720
     failed=()
     position=0
     while IFS=: read -r -u 3 kind model; do
@@ -148,9 +177,10 @@ case "$mode" in
       mark boot; boot
       mark test; run_tests || failed+=("$ARM")
       stop_sampler
+      running_services
       rm -rf "$out/lifecycle.xcresult"
-      xcrun simctl shutdown "$UDID" || true
-      xcrun simctl delete "$UDID"
+      bench limit 120 xcrun simctl shutdown "$UDID" || true
+      bench limit 120 xcrun simctl delete "$UDID" || true
       echo "::endgroup::"
       sleep 15
     done 3< <(python3 -I -c 'import json,os; print("\n".join(json.loads(os.environ["TRIAL"])["arms"]))')

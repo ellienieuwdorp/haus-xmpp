@@ -2,17 +2,18 @@
   "parallel": 3,
   "builds": [],
   "trials": [
-    {"name": "series 1", "mode": "series", "xcode": "27", "arms": ["none", "native", "simslim"]},
     {"name": "stock 1", "mode": "stock", "xcode": "27"},
+    {"name": "fewer 1", "mode": "stock", "boot": "fewer", "xcode": "27"},
+    {"name": "series 1", "mode": "series", "xcode": "27", "arms": ["fewer", "none", "simslim"]},
     {"name": "early 1", "mode": "stock", "boot": "early", "xcode": "27"},
-    {"name": "native 1", "mode": "stock", "boot": "native", "xcode": "27"},
-    {"name": "series 2", "mode": "series", "xcode": "27", "arms": ["native", "simslim", "none"]},
     {"name": "build 1", "mode": "build", "xcode": "27"},
-    {"name": "series 3", "mode": "series", "xcode": "27", "arms": ["simslim", "none", "native"]},
+    {"name": "series 2", "mode": "series", "xcode": "27", "arms": ["none", "simslim", "fewer"]},
+    {"name": "fewer 2", "mode": "stock", "boot": "fewer", "xcode": "27"},
     {"name": "stock 2", "mode": "stock", "xcode": "27"},
+    {"name": "series 3", "mode": "series", "xcode": "27", "arms": ["simslim", "fewer", "none"]},
     {"name": "early 2", "mode": "stock", "boot": "early", "xcode": "27"},
-    {"name": "series other", "mode": "series", "xcode": "27", "arms": ["restored", "none:iPhone 15", "native"]},
-    {"name": "series 27.2", "mode": "series", "xcode": "27.2", "arms": ["none", "native"]},
+    {"name": "series other", "mode": "series", "xcode": "27", "arms": ["restored", "none:iPhone 15", "fewer"]},
+    {"name": "series 27.2", "mode": "series", "xcode": "27.2", "arms": ["none", "fewer"]},
     {"name": "packages 1", "mode": "packages", "xcode": "27"}
   ]
 }

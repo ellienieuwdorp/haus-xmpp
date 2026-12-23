@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Helpers for one benchmark trial: python3 -I bench.py sample|run|report ...
+"""Helpers for one benchmark trial: python3 -I bench.py sample|run|limit|watchdog|report ...
 
-sample <out dir>          every 10 s, load, memory and CPU time per process, until SIGTERM; then per-phase totals
+sample <out dir>          every 15 s, load, memory and CPU time per process, until SIGTERM; then per-phase totals
 run <out dir> <tag> cmd   runs cmd, stamps each output line, and records stacks when a test run goes silent
+limit <seconds> cmd       runs cmd and kills it at the limit
+watchdog <file> <pid> <s> after <s> kills the command whose pid is in <file>, then the trial's own shell: a job that ends
+                          by itself keeps its log, one that GitHub has to cancel can lose it
 report <out dir>          phases, test timings and outcomes as one RESULT line
 """
 import collections
@@ -17,7 +20,9 @@ import sys
 import threading
 import time
 
-STALL = 75  # Silent seconds in a test run before stacks are taken.
+# Silent seconds in a test run before stacks are taken: longer than a slow launch, since sampling a machine that is
+# already short of CPU and memory makes it worse.
+STALL = 300
 
 
 def sh(*cmd, timeout=60):
@@ -75,14 +80,12 @@ def sample(out):
                 peak[name] = max(peak[name], rss)
             vm = dict(re.findall(r'"?([\w -]+)"?:\s+(\d+)\.', sh("vm_stat")))
             log.write(json.dumps({
-                "t": now, "phase": phase, "load": sh("sysctl", "-n", "vm.loadavg").strip(" {}\n"),
-                "swap": sh("sysctl", "-n", "vm.swapusage").strip(), "procs": len(rows),
+                "t": now, "phase": phase, "load": "%.1f" % os.getloadavg()[0], "procs": len(rows),
                 "sim": sum(1 for r in rows if label(r[4]).startswith("sim:")),
-                "pressure": sh("sysctl", "-n", "kern.memorystatus_vm_pressure_level").strip(),
                 "free": int(vm.get("Pages free", 0)), "compressor": int(vm.get("Pages occupied by compressor", 0)),
                 "swapouts": int(vm.get("Swapouts", 0)), "pageins": int(vm.get("Pageins", 0)), "took": time.time() - now}) + "\n")
             log.flush()
-            stop.wait(10)
+            stop.wait(15)
     json.dump({"cpu": {p: c.most_common(40) for p, c in used.items()}, "rss_mb": [(n, r // 1024) for n, r in peak.most_common(40)],
                "first": {n: t for n, t in first.items() if n in ("sim:launchd_sim", "mac:launchd_sim", "sim:SpringBoard", "sim:HausXMPP")}},
               open(os.path.join(out, "cpu.json"), "w"), indent=1)
@@ -90,17 +93,17 @@ def sample(out):
 
 def stacks(out, number):
     rows = processes()
-    with open(os.path.join(out, f"stall-{number}-ps.txt"), "w") as file:
-        file.write(sh("ps", "-axro", "pid,ppid,stat,pcpu,rss,etime,time,comm"))
-    wanted = {"sim:HausXMPP": 2, "mac:xcodebuild": 1, "sim:testmanagerd": 1, "sim:lsd": 1, "sim:SpringBoard": 1, "mac:DTServiceHub": 1,
-              "sim:DTServiceHub": 1, "mac:CoreSimulatorService": 1, "mac:com.apple.CoreSimulator.CoreSimulatorService": 1, "sim:runningboardd": 1}
-    for pid, _, _, _, command in rows:
-        name = label(command)
-        if wanted.get(name, 0) > 0:
-            wanted[name] -= 1
-            sh("sample", str(pid), "1", "-mayDie", "-file", os.path.join(out, f"stall-{number}-{name.replace(':', '-')}-{pid}.txt"), timeout=60)
-    if number == 1:
-        sh("sudo", "-n", "spindump", "-notarget", "3", "-o", os.path.join(out, "stall-1-spindump.txt"), timeout=150)
+    print(f"{len(rows)} processes, load {os.getloadavg()[0]:.0f}", flush=True)
+    for wanted in ("sim:HausXMPP", "sim:testmanagerd", "mac:xcodebuild"):
+        pid = next((r[0] for r in rows if label(r[4]) == wanted), None)
+        if pid is None:
+            print(f"{wanted} is not running", flush=True)
+            continue
+        path = os.path.join(out, f"stall-{number}-{wanted.replace(':', '-')}.txt")
+        sh("sample", str(pid), "1", "-mayDie", "-file", path)
+        if os.path.exists(path):
+            graph = open(path, errors="replace").read().partition("Call graph:")[2]
+            print(f"{wanted} {pid}:\n" + "\n".join(l[:200] for l in graph.splitlines()[:70]), flush=True)
 
 
 def run(out, tag, cmd):
@@ -112,7 +115,7 @@ def run(out, tag, cmd):
             silent = time.time() - state["last"]
             # In a combined build and test, a long compile is not a stall.
             compiling = re.search(r"Swift|swift-frontend|clang|^cd /", state["text"])
-            if silent > STALL * (state["captures"] + 1) and state["captures"] < 3 and not compiling:
+            if silent > STALL * (state["captures"] + 1) and state["captures"] < 2 and not compiling:
                 state["captures"] += 1
                 print(f"STALL {silent:.0f}s after: {state['text'][:200]}", flush=True)
                 stacks(out, state["captures"])
@@ -124,10 +127,13 @@ def run(out, tag, cmd):
             print(f"DEADLINE {deadline:.0f}s after: {state['text'][:200]}", flush=True)
             stacks(out, 9)
             process.terminate()
+            time.sleep(20)
+            process.kill()
 
     if tag == "test":
         threading.Thread(target=watch, daemon=True).start()
     process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    open(os.path.join(os.environ["RUNNER_TEMP"], "bench-child"), "w").write(str(process.pid))
     if tag == "test" and deadline:
         timer = threading.Timer(deadline, limit)
         timer.daemon = True
@@ -144,6 +150,25 @@ def run(out, tag, cmd):
                 print(line.rstrip()[:400], flush=True)
     state["done"] = True
     return process.wait()
+
+
+def limit(allowed, cmd):
+    try:
+        return subprocess.run(cmd, timeout=float(allowed)).returncode
+    except subprocess.TimeoutExpired:
+        print(f"DEADLINE {allowed}s: {' '.join(cmd)[:120]}", flush=True)
+        return 124
+
+
+def watchdog(child, shell, allowed):
+    time.sleep(float(allowed))
+    print(f"WATCHDOG {allowed}s, load {os.getloadavg()[0]:.0f}", flush=True)
+    for pid, grace in ((open(child).read() if os.path.exists(child) else None, 120), (shell, 0)):
+        try:
+            os.kill(int(pid or ""), signal.SIGKILL)
+        except (ValueError, ProcessLookupError):
+            continue
+        time.sleep(grace)
 
 
 def report(out):
@@ -188,8 +213,8 @@ def report(out):
         print("Peak RSS MB: " + ", ".join(f"{n} {r}" for n, r in data["rss_mb"][:14]))
     samples = [json.loads(l) for l in open(os.path.join(out, "samples.jsonl"))] if os.path.exists(os.path.join(out, "samples.jsonl")) else []
     if samples:
-        result["peak"] = {"load": max(float(s["load"].split()[0]) for s in samples), "procs": max(s["procs"] for s in samples),
-                          "sim": max(s["sim"] for s in samples), "pressure": max(int(s["pressure"] or 0) for s in samples),
+        result["peak"] = {"load": max(float(s["load"]) for s in samples), "procs": max(s["procs"] for s in samples),
+                          "sim": max(s["sim"] for s in samples),
                           "swapouts": samples[-1]["swapouts"], "min_free_mb": min(s["free"] for s in samples) * 16 // 1024}
     result["reported"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
     print("RESULT " + json.dumps(result))
@@ -202,5 +227,9 @@ if __name__ == "__main__":
         sample(out)
     elif command == "run":
         sys.exit(run(out, sys.argv[3], sys.argv[4:]))
+    elif command == "limit":
+        sys.exit(limit(out, sys.argv[3:]))
+    elif command == "watchdog":
+        watchdog(out, sys.argv[3], sys.argv[4])
     else:
         report(out)
