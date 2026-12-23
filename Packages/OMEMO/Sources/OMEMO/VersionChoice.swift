@@ -10,9 +10,10 @@ extension AccountEncryptionState {
         guard readers.contains(where: { $0.jid == peer }) else { return [] }
         return readers.filter { verifiedOwners.contains($0.jid) || verifiedOwners.contains(peer) }.compactMap { reader in
             let identity = reader.identity
-            guard let known = devices.last(where: { $0.jid == reader.jid && $0.profile == .modern && $0.trust != .rejected
+            guard let known = devices.last(where: { $0.jid == reader.jid && $0.profile == .modern
                 && (isProven($0) || wasVerified($0)) && $0.identity == identity }) else { return nil }
-            let isUsable = known.deviceID == reader.deviceID && known.active && (known.trust == .undecided || isProven(known))
+            let isUsable = known.deviceID == reader.deviceID && known.active && known.trust != .rejected
+                && (known.trust == .undecided || isProven(known))
             return isUsable ? nil : known
         }
     }

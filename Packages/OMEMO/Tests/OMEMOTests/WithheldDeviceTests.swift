@@ -112,3 +112,33 @@ func noOrderOfListChangesTakesAVerifiedChatToLegacyUnasked(owner: String, proven
         #expect(chat.state.version(account: me, peer: bob, announced: true) == .legacy)
     }
 }
+
+// Removing one's own device rejects every key seen under its ID, also the real one when a server swapped it in legacy.
+@Test func removingAnOwnDeviceWithASwappedKeyStillAsks() throws {
+    let real = try Keys(7), forged = try Keys(7), other = try Keys(1)
+    var state = AccountEncryptionState(engines: [:])
+    func see(_ keys: XMPPOMEMOBundle, of owner: String) { state.observe(keys, owner: owner, profile: keys.profile, id: keys.deviceID, at: .distantPast) }
+    for (keys, owner) in [(other, bob), (real, me)] { [keys.legacy, keys.modern].forEach { see($0, of: owner) } }
+    for device in state.devices where device.profile == .modern {
+        if device.jid == bob { state.decide(.verified, about: device) }
+        state.noteProof(of: device)
+    }
+    state.profiles[bob] = .modern
+    see(forged.legacy, of: me)
+    see(real.moved(to: 8), of: me)
+    let shown = try #require(state.devices.first { $0.identity == forged.identity })
+    for profile in [XMPPOMEMOProfile.legacy, .modern] { state.retire(shown, from: profile) }
+    #expect(state.devices.contains { $0.deviceID == 8 && $0.trust.permitsEncryption })
+    #expect(state.version(account: me, peer: bob, announced: true) == .modern)
+    #expect(state.withheldDevices(account: me, peer: bob).map(\.deviceID) == [7])
+}
+
+// A lower decision about a verified device does not make the chat forget it, unproven as the device is.
+@Test(arguments: [DeviceTrust.accepted, .rejected]) func aVerifiedDeviceStaysRememberedAfterALowerDecision(trust: DeviceTrust) throws {
+    var chat = Chat(owner: bob, real: try Keys(7), forged: try Keys(7), other: try Keys(1), proven: false)
+    let device = try #require(chat.state.devices.first { $0.deviceID == 7 && $0.profile == .modern })
+    chat.state.decide(trust, about: device)
+    if trust == .rejected { chat.state.decide(.accepted, about: device) }
+    chat.take(.modernHidden)
+    #expect(chat.asks && chat.state.profiles[bob] == .modern)
+}

@@ -151,13 +151,7 @@ public actor OMEMOService {
             guard confirmed else { throw OMEMOError.concurrentChange }
             let (revision, current) = try await load(account)
             var state = current
-            for index in state.devices.indices where state.devices[index].jid == account
-                && state.devices[index].profile == profile && state.devices[index].deviceID == selected.deviceID {
-                state.devices[index].active = false
-                state.devices[index].trust = .rejected
-            }
-            // Also when the other version's list still has to change.
-            state.decide(.rejected, about: selected)
+            state.retire(selected, from: profile)
             try await save(state, revision: revision, account: account)
         }
 

@@ -181,7 +181,7 @@ struct AccountEncryptionState: Codable {
     var verifiedOwners: Set<String> = []
     // Updates queued while their chat was in OMEMO 2 (`PrivateUpdates.swift`).
     var privateUpdates: Set<String> = []
-    // OMEMO 2 device records the user verified before another key took their place.
+    // OMEMO 2 device records the user verified before a changed key or a lower decision.
     var verifiedBefore: Set<String> = []
     // OMEMO 2 device records known to read what is sent in it (`ModernProof.swift`). Nil until `load` seeds it.
     var provenDevices: Set<String>?
