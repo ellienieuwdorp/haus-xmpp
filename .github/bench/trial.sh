@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One benchmark job on a fresh hosted runner. TRIAL is a JSON object from plan.json:
 #   mode  stock     one `xcodebuild test`, as in apps.yml; `boot` can be fewer, which switches services off beforehand, or
-#                   early, which also boots the simulator while the build runs
+#                   early, which also boots the simulator while the build runs; `index` no leaves out the index
+#                   store; `cache` yes compiles through a cache kept between jobs, after an `edit` to app or base code
 #         series    one build-for-testing, then each of `arms` on a simulator of its own, in the order given
 #         build     only builds: compares index store, compilation cache and incremental cases
 #         packages  every package's tests, one after another in one shared scratch folder
@@ -96,6 +97,14 @@ new_device() {
   else xcrun simctl create "bench-$1" "$2" "$runtime"; fi
 }
 
+edit() {
+  case "$1" in
+    app) echo 'private func benchmarkEdit() -> Int { 1 }' >> App/HausXMPPApp.swift ;;
+    base) printf 'func benchmarkEdit() -> Int { 1 }\n' > Packages/XMPPProtocol/Sources/XMPPProtocol/BenchmarkEdit.swift ;;
+  esac
+}
+
+cache=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
 build() { bench run "$out" build xcodebuild build-for-testing "${project[@]}" -destination "platform=iOS Simulator,id=$UDID" "$@"; }
 
 run_tests() {
@@ -124,7 +133,8 @@ finish() {
 
 # Ahead of the simulator's hundreds of processes, so the job can still report when they take the whole machine.
 if [[ -n "${GITHUB_ACTIONS:-}" ]]; then
-  runner=$(pgrep -f 'Runner\.(Listener|Worker)' | tr '\n' ' ')
+  # pgrep leaves out its own ancestors, which these are, unless told otherwise.
+  runner=$(pgrep -af 'Runner\.(Listener|Worker)' | tr '\n' ' ') || true
   # shellcheck disable=SC2086 # One argument per process.
   sudo -n renice -n -15 -p $runner || true
 fi
@@ -147,8 +157,15 @@ case "$mode" in
       fewer) switch_off ;;
       early) slim=fewer; mark boot; boot --no-wait ;;
     esac
+    settings=()
+    [[ "$(field index yes)" == yes ]] || settings+=(COMPILER_INDEX_STORE_ENABLE=NO)
+    if [[ "$(field cache no)" == yes ]]; then
+      settings+=("${cache[@]}")
+      du -sh "$RUNNER_TEMP/cas" 2>/dev/null || echo "No compile cache to start from"
+    fi
+    edit "$(field edit none)"
     mark build-and-test
-    bench run "$out" test xcodebuild test "${project[@]}" -destination "platform=iOS Simulator,id=$UDID" \
+    bench run "$out" test xcodebuild test "${project[@]}" ${settings[@]+"${settings[@]}"} -destination "platform=iOS Simulator,id=$UDID" \
       -resultBundlePath "$out/lifecycle.xcresult" -parallel-testing-enabled NO || failed=$?
     running_services
     exit "${failed:-0}"
@@ -188,16 +205,15 @@ case "$mode" in
     ;;
   build)
     start_sampler; trap finish EXIT
-    cache=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/cas")
     fresh() { rm -rf build/DerivedData; mark "$1"; shift; build "$@"; }
     fresh plain-1
     fresh no-index COMPILER_INDEX_STORE_ENABLE=NO
     fresh cache-cold COMPILER_INDEX_STORE_ENABLE=NO "${cache[@]}"
     mark size; du -sh "$RUNNER_TEMP/cas"
     fresh cache-warm COMPILER_INDEX_STORE_ENABLE=NO "${cache[@]}"
-    echo 'private func benchmarkEdit() -> Int { 1 }' >> App/HausXMPPApp.swift
+    edit app
     fresh cache-app-edit COMPILER_INDEX_STORE_ENABLE=NO "${cache[@]}"
-    printf 'func benchmarkEdit() -> Int { 1 }\n' > Packages/XMPPProtocol/Sources/XMPPProtocol/BenchmarkEdit.swift
+    edit base
     fresh cache-base-package-edit COMPILER_INDEX_STORE_ENABLE=NO "${cache[@]}"
     git checkout -q -- App; rm Packages/XMPPProtocol/Sources/XMPPProtocol/BenchmarkEdit.swift
     fresh plain-2
