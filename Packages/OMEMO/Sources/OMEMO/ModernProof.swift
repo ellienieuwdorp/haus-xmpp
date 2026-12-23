@@ -20,7 +20,7 @@ extension AccountEncryptionState {
         guard provenDevices == nil else { return }
         let chats = Set(profiles.filter { $0.value == .modern }.keys)
         provenDevices = Set(devices.filter { device in
-            guard device.active, device.profile == .modern, device.trust.permitsEncryption else { return false }
+            guard device.profile == .modern, device.trust.permitsEncryption else { return false }
             return chats.contains(device.jid) || !chats.isEmpty && device.jid == account
         }.map(\.id))
     }

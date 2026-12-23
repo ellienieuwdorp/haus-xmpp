@@ -45,10 +45,10 @@ final class ChatDeviceReviewTests: XCTestCase {
         let theirs = device(contact, 4, .legacy, trust: .automatic), own = device(account, 5, .legacy, trust: .accepted)
         XCTAssertEqual(notes(.modern, []), [])
         XCTAssertEqual(notes(.modern, [device(contact, 4, .legacy)]), [], "The review card asks about it")
-        XCTAssertEqual(notes(.legacy, [theirs]), ["Alex has a device not known to support newer encryption, so this chat uses the older kind. "
+        XCTAssertEqual(notes(.legacy, [theirs]), ["Newer encryption can’t be used with one of Alex’s devices, so this chat uses the older kind. "
             + "Messages stay encrypted, but servers can see reactions, receipts and unsends."])
-        XCTAssertTrue(notes(.legacy, [own])[0].hasPrefix("One of your devices isn’t known to support"))
-        XCTAssertTrue(notes(.legacy, [own, theirs])[0].hasPrefix("You and Alex have devices"))
+        XCTAssertTrue(notes(.legacy, [own])[0].hasPrefix("Newer encryption can’t be used with one of your devices, so"))
+        XCTAssertTrue(notes(.legacy, [own, theirs])[0].hasPrefix("Newer encryption can’t be used with one of your devices and one of Alex’s, so"))
         XCTAssertEqual(notes(.modern, [], missed: [contact: 1]), ["1 of Alex’s devices can’t read what is sent here."])
     }
 
@@ -56,10 +56,15 @@ final class ChatDeviceReviewTests: XCTestCase {
     func testAHiddenDeviceAsksInsteadOfFallingBack() {
         var overview = EncryptionOverview(profile: .modern, localDeviceID: 1, localFingerprint: "", devices: [], isPeerKnown: true)
         XCTAssertNil(VersionChoice(overview, account: account, name: "Alex"))
-        overview.withheldDevices = [device(contact, 4, trust: .verified, active: false)]
+        let theirs = device(contact, 4, trust: .verified, active: false), own = device(account, 4, trust: .accepted, active: false)
+        overview.withheldDevices = [own, theirs]
+        let both = VersionChoice(overview, account: account, name: "Alex")
+        XCTAssertEqual(both?.title, "Newer encryption is missing for Alex and your other device")
+        XCTAssertEqual(both?.devices, [own.id, theirs.id])
+        overview.withheldDevices = [theirs]
         XCTAssertEqual(VersionChoice(overview, account: account, name: "Alex")?.title, "Newer encryption is missing for Alex")
         XCTAssertTrue(DeviceTrustFacts(overview, peer: contact).needsReview)
-        overview.withheldDevices = [device(account, 4, trust: .accepted, active: false)]
+        overview.withheldDevices = [own]
         XCTAssertEqual(VersionChoice(overview, account: account, name: "Alex")?.title, "Newer encryption is missing for your other device")
 
         var asking = EncryptionOverview(profile: .modern, localDeviceID: 1, localFingerprint: "", devices: [device(contact, 5)], isPeerKnown: true)

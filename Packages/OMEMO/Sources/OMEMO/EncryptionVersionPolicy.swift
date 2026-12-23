@@ -31,24 +31,27 @@ enum EncryptionVersionPolicy {
 }
 
 extension AccountEncryptionState {
-    func deviceVersions(account: String, peer: String, withheld: Set<String>) -> [DeviceVersions] {
+    // A withheld device counts as one that reads OMEMO 2, whatever is published in its place.
+    func deviceVersions(account: String, peer: String, withheld: [EncryptionDevice]) -> [DeviceVersions] {
         Set([account, peer]).sorted().flatMap { owner in
-            let active = devices.filter { $0.jid == owner && ($0.active || withheld.contains($0.id)) }
+            let active = devices.filter { $0.jid == owner && $0.active }, held = withheld.filter { $0.jid == owner }.map(\.identity)
             return Set(active.map(\.deviceID)).sorted().map { id in
                 func record(_ profile: XMPPOMEMOProfile) -> EncryptionDevice? { active.last { $0.deviceID == id && $0.profile == profile } }
-                let modern = record(.modern)
-                return DeviceVersions(isPeers: owner == peer, legacy: record(.legacy)?.trust, modern: modern?.trust, proven: modern.map(isProven) ?? false)
+                let legacy = record(.legacy), modern = record(.modern), isHeld = legacy.map { held.contains($0.identity) } ?? false
+                return DeviceVersions(isPeers: owner == peer, legacy: legacy?.trust, modern: isHeld ? legacy?.trust : modern?.trust,
+                                      proven: isHeld || modern.map(isProven) ?? false)
             }
         }
     }
 
     // `announced`: the own OMEMO 2 list names this device, so others can answer in it.
     func version(account: String, peer: String, announced: Bool) -> XMPPOMEMOProfile {
-        let current = profiles[peer], withheld = Set(withheldDevices(account: account, peer: peer).map(\.id))
+        let current = profiles[peer], withheld = withheldDevices(account: account, peer: peer)
+        // Only a chat in OMEMO 2 can lose it; a new one may start in it with devices known to read it.
+        if current == .legacy ? !withheld.isEmpty : current == nil && !withheld.allSatisfy(isProven) { return .legacy }
         let answered = awaitingKeys.isDisjoint(with: Set([account, peer]).flatMap { [Self.listKey($0, .modern), Self.legacyOnlyKey($0)] })
-        let version = EncryptionVersionPolicy.version(current: current, devices: deviceVersions(account: account, peer: peer, withheld: withheld),
-                                                      settled: answered && (announced || current == .modern))
-        return current == .legacy && !withheld.isEmpty ? .legacy : version
+        return EncryptionVersionPolicy.version(current: current, devices: deviceVersions(account: account, peer: peer, withheld: withheld),
+                                               settled: answered && (announced || current == .modern))
     }
 
     func legacyOnlyDevices(account: String, peer: String) -> [EncryptionDevice] {

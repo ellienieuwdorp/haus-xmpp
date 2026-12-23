@@ -11,7 +11,9 @@ struct ChatReviewCard: View {
         if let choice = model.versionChoice(in: chatID) {
             ReviewCard(symbol: VersionChoice.symbol, title: choice.title, message: choice.message,
                        primary: .init(title: VersionChoice.wait, identifier: "versionChoice.wait", perform: later),
-                       secondary: .init(title: VersionChoice.send, identifier: "versionChoice.send") { Task { await model.useOlderEncryption(in: chatID) } })
+                       secondary: .init(title: VersionChoice.send, identifier: "versionChoice.send") {
+                           Task { await model.useOlderEncryption(in: chatID, choice) }
+                       })
                 .accessibilityIdentifier("versionChoice.card")
         } else { deviceReview }
     }

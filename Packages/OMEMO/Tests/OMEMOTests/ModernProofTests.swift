@@ -180,6 +180,11 @@ private func state(_ profiles: [String: XMPPOMEMOProfile], proven: [String]? = n
     #expect(owners(try reopened(state([contact: .legacy]))) == [])
     #expect(owners(try reopened(state([contact: .modern], trust: .rejected))) == [])
 
+    // One hidden at that moment was in use too.
+    var hidden = try state([contact: .modern])
+    for index in hidden.devices.indices { hidden.devices[index].active = false }
+    #expect(owners(try reopened(hidden)) == [me, contact])
+
     // An empty record is one: what the chats do later proves nothing.
     var empty = try reopened(state([contact: .legacy]))
     empty.profiles[contact] = .modern

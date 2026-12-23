@@ -47,6 +47,7 @@ extension AccountEncryptionState {
         // Without a key of its own, this version compares with the other one's.
         if last.map({ $0.id != device.id }) ?? records.contains(where: { $0.identity != device.identity }) {
             device.identityChanged = true
+            if device.trust == .verified, profile == .modern { verifiedBefore.insert(device.id) }
             if device.trust != .rejected { device.trust = .undecided }
         }
         device.active = true

@@ -1,33 +1,36 @@
 import Foundation
 import XMPPProtocol
 
-// A server can take a device off its OMEMO 2 list alone, which would move a chat with someone the user verified to legacy
-// OMEMO. Such a device keeps its ID and key; a client that truly reads only legacy OMEMO comes with a new key.
+// A server can make a device unusable in OMEMO 2, by its list, keys or label, to move a chat with someone verified to legacy
+// OMEMO. Such a device keeps its key; a client that truly reads only legacy OMEMO comes with a new one.
 extension AccountEncryptionState {
-    // An own device counts for a verified contact too: the user's server could hide it to the same end.
+    // Trusted devices once proven or verified in OMEMO 2, whatever changed since. Own ones count: the user's server can hide them.
     func withheldDevices(account: String, peer: String) -> [EncryptionDevice] {
-        guard devices.contains(where: { $0.jid == peer && $0.profile == .legacy && $0.active && $0.trust.permitsEncryption }) else { return [] }
-        return legacyOnlyDevices(account: account, peer: peer).compactMap { device in
-            guard device.trust.permitsEncryption, verifiedOwners.contains(device.jid) || verifiedOwners.contains(peer) else { return nil }
-            let identity = device.identity
-            return devices.last { $0.jid == device.jid && $0.profile == .modern && $0.deviceID == device.deviceID && $0.identity == identity
-                && $0.trust.permitsEncryption && isProven($0) && !olderAllowed.contains($0.id) }
+        let readers = devices.filter { $0.profile == .legacy && $0.active && $0.trust.permitsEncryption && ($0.jid == peer || $0.jid == account) }
+        guard readers.contains(where: { $0.jid == peer }) else { return [] }
+        return readers.filter { verifiedOwners.contains($0.jid) || verifiedOwners.contains(peer) }.compactMap { reader in
+            let identity = reader.identity
+            guard let known = devices.last(where: { $0.jid == reader.jid && $0.profile == .modern && $0.trust != .rejected
+                && (isProven($0) || wasVerified($0)) && $0.identity == identity }) else { return nil }
+            let isUsable = known.deviceID == reader.deviceID && known.active && (known.trust == .undecided || isProven(known))
+            return isUsable ? nil : known
         }
     }
+
+    private func wasVerified(_ device: EncryptionDevice) -> Bool { device.trust == .verified || verifiedBefore.contains(device.id) }
 }
 
 extension OMEMOService {
-    /// The user's answer to `EncryptionOverview.needsVersionChoice`: this chat, and every other one that waits for the same
-    /// devices, uses legacy OMEMO until they are listed for OMEMO 2 again.
-    public func useOlderEncryption(account: String, peer: String) async throws {
+    /// The user's answer to `EncryptionOverview.needsVersionChoice`: this chat uses legacy OMEMO until every device can be
+    /// sent to in OMEMO 2 again. `shown` are the devices the user was told about, by ID; throws when there are more.
+    public func useOlderEncryption(account: String, peer: String, shown: Set<String>) async throws {
         try await gate.run {
             let (revision, old) = try await self.load(account)
             var state = old
-            let allowed = state.withheldDevices(account: account, peer: peer)
-            guard !allowed.isEmpty else { return }
-            let waiting = state.profiles.filter { $0.value == .modern && !state.withheldDevices(account: account, peer: $0.key).isEmpty }.keys
-            state.olderAllowed.formUnion(allowed.map(\.id))
-            for chat in waiting where state.withheldDevices(account: account, peer: chat).isEmpty { state.profiles[chat] = .legacy }
+            let withheld = Set(state.withheldDevices(account: account, peer: peer).map(\.id))
+            guard state.profiles[peer] == .modern, !withheld.isEmpty else { return }
+            guard withheld.isSubset(of: shown) else { throw OMEMOError.concurrentChange }
+            state.profiles[peer] = .legacy
             try await self.save(state, revision: revision, account: account)
         }
     }

@@ -35,6 +35,7 @@ struct MacDeviceReviewBanner: View {
         }
         .onChange(of: [sendingWaits, readingWaits]) { dismissed = false }
         .onChange(of: waiting.map(\.id)) { dismissed = false }
+        .onChange(of: choice) { dismissed = false }
         .sheet(isPresented: $reviewing) {
             MacDeviceReviewSheet(model: model, chatID: chatID, title: title)
                 .frame(minWidth: 480, idealWidth: 520, minHeight: 520, idealHeight: 640)
@@ -90,8 +91,8 @@ struct MacDeviceReviewBanner: View {
 
     private var buttons: some View {
         HStack(spacing: 8) {
-            if choice != nil {
-                Button(VersionChoice.send) { Task { await model.useOlderEncryption(in: chatID) } }
+            if let choice {
+                Button(VersionChoice.send) { Task { await model.useOlderEncryption(in: chatID, choice) } }
                     .accessibilityIdentifier("versionChoice.send")
                 Button(VersionChoice.wait) { withAnimation { dismissed = true } }
                     .buttonStyle(.borderedProminent)

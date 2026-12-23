@@ -95,8 +95,8 @@ public struct EncryptionOverview: Sendable {
     public var legacyOnlyDevices: [EncryptionDevice] = []
     /// Trusted devices that keep a chat in legacy OMEMO: those that read only it, and those not known to read OMEMO 2.
     public var unconfirmedDevices: [EncryptionDevice] = []
-    /// OMEMO 2 devices of someone verified that were taken off their list while their legacy OMEMO stays: a chat in OMEMO 2
-    /// waits for them, or for `OMEMOService.useOlderEncryption`.
+    /// OMEMO 2 devices, known from before, that can't be sent to in it now while their legacy OMEMO stays, when someone is
+    /// verified: a chat in OMEMO 2 waits for them, or for `OMEMOService.useOlderEncryption`.
     public var withheldDevices: [EncryptionDevice] = []
     /// The peer's new devices wait for a decision, because the user verified one of theirs before.
     public var holdsNewDevices = false
@@ -178,15 +178,15 @@ struct AccountEncryptionState: Codable {
     var verifiedOwners: Set<String> = []
     // Updates queued while their chat was in OMEMO 2 (`PrivateUpdates.swift`).
     var privateUpdates: Set<String> = []
-    // OMEMO 2 device records the user no longer waits for (`VersionChoice.swift`), until they are listed again.
-    var olderAllowed: Set<String> = []
+    // OMEMO 2 device records the user verified before another key took their place.
+    var verifiedBefore: Set<String> = []
     // OMEMO 2 device records known to read what is sent in it (`ModernProof.swift`). Nil until `load` seeds it.
     var provenDevices: Set<String>?
     init(engines: [String: Data]) { self.engines = engines; provenDevices = [] }
     enum CodingKeys: String, CodingKey {
         case retiredBundles
         case format, engines, devices, profiles, bundles, incompatiblePeers, pendingBundlePublications, groupRooms, unlisted, awaitingKeys
-        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates, olderAllowed, provenDevices
+        case brokenSessions, repairAttempts, verifiedOwners, removedRooms, privateUpdates, verifiedBefore, provenDevices
     }
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -205,7 +205,7 @@ struct AccountEncryptionState: Codable {
         repairAttempts = try values.decodeIfPresent([String: Date].self, forKey: .repairAttempts) ?? [:]
         removedRooms = try values.decodeIfPresent(Set<String>.self, forKey: .removedRooms) ?? []
         privateUpdates = try values.decodeIfPresent(Set<String>.self, forKey: .privateUpdates) ?? []
-        olderAllowed = try values.decodeIfPresent(Set<String>.self, forKey: .olderAllowed) ?? []
+        verifiedBefore = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedBefore) ?? []
         provenDevices = try values.decodeIfPresent(Set<String>.self, forKey: .provenDevices)
         // A version that does not write this key keeps the rejected devices, whose owners may have been in it.
         verifiedOwners = try values.decodeIfPresent(Set<String>.self, forKey: .verifiedOwners)

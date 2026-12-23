@@ -325,12 +325,32 @@ extension ServiceFixture {
             XCTAssertEqual(seen.withheldDevices.map(\.deviceID), [hidden])
             XCTAssertFalse(seen.needsTrust)
 
-            try await f.a.useOlderEncryption(account: f.alice, peer: f.bob)
+            // Only what the user saw is answered, and only for this chat: Carol, verified too, waits for the same own device.
+            let carol = "carol@localhost"
+            var (revision, state) = try await f.a.load(f.alice)
+            state.devices += state.devices.filter { $0.jid == f.bob }.map {
+                EncryptionDevice(jid: carol, profile: $0.profile, deviceID: $0.deviceID, identityKey: $0.identityKey, trust: .verified, active: true,
+                                 identityChanged: false)
+            }
+            state.verifiedOwners.insert(carol)
+            state.profiles[carol] = .modern
+            try await f.a.save(state, revision: revision, account: f.alice)
+            do {
+                try await f.a.useOlderEncryption(account: f.alice, peer: f.bob, shown: ["another device"])
+                XCTFail("Answered for a device the user was not told about")
+            } catch { XCTAssertEqual(error as? OMEMOError, .concurrentChange) }
+            let unanswered = try await f.seal(message)
+            XCTAssertNil(unanswered)
+            try await f.a.useOlderEncryption(account: f.alice, peer: f.bob, shown: Set(seen.withheldDevices.map(\.id)))
             let sent = try unwrap(try await f.seal(message))
             XCTAssertEqual(sent.profile, .legacy)
             XCTAssertTrue(sent.keys.contains { $0.deviceID == hidden })
             seen = try await overview(f)
             XCTAssertFalse(seen.needsVersionChoice)
+            if own {
+                let other = try await f.a.overview(account: f.alice, peer: carol)
+                XCTAssertTrue(other.needsVersionChoice)
+            }
 
             // Listed again it brings OMEMO 2 back, and hidden once more it asks once more.
             await f.server.publish(owner, listed, .modern)

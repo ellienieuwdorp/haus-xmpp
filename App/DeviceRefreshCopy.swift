@@ -34,12 +34,14 @@ enum EncryptionVersionCopy {
         var notes: [String] = []
         if overview.profile == .legacy, overview.isPeerKnown {
             let owners = Set(overview.unconfirmedDevices.map(\.jid))
-            let reason = switch (owners.contains(account), owners.contains(peer) && peer != account) {
-            case (true, true): "You and \(name) have devices not known to support newer encryption, so this chat uses the older kind."
-            case (true, false): "One of your devices isn’t known to support newer encryption, so this chat uses the older kind."
-            case (false, true): "\(name) has a device not known to support newer encryption, so this chat uses the older kind."
-            case (false, false): "This chat uses older encryption."
+            let devices: String? = switch (owners.contains(account), owners.contains(peer) && peer != account) {
+            case (true, true): "one of your devices and one of \(name)’s"
+            case (true, false): "one of your devices"
+            case (false, true): "one of \(name)’s devices"
+            case (false, false): nil
             }
+            // True of a device that can't use it, isn't known to, or was hidden when the user chose to send anyway.
+            let reason = devices.map { "Newer encryption can’t be used with \($0), so this chat uses the older kind." } ?? "This chat uses older encryption."
             notes.append("\(reason) Messages stay encrypted, but servers can see reactions, receipts and unsends.")
         }
         let missed = [(account, "your"), (peer, "\(name)’s")].compactMap { owner, label in

@@ -298,8 +298,8 @@ struct ConversationView: View {
         }
         // Search and the starred filter read the loaded messages, so they need the whole window rather than the newest page.
         .onChange(of: showingSearch || starredOnly) { _, filtering in if filtering { Task { await model.loadOlderMessages(all: true) } } }
-        .onChange(of: model.encryptionNeedsReview) { reviewDismissed = false }
-        .onChange(of: model.encryptionIncomingReview) { reviewDismissed = false }
+        .onChange(of: [model.encryptionNeedsReview, model.encryptionIncomingReview]) { reviewDismissed = false }
+        .onChange(of: model.versionChoice(in: chatID)) { reviewDismissed = false }
         .onChange(of: model.encryptionStatus) { reviewDismissed = false }
         // Also on coming back: the chat may be in the navigation path twice, and its other composer may have sent the text.
         .onAppear(perform: openDraft)
