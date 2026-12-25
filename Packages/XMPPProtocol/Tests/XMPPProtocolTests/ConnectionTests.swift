@@ -255,6 +255,10 @@ private final class LocalSRVZone: @unchecked Sendable {
 
 private enum DeadEndpoint { case refused, silent }
 
+extension XMPPClient {
+    fileprivate func giveUpOnCandidates(after timeout: Duration) { candidateTimeout = timeout }
+}
+
 // RFC 6120 §3.2: a remembered endpoint that does not answer is skipped for what SRV says, and the error is the last
 // candidate's. The silent case waits out the per-candidate timeout.
 @Test(arguments: [DeadEndpoint.refused, .silent])
@@ -270,6 +274,7 @@ private func discoveryMovesPastADeadRememberedEndpoint(_ dead: DeadEndpoint) asy
     try zone.register("_xmpp-client", target: "localhost", port: currentPort)
     try zone.register("_xmpps-client", target: ".", port: 0)
     let client = XMPPClient()
+    await client.giveUpOnCandidates(after: .seconds(2))
     // `current` offers no STARTTLS, so reaching it ends in `encryptionUnavailable`; the dead endpoint's own error
     // (refused or timed out) would mean the loop stopped early.
     await #expect(throws: XMPPClientError.encryptionUnavailable) {
