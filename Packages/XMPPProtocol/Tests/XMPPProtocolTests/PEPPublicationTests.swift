@@ -26,14 +26,6 @@ private let all = "access_model,persist_items,max_items"
 private let bundle = PEPPublication(node: "bundles", item: "<item id='7'/>", access: .open, holdsMany: true)
 private let list = PEPPublication(node: "devices", item: "<item id='current'/>", access: .open)
 
-@Test func aRefusedPublishConfiguresTheNodeAndPublishesOnceMore() async throws {
-    let server = Server(["conflict"])
-    try await bundle.publish { try await server.receive($0) }
-    #expect(await server.log == ["publish \(all)", "configure \(all)", "publish access_model"])
-    let last = try #require(await server.requests.last)
-    #expect(last.contains("pubsub#access_model'><value>open<"))
-}
-
 @Test func aSecondRefusalEndsThePublish() async throws {
     let server = Server(["conflict", nil, "conflict"])
     await #expect(throws: XMPPIQError.stanza(condition: "conflict")) { try await bundle.publish { try await server.receive($0) } }

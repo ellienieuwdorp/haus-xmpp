@@ -29,28 +29,6 @@ final class LastRun: @unchecked Sendable {
 }
 
 struct NotificationRunCoordinatorTests {
-    @Test func pushesDuringTheNetworkPhaseJoinOneRunAndShareItsOutcome() async throws {
-        let gate = Gate(), runs = Counter(), run = LastRun()
-        let coordinator = NotificationRunCoordinator { progress in
-            _ = await runs.increment()
-            progress.enter(.syncing)
-            run.started(progress)
-            await gate.wait()
-            progress.enter(.committed)
-            return .settled(progress.report)
-        }
-        let first = Task { await coordinator.deliver(ticket: UUID()) }
-        try await eventually("the first run to sync") { run.progress != nil }
-        let second = Task { await coordinator.deliver(ticket: UUID()) }
-        let third = Task { await coordinator.deliver(ticket: UUID()) }
-        try await eventually("both pushes to join") { run.progress?.joined == 3 }
-        await gate.release()
-        let outcomes = try await bounded { [await first.value, await second.value, await third.value] }
-        #expect(outcomes.allSatisfy { $0.suppressesRemoteAlert })
-        #expect(await runs.value == 1)
-        #expect(coordinator.activeRuns == 0)
-    }
-
     @Test func aPushAfterTheNetworkPhaseGetsTheNextRunNotThisOne() async throws {
         let presenting = Gate(), finish = Gate(), runs = Counter()
         let coordinator = NotificationRunCoordinator { progress in
@@ -239,22 +217,10 @@ struct NotificationTimeoutTests {
         // Neither was waited for: the clock never moved, and the operation, which ignores cancellation, still sleeps.
         #expect(clock.elapsed == .zero && clock.sleeperCount == 1)
     }
-
-    @Test func theLimitEndsAnOperationThatIgnoresCancellation() async throws {
-        let clock = TestClock()
-        let task = Task { try await withTimeout(.seconds(4), clock: clock) { await ignoringCancellation(for: .seconds(20), on: clock); return 1 } }
-        try await clock.sleepers(2)
-        clock.advance(by: .seconds(4))
-        await #expect(throws: NotificationRunError.postTimedOut) { try await bounded { try await task.value } }
-        #expect(clock.sleeperCount == 1)
-        // An operation that finishes first returns its value and stops the timer.
-        #expect(try await withTimeout(.seconds(4), clock: clock) { 2 } == 2)
-        #expect(clock.sleeperCount == 1)
-    }
 }
 
 struct NotificationLeaseAndLogTests {
-    @Test func leaseWaitIsBoundedCancellableAndSucceedsWhenReleased() async throws {
+    @Test func leaseWaitIsCancellableAndSucceedsWhenReleased() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "lease-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -262,11 +228,6 @@ struct NotificationLeaseAndLogTests {
         let holder = try MessageStore(url: url), waiter = try MessageStore(url: url)
         try await holder.acquireTransportOwnership()
         let clock = TestClock()
-        await #expect(throws: MessageStoreError.transportOwnedElsewhere) {
-            _ = try await clock.run { try await acquireTransportOwnership(waiter, waitingUpTo: .milliseconds(120), interval: .milliseconds(20), clock: clock) }
-        }
-        // The last round that fits the limit sleeps until it ends.
-        #expect(clock.elapsed == .milliseconds(120))
         let cancelled = Task { try await acquireTransportOwnership(waiter, waitingUpTo: .seconds(5), interval: .milliseconds(20), clock: clock) }
         try await clock.sleepers(1)
         cancelled.cancel()

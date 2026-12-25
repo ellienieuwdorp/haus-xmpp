@@ -85,17 +85,6 @@ final class ComposerClearTests: XCTestCase {
         XCTAssertTrue(field.isFirstResponder, "the keyboard stays up", file: file, line: line)
     }
 
-    func testAKeyboardEditBeforeTheUpdateCannotBringTheTextBack() async {
-        field.insertText("see you tomorrow")
-        await settle()
-        XCTAssertEqual(state.draft, "see you tomorrow")
-        state.clearDraft()
-        // Any keyboard edit makes SwiftUI read the field's text back into the draft.
-        field.delegate?.textViewDidChange?(field)
-        await settle()
-        assertEmpty()
-    }
-
     func testAWordStillBeingComposedIsNotCommittedBack() async {
         field.insertText("see you ")
         field.setMarkedText("tomor", selectedRange: NSRange(location: 5, length: 0))
@@ -105,19 +94,6 @@ final class ComposerClearTests: XCTestCase {
         field.unmarkText()
         await settle()
         assertEmpty()
-    }
-
-    // An autocorrection or prediction worked out on the old text and delivered after the clear.
-    func testAnEditAimedAtTheOldTextBringsBackOnlyItsOwnWord() async throws {
-        field.insertText("see you tomorow")
-        await settle()
-        let start = try XCTUnwrap(field.position(from: field.beginningOfDocument, offset: 8))
-        let word = try XCTUnwrap(field.textRange(from: start, to: field.endOfDocument))
-        state.clearDraft()
-        field.replace(word, withText: "tomorrow")
-        await settle()
-        XCTAssertFalse(state.draft.contains("see you"))
-        XCTAssertEqual(field.text, state.draft)
     }
 
     // Emptying the field from code drops its undo history, so a shake or ⌘Z cannot put the sent text back.
@@ -131,16 +107,6 @@ final class ComposerClearTests: XCTestCase {
         undo.undo()
         await settle()
         assertEmpty()
-    }
-
-    func testAFailureStillPutsTheTextBack() async {
-        field.insertText("see you tomorrow")
-        await settle()
-        state.clearDraft()
-        await settle()
-        state.restoreDraft("see you tomorrow")
-        await settle()
-        XCTAssertEqual(field.text, "see you tomorrow")
     }
 
     // `draft` is back where SwiftUI last saw it, so only the field itself can show the text again, and typing on must

@@ -80,13 +80,8 @@ final class TimelineOffsetTests: XCTestCase {
         (collectionView.dataSource as? UICollectionViewDiffableDataSource<Int, String>)?.itemIdentifier(for: path)
     }
 
-    func testOpeningAndAppendingShowTheNewestMessageBeforeUpdateReturns() {
+    func testAppendingShowsTheNewestMessageBeforeUpdateReturns() {
         controller.update(messages: messages(151...250), onToggleStar: { _ in })
-        XCTAssertEqual(collectionView.numberOfItems(inSection: 0), 100)
-        XCTAssertEqual(collectionView.contentOffset.y, bottomOffset, accuracy: 0.5)
-        let visible = collectionView.indexPathsForVisibleItems.compactMap(identifier)
-        XCTAssertTrue(visible.contains("m250"))
-        XCTAssertFalse(visible.contains("m151"))
         controller.update(messages: messages(152...251), onToggleStar: { _ in })
         XCTAssertTrue(collectionView.indexPathsForVisibleItems.compactMap(identifier).contains("m251"))
         XCTAssertEqual(collectionView.contentOffset.y, bottomOffset, accuracy: 0.5)

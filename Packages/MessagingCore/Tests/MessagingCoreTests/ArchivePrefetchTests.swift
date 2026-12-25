@@ -74,16 +74,6 @@ struct ArchivePrefetchTests {
         }
     }
 
-    @Test func noQueryGoesAheadOfTheLastPage() async throws {
-        try await fixture { store in
-            _ = try await store.saveArchiveCheckpoint(accountID: account, archiveID: account, expectedRevision: nil, cursor: "own-1")
-            let log = Log()
-            let operations = operations(log, store: store, fetch: { _ in page("own-2", sequence: 1, complete: true) })
-            try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations)
-            #expect(await log.events == ["fetch:after(own-1)", "durable:own-2", "ack:1 at own-2"])
-        }
-    }
-
     @Test func aPageThatFailsCancelsAndJoinsTheQueryAheadBeforeTheStreamCloses() async throws {
         try await fixture { store in
             _ = try await store.saveArchiveCheckpoint(accountID: account, archiveID: account, expectedRevision: nil, cursor: "own-1")

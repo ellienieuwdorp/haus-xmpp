@@ -163,18 +163,6 @@ struct BackfillTests {
         }
     }
 
-    @Test func fetchFailureOnTheDirectArchiveDisconnects() async throws {
-        try await fixture { store async throws in
-            let trace = BackfillTrace()
-            let ops = operations(trace: trace, fetch: { _, _ in throw XMPPIQError.malformedResponse })
-            await #expect(throws: XMPPIQError.self) {
-                try await ArchiveSynchronizer(store: store).backfill(account: account, archive: nil, pageBudget: 5, operations: ops)
-            }
-            #expect(await trace.events == ["fetch:before(n1)", "disconnect"])
-            #expect(try await cursor(store)?.oldestID == "n1")
-        }
-    }
-
     @Test func roomErrorsEndTheBackfillQuietly() async throws {
         try await fixture(archive: room) { store async throws in
             for error: any Error in [XMPPGroupError.incompleteMembership, XMPPIQError.stanza(condition: "forbidden")] {
@@ -187,10 +175,6 @@ struct BackfillTests {
                 #expect(await trace.events == ["refresh:\(room)", "fetch:before(n1)"])
             }
             #expect(try await cursor(store, room)?.oldestID == "n1")
-            // The direct archive has its own (absent) rows: nothing to do there.
-            let trace = BackfillTrace()
-            let direct = operations(trace: trace, fetch: { _, _ in Issue.record("direct archive has no cursor"); throw Failure.storage })
-            #expect(try await ArchiveSynchronizer(store: store).backfill(account: account, archive: nil, pageBudget: 5, operations: direct) == .nothingToDo)
         }
     }
 

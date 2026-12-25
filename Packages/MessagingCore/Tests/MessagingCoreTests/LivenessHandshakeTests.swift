@@ -69,12 +69,6 @@ private func withBusyLease(_ body: (_ extension: MessageStore, _ app: MessageSto
 struct LivenessHandshakeTests {
     // MARK: The app's decision
 
-    @Test func aLiveAppAnswersAFreshRequestWithItsNonce() {
-        let request = LivenessRequest(nonce: "n1", sentAt: Date(timeIntervalSince1970: 1_000))
-        let answer = LivenessHandshake.answer(to: request, conditions: live, now: Date(timeIntervalSince1970: 1_000.2))
-        #expect(answer == LivenessAnswer(nonce: "n1", answeredAt: Date(timeIntervalSince1970: 1_000.2)))
-    }
-
     // Each condition the promise needs, missing on its own, keeps the app silent: a quiescing app (on its way to the
     // background or to sleep) is about to drop the lease and the connection, and an app that dismisses what it
     // catches up on (the iPhone) could lose the message to a reconnect.

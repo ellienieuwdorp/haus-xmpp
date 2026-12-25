@@ -90,4 +90,7 @@ func revertRestoresARemovedSessionAndIdentity(profile: CryptoProfile) throws {
   let snapshot = try pair.bob.snapshot()
   try pair.bob.replenishPreKeys(targetCount: 10)
   #expect(try pair.bob.snapshot() == snapshot)
+  // A peer may still hold a bundle with key 11, so the next key needs an ID of its own.
+  try pair.bob.replenishPreKeys(targetCount: 11)
+  #expect(Set(try pair.bob.bundle().preKeys.keys).subtracting(before.keys) == [11, 12])
 }

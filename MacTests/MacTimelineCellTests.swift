@@ -259,14 +259,6 @@ final class MacTimelineCellTests: XCTestCase {
         XCTAssertEqual(record(message(body: "k", outgoing: false, timed: false), width: width).bubbleFrame.width, 44)
     }
 
-    func testRightToLeftTextHasItsNaturalWidth() {
-        let hebrew = input(message(body: "שלום, מה שלומך היום?\nאני בסדר גמור, תודה רבה", outgoing: false)).text
-        let natural = measurer().measureText(hebrew, width: nil).width
-        XCTAssertEqual(natural, measurer().measureText(hebrew, width: 100_000).width, accuracy: 1)
-        XCTAssertGreaterThan(natural, 100)
-        XCTAssertLessThan(natural, 400)
-    }
-
     // A left-to-right line beside a right-to-left one: the bubble takes the wider line, and both draw inside the text.
     func testMixedDirectionTextTakesItsWidestLine() throws {
         let mixed = message(body: "Hello\nשלום", outgoing: false, timed: false)

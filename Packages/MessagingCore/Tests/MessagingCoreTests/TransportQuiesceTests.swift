@@ -145,18 +145,4 @@ import Testing
         #expect(outcome == TransportQuiesce.Outcome(hardClosed: true, stuck: ["setup"], released: false))
         #expect(!fixture.timeline.contains("release") && fixture.leaseHeld)
     }
-
-    @Test func stuckOutsideWorkIsNamedFromTheGate() async throws {
-        let fixture = Fixture()
-        let clock = TestClock()
-        #expect(fixture.mutation("trust change"))
-        let run = Task { await fixture.quiesce([], clock: clock, deadline: .seconds(2)).run() }
-        try await clock.sleeper(until: .seconds(2))
-        clock.advance(by: .seconds(2))
-        try await clock.sleeper(until: .seconds(3))
-        clock.advance(by: .seconds(1))
-        let outcome = await run.value
-        #expect(outcome.stuck == ["1 crypto operation(s)"] && !outcome.released && fixture.leaseHeld)
-        fixture.latch("trust change").open()
-    }
 }

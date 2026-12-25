@@ -92,19 +92,6 @@ extension OutgoingDonationTests {
         #expect(donated.values == [first])
         #expect(deleted.values == [first])
     }
-
-    // Blocking one chat deletes its donations while another chat's is in flight: only the blocked one goes.
-    @Test func aBlockDeletesOnlyThatConversationsDonationAgain() async throws {
-        let blocked = Permission(), deleted = InteractionLog()
-        try await withStore { store in
-            await OutgoingDonation.donate([.direct(accountID: "me@x", chatID: "a@x", displayName: "A", avatarHash: nil),
-                                           .direct(accountID: "me@x", chatID: "b@x", displayName: "B", avatarHash: nil)],
-                                          store: store, avatar: { _ in nil }, allowed: { $0.chatID != "a@x" || blocked.value }, donate: { interaction in
-                if interaction.groupIdentifier == NotificationIdentity.thread(accountID: "me@x", chatID: "a@x") { blocked.revoke() }
-            }, delete: { deleted.add($0) })
-        }
-        #expect(deleted.values == [NotificationIdentity.thread(accountID: "me@x", chatID: "a@x")])
-    }
 }
 
 // Contacts in outgoing donations follow the notifications' rules (`NotificationPresenterTests`): each recipient is

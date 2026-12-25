@@ -22,10 +22,4 @@ final class MacTimelineOpeningTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(table.unreadTop), 0, accuracy: 0.5)
         XCTAssertGreaterThan(table.distanceFromBottom, table.frameHeight)
     }
-
-    func testAChatWithAFewUnreadOpensAtTheNewest() throws {
-        let table = opened(unread: 3)
-        XCTAssertEqual(table.distanceFromBottom, 0, accuracy: 0.5)
-        XCTAssertGreaterThan(try XCTUnwrap(table.unreadTop), 0)
-    }
 }

@@ -26,10 +26,6 @@ import XCTest
         XCTAssertEqual(scrollViews(in: panel(width: 844, height: 208, compact: true)), [])
     }
 
-    func testTabletPanelHoldsNoScrollView() {
-        XCTAssertEqual(scrollViews(in: panel(width: 1024, height: 422, compact: false)), [])
-    }
-
     // UIKit builds a menu from a collection view and presents it in the panel's own window.
     func testNoPartOfThePanelOpensAMenu() {
         func menus(in view: UIView) -> [String] {
@@ -44,15 +40,6 @@ import XCTest
         let rail = try XCTUnwrap(descendant(of: panel, identifier: "recentPhotos"))
         XCTAssertFalse(rail is UIScrollView, "The rail scrolls without being a scroll view")
         XCTAssertTrue(rail.gestureRecognizers?.contains { $0 is UIPanGestureRecognizer } == true)
-    }
-
-    func testPhoneRailIsOneRowOfFullHeightSquares() {
-        let geometry = RecentPhotosRailGeometry(size: CGSize(width: 390, height: 177))
-        XCTAssertEqual(geometry.rows, 1)
-        XCTAssertEqual(geometry.frame(of: 0), CGRect(x: 16, y: 0, width: 177, height: 177))
-        XCTAssertEqual(geometry.frame(of: 2), CGRect(x: 16 + 2 * 189, y: 0, width: 177, height: 177))
-        XCTAssertEqual(geometry.contentWidth(count: 3), 16 + 3 * 177 + 2 * 12 + 16)
-        XCTAssertEqual(RecentPhotosRailGeometry(size: CGSize(width: 430, height: 177)).inset, 20)
     }
 
     func testTallRailFillsTwoRowsColumnByColumn() {

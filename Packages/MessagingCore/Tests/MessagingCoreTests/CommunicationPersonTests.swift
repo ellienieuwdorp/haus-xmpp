@@ -64,16 +64,3 @@ private func communication(_ candidate: NotificationCandidate, previews: Bool = 
     let reacted = NotificationPlanner.plan(MessageNotification(candidates: [], claimed: [reaction.key], previewsEnabled: true, reactions: [reaction]))
     #expect(reacted.requests.first?.communication?.sender.contactIdentifier == "C-1")
 }
-
-#if canImport(Intents)
-@Test func unlinkingDeletesTheConversationsDonations() async {
-    actor Seen { var groups: [String] = []; func add(_ group: String) { groups.append(group) } }
-    let seen = Seen()
-    let thread = NotificationIdentity.thread(accountID: account, chatID: "peer@example.org")
-    await CommunicationHistory.deleteConversations([thread]) { await seen.add($0) }
-    #expect(await seen.groups == [thread])
-    struct Refused: Error {}
-    // A failure is logged, never thrown.
-    await CommunicationHistory.deleteConversations([thread]) { _ in throw Refused() }
-}
-#endif

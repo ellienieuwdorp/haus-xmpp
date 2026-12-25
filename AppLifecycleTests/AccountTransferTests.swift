@@ -24,12 +24,8 @@ import XMPPProtocol
             root = FileManager.default.temporaryDirectory.appending(path: "transfer-\(UUID())", directoryHint: .isDirectory)
             let messaging = root.appending(path: "Messaging", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: messaging, withIntermediateDirectories: true)
-            // Suites named by a path inside the root keep their plists there.
-            let app = root.appending(path: "app-preferences").path, group = root.appending(path: "group-preferences").path
             let install = PreUpgradeSnapshot.Locations(
-                groupRoot: root, messaging: messaging,
-                appDefaults: .init(defaults: UserDefaults(suiteName: app)!, name: app),
-                groupDefaults: .init(defaults: UserDefaults(suiteName: group)!, name: group),
+                groupRoot: root, messaging: messaging, appDefaults: TestPreferences.take(), groupDefaults: TestPreferences.take(),
                 keychain: .init(accountService: "haus.xmpp.transfer-test.\(id).account", accountKey: "primary",
                                 pushService: "haus.xmpp.transfer-test.\(id).push", snapshotService: "haus.xmpp.transfer-test.\(id).snapshot"),
                 accessGate: root.appending(path: "notification-access-disabled"), installation: "/install/\(id)")
@@ -55,10 +51,7 @@ import XMPPProtocol
 
         func remove() async {
             for store in stores { try? await store.close() }
-            for domain in [locations.install.appDefaults, locations.install.groupDefaults] {
-                domain.defaults.removePersistentDomain(forName: domain.name)
-                domain.defaults.synchronize()
-            }
+            for domain in [locations.install.appDefaults, locations.install.groupDefaults] { TestPreferences.giveBack(domain) }
             try? FileManager.default.removeItem(at: root)
             let names = locations.install.keychain
             for service in [names.accountService, names.pushService, names.snapshotService(generation: PreUpgradeHold.generation), locations.encryptionService,

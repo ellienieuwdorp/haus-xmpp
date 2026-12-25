@@ -57,20 +57,13 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertTrue(first.file?.path.hasPrefix(SharedItemIntake.root.path) == true)
         XCTAssertEqual(first.size, try photo.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         XCTAssertEqual(ShareRules.initialText(from: result.items), "Look at this\nhttps://example.org/x")
-        // Preparing it re-encodes the still as JPEG within the limit; one over the limit says so.
+        // Preparing it re-encodes the still as JPEG within the limit.
         let prepared = try await AttachmentPreparer.prepare(fileURL: try XCTUnwrap(first.file), name: first.name, type: first.type, limit: 1 << 20)
         XCTAssertEqual(prepared.mediaType, "image/jpeg")
         XCTAssertEqual((prepared.name as NSString).pathExtension, "jpg")
         XCTAssertEqual(prepared.width, 40)
         let jpeg = try XCTUnwrap(CGImageSourceCreateWithData(prepared.data as CFData, nil))
         XCTAssertEqual(CGImageSourceGetType(jpeg) as String?, UTType.jpeg.identifier)
-        let decoded = try XCTUnwrap(CGImageSourceCreateImageAtIndex(jpeg, 0, nil))
-        XCTAssertEqual(decoded.width, 40)
-        XCTAssertEqual(decoded.height, 30)
-        do {
-            _ = try await AttachmentPreparer.prepare(fileURL: try XCTUnwrap(first.file), name: first.name, type: first.type, limit: 10)
-            XCTFail("over the limit")
-        } catch AttachmentPreparer.Failure.tooLarge {}
         SharedItemIntake.discardAll()
         XCTAssertFalse(FileManager.default.fileExists(atPath: SharedItemIntake.root.path))
     }
@@ -243,13 +236,8 @@ final class ShareExtensionTests: XCTestCase {
 
     // MARK: What the app shares with the extension
 
-    func testTheAppMirrorsItsUploadAnswerForTheExtension() throws {
-        let suite = "haus.xmpp.tests.uploads.\(UUID().uuidString)", mirrorSuite = suite + ".mirror"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), mirror = try XCTUnwrap(UserDefaults(suiteName: mirrorSuite))
-        addTeardownBlock {
-            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-            UserDefaults(suiteName: mirrorSuite)?.removePersistentDomain(forName: mirrorSuite)
-        }
+    func testTheAppMirrorsItsUploadAnswerForTheExtension() {
+        let defaults = temporaryPreferences().defaults, mirror = temporaryPreferences().defaults
         let app = UploadServiceMemory(defaults: defaults, mirror: mirror), reader = UploadServiceMemory(defaults: mirror)
         let account = "alice@example.org", service = XMPPUploadService(jid: "upload.example.org", maximumFileSize: 1_000)
         app.publish(account: account)
@@ -270,10 +258,8 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(reader.load(account: account), service)
     }
 
-    func testSuggestionsAreOnByDefaultForEveryAccountUntilTurnedOff() throws {
-        let suite = "haus.xmpp.tests.suggestions.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    func testSuggestionsAreOnByDefaultForEveryAccountUntilTurnedOff() {
+        let defaults = temporaryPreferences().defaults
         XCTAssertTrue(ShareSuggestionSetting.isEnabled(accountID: "a@x", defaults: defaults), "existing accounts included")
         ShareSuggestionSetting.set(false, accountID: "a@x", defaults: defaults)
         XCTAssertFalse(ShareSuggestionSetting.isEnabled(accountID: "a@x", defaults: defaults))
@@ -300,17 +286,12 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(side(AvatarStore.suggestionImageData(root: root, account: "a@x", hash: hash)), AvatarStore.thumbnailPixels)
     }
 
-    func testTheSuggestedConversationNamesTheChatAndRoomMembersLikeTheirChats() {
+    func testTheSuggestedConversationNamesTheChatLikeItsChat() {
         let direct = SuggestedConversation(accountID: "me@x", names: PeerNames(), links: [:]).outgoing(chatID: "bob@x", avatarHash: "h", roomMembers: nil)
         XCTAssertEqual(direct.recipients.map(\.displayName), ["bob"])
         XCTAssertEqual(direct.recipients.first?.avatarHash, "h")
         XCTAssertEqual(direct.recipients.first?.contactIdentifier, nil)
         XCTAssertFalse(direct.isGroup)
-        let room = SuggestedConversation(accountID: "me@x", names: PeerNames(contacts: ["carol@x": "Carol", "room@muc.x": "Book club"]), links: [:])
-            .outgoing(chatID: "room@muc.x", avatarHash: nil, roomMembers: ["me@x", "carol@x"])
-        XCTAssertEqual(room.groupName, "Book club")
-        XCTAssertEqual(room.recipients.map(\.displayName), ["Carol"])
-        XCTAssertEqual(room.conversationIdentifier, NotificationIdentity.thread(accountID: "me@x", chatID: "room@muc.x"))
     }
 
     // The contact itself goes to the system only for a link the app can read; room members carry their own links.

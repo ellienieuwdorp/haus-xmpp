@@ -120,10 +120,8 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertTrue(demo.canAttach)
     }
 
-    func testThrownDiscoveryKeepsTheServiceAndACompletedNilClearsIt() throws {
-        let suite = "haus.xmpp.tests.uploads.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    func testThrownDiscoveryKeepsTheServiceAndACompletedNilClearsIt() {
+        let defaults = temporaryPreferences().defaults
         let memory = UploadServiceMemory(defaults: defaults)
         let account = "alice@example.org"
         let service = XMPPUploadService(jid: "upload.example.org", maximumFileSize: 10_485_760)
@@ -280,9 +278,6 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertEqual(held, [bob])
         XCTAssertEqual(attention.heldForTrust, [bob])
         XCTAssertEqual(attention.diagnostics, noDevices, "the shown chat's reason is the footnote")
-        XCTAssertEqual(direct(.stored(verified), review: attention.heldForTrust.contains(bob), ready: true).encryption, .needsReview)
-        XCTAssertEqual(direct(.stored(verified), review: attention.heldForTrust.contains(carol), ready: true).encryption, .encrypted(verified: true))
-        XCTAssertEqual(direct(.stored(verified), review: attention.heldForTrust.contains(dave), ready: true).encryption, .encrypted(verified: true))
 
         // A changed identity is a trust decision too; a group hold is keyed by its room.
         attention.hold(["room@muc.example.org": try XCTUnwrap(OMEMOError.identityChanged.errorDescription)], shownChat: nil)

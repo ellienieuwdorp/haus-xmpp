@@ -187,7 +187,7 @@ public actor XMPPClient {
     // Set at the first stream features inside TLS: from then on a failure ends the connect instead of moving on.
     var committed = false
     // A candidate must reach TLS stream features within this; the whole login within `loginTimeout`.
-    static let candidateTimeout: Duration = .seconds(10)
+    var candidateTimeout: Duration = .seconds(10)
     static let loginTimeout: Duration = .seconds(20)
     // No DNS query or further candidate starts after this; a candidate's own time is cut to what is left.
     static let connectTimeout: Duration = .seconds(30)
@@ -335,7 +335,7 @@ public actor XMPPClient {
                     let endpoint = candidates.removeFirst()
                     tried.insert(endpoint)
                     do {
-                        try await connect(to: endpoint, token: token, within: min(Self.candidateTimeout, remaining))
+                        try await connect(to: endpoint, token: token, within: min(candidateTimeout, remaining))
                         return connected(to: endpoint)
                     } catch let skipped as CandidateFailure {
                         guard generation == token else { throw XMPPClientError.connectionClosed }

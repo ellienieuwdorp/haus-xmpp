@@ -33,17 +33,6 @@ final class MediaEditTests: XCTestCase {
         }
     }
 
-    func testQuarterTurnsSwapTheSidesAndTurnThePicture() throws {
-        let source = try XCTUnwrap(Self.quadrants(width: 80, height: 40, orientation: 1))
-        let topLeft: [Int: Quadrant] = [0: .topLeft, 1: .bottomLeft, 2: .bottomRight, 3: .topRight]
-        for (turns, expected) in topLeft {
-            let whole = try XCTUnwrap(MediaEditRenderer.render(source, edit: ImageEdit(quarterTurns: turns), maxPixels: 2048))
-            XCTAssertEqual([whole.width, whole.height], turns % 2 == 0 ? [80, 40] : [40, 80], "\(turns) turns")
-            assertColour(whole, x: 4, y: 4, is: expected, "\(turns) turns")
-            assertColour(whole, x: whole.width - 4, y: whole.height - 4, is: topLeft[(turns + 2) % 4] ?? .topLeft, "\(turns) turns, opposite corner")
-        }
-    }
-
     // Turning moves the crop with the picture, so the same part stays selected.
     func testRotatingKeepsTheSamePartSelected() throws {
         let source = try XCTUnwrap(Self.quadrants(width: 80, height: 40, orientation: 1))

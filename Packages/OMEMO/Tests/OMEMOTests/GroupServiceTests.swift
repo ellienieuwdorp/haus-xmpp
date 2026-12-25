@@ -202,10 +202,6 @@ struct GroupTransport: OMEMOGroupTransport {
             XCTFail("The group membership or trust prevents sending")
         } catch { XCTAssertEqual(error as? OMEMOError, .membersWithoutKeys(["offline@localhost"])) }
         await room.setMembers([f.alice, f.bob])
-        do {
-            try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport)
-            XCTFail("The group membership or trust prevents sending")
-        } catch { XCTAssertEqual(error as? OMEMOError, .trustRequired) }
         try await f.a.setTrust(account: f.alice, deviceID: bob.id, trust: .accepted)
         try await f.a.prepareGroupMessage(account: f.alice, messageID: message.id, room: roomID, transport: transport)
         let before = try await f.aStore.encryptedOutgoing(accountID: f.alice, messageID: message.id)

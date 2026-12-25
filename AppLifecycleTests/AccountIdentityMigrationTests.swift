@@ -9,9 +9,7 @@ import MessagingCore
     private let typed = "Ellie@Example.org", account = "ellie@example.org"
 
     func testPreferencesAndFoldersMoveToTheNormalSpelling() throws {
-        let suite = "haus.xmpp.test.identity." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = temporaryPreferences().defaults
         defaults.set(typed, forKey: "lastAccount")
         defaults.set(true, forKey: "pushOff." + typed)
         defaults.set("old-hash", forKey: "avatar." + typed)

@@ -3,15 +3,9 @@ import XCTest
 
 final class ReactionEmojiMemoryTests: XCTestCase {
     private var defaults = UserDefaults()
-    private let suite = "ReactionEmojiMemoryTests"
 
-    override func setUpWithError() throws {
-        defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: suite)
+    override func setUp() {
+        defaults = temporaryPreferences().defaults
     }
 
     func testRecentsAreNewestFirstWithoutRepeatsAndCapped() {

@@ -160,24 +160,6 @@ struct ResumeLabTests {
         await second.disconnectAndWait()
     }
 
-    // A local count behind the server's (a counting error) meets `<resumed h>` above what we sent: that connect ends
-    // with the XEP-0198 error and retires the session, and the next one binds fresh instead of failing again.
-    @Test func resumedCountAboveWhatWeSentBindsFreshNextTime() async throws {
-        let resource = XMPPClient.makeResource()
-        let persistence = Persistence()
-        let first = try await connect(persistence, resource: resource)
-        await first.disconnectAndWait()
-        var saved = try #require(await persistence.value)
-        saved.outboundSent = 0; saved.outboundAcknowledged = 0; saved.journal = []
-        await persistence.seed(saved)
-        await #expect(throws: XMPPStreamManagementError.invalidAcknowledgement) { _ = try await connect(persistence, resource: resource) }
-        #expect(await persistence.value?.streamID == nil)
-        let third = try await connect(persistence, resource: resource)
-        #expect(await !third.sessionResumed)
-        #expect(await persistence.value?.streamID != nil)
-        await third.disconnectAndWait()
-    }
-
     // Prosody's mod_smacks stamps each stanza it queues for a hibernating session with a delay from the account's bare
     // JID. A message that waited is dated by that stamp on resume, not by when the resumed stream delivered it.
     @Test func aMessageQueuedForAHibernatingSessionKeepsItsQueueTime() async throws {

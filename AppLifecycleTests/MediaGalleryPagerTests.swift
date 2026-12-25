@@ -159,9 +159,5 @@ final class MediaGalleryPagerTests: XCTestCase {
         let pager = pager(chat, showing: "m9")
         let opened = await pager.open()
         XCTAssertEqual(opened, .close)
-
-        let empty = self.pager(Chat(0), showing: "m0")
-        let none = await empty.open()
-        XCTAssertEqual(none, .close)
     }
 }

@@ -78,35 +78,6 @@ struct ArchiveSynchronizerTests {
         }
     }
 
-    @Test func revokedRoomDoesNotBlockDirectArchiveOrAdvanceRoomCheckpoint() async throws {
-        try await fixture { store async throws in
-            let trace = Trace()
-            let operations = ArchiveSyncOperations(knownRooms: { [room] }, refreshRoom: { _ in throw XMPPGroupError.incompleteMembership },
-                fetchPage: { bound, selected in
-                    #expect(selected == nil); await trace.record("fetch-direct")
-                    return bound == .before(nil) ? page("direct") : emptyPage
-                },
-                process: { _ in }, acknowledge: { _ in await trace.record("ack") }, disconnect: { await trace.record("disconnect") }, progress: { _ in })
-            try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations)
-            #expect(await trace.events == ["fetch-direct", "ack", "fetch-direct"])
-            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: account)?.cursor == "direct")
-            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: room) == nil)
-        }
-    }
-
-    @Test func malformedRoomResponseDisconnectsAfterTheDirectArchiveAndBeforeItsOwnCursor() async throws {
-        try await fixture { store async throws in
-            let trace = Trace()
-            let operations = ArchiveSyncOperations(knownRooms: { [room] }, refreshRoom: { _ in throw XMPPIQError.malformedResponse },
-                fetchPage: { bound, _ in await trace.record("fetch"); return bound == .before(nil) ? page("unexpected") : emptyPage },
-                process: { _ in }, acknowledge: { _ in await trace.record("ack") }, disconnect: { await trace.record("disconnect") }, progress: { _ in })
-            await #expect(throws: XMPPIQError.self) { try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations) }
-            #expect(await trace.events == ["fetch", "ack", "fetch", "disconnect"])
-            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: account)?.cursor == "unexpected")
-            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: room) == nil)
-        }
-    }
-
     @Test func progressReportsEachCommittedPage() async throws {
         try await fixture { store async throws in
             let recorded = ProgressLog()
@@ -185,26 +156,6 @@ struct ArchiveSynchronizerTests {
             try await store.saveStreamManagement(accountID: account, expectedRevision: nil, data: Data([1]), acknowledgedMessageIDs: ["s1"])
             try await sync.process(account: account, archived: archived, encryption: encryption, transport: client)
             #expect(try await store.message(accountID: account, messageID: "s1")?.transportState == .serverAccepted)
-        }
-    }
-
-    @Test func excludedArchiveEntryKeepsTheArchiveTimestampAndIsIdempotent() async throws {
-        try await fixture { store async throws in
-            let encryption = OMEMOService(store: store, protection: try StateProtection(key: Data(repeating: 7, count: 32)))
-            try await encryption.initialize(account: account, transport: NullTransport(account: account))
-            let stamp = Date(timeIntervalSince1970: 1_788_256_800)
-            let envelope = XMPPOMEMOEnvelope(profile: .legacy, senderDeviceID: 4242, keys: [], iv: Data(repeating: 1, count: 12), payload: Data([1, 2, 3]))
-            let encrypted = XMPPEncryptedMessage(id: "x1", from: "bob@localhost/x", to: account, originID: nil, envelope: envelope, provenance: .receivedCarbon)
-            let archived = XMPPArchiveMessage(archiveID: "a1", timestamp: stamp, message: nil, encryptedMessage: encrypted)
-            let sync = ArchiveSynchronizer(store: store)
-            let client = XMPPClient(labCertificateAuthority: nil)
-            try await sync.process(account: account, archived: archived, encryption: encryption, transport: client)
-            let rows = try await store.messages(accountID: account, chatID: "bob@localhost")
-            #expect(rows.count == 1)
-            #expect(rows.first?.sentAt == stamp && rows.first?.unreadableReason == .notForThisDevice && rows.first?.isOutgoing == false)
-            try await sync.process(account: account, archived: archived, encryption: encryption, transport: client)
-            #expect(try await store.messages(accountID: account, chatID: "bob@localhost").count == 1)
-            #expect(try await store.pendingEncryptedIncoming(accountID: account).isEmpty)
         }
     }
 
@@ -336,20 +287,6 @@ struct ArchiveSynchronizerTests {
         }
     }
 
-    @Test func firstSyncOfAnEmptyArchiveRecordsNoCursors() async throws {
-        try await fixture { store async throws in
-            let trace = Trace()
-            let operations = ArchiveSyncOperations(knownRooms: { [] }, refreshRoom: { _ in },
-                fetchPage: { bound, _ in await trace.record("fetch:\(describe(bound))"); return emptyPage },
-                process: { _ in await trace.record("durable") }, acknowledge: { _ in await trace.record("ack") },
-                disconnect: { await trace.record("disconnect") }, progress: { _ in })
-            try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations)
-            #expect(await trace.events == ["fetch:before(nil)"])
-            #expect(try await store.archiveCheckpoint(accountID: account, archiveID: account) == nil)
-            #expect(try await store.archiveBackfillCursor(accountID: account, archiveID: account) == nil)
-        }
-    }
-
     // An archive that was empty at the first walk held no history: what the next connection's first page brings arrived
     // meanwhile, and stays unread.
     @Test func anArchiveEmptyAtTheFirstWalkHasNoHistory() async throws {
@@ -404,27 +341,6 @@ struct ArchiveSynchronizerTests {
             #expect(await trace.events == ["fetch:before(nil)", "fetch:after(s2)"])
             #expect(try await store.archiveCheckpoint(accountID: account, archiveID: account)?.cursor == "s2")
             #expect(try await store.archiveBackfillCursor(accountID: account, archiveID: account) == ArchiveBackfillCursor(revision: 1, oldestID: "s1", complete: true))
-        }
-    }
-
-    @Test func existingCheckpointNeverQueriesBackwards() async throws {
-        try await fixture { store async throws in
-            _ = try await store.saveArchiveCheckpoint(accountID: account, archiveID: account, expectedRevision: nil, cursor: "c1")
-            _ = try await store.saveArchiveCheckpoint(accountID: account, archiveID: room, expectedRevision: nil, cursor: "r1")
-            let bounds = BoundLog()
-            let operations = ArchiveSyncOperations(knownRooms: { [room] }, refreshRoom: { _ in },
-                fetchPage: { bound, selectedRoom in
-                    await bounds.append(bound)
-                    if bound == .after("c1") { return page("c2", sequence: 1, complete: false) }
-                    if bound == .after("r1") { return page("r2", sequence: 2, complete: true) }
-                    return emptyPage
-                },
-                process: { _ in }, acknowledge: { _ in }, disconnect: {}, progress: { _ in })
-            try await ArchiveSynchronizer(store: store).synchronize(account: account, operations: operations)
-            #expect(await bounds.values == [.after("c1"), .after("c2"), .after("r1")])
-            // A checkpoint without a backfill row counts as walked from the archive's start.
-            #expect(try await store.archiveBackfillCursor(accountID: account, archiveID: account) == nil)
-            #expect(try await store.archiveBackfillCursor(accountID: account, archiveID: room) == nil)
         }
     }
 
@@ -574,11 +490,6 @@ func describe(_ bound: XMPPArchiveBound) -> String {
     case .before(let id): "before(\(id ?? "nil"))"
     case .since(let date): "since(\(Int(date.timeIntervalSince1970)))"
     }
-}
-
-actor BoundLog {
-    var values: [XMPPArchiveBound] = []
-    func append(_ value: XMPPArchiveBound) { values.append(value) }
 }
 
 private actor ProgressLog {

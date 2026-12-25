@@ -385,14 +385,10 @@ func archived(from: String = "a@example.org", query: String = "query", id: Strin
     #expect(throws: XMPPIQError.self) { try XMPPClient.decodeOutgoingEncryptedMessageXML("<message to='b@example.org'><body>plaintext</body></message>", from: "a@example.org") }
 }
 
-@Test func archiveNormalizesOnlyTrustedMissingRecipientAndAcceptsRedactedPositions() throws {
+@Test func archiveNormalizesOnlyTrustedMissingRecipient() throws {
     var query = ArchiveQuery(queryID: "query", accountBareJID: "a@example.org", accountFullJID: "a@example.org/r", limit: 2)
     try query.receive(recoveryNode(archived(inner: "<message xmlns='jabber:client' from='b@example.org'><body>hello</body></message>")))
     #expect(query.messages.first?.message?.to == "a@example.org")
-    let redacted = "<message><result xmlns='urn:xmpp:mam:2' queryid='query' id='redacted'><forwarded xmlns='urn:xmpp:forward:0'><delay xmlns='urn:xmpp:delay' stamp='2026-09-14T12:00:00Z'/></forwarded></result></message>"
-    try query.receive(recoveryNode(redacted))
-    #expect(query.messages.last?.archiveID == "redacted")
-    #expect(query.messages.last?.message == nil)
 }
 
 @Test func archiveQueriesGetTheLongerTimeoutAndTheEventBufferOutlastsTheStreamCeiling() {

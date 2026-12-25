@@ -24,10 +24,8 @@ final class BlockingAvailabilityTests: XCTestCase {
         XCTAssertFalse(blocks.reporting)
     }
 
-    func testTheBlockedListPutsDatedBlocksFirstNewestFirst() throws {
-        let suite = "haus.xmpp.tests.blockDates.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), account = "alice@example.org"
+    func testTheBlockedListPutsDatedBlocksFirstNewestFirst() {
+        let defaults = temporaryPreferences().defaults, account = "alice@example.org"
         let earlier = Date(timeIntervalSince1970: 1_800_000_000), later = earlier + 86_400
         let listed: Set<String> = ["zed@example.org", "bob@example.org", "spam.example", "carol@example.org"]
         BlockedAddresses.save(XMPPBlocklist(listed), accountID: account, defaults: defaults)

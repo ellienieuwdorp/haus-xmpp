@@ -79,13 +79,8 @@ final class UploadRefusalTests: XCTestCase {
     }
 
     // The composer's limit follows what the refusing service stated, in the app and in the share extension's copy.
-    func testAStatedLimitReplacesTheRememberedOneForThatServiceOnly() throws {
-        let suite = "upload-refusal-\(UUID())", mirrorSuite = "upload-refusal-mirror-\(UUID())"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), mirror = try XCTUnwrap(UserDefaults(suiteName: mirrorSuite))
-        addTeardownBlock {
-            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-            UserDefaults(suiteName: mirrorSuite)?.removePersistentDomain(forName: mirrorSuite)
-        }
+    func testAStatedLimitReplacesTheRememberedOneForThatServiceOnly() {
+        let defaults = temporaryPreferences().defaults, mirror = temporaryPreferences().defaults
         let memory = UploadServiceMemory(defaults: defaults, mirror: mirror)
         let account = "alice@example.org", service = XMPPUploadService(jid: "upload.example.org", maximumFileSize: 20_000_000)
         XCTAssertEqual(memory.refused(account: account, current: service, service: service, maximumFileSize: 1_000), service,

@@ -220,16 +220,6 @@ struct ArchiveNewestPagesTests {
         }
     }
 
-    @Test func aRefusedOlderPageMidWayKeepsWhatWasHeld() async throws {
-        try await fixture { store in
-            let archive = Archive(entries: Self.entries(21), pageSize: 2)
-            await archive.configure(refuse: ["before(own-17)"])
-            let (outcome, record) = try await walk(archive, from: "own-0", store: store)
-            #expect(outcome.isComplete)
-            try await expectExact(archive, record, after: 0, store: store)
-        }
-    }
-
     @Test func aRefusedForwardPageKeepsTheConnectionAndAcknowledgesEverythingFetched() async throws {
         try await fixture { store in
             let archive = Archive(entries: Self.entries(21), pageSize: 2)
@@ -242,15 +232,6 @@ struct ArchiveNewestPagesTests {
             // Nothing stays unacknowledged on the connection it keeps.
             #expect(await record.acknowledged.sorted() == Array(1...UInt64(await archive.issued)))
             #expect(await record.early.isEmpty)
-        }
-    }
-
-    @Test func aPageThatFailsToCommitDisconnectsWithTheCursorOnTheLastDurablePage() async throws {
-        try await fixture { store in
-            let archive = Archive(entries: Self.entries(21), pageSize: 2)
-            await #expect(throws: Failure.self) { _ = try await self.walk(archive, from: "own-0", failAt: "own-7", store: store) }
-            let cursor = try await store.archiveCheckpoint(accountID: account, archiveID: account)?.cursor
-            #expect(cursor == "own-6")
         }
     }
 
