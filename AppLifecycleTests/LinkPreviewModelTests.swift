@@ -5,10 +5,8 @@ import XCTest
 @MainActor
 final class LinkPreviewModelTests: XCTestCase {
     // A changed choice is what the next launch reads.
-    func testLinkSettingsDefaultToFetchingAndTheInAppBrowserAndPersist() throws {
-        let suite = "LinkPreviewModelTests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    func testLinkSettingsDefaultToFetchingAndTheInAppBrowserAndPersist() {
+        let defaults = temporaryPreferences().defaults
 
         let settings = LinkSettings(defaults: defaults)
         XCTAssertTrue(settings.fetchPreviews)

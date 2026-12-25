@@ -5,17 +5,14 @@ import XCTest
 
 @MainActor
 final class AppearanceStoreTests: XCTestCase {
-    private var suiteName = ""
     private var defaults: UserDefaults!
 
     override func setUp() async throws {
         try await super.setUp()
-        suiteName = "AppearanceStoreTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        defaults = temporaryPreferences().defaults
     }
 
     override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suiteName)
         defaults = nil
         try await super.tearDown()
     }

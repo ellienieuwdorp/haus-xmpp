@@ -9,12 +9,6 @@ import XMPPProtocol
 final class AccountResourceTests: XCTestCase {
     private let account = "alice@example.org"
 
-    private func suite(_ name: String) throws -> UserDefaults {
-        let suite = "haus.xmpp.tests.resources.\(name).\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        return try XCTUnwrap(UserDefaults(suiteName: suite))
-    }
-
     private var preferences: [(AccountResource, [AccountResource.Domain], String)] {
         AccountResource.allCases.compactMap { resource in
             guard case let .preference(domains, key) = resource.policy.location else { return nil }
@@ -30,8 +24,8 @@ final class AccountResourceTests: XCTestCase {
         }
     }
 
-    func testSignOutForgetsExactlyThePreferencesDeclaredToDelete() throws {
-        let app = try suite("app"), group = try suite("group"), other = "bob@example.org"
+    func testSignOutForgetsExactlyThePreferencesDeclaredToDelete() {
+        let app = temporaryPreferences().defaults, group = temporaryPreferences().defaults, other = "bob@example.org"
         for (_, domains, key) in preferences {
             for domain in domains { (domain == .app ? app : group).set("seeded", forKey: key) }
         }
@@ -66,8 +60,8 @@ final class AccountResourceTests: XCTestCase {
     }
 
     // Every key the writers leave is one the declarations spell.
-    @MainActor func testTheDeclaredKeysAreTheOnesTheWritersUse() async throws {
-        let app = try suite("app"), group = try suite("group")
+    @MainActor func testTheDeclaredKeysAreTheOnesTheWritersUse() async {
+        let app = temporaryPreferences().defaults, group = temporaryPreferences().defaults
         BlockedAddresses.save(XMPPBlocklist(["spam@example.org"]), accountID: account, defaults: group)
         BlockedAddresses.recordBlocked("spam@example.org", at: Date(timeIntervalSince1970: 1_800_000_000), accountID: account, defaults: group)
         ShareSuggestionSetting.set(false, accountID: account, defaults: group)

@@ -308,10 +308,8 @@ final class ConnectionSetupTests: XCTestCase {
     }
 
     // A stream the extension bound in between has another ID, so carbons are trusted only on their own stream.
-    func testServerProfileMemoryTrustsCarbonsOnlyOnTheirStreamAndFeaturesForADay() throws {
-        let suite = "haus.xmpp.tests.profile.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    func testServerProfileMemoryTrustsCarbonsOnlyOnTheirStreamAndFeaturesForADay() {
+        let defaults = temporaryPreferences().defaults
         let profiles = ServerProfileMemory(defaults: defaults)
         let account = "alice@example.org", now = Date()
         XCTAssertEqual(profiles.memory(account: account, stream: "s1", uploadsFresh: false, now: now), ConnectionSetup.Memory())

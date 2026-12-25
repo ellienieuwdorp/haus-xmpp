@@ -19,18 +19,16 @@ import XMPPProtocol
         let locations: PreUpgradeSnapshot.Locations
         var walWriter: OpaquePointer?
 
-        init(installation: String = "/install/A", root existing: URL? = nil, keychainID: String? = nil, domains: (String, String)? = nil) throws {
+        init(installation: String = "/install/A", root existing: URL? = nil, keychainID: String? = nil,
+             domains: (app: PreUpgradeSnapshot.DefaultsDomain, group: PreUpgradeSnapshot.DefaultsDomain)? = nil) throws {
             root = existing ?? FileManager.default.temporaryDirectory.appending(path: "pre-upgrade-\(UUID())", directoryHint: .isDirectory)
             let messaging = root.appending(path: "Messaging", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: messaging, withIntermediateDirectories: true)
             let scope = keychainID ?? id
-            // Preference suites named by a path inside the temporary root keep their plists there, so removing the
-            // root removes them (cfprefsd writes a removed suite back when the host app exits).
-            let names = domains ?? (root.appending(path: "app-preferences").path, root.appending(path: "group-preferences").path)
+            let domains = domains ?? (TestPreferences.take(), TestPreferences.take())
             locations = PreUpgradeSnapshot.Locations(
                 groupRoot: root, messaging: messaging,
-                appDefaults: .init(defaults: UserDefaults(suiteName: names.0)!, name: names.0),
-                groupDefaults: .init(defaults: UserDefaults(suiteName: names.1)!, name: names.1),
+                appDefaults: domains.app, groupDefaults: domains.group,
                 keychain: .init(accountService: "haus.xmpp.snapshot-test.\(scope).account", accountKey: "primary",
                                 pushService: "haus.xmpp.snapshot-test.\(scope).push", snapshotService: "haus.xmpp.snapshot-test.\(scope).snapshot"),
                 accessGate: root.appending(path: "notification-access-disabled"), installation: installation)
@@ -40,15 +38,12 @@ import XMPPProtocol
 
         func reinstalled(as installation: String) throws -> Installation {
             try Installation(installation: installation, root: root, keychainID: id,
-                             domains: (locations.appDefaults.name, locations.groupDefaults.name))
+                             domains: (locations.appDefaults, locations.groupDefaults))
         }
 
         func remove() {
             sqlite3_close(walWriter)
-            for domain in [locations.appDefaults, locations.groupDefaults] {
-                domain.defaults.removePersistentDomain(forName: domain.name)
-                domain.defaults.synchronize()
-            }
+            for domain in [locations.appDefaults, locations.groupDefaults] { TestPreferences.giveBack(domain) }
             try? FileManager.default.removeItem(at: root)
             let names = locations.keychain
             let snapshotServices = ([PreUpgradeHold.generation] + PreUpgradeHold.olderGenerations).map(names.snapshotService(generation:))

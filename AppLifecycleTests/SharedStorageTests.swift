@@ -16,12 +16,10 @@ import XMPPProtocol
 
     // Shared by the app, its actions and the extension, so a fresh bind replaces the previous session instead of adding
     // one.
-    func testTheSessionResourceIsCreatedOncePerAccountAndKept() throws {
-        let suite = "haus.xmpp.lifecycle." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+    func testTheSessionResourceIsCreatedOncePerAccountAndKept() {
+        let domain = temporaryPreferences(), defaults = domain.defaults
         let alice = SharedSession.resource(accountID: "alice@example.org", defaults: defaults)
-        XCTAssertEqual(SharedSession.resource(accountID: "alice@example.org", defaults: UserDefaults(suiteName: suite)), alice)
+        XCTAssertEqual(SharedSession.resource(accountID: "alice@example.org", defaults: UserDefaults(suiteName: domain.name)), alice)
         XCTAssertNotEqual(SharedSession.resource(accountID: "bob@example.org", defaults: defaults), alice)
         XCTAssertTrue(alice.hasPrefix("haus-"))
         XCTAssertFalse(alice.contains("lab"))

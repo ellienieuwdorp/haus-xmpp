@@ -243,13 +243,8 @@ final class ShareExtensionTests: XCTestCase {
 
     // MARK: What the app shares with the extension
 
-    func testTheAppMirrorsItsUploadAnswerForTheExtension() throws {
-        let suite = "haus.xmpp.tests.uploads.\(UUID().uuidString)", mirrorSuite = suite + ".mirror"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite)), mirror = try XCTUnwrap(UserDefaults(suiteName: mirrorSuite))
-        addTeardownBlock {
-            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
-            UserDefaults(suiteName: mirrorSuite)?.removePersistentDomain(forName: mirrorSuite)
-        }
+    func testTheAppMirrorsItsUploadAnswerForTheExtension() {
+        let defaults = temporaryPreferences().defaults, mirror = temporaryPreferences().defaults
         let app = UploadServiceMemory(defaults: defaults, mirror: mirror), reader = UploadServiceMemory(defaults: mirror)
         let account = "alice@example.org", service = XMPPUploadService(jid: "upload.example.org", maximumFileSize: 1_000)
         app.publish(account: account)
@@ -270,10 +265,8 @@ final class ShareExtensionTests: XCTestCase {
         XCTAssertEqual(reader.load(account: account), service)
     }
 
-    func testSuggestionsAreOnByDefaultForEveryAccountUntilTurnedOff() throws {
-        let suite = "haus.xmpp.tests.suggestions.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    func testSuggestionsAreOnByDefaultForEveryAccountUntilTurnedOff() {
+        let defaults = temporaryPreferences().defaults
         XCTAssertTrue(ShareSuggestionSetting.isEnabled(accountID: "a@x", defaults: defaults), "existing accounts included")
         ShareSuggestionSetting.set(false, accountID: "a@x", defaults: defaults)
         XCTAssertFalse(ShareSuggestionSetting.isEnabled(accountID: "a@x", defaults: defaults))

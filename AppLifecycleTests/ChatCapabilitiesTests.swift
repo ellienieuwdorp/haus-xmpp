@@ -120,10 +120,8 @@ final class ChatCapabilitiesTests: XCTestCase {
         XCTAssertTrue(demo.canAttach)
     }
 
-    func testThrownDiscoveryKeepsTheServiceAndACompletedNilClearsIt() throws {
-        let suite = "haus.xmpp.tests.uploads.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    func testThrownDiscoveryKeepsTheServiceAndACompletedNilClearsIt() {
+        let defaults = temporaryPreferences().defaults
         let memory = UploadServiceMemory(defaults: defaults)
         let account = "alice@example.org"
         let service = XMPPUploadService(jid: "upload.example.org", maximumFileSize: 10_485_760)

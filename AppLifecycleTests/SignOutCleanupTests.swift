@@ -15,11 +15,10 @@ import MessageStore
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: "messages.sqlite")
         let store = try MessageStore(url: url)
-        let suite = "haus.xmpp.tests.sign-out.\(UUID().uuidString)"
+        let defaults = temporaryPreferences().defaults
         addTeardownBlock {
             try? await store.close()
             try? FileManager.default.removeItem(at: directory)
-            UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
         }
         let fixture = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "account-tables", withExtension: "sql"))
         let sql = try String(contentsOf: fixture, encoding: .utf8)
@@ -27,7 +26,7 @@ import MessageStore
         XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
         for account in [alice, bob] { XCTAssertEqual(sqlite3_exec(db, sql.replacingOccurrences(of: "{account}", with: account), nil, nil, nil), SQLITE_OK) }
         sqlite3_close(db)
-        return (store, url, SignOutCleanup(defaults: try XCTUnwrap(UserDefaults(suiteName: suite))))
+        return (store, url, SignOutCleanup(defaults: defaults))
     }
 
     private func count(_ url: URL, _ table: AccountTable, _ account: String) throws -> Int {
