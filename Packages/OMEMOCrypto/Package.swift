@@ -86,6 +86,8 @@ let package = Package(
         .headerSearchPath("upstream/curve25519/ed25519/additions/generalized"),
         .headerSearchPath("upstream/curve25519/ed25519/sha512"),
         .headerSearchPath("upstream/curve25519/ed25519/tests"), .define("HAVE_MEMSET_S", to: "1"),
+        // Every engine generates a hundred prekeys, which takes most of the OMEMO tests' time without optimisation.
+        .unsafeFlags(["-O2"], .when(configuration: .debug)),
       ]),
     .target(
       name: "COMEMOBridge", dependencies: ["CLibOMEMO"], publicHeadersPath: "include",
