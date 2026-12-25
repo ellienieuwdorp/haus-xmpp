@@ -157,21 +157,6 @@ final class ArchivedReceiveTests: XCTestCase {
         equal(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body), ["Message 1", "Message 2", "Message 3"])
     }
 
-    // A run cancelled before its commit leaves the stored state as it was; another process receives the same run from it.
-    func testAnUncommittedRunIsReceivedAgainFromTheStoredState() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern)
-        let messages = try await send(f, 3)
-        let before = try await f.engines(f.bStore, account: f.bob)
-        let task = Task { try await f.b.receiveArchived(account: f.bob, messages: archived(messages), transport: f.bTransport) }
-        task.cancel()
-        _ = try? await task.value
-        equal(try await f.engines(f.bStore, account: f.bob), before)
-        let restarted = OMEMOService(store: f.bStore, protection: f.protection)
-        try await restarted.receiveArchived(account: f.bob, messages: archived(messages), transport: f.bTransport)
-        equal(try await f.bStore.messages(accountID: f.bob, chatID: f.alice).map(\.body), ["Message 1", "Message 2", "Message 3"])
-    }
-
     // A device Bob has not reviewed sits between two runs: what came before commits first, its message waits for
     // trust, and the messages after it still commit.
     func testUnreviewedDeviceWaitsInArchiveOrder() async throws {

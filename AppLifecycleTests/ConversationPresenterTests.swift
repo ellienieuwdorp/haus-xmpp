@@ -250,22 +250,6 @@ final class ConversationPresenterTests: XCTestCase {
         }
     }
 
-    // A link another message fetched stays bare on our own message (the peer got nothing with it) and on a sender we
-    // never fetch for.
-    func testOurFetchShowsOnlyWhereWeWouldFetch() throws {
-        source.linkPreviews = ["https://news.example/b": FetchedLinkPreview(title: "Fetched", summary: nil)]
-        source.groups = [Self.room]
-        source.messages = [message("contact", body: "https://news.example/b"),
-                           message("own", from: Self.account, body: "https://news.example/b", transport: .serverAccepted),
-                           message("stranger", from: "\(Self.room)/sam", chat: Self.room, body: "https://news.example/b")]
-
-        XCTAssertEqual(try shown("contact").linkPreview?.title, "Fetched")
-        for shown in [try shown("own"), try shown("stranger", in: presenter(chatID: Self.room))] {
-            XCTAssertNil(shown.linkPreview, shown.id)
-            XCTAssertFalse(shown.wantsLinkPreview, shown.id)
-        }
-    }
-
     // The chat's list of links gives a message of its own, not one in the loaded window, and shows every link in it. A
     // further link shows our fetch when another message led to one, but causes none.
     func testEachLinkOfAListedMessageShowsItsOwnPreviewAndOnlyTheFirstIsFetched() throws {

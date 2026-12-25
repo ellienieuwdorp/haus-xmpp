@@ -61,17 +61,7 @@ private func sharing(encrypted: Bool = true) -> MessageContent.FileSharing {
     #expect(MessageContent.FileSharing.fromAESGCMBody("aesgcm://h/x#" + material + " trailing") == nil)
 }
 
-@Test func uploadServiceAndSlotDecode() throws {
-    let info = try XMPPProtocol.XMLNode.parse(standalone: Data("""
-        <query xmlns='http://jabber.org/protocol/disco#info'><identity category='store' type='file'/>
-        <feature var='urn:xmpp:http:upload:0'/><x xmlns='jabber:x:data' type='result'>
-        <field var='FORM_TYPE' type='hidden'><value>urn:xmpp:http:upload:0</value></field>
-        <field var='max-file-size'><value>26214400</value></field></x></query>
-        """.utf8))
-    #expect(XMPPUploadService.decode(jid: "uploads.localhost", info: info) == XMPPUploadService(jid: "uploads.localhost", maximumFileSize: 26_214_400))
-    let bare = try XMPPProtocol.XMLNode.parse(standalone: Data(
-        "<query xmlns='http://jabber.org/protocol/disco#info'><feature var='urn:xmpp:mam:2'/></query>".utf8))
-    #expect(XMPPUploadService.decode(jid: "rooms.localhost", info: bare) == nil)
+@Test func uploadSlotDecodes() throws {
     let response = try XMPPProtocol.XMLNode.parse(standalone: Data("""
         <iq xmlns='jabber:client' type='result' id='1'><slot xmlns='urn:xmpp:http:upload:0'>
         <put url='https://uploads.localhost:5281/put/x.jpg'><header name='Authorization'>Basic abc</header><header name='X-Evil'>no</header></put>

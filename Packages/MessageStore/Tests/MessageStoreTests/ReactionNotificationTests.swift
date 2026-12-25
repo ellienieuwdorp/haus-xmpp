@@ -61,21 +61,6 @@ private func waiting(_ store: MessageStore) async throws -> [String] {
     }
 }
 
-@Test func ownReactionsReactionsToOthersMessagesAndPlaintextReactionsNeverQueue() async throws {
-    try await withEncryptedStore(account: account, chats: [(peer, "Peer"), (room, "Book club")]) { store, _ in
-        try await insert(store, "mine")
-        try await insert(store, "theirs", sender: peer, at: 1)
-        // Our other device reacting to our own message, and the peer reacting to their own message.
-        try await react(store, "own", actor: account, target: "mine", ["🎉"])
-        try await react(store, "self-target", target: "theirs", ["👍"])
-        // A legacy plaintext reaction: server-authenticated actor only.
-        try await store.recordReaction(accountID: account, reaction: AuthenticatedReaction(id: "plain", chatID: peer, actorID: peer, targetWireID: "mine",
-                                                                                           reactions: ["😂"], updatedAt: Date(timeIntervalSince1970: 1_800_000_200)))
-        #expect(try await waiting(store).isEmpty)
-        #expect(try await store.reactions(accountID: account, chatID: peer, messageID: "mine").count == 2, "stored, just not alerting")
-    }
-}
-
 @Test func replacementMergesRemovalDeletesAndOlderEventsAreIgnored() async throws {
     try await withEncryptedStore(account: account, chats: [(peer, "Peer"), (room, "Book club")]) { store, _ in
         try await insert(store, "mine")

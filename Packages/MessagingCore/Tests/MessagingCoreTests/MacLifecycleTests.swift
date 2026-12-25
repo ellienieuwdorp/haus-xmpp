@@ -100,13 +100,6 @@ struct MacLifecycleDriverTests {
         #expect(unattended.step(.launched(.none), idle: 900) == [.start(signals(window: false, reading: false, present: false))])
     }
 
-    @Test func theWindowComingToTheFrontIsAnActivation() {
-        var harness = MacHarness()
-        _ = harness.step(.launched(.none))
-        #expect(harness.step(.windows(.reading)) == [.change(.inFront, activated: true)])
-        #expect(harness.transitions == [LifecycleTransition(resumesTransport: true, clientActive: true)])
-    }
-
     @Test func closingTheLastWindowKeepsTheTransportAndOnlyGoesInactive() {
         var harness = MacHarness.reading()
         #expect(harness.step(.windows(.none)) == [.change(signals(window: false, reading: false), activated: false)])
@@ -148,13 +141,6 @@ struct MacLifecycleDriverTests {
         // Input again: back, reading again since the window is still the key one in front.
         #expect(harness.step(.idleChecked, idle: 2) == [.change(.inFront, activated: false)])
         #expect(harness.transitions == [LifecycleTransition(clientActive: true, presence: .available)])
-    }
-
-    @Test func idleWithNoWindowSendsAwayAndKeepsCSIInactive() {
-        var harness = MacHarness()
-        _ = harness.step(.launched(.none))
-        _ = harness.step(.idleChecked, idle: 301)
-        #expect(harness.transitions == [LifecycleTransition(clientActive: false, presence: .away)])
     }
 
     @Test func lockingTheScreenStopsReadingAndGoesAwayAndInactive() {

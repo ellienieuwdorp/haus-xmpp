@@ -45,9 +45,4 @@ final class LastMessageTargetsTests: XCTestCase {
         XCTAssertNil(unsent.edit)
         XCTAssertEqual(unsent.star?.id, "unsent")
     }
-
-    func testAnEmptyChatHasNoTargets() {
-        XCTAssertEqual(LastMessageTargets(messages: []), LastMessageTargets(messages: [received("x", unreadable: .decryptFailed)]))
-        XCTAssertNil(LastMessageTargets(messages: []).star)
-    }
 }

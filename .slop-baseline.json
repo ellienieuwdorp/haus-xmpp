@@ -339,7 +339,7 @@
   },
   "Packages/MessageStore/Tests/MessageStoreTests/ChatListQueryTests.swift" : {
     "comment.density" : [
-      "35"
+      "31"
     ]
   },
   "Packages/MessageStore/Tests/MessageStoreTests/MessageStoreTestSupport.swift" : {
@@ -354,7 +354,7 @@
   },
   "Packages/MessageStore/Tests/MessageStoreTests/ReadStateTests.swift" : {
     "comment.density" : [
-      "39"
+      "37"
     ]
   },
   "Packages/MessageStore/Tests/MessageStoreTests/SnapshotTests.swift" : {
@@ -524,7 +524,7 @@
   },
   "Packages/XMPPProtocol/Tests/XMPPProtocolTests/ResumeLabTests.swift" : {
     "comment.density" : [
-      "26"
+      "24"
     ],
     "comment.too-long" : [
       "// XEP-0198 resumption against the local lab Prosody. Runs only when configured:"

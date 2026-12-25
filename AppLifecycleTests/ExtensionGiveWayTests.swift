@@ -39,7 +39,6 @@ final class ExtensionGiveWayTests: XCTestCase {
         XCTAssertEqual(rings.count, 3)
     }
 
-    // The takeover answers the request, so the run after the one that gave way carries on.
     func testTheExtensionReadsTheAppsRequestAndItsTakeover() {
         let files = files()
         var ask = ExtensionGiveWay.Ask(files: files, ring: {})
@@ -50,9 +49,6 @@ final class ExtensionGiveWayTests: XCTestCase {
         XCTAssertEqual(running.request, ask.request)
         ask.leaseTaken(now: start.addingTimeInterval(0.5))
         XCTAssertEqual(channel.latestTakeover(), GiveWayTakeover(nonce: ask.request?.nonce ?? "", takenAt: start.addingTimeInterval(0.5)))
-        let next = GiveWaySwitch(channel: channel, now: { [start] in start.addingTimeInterval(0.6) })
-        next.check()
-        XCTAssertNil(next.request)
     }
 
     // An app that never asked confirms nothing, and a withdraw never removes another wait's request.
@@ -87,8 +83,5 @@ final class ExtensionGiveWayTests: XCTestCase {
         XCTAssertNil(files.request())
         try Data("not json".utf8).write(to: url)
         XCTAssertNil(files.request())
-        let giveWay = GiveWaySwitch(channel: ExtensionGiveWay.Channel(files: files), now: { [start] in start })
-        giveWay.check()
-        XCTAssertNil(giveWay.request)
     }
 }

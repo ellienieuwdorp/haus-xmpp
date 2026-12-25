@@ -24,8 +24,6 @@ import XMPPProtocol
             root = FileManager.default.temporaryDirectory.appending(path: "transfer-\(UUID())", directoryHint: .isDirectory)
             let messaging = root.appending(path: "Messaging", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: messaging, withIntermediateDirectories: true)
-            // Suites named by a path inside the root keep their plists there.
-            let app = root.appending(path: "app-preferences").path, group = root.appending(path: "group-preferences").path
             let install = PreUpgradeSnapshot.Locations(
                 groupRoot: root, messaging: messaging, appDefaults: TestPreferences.take(), groupDefaults: TestPreferences.take(),
                 keychain: .init(accountService: "haus.xmpp.transfer-test.\(id).account", accountKey: "primary",

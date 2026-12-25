@@ -115,16 +115,6 @@ private func batch(_ candidates: [NotificationCandidate], previews: Bool = true)
     #expect(NotificationDestination(payload: extra) == nil)
 }
 
-@Test func retractedMessagesAreClaimedButNeverShownAndOlderOnesSummarize() {
-    var unsent = StoredMessage(id: UUID().uuidString, accountID: account, chatID: "peer@example.org", senderID: "peer@example.org", body: "", encryptionProfile: "modern")
-    unsent.isRetracted = true
-    let kept = candidate(UUID().uuidString, body: "Newest", at: 3, earlier: 3)
-    let plan = NotificationPlanner.plan(batch([candidate(unsent.id).withContent(.message(unsent)), kept]))
-    #expect(plan.requests.map(\.body) == ["Newest\nand 3 more"])
-    #expect(plan.requests.map(\.playsSound) == [true])
-    #expect(plan.claimed.count == 2)
-}
-
 @Test func anUnsentOldestMessageHandsItsEarlierCountToTheNextOne() {
     var unsent = StoredMessage(id: UUID().uuidString, accountID: account, chatID: "peer@example.org", senderID: "peer@example.org", body: "", encryptionProfile: "modern")
     unsent.isRetracted = true

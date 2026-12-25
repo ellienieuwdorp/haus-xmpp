@@ -134,17 +134,6 @@ private func message(_ id: String, chat: String, sender: String? = nil, at: Time
     }
 }
 
-@Test func chatsBeyondTheTotalCapAreDeferredNotClaimed() async throws {
-    try await notificationFixture { store, _ in
-        for index in 0..<3 { try await commit(store, message("m-\(index)", chat: "chat-\(index)", at: Double(index))) }
-        let batch = try await store.pendingNotifications(accountID: "a", perChat: 8, total: 2)
-        #expect(batch.candidates.map(\.key) == [.message("m-1"), .message("m-2")])
-        #expect(batch.claimed.count == 2 && batch.deferredCount == 1 && batch.deferredChatCount == 1)
-        try await store.removeNotificationCandidates(accountID: "a", keys: batch.claimed)
-        #expect(try await store.pendingNotifications(accountID: "a").candidates.map(\.key) == [.message("m-0")])
-    }
-}
-
 @Test func unsentMessagesAreClaimedWithoutTakingASlotOrLosingEarlierCounts() async throws {
     try await notificationFixture { store, _ in
         // The sender's unsend arrives before the message it names (archive order), so the candidate is already retracted

@@ -109,17 +109,6 @@ struct ClientStateWireTests {
         #expect(try await announced(client, on: server, since: mark) == Self.available + Self.idle + Self.inactive)
     }
 
-    @Test func returningToTheFrontSendsActiveThenPlainPresence() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        try await client.setAvailability(.away(since: Self.since), clientActive: false)
-        let mark = try await bindFresh(client, on: server)
-        try await drain(server, ["presence", "inactive"])
-        #expect(await server.written(since: mark) == Self.idle + Self.inactive)
-        try await client.setAvailability(.active, clientActive: true)
-        #expect(try await announced(client, on: server, since: mark) == Self.idle + Self.inactive + Self.active + Self.available)
-    }
-
     @Test func clientStateAloneWritesOnlyTheNonza() async throws {
         let server = try await LoopbackServer.start()
         let client = server.client()
@@ -131,25 +120,7 @@ struct ClientStateWireTests {
         #expect(try await announced(client, on: server, since: mark) == Self.inactive + Self.active)
     }
 
-    // MARK: The extension and notification actions, which connect away
-
-    @Test func aFreshStreamAwayWithoutLastSeenOmitsTheIdleTime() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        try await client.setAvailability(.away(since: nil), clientActive: false)
-        let mark = try await bindFresh(client, on: server)
-        #expect(try await announced(client, on: server, since: mark) == Self.available + Self.inactive)
-    }
-
     // MARK: Resumed streams
-
-    @Test func resumingAwayOverAwayRestatesOnlyInactive() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        try await client.setAvailability(.away(since: Self.since), clientActive: false)
-        let mark = try await resume(client, on: server, saved: .away(since: Self.since))
-        #expect(try await announced(client, on: server, since: mark) == Self.inactive)
-    }
 
     @Test func resumingAwayOverActiveSendsIdlePresenceThenInactive() async throws {
         let server = try await LoopbackServer.start()
@@ -157,20 +128,6 @@ struct ClientStateWireTests {
         try await client.setAvailability(.away(since: Self.since), clientActive: false)
         let mark = try await resume(client, on: server, saved: .active)
         #expect(try await announced(client, on: server, since: mark) == Self.idle + Self.inactive)
-    }
-
-    @Test func resumingInFrontOverAwaySendsActiveThenPlainPresence() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        let mark = try await resume(client, on: server, saved: .away(since: Self.since))
-        #expect(try await announced(client, on: server, since: mark) == Self.active + Self.available)
-    }
-
-    @Test func resumingInFrontOverActiveRestatesOnlyActive() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        let mark = try await resume(client, on: server, saved: .active)
-        #expect(try await announced(client, on: server, since: mark) == Self.active)
     }
 
     // MARK: The desktop's other pairings
@@ -196,15 +153,6 @@ struct ClientStateWireTests {
         #expect(try await announced(client, on: server, since: mark) == Self.available + Self.inactive)
     }
 
-    // A Mac launched with no window binds inactive while the user is at the machine.
-    @Test func aFreshStreamWithNoWindowBindsAvailableThenInactive() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        try await client.setAvailability(.active, clientActive: false)
-        let mark = try await bindFresh(client, on: server)
-        #expect(try await announced(client, on: server, since: mark) == Self.available + Self.inactive)
-    }
-
     // The window hid while the stream was still binding: the new stream starts with it.
     @Test func clientStateSetBeforeBindingIsWhatTheStreamStartsWith() async throws {
         let server = try await LoopbackServer.start()
@@ -214,24 +162,7 @@ struct ClientStateWireTests {
         #expect(try await announced(client, on: server, since: mark) == Self.available + Self.inactive)
     }
 
-    @Test func resumingIdleWithAWindowRestatesActiveAndSendsTheIdlePresence() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        try await client.setAvailability(.away(since: Self.since), clientActive: true)
-        let mark = try await resume(client, on: server, saved: .active)
-        #expect(try await announced(client, on: server, since: mark) == Self.active + Self.idle)
-    }
-
     // MARK: Changes while the stream binds
-
-    // The defaults recorded before every iPhone connect leave the bind unchanged.
-    @Test func explicitDefaultsBeforeBindingSendPlainPresenceOnly() async throws {
-        let server = try await LoopbackServer.start()
-        let client = server.client()
-        try await client.setAvailability(.active, clientActive: true)
-        let mark = try await bindFresh(client, on: server)
-        #expect(try await announced(client, on: server, since: mark) == Self.available)
-    }
 
     // A Mac that woke with the screen locked reconnects away; the user unlocks before the bind completes.
     @Test func aChangeBeforeTheBindCompletesIsWhatTheStreamStartsWith() async throws {

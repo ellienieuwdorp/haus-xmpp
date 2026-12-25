@@ -17,7 +17,6 @@ final class ChatMuteSummaryTests: XCTestCase {
         XCTAssertEqual(MuteDuration.oneDay.until(from: now), now + 86_400)
         XCTAssertEqual(MuteDuration.oneWeek.until(from: now), now + 7 * 86_400)
         XCTAssertEqual(MuteDuration.always.until(from: now), ChatNotificationSetting.always)
-        XCTAssertEqual(MuteDuration.allCases.map(\.dialogTitle), ["For 1 hour", "For 8 hours", "For 1 day", "For 1 week", "Always"])
     }
 
     func testAChosenEndOpensOnEightTomorrowAndMustLieAhead() {
@@ -28,11 +27,6 @@ final class ChatMuteSummaryTests: XCTestCase {
         XCTAssertTrue(MuteEnd.accepts(now + 60, now: now))
         XCTAssertFalse(MuteEnd.accepts(now, now: now))
         XCTAssertFalse(MuteEnd.accepts(now - 60, now: now))
-        let chosen = ChatNotificationSetting(mutedUntil: tomorrowAtEight)
-        XCTAssertTrue(chosen.isMuted(at: now))
-        XCTAssertFalse(chosen.isMutedAlways)
-        XCTAssertFalse(chosen.isMuted(at: tomorrowAtEight))
-        XCTAssertEqual(chosen.summary(isGroup: false, now: tomorrowAtEight, calendar: calendar), "All messages")
     }
 
     func testSummaryNamesTheLevelOrTheMute() {

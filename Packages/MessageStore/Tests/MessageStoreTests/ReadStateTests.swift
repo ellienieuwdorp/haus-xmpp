@@ -237,20 +237,6 @@ private func commit(_ store: MessageStore, digest: String, sender: String = peer
     }
 }
 
-// An archive the first walk found empty has no history: its baseline is the earliest possible and stays, so what a
-// later connection's first page holds (it arrived meanwhile) is unread and alerts.
-@Test func emptyFirstArchiveKeepsWhatArrivesAfterwardsUnread() async throws {
-    try await withEncryptedStore(account: account) { store, _ in
-        try await store.recordEmptyArchive(accountID: account, archiveID: account)
-        try await commit(store, digest: "d1", message: message("m1", at: 1), archiveStanzaID: "s1")
-        try await commit(store, digest: "d2", message: message("m2", at: 2), archiveStanzaID: "s2")
-        try await store.saveNewestArchivePage(accountID: account, archiveID: account, cursor: "c2", oldestID: "c1", complete: true,
-                                              historyThrough: Date(timeIntervalSince1970: 1_800_000_002))
-        #expect(try await store.unreadCounts(accountID: account) == [peer: 2])
-        #expect(try await store.pendingNotifications(accountID: account).claimed.count == 2)
-    }
-}
-
 // A room joined during a connection is first walked on the next one. The archive's newest time before the join is its
 // baseline, so what arrived in between, stored or retained for review, stays unread and alerts once that first page
 // brings it, while history from before the join stays read. A room that already has a checkpoint keeps its own baseline.

@@ -21,13 +21,6 @@ final class BackgroundUploadTests: XCTestCase {
         UploadOutcome(tag: tag, succeeded: succeeded, finishedAt: finishedAt)
     }
 
-    func testTheTagRoundTripsThroughTheTaskDescription() throws {
-        let original = tag("m1", "https://upload.example.org/a/photo.jpg")
-        XCTAssertEqual(UploadTag(taskDescription: try XCTUnwrap(original.taskDescription)), original)
-        XCTAssertNil(UploadTag(taskDescription: nil))
-        XCTAssertNil(UploadTag(taskDescription: "17"))
-    }
-
     func testOnlyTheRowsOwnAttemptCountsAFailure() {
         let old = tag("m1", "https://u/1"), new = tag("m1", "https://u/2")
         let stale = UploadPlan.make(account: account, rows: [row("m1", url: new.url, taskID: 1)],

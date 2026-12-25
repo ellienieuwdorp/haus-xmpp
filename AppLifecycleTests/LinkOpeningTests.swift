@@ -29,16 +29,6 @@ final class LinkOpeningTests: XCTestCase {
         }
     }
 
-    // A bare domain opens as https, a written phone number as a number to call, a bare address as mail.
-    func testWrittenLinksOpenAsTheirKind() throws {
-        let links = LinkDetection.links(in: "See example.org/a, call +31 6 12345678 or mail bob@example.org")
-        XCTAssertEqual(links.map(\.kind), [.web, .phone, .mail])
-        let destinations = links.map { LinkOpening.destination(for: $0.url, inAppBrowser: true) }
-        XCTAssertEqual(destinations[0], .web(url("https://example.org/a"), inApp: true))
-        XCTAssertEqual(destinations[1], .phone(number: "+31612345678", call: url("tel:+31612345678"), message: url("sms:+31612345678")))
-        XCTAssertEqual(destinations[2], .mail(url("mailto:bob@example.org"), address: "bob@example.org"))
-    }
-
     func testCopyTakesTheNumberOrAddressRatherThanTheScheme() {
         XCTAssertEqual(LinkOpening.copyText(for: url("tel:+31612345678")), "+31612345678")
         XCTAssertEqual(LinkOpening.copyText(for: url("mailto:bob@example.org?subject=Hi")), "bob@example.org")

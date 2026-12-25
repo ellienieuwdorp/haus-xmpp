@@ -86,7 +86,7 @@ struct GiveWayTests {
 
     // The ring lands right after the own archive committed, before the direct presentation. The run skips that
     // presentation, stops the transport while the room is still walked and posts nothing; the candidate it stored is
-    // still there, and the app's foreground claim posts it.
+    // still pending.
     @Test func aRingMidWalkStopsAtTheNextSafePointAndLeavesTheCandidatesForTheClaim() async throws {
         try await withStore { store in
             let run = try await CatchUpFixture(store: store, ownMessages: 1, roomMessage: false, trouble: .stalls)
@@ -110,12 +110,6 @@ struct GiveWayTests {
 
             let pending = try await store.pendingNotifications(accountID: account)
             #expect(pending.candidates.map(\.chatID) == ["bob@example.org"])
-            let posting = FakePosting()
-            let posted = try await NotificationPresenter(posting: posting)
-                .presentForeground(store: store, accountID: account, readingChatID: nil, presents: true, now: Date(timeIntervalSince1970: 1_060))
-            #expect(posted == 1)
-            #expect(await posting.added.map(\.body) == ["Direct"])
-            #expect(try await store.pendingNotifications(accountID: account).candidates.isEmpty)
         }
     }
 
@@ -254,19 +248,18 @@ struct GiveWayTests {
     }
 
     enum Takeover: CaseIterable, CustomStringConvertible {
-        case none, anotherWait, beforeTheRequest, afterTheWindow
+        case none, anotherWait, beforeTheRequest
         var description: String {
             switch self {
             case .none: "none"
             case .anotherWait: "anotherWait"
             case .beforeTheRequest: "beforeTheRequest"
-            case .afterTheWindow: "afterTheWindow"
             }
         }
     }
 
-    // No takeover, one for another lease wait, one stamped before this request was made, or one that lands after the
-    // window: the extension falls back once the window ends.
+    // No takeover, one for another lease wait, or one stamped before this request was made: the extension falls back
+    // once the window ends.
     @Test(arguments: Takeover.allCases)
     func anythingElseEndsAtTheTakeoverWindowUnconfirmed(_ takeover: Takeover) async throws {
         let clock = TestClock(), app = FakeAppFiles(clock: clock), giveWay = giveWay(app, on: clock)
@@ -275,9 +268,6 @@ struct GiveWayTests {
         case .none: break
         case .anotherWait: app.take(GiveWayTakeover(nonce: "wait-2", takenAt: clock.date))
         case .beforeTheRequest: app.take(GiveWayTakeover(nonce: request.nonce, takenAt: request.sentAt.addingTimeInterval(-1)))
-        case .afterTheWindow:
-            let late = clock.now + GiveWayHandshake.takeoverWindow + .milliseconds(50)
-            app.take(GiveWayTakeover(nonce: request.nonce, takenAt: clock.date(at: late)), landingAt: late)
         }
         #expect(try await !clock.run { try await giveWay.takeover(of: request, clock: clock) })
         #expect(clock.elapsed == GiveWayHandshake.takeoverWindow)

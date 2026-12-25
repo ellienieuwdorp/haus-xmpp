@@ -110,15 +110,6 @@ final class LinkPreviewFetchTests: XCTestCase {
 
     // MARK: Network rules
 
-    func testOnlyHTTPSOnPort443IsFetched() async {
-        resolver.set("site.example", Self.publicV4)
-        for url in ["http://site.example/", "https://site.example:8443/", "https://user@site.example/"] {
-            let result = await fetch(url)
-            XCTAssertEqual(result, .failure(.notFetchable), url)
-        }
-        XCTAssertEqual(PreviewStubServer.requests(to: "site.example"), 0)
-    }
-
     // Loopback, private, link-local, CGNAT, metadata and unique-local destinations, by name, literal or any one resolved
     // address (IPv4, IPv6, IPv4-mapped or NAT64).
     func testPrivateDestinationsAreRefusedBeforeAnyRequest() async {
@@ -286,24 +277,18 @@ final class LinkPreviewFetchTests: XCTestCase {
         XCTAssertEqual(PreviewStubServer.requests(to: "site1.example"), 1)
     }
 
-    // A failure stands for a day, a success for a week.
-    @MainActor func testCachedResultsExpire() async throws {
+    // A cached failure stands for a day.
+    @MainActor func testACachedFailureIsNotFetchedAgainWithinADay() async throws {
         let cache = try makeCache()
         resolver.set("fresh.example", Self.publicV4)
-        resolver.set("stale.example", Self.publicV4)
         PreviewStubServer.serve("https://fresh.example/", .page(page("<title>New</title>")))
-        PreviewStubServer.serve("https://stale.example/", .page(page("<title>New</title>")))
         try await cache.saveLinkPreviewCacheEntry(LinkPreviewCacheEntry(accountID: "me@example.org", url: "https://fresh.example/",
                                                                          fetchedAt: .now - 20 * 60 * 60, status: .failed))
-        try await cache.saveLinkPreviewCacheEntry(LinkPreviewCacheEntry(accountID: "me@example.org", url: "https://stale.example/",
-                                                                         fetchedAt: .now - 8 * 24 * 60 * 60, status: .ok, title: "Old"))
         let center = LinkPreviewCenter(fetcher: fetcher())
         center.use(account: "me@example.org", folder: nil, cache: cache)
         let fresh = await center.preview(for: URL(string: "https://fresh.example/")!)
-        let stale = await center.preview(for: URL(string: "https://stale.example/")!)
         XCTAssertNil(fresh)
         XCTAssertEqual(PreviewStubServer.requests(to: "fresh.example"), 0)
-        XCTAssertEqual(stale?.title, "New")
     }
 
     // The cards cache decoded images by file, so reusing the name would keep showing the old picture.

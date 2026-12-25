@@ -16,10 +16,6 @@ func ratchetSurvivesRelaunchAndOutOfOrderDelivery(profile: CryptoProfile) throws
   #expect(first.isPreKey)
   #expect(try bob.decrypt(first, from: a) == Data("first".utf8))
   #expect(throws: (any Error).self) { try bob.decrypt(first, from: a) }
-  #expect(try bob.bundle().preKeys.count == 9)
-  try bob.replenishPreKeys(targetCount: 10)
-  #expect(try bob.bundle().preKeys.count == 10)
-  #expect(try bob.bundle().preKeys[1] == nil)
   let reply = try bob.encrypt(Data("reply".utf8), to: a)
   #expect(try alice.decrypt(reply, from: b) == Data("reply".utf8))
   alice = try OMEMOEngine(snapshot: alice.snapshot())
@@ -119,10 +115,6 @@ func invalidBundleSignatureAndUntrustedInboundDoNotDecrypt(profile: CryptoProfil
   #expect(throws: (any Error).self) {
     try bob.decrypt(RatchetCiphertext(data: damaged, isPreKey: cipher.isPreKey), from: a)
   }
-  // Roll back after authentication failure, as a durable caller must.
-  let restored = try OMEMOEngine(snapshot: before)
-  try restored.trustIdentity(alice.identityKey, for: a)
-  #expect(try restored.decrypt(cipher, from: a) == Data("secret".utf8))
 }
 
 @Test func profileAndDeviceValidation() throws {

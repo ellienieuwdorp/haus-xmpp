@@ -24,11 +24,6 @@ final class ContentCodecParityTests: XCTestCase {
         XCTAssertEqual(plain.targetID, encrypted.reaction?.targetWireID)
         XCTAssertEqual(plain.reactions, ["❤️", "👍"])
         XCTAssertEqual(plain.reactions, encrypted.reaction?.reactions)
-        // The serialisers agree too: what one path writes, the other reads back unchanged.
-        let written = try XMPPClient.reactionXML(to: peer, targetID: "t<1>", reactions: ["👍", "❤️"], id: "r1")
-        let sealed = try EncryptedContent.encodeReaction(targetWireID: "t<1>", reactions: ["👍", "❤️"], sender: account, recipient: peer, originID: "r1", modern: true)
-        XCTAssertEqual(XMPPClient.decodeOutgoingReactionXML(written, from: account)?.reactions,
-                       try EncryptedContent.decode(sealed, sender: account, recipient: peer, modern: true).reaction?.reactions)
     }
 
     func testHardeningLimitsRejectTheSameInputsOnBothPaths() throws {

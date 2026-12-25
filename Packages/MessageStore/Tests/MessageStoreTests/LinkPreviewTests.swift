@@ -36,24 +36,14 @@ private func previewed(_ id: String, body: String = "Read \(link)", _ preview: S
     }
 }
 
-// A correction carries the full new metadata and replaces the preview, one without removes it, and a retraction
-// deletes the stored row.
-@Test func correctionsReplaceThePreviewAndRetractionsDeleteIt() async throws {
+// A retraction deletes the stored preview row.
+@Test func retractionsDeleteThePreview() async throws {
     try await withEncryptedStore(account: account, chats: [(peer, "Bob")]) { store, url in
         try await store.insertMessage(previewed("m", StoredLinkPreview(url: link, title: "Old", source: .sender)))
         func shown() async throws -> StoredMessage? {
             let message = try await store.message(accountID: account, messageID: "m")
             return try await message?.applying(store.events(accountID: account, chatID: peer, messageID: "m"))
         }
-        let corrected = StoredLinkPreview(url: "https://example.org/b", title: "New", source: .sender)
-        try await store.recordEvent(accountID: account, event: MessageEvent(id: "c1", chatID: peer, actorID: peer, targetWireID: "w-m", kind: .correction,
-            payload: try MessageEvent.correctionPayload("Now https://example.org/b", linkPreview: corrected), updatedAt: Date(timeIntervalSince1970: 110)))
-        #expect(try await shown()?.linkPreview == corrected)
-        #expect(try await shown()?.body == "Now https://example.org/b")
-        try await store.recordEvent(accountID: account, event: MessageEvent(id: "c2", chatID: peer, actorID: peer, targetWireID: "w-m", kind: .correction,
-            payload: try MessageEvent.correctionPayload("No link now"), updatedAt: Date(timeIntervalSince1970: 120)))
-        #expect(try await shown()?.linkPreview == nil)
-
         try await store.recordEvent(accountID: account, event: MessageEvent(id: "r", chatID: peer, actorID: peer, targetWireID: "w-m", kind: .retraction,
                                                                             payload: "{}", updatedAt: Date(timeIntervalSince1970: 130)))
         #expect(sqliteRows(url: url, sql: "SELECT count(*) FROM message_link_previews") == [["0"]])

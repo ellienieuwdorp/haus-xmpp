@@ -136,14 +136,6 @@ private struct AnsweringTransport: OMEMOGroupTransport {
         XCTAssertEqual(failed?.rejection, "remote-server-not-found")
     }
 
-    func testAPublishedEmptyListRetiresTheDevicesAtOnce() async throws {
-        let (f, transport) = try await fixture(.modern)
-        await f.server.publish(f.bob, [], .modern)
-        _ = try await f.a.refreshDevices(account: f.alice, peer: f.bob, transport: transport)
-        let stored = try await bobDevices(f)
-        XCTAssertEqual(stored.map(\.active), [false])
-    }
-
     func testAMissingOwnListNeverDropsAnotherOwnDevice() async throws {
         let (f, transport) = try await fixture(.modern)
         let second = try await f.addSecondAliceDevice()

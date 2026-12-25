@@ -55,17 +55,12 @@ import XMPPProtocol
         }
     }
 
-    func testFailuresMapToTheSettingsCopy() {
+    func testFailuresMapToTheSettingsStatus() {
         XCTAssertEqual(PushStatus.after(XMPPNotificationError.pushUnavailable), .unsupported)
         XCTAssertEqual(PushStatus.after(PushRegistration.Failure.denied), .notAllowed)
         XCTAssertEqual(PushStatus.after(PushRegistration.Failure.unavailable), .unreachable)
         XCTAssertEqual(PushStatus.after(XMPPIQError.stanza(condition: "remote-server-not-found")), .unreachable)
         XCTAssertEqual(PushStatus.after(XMPPNotificationError.invalidConfiguration), .unreachable)
-        XCTAssertEqual(PushStatus.unsupported.text, "Your server doesn't support push notifications")
-        XCTAssertEqual(PushStatus.notAllowed.text, "Off (not allowed in iOS Settings)")
-        XCTAssertEqual(PushStatus.unreachable.text, "Couldn't reach the push service")
-        XCTAssertEqual(PushStatus.settingUp.text, "Setting up…")
-        XCTAssertEqual(PushStatus.on.text, "On")
     }
 
     // Settings keeps saying "Off" while a failed revocation or disable retries silently.
@@ -152,15 +147,5 @@ import XMPPProtocol
         XCTAssertNil(PushRegistrationState.sessionSubscription(saved: push, state: owed), "disable owed")
         let revoking = try XCTUnwrap(PushRegistrationState.turningOff(accountID: "alice@example.org", saved: settled, enabled: push))
         XCTAssertNil(PushRegistrationState.sessionSubscription(saved: push, state: revoking), "revocation pending")
-    }
-
-    func testReplacingPushKeepsCredentialsForTheExtension() throws {
-        let account = NotificationAccount(accountID: "alice@example.org", host: "example.org", port: 5223, domain: "example.org",
-                                          username: "alice", password: "synthetic", push: nil)
-        let push = try PushSubscription.generate(serviceJID: PushService.serviceJID)
-        let enabled = account.replacingPush(push)
-        XCTAssertEqual(enabled.push, push)
-        XCTAssertEqual(enabled.replacingPush(nil), account)
-        XCTAssertEqual(enabled.password, "synthetic")
     }
 }

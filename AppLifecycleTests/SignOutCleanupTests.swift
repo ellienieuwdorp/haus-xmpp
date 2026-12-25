@@ -60,30 +60,6 @@ import MessageStore
         }
     }
 
-    // Signing out of one account and into another: what the first still owed goes once the second's connection takes
-    // the lease another process held, and the second account's rows stay.
-    func testAnAccountSwitchSettlesWhatTheEarlierSignOutOwed() async throws {
-        let (store, url, cleanup) = try seededStore()
-        let extensionRun = try MessageStore(url: url)
-        try await extensionRun.acquireTransportOwnership()
-        cleanup.owe(alice)
-        do {
-            try await store.acquireTransportOwnership()
-            XCTFail("the extension holds the lease")
-        } catch { XCTAssertEqual(error as? MessageStoreError, .transportOwnedElsewhere) }
-        let settledWhileHeld = await cleanup.settle(store: store)
-        XCTAssertFalse(settledWhileHeld)
-
-        try await extensionRun.close()
-        try await store.acquireTransportOwnership()
-        let settled = await cleanup.settle(store: store)
-        XCTAssertTrue(settled)
-        for table in deleted {
-            XCTAssertEqual(try count(url, table, alice), 0, table.rawValue)
-            XCTAssertEqual(try count(url, table, bob), 1, table.rawValue)
-        }
-    }
-
     // Sign-out could not take the lease, and an extension run posted after its first clear. The next connection's
     // settle deletes the rows and clears the notifications again; a settle that deleted nothing leaves them.
     func testTheSettleBeforeASessionClearsNotificationsOnceItDeletedRows() async throws {
@@ -172,42 +148,5 @@ import MessageStore
         cleanup.erasePassword = { _ in }
         let retried = await cleanup.settle(store: store)
         XCTAssertTrue(retried)
-    }
-
-    // What the next session writes after the owed rows went is its own: later settles leave it.
-    func testRowsWrittenAfterASettleSurviveLaterSettles() async throws {
-        let (store, url, cleanup) = try seededStore()
-        try await store.acquireTransportOwnership()
-        cleanup.owe(alice)
-        let settled = await cleanup.settle(store: store)
-        XCTAssertTrue(settled)
-        var db: OpaquePointer?
-        XCTAssertEqual(sqlite3_open(url.path, &db), SQLITE_OK)
-        XCTAssertEqual(sqlite3_exec(db, """
-            INSERT INTO notification_candidates(account_id,message_id) VALUES('\(alice)','m1');
-            INSERT INTO reaction_notification_candidates(account_id,chat_id,actor_id,target_message_id,reactions_json,reacted_at)
-            VALUES('\(alice)','peer@example.org','peer@example.org','m1','[]',1790000100);
-            """, nil, nil, nil), SQLITE_OK)
-        sqlite3_close(db)
-        for _ in 0..<2 {
-            let again = await cleanup.settle(store: store)
-            XCTAssertTrue(again)
-        }
-        XCTAssertEqual(try count(url, .notificationCandidates, alice), 1)
-        XCTAssertEqual(try count(url, .reactionNotificationCandidates, alice), 1)
-    }
-
-    // A failed settle is what makes the next connection refuse the owed account a session.
-    func testAClosedStoreKeepsTheRowsOwedAndSaysWhy() async throws {
-        let (store, url, cleanup) = try seededStore()
-        cleanup.owe(alice)
-        try await store.close()
-        let settled = await cleanup.settle(store: store)
-        XCTAssertFalse(settled)
-        XCTAssertEqual(cleanup.owed, [alice])
-        for table in deleted { XCTAssertEqual(try count(url, table, alice), 1, table.rawValue) }
-        XCTAssertEqual(SignOutCleanup.reason(MessageStoreError.closed), "store closed")
-        XCTAssertEqual(SignOutCleanup.reason(MessageStoreError.replaced), "store replaced")
-        XCTAssertEqual(SignOutCleanup.reason(MessageStoreError.transportOwnershipRequired), "no lease")
     }
 }

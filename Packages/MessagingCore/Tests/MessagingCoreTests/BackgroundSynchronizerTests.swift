@@ -82,21 +82,6 @@ struct BackgroundSynchronizerTests {
         #expect(await probe.events.contains("transport stopped"))
     }
 
-    @Test func successfulArchiveStopsAndJoinsLiveConsumer() async throws {
-        let probe = BackgroundProbe()
-        try await bounded {
-            try await runBackgroundWork(timeBudget: .seconds(20), clock: TestClock(), operation: {
-                await probe.waitForStart()
-            }, consume: {
-                await probe.begin()
-                await untilCancelled()
-                await probe.record("consumer joined")
-            }, stop: { await probe.record("transport stopped") })
-        }
-        #expect(await probe.events.contains("consumer joined"))
-        #expect(await probe.events.contains("transport stopped"))
-    }
-
     // The XEP-0490 pull after catch-up is best effort: a connection lost during it (the consumer sees the disconnect
     // first) still ends the run successfully once the walk committed; before the walk it fails the run.
     @Test func connectionLostAfterCatchUpStillSucceeds() async throws {

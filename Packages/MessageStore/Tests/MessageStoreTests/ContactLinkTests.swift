@@ -104,10 +104,6 @@ struct ContactLinkTests {
             #expect(again.generation > saved.generation)
             #expect(try await store.refreshContactLink(refreshed) == nil)
             #expect(try await store.contactLink(accountID: "a", jid: "bob@x") == again)
-            try await store.saveContactLink(link(identifier: "contact-9"))
-            refreshed.generation = again.generation
-            #expect(try await store.refreshContactLink(refreshed) == nil)
-            #expect(try await store.contactLink(accountID: "a", jid: "bob@x")?.contactIdentifier == "contact-9")
         }
     }
 

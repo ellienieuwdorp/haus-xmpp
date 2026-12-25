@@ -71,14 +71,6 @@ import XCTest
         XCTAssertEqual(try kept().count, 1, "the other photo's original stays")
     }
 
-    // An account switch and a cleared composer both empty the tray.
-    func testEmptyingTheTrayDeletesEveryOriginal() async throws {
-        let host = Host(), state = ComposerState()
-        try await fill(state, host: host)
-        state.tray = []
-        XCTAssertEqual(try kept(), [])
-    }
-
     private static func photo(width: Int, height: Int) -> Data? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
               let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,

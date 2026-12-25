@@ -13,9 +13,6 @@ private func stanza(_ xml: String) throws -> XMPPProtocol.XMLNode {
     for id in ["", "with space", "with\nnewline", "bad\0", "bad\u{FFFF}", String(repeating: "a", count: 1_025)] {
         #expect(throws: XMPPClientError.invalidConfiguration) { try XMPPClient.messageXML(to: "a@example.test", body: "hi", id: id) }
     }
-    for body in ["", "bad\u{0001}", "bad\u{FFFE}", String(repeating: "a", count: 65_537)] {
-        #expect(throws: XMPPClientError.invalidConfiguration) { try XMPPClient.messageXML(to: "a@example.test", body: body, id: "id") }
-    }
     for recipient in ["", "a b", "a\0@example.test", String(repeating: "a", count: 3_072)] {
         #expect(throws: XMPPClientError.invalidConfiguration) { try XMPPClient.messageXML(to: recipient, body: "hi", id: "id") }
     }

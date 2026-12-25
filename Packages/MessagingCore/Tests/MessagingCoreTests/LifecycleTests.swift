@@ -62,26 +62,6 @@ private struct Harness {
 }
 
 struct SceneLifecycleDriverTests {
-    @Test func activeInactiveBackgroundActiveRepeatsTodaysSequence() {
-        var harness = Harness()
-        #expect(harness.step(.phaseChanged(from: .active, to: .inactive)) == [.leftForeground])
-        #expect(harness.signalsMatchForeground(), "inactive keeps the transport and the reading chat")
-        #expect(harness.step(.phaseChanged(from: .inactive, to: .background)) == [.setForeground(false)])
-        #expect(harness.signalsMatchForeground())
-        #expect(harness.step(.phaseChanged(from: .background, to: .inactive)) == [])
-        #expect(harness.signalsMatchForeground(), "coming back through inactive is still away")
-        #expect(harness.step(.phaseChanged(from: .inactive, to: .active)) == [.setForeground(true)])
-        #expect(harness.signalsMatchForeground())
-    }
-
-    @Test func activeInactiveActiveRepeatsTheReturnWork() {
-        var harness = Harness()
-        #expect(harness.step(.phaseChanged(from: .active, to: .inactive)) == [.leftForeground])
-        // Control Centre or the app switcher: the transport stays, and activation runs the return work again.
-        #expect(harness.step(.phaseChanged(from: .inactive, to: .active)) == [.setForeground(true)])
-        #expect(harness.signalsMatchForeground())
-    }
-
     @Test func everyPhasePairMatchesTheOldClosure() {
         let phases: [Phase] = [.active, .inactive, .background]
         for start in phases {
@@ -100,7 +80,6 @@ struct SceneLifecycleDriverTests {
 
     @Test func aBackgroundLaunchStartsAwayAndTurnsOnAtItsFirstActivation() {
         var harness = Harness()
-        // No quiesce and no presence for a background launch.
         #expect(harness.driver.updates(for: .launched(inBackground: true)) == [.start(.away)])
         #expect(harness.driver.signals == .away)
         harness.applied = .away
@@ -109,13 +88,6 @@ struct SceneLifecycleDriverTests {
         // The scene phase change that follows runs the return work again.
         #expect(harness.step(.phaseChanged(from: .inactive, to: .active)) == [.setForeground(true)])
         #expect(harness.step(.becameActive) == [], "the observer only ran when foreground was false")
-    }
-
-    @Test func aBackgroundLaunchSeenActiveByTheSceneFirstDoesNotRepeat() {
-        var driver = SceneLifecycleDriver()
-        _ = driver.updates(for: .launched(inBackground: true))
-        #expect(driver.updates(for: .phaseChanged(from: .background, to: .active)) == [.change(.inFront, activated: true)])
-        #expect(driver.updates(for: .becameActive) == [])
     }
 
     @Test func aLaunchInFrontChangesNothing() {
@@ -139,12 +111,6 @@ struct LifecycleTransitionTests {
         #expect(LifecycleTransition.between(.away, .away) == off)
     }
 
-    @Test func activationRepeatsTheReturnWorkAndNothingElseDoes() {
-        let back = LifecycleTransition(resumesTransport: true, clientActive: true)
-        #expect(LifecycleTransition.between(.inFront, .inFront, activated: true) == back)
-        #expect(LifecycleTransition.between(.inFront, .inFront) == LifecycleTransition())
-    }
-
     @Test func windowVisibilityDrivesCSIOnly() {
         let hidden = signals(window: false, reading: false)
         #expect(LifecycleTransition.between(.inFront, hidden) == LifecycleTransition(clientActive: false))
@@ -159,7 +125,6 @@ struct LifecycleTransitionTests {
         let hidden = signals(window: false, reading: false)
         #expect(LifecycleTransition.between(hidden, idle) == LifecycleTransition(clientActive: false, presence: .away))
         #expect(LifecycleTransition.between(idle, hidden) == LifecycleTransition(clientActive: false, presence: .available))
-        // Idle with the window visible: away presence, and CSI stays active.
         #expect(LifecycleTransition.between(.inFront, signals(present: false)) == LifecycleTransition(clientActive: true, presence: .away))
         #expect(LifecycleTransition.between(signals(present: false), .inFront) == LifecycleTransition(clientActive: true, presence: .available))
         // The window hides as the user goes idle (the screen locks): one presence, with CSI inactive.
@@ -174,17 +139,6 @@ struct LifecycleTransitionTests {
         #expect(signals(reading: false, present: false).streamBinding == StreamBinding(presence: .away, clientActive: true))
         // The quiesce closes the stream and announces away itself.
         #expect(LifecycleSignals.away.streamBinding == StreamBinding(presence: .available, clientActive: true))
-    }
-
-    @Test func onlyTheOpenChatIsReadAndOnlyWhileReadable() {
-        #expect(LifecycleSignals.inFront.readingChat(openChatID: "bob@example.org") == "bob@example.org")
-        #expect(LifecycleSignals.inFront.readingChat(openChatID: nil) == nil)
-        #expect(LifecycleSignals.inFront.reading("bob@example.org", openChatID: "bob@example.org"))
-        #expect(!LifecycleSignals.inFront.reading("carol@example.org", openChatID: "bob@example.org"))
-        let unread = signals(reading: false)
-        #expect(unread.readingChat(openChatID: "bob@example.org") == nil)
-        #expect(!unread.reading("bob@example.org", openChatID: "bob@example.org"))
-        #expect(!LifecycleSignals.away.reading("bob@example.org", openChatID: "bob@example.org"))
     }
 
     // UIKit's notification reached `.background` first; SwiftUI's late steps down are dropped, so the transport

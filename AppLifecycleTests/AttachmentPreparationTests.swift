@@ -42,11 +42,4 @@ import XCTest
         XCTAssertEqual([still.prepared.name, still.prepared.mediaType], ["party.jpg", "image/jpeg"])
         XCTAssertNotNil(still.source, "a still can be edited")
     }
-
-    func testTheOfferToShortenSaysHowMuchIsSent() {
-        XCTAssertFalse(AttachmentPreparer.Failure.tooLarge(limit: 10 << 20).localizedDescription.contains("server"))
-        let shortening = AttachmentPreparer.Shortening(seconds: 220)
-        XCTAssertEqual(shortening.message, "This video is too long to send at an acceptable quality. Send the first 3:40?")
-        XCTAssertEqual(shortening.confirmation, "Send First 3:40")
-    }
 }

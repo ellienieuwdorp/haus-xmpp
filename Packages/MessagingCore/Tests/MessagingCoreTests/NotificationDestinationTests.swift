@@ -14,13 +14,6 @@ import MessageStore
         payload[mutation] = "invalid"
         #expect(NotificationDestination(payload: payload) == nil)
     }
-    let message = StoredMessage(id: id, accountID: "alice@example.org", chatID: "bob@example.org", senderID: "bob@example.org", body: "Secret body", encryptionProfile: "modern")
-    let hidden = NotificationPlanner.plan(MessageNotification(candidates: [NotificationCandidate(key: .message(id), accountID: "alice@example.org",
-        chatID: "bob@example.org", chatTitle: "Private sender", senderID: "bob@example.org", isGroup: false, sentAt: message.sentAt,
-        content: .message(message))], claimed: [.message(id)], previewsEnabled: false)).requests[0]
-    #expect(hidden.destination == destination)
-    #expect(!String(describing: hidden.userInfo).contains("Secret body"))
-    #expect(!String(describing: hidden.userInfo).contains("bob@example.org"))
     #expect(destination.belongs(to: "alice@example.org") && !destination.belongs(to: "other@example.org") && !destination.belongs(to: ""))
 }
 

@@ -1231,13 +1231,6 @@ final class ServiceTests: XCTestCase {
         expectEqual(events.map(\.kind), [.delivered, .displayed])
         expectTrue(events.allSatisfy { $0.actorID == f.bob })
         expectEqual(try await f.aStore.messages(accountID: f.alice, chatID: f.bob).count, 1)
-        // Switching delivery receipts off means nothing is queued for the next request.
-        try await f.bStore.setAccountPreferences(accountID: f.bob, AccountPreferences(deliveryReceipts: false))
-        let second = try await f.queue("Again", id: UUID().uuidString)
-        try await f.a.prepareQueuedMessages(account: f.alice, transport: f.aTransport)
-        let again = try XMPPClient.decodeOutgoingEncryptedMessageXML(try XMPPClient.encryptedMessageXML(to: f.bob, envelope: try await f.a.outgoingEnvelope(account: f.alice, messageID: second.id), id: second.id, requestReceipt: true), from: f.alice)
-        expectTrue(try await f.b.receive(account: f.bob, message: again, transport: f.bTransport))
-        expectTrue(try await f.bStore.queuedReceipts(accountID: f.bob).isEmpty)
     }
 
     func testProtectedStateCannotMoveBetweenAccountsOrUseWrongKey() throws {

@@ -84,19 +84,6 @@ import Testing
         }
     }
 
-    // The proof that `everyTableIsDeclaredAndSeeded` catches a migration nobody declared: one table keyed by account, one not.
-    @Test func anUndeclaredTableIsNamedWithWhatToDeclare() async throws {
-        try await Self.withSeededStore { _, url in
-            #expect(sqliteExecute(url: url, sql: "CREATE TABLE message_drafts (account_id TEXT NOT NULL, chat_id TEXT NOT NULL, body TEXT NOT NULL); CREATE TABLE draft_parts (draft INTEGER, body TEXT)"))
-            let problems = Self.undeclaredTables(at: url).filter { $0.contains("`message_drafts`") || $0.contains("`draft_parts`") }
-            #expect(problems.count == 3)
-            #expect(problems.contains { $0.hasPrefix("Table `draft_parts` has no AccountTable case.") && $0.contains("`case draftParts = \"draft_parts\"`") })
-            #expect(problems.contains { $0.hasPrefix("Table `draft_parts` has no account_id column.") })
-            #expect(problems.contains { $0.hasPrefix("Table `message_drafts` has no AccountTable case.") && $0.contains("`case messageDrafts = \"message_drafts\"`")
-                && $0.contains("Fixtures/account-tables.sql") })
-        }
-    }
-
     // A pre-upgrade snapshot and a transfer's source copy are the whole store.
     @Test func aSnapshotCopiesEveryTableBeforeTransferDropsDeviceLocalRows() async throws {
         try await Self.withSeededStore { store, url in

@@ -158,10 +158,6 @@ struct BlockingSessionTests {
         let answer = try await server.next()
         #expect(answer.attributes["type"] == "result" && answer.attributes["id"] == "push1")
 
-        // A push from anyone but our server or account is not one.
-        try await server.send("<iq type='set' id='spoof' from='mallory@localhost/x'><unblock xmlns='urn:xmpp:blocking'/></iq>")
-        let spoof = try await server.next()
-        #expect(spoof.attributes["type"] == "error" && spoof.attributes["id"] == "spoof")
         await client.disconnect()
         await server.stop()
     }

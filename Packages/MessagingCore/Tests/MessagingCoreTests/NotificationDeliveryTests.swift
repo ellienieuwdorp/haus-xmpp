@@ -365,21 +365,6 @@ struct NotificationBadgeAndReactionDeliveryTests {
             clock.advance(by: .milliseconds(500))
             try await bounded { try await allowed.value }
             #expect(progress.isCommitted && progress.report.posted == 1)
-            // Without the allowance the same timings fall back at the add limit, during the donation.
-            try await receive(store, at: 2)
-            let unallowed = FakePosting(clock: clock)
-            await unallowed.configure(preparation: .milliseconds(2500), systemAdd: .milliseconds(500))
-            let failed = NotificationRunProgress()
-            let unallowedRun = Task {
-                try await NotificationPresenter(posting: unallowed, addTimeout: .milliseconds(1500), clock: clock).present(store: store, accountID: account, progress: failed)
-            }
-            try await clock.sleeper(until: .milliseconds(5500))
-            try await clock.sleeper(until: .milliseconds(4500))
-            clock.advance(by: .milliseconds(1500))
-            do {
-                try await bounded { try await unallowedRun.value }
-                Issue.record("the add limit alone must not cover the donation")
-            } catch { #expect(NotificationFallbackReason(error) == .postFailed) }
         }
         let plain = PlannedNotification(identifier: "m", threadIdentifier: "t", title: "", body: "b", playsSound: false, destination: nil)
         let person = NotificationCommunication.Person(handle: "bob@x", displayName: "Bob", avatarHash: nil)

@@ -1156,14 +1156,6 @@
  "AppLifecycleTests/AccountTransferTests.swift": {
   "force_unwrapping": [
    [
-    "appDefaults: .init(defaults: UserDefaults(suiteName: app)!, name: app),",
-    0
-   ],
-   [
-    "groupDefaults: .init(defaults: UserDefaults(suiteName: group)!, name: group),",
-    0
-   ],
-   [
     "let avatars = \"messaging/avatars/\" + AccountTransfer.encodedComponent(account)! + \"/\"",
     0
    ],
@@ -1195,7 +1187,7 @@
   "type_body_length": [
    [
     "@MainActor final class AccountTransferTests: XCTestCase {",
-    371
+    365
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -1419,12 +1411,6 @@
     "while ContinuousClock.now < held {}",
     0
    ]
-  ],
-  "type_body_length": [
-   [
-    "final class ConnectionSetupTests: XCTestCase {",
-    374
-   ]
   ]
  },
  "AppLifecycleTests/ContactLinkingTests.swift": {
@@ -1571,12 +1557,6 @@
     "private func url(_ string: String) -> URL { URL(string: string)! }",
     0
    ]
-  ],
-  "unneeded_throws_rethrows": [
-   [
-    "func testWrittenLinksOpenAsTheirKind() throws {",
-    0
-   ]
   ]
  },
  "AppLifecycleTests/LinkPreviewFetchTests.swift": {
@@ -1589,7 +1569,7 @@
   "file_length": [
    [
     "",
-    465
+    451
    ]
   ],
   "force_unwrapping": [
@@ -1719,7 +1699,7 @@
   "type_body_length": [
    [
     "final class LinkPreviewFetchTests: XCTestCase {",
-    374
+    360
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -1847,17 +1827,7 @@
   "file_length": [
    [
     "",
-    677
-   ]
-  ],
-  "force_unwrapping": [
-   [
-    "appDefaults: .init(defaults: UserDefaults(suiteName: names.0)!, name: names.0),",
-    0
-   ],
-   [
-    "groupDefaults: .init(defaults: UserDefaults(suiteName: names.1)!, name: names.1),",
-    0
+    674
    ]
   ],
   "line_length": [
@@ -1919,7 +1889,7 @@
   "type_body_length": [
    [
     "@MainActor final class PreUpgradeSnapshotTests: XCTestCase {",
-    668
+    665
    ]
   ]
  },
@@ -1945,12 +1915,6 @@
    ],
    [
     "data.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }.flatMap { CGImageSourceCopyPropertiesAtIndex($0, 0, nil) as? [CFString: Any] }?[kCGImagePropertyPixelWidth] as? Int",
-    0
-   ]
-  ],
-  "no_empty_block": [
-   [
-    "} catch AttachmentPreparer.Failure.tooLarge {}",
     0
    ]
   ]
@@ -3505,18 +3469,6 @@
    ]
   ]
  },
- "Packages/MessageStore/Tests/MessageStoreTests/AccountTablePolicyTests.swift": {
-  "line_length": [
-   [
-    "#expect(problems.contains { $0.hasPrefix(\"Table `message_drafts` has no AccountTable case.\") && $0.contains(\"`case messageDrafts = \\\"message_drafts\\\"`\")",
-    0
-   ],
-   [
-    "#expect(sqliteExecute(url: url, sql: \"CREATE TABLE message_drafts (account_id TEXT NOT NULL, chat_id TEXT NOT NULL, body TEXT NOT NULL); CREATE TABLE draft_parts (draft INTEGER, body TEXT)\"))",
-    0
-   ]
-  ]
- },
  "Packages/MessageStore/Tests/MessageStoreTests/AttachmentTests.swift": {
   "force_unwrapping": [
    [
@@ -3596,18 +3548,6 @@
   ]
  },
  "Packages/MessageStore/Tests/MessageStoreTests/ChatListQueryTests.swift": {
-  "closure_body_length": [
-   [
-    "try await withChatListStore { store in",
-    53
-   ]
-  ],
-  "function_body_length": [
-   [
-    "private func seedAccountA(_ store: MessageStore) async throws -> [String: ChatSeed] {",
-    113
-   ]
-  ],
   "line_length": [
    [
     "#expect(chats.map(\\.id) == [\"pinnedOld\", \"pinnedEmpty\", \"linkPreviewRetracted\", \"linkPreviewCorrected\", \"linkPreview\", \"unreadable\", \"reply\", \"avatar\", \"queued\", incomingRoom, room,",
@@ -3827,12 +3767,6 @@
   "force_unwrapping": [
    [
     "let revision = try await store.encryptionStateRevision(accountID: account)!",
-    0
-   ]
-  ],
-  "line_length": [
-   [
-    "reactions: [\"\ud83d\ude02\"], updatedAt: Date(timeIntervalSince1970: 1_800_000_200)))",
     0
    ]
   ]
@@ -4245,7 +4179,7 @@
   "file_length": [
    [
     "",
-    523
+    441
    ]
   ],
   "line_length": [
@@ -4301,7 +4235,7 @@
   "type_body_length": [
    [
     "struct ArchiveSynchronizerTests {",
-    495
+    417
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -4444,10 +4378,6 @@
     0
    ],
    [
-    "try await NotificationPresenter(posting: unallowed, addTimeout: .milliseconds(1500), clock: clock).present(store: store, accountID: account, progress: failed)",
-    0
-   ],
-   [
     "try await store.setChatNotificationSetting(accountID: account, chatID: \"bob@example.org\", ChatNotificationSetting(mutedUntil: ChatNotificationSetting.always))",
     0
    ]
@@ -4457,10 +4387,6 @@
   "line_length": [
    [
     "let message = StoredMessage(id: id, accountID: \"alice\", chatID: \"peer\", senderID: \"peer\", body: \"Synthetic\", sentAt: Date(timeIntervalSince1970: 1000), encryptionProfile: \"modern\")",
-    0
-   ],
-   [
-    "let message = StoredMessage(id: id, accountID: \"alice@example.org\", chatID: \"bob@example.org\", senderID: \"bob@example.org\", body: \"Secret body\", encryptionProfile: \"modern\")",
     0
    ],
    [
@@ -4489,10 +4415,6 @@
    ],
    [
     "var photo = StoredMessage(id: UUID().uuidString, accountID: account, chatID: \"peer@example.org\", senderID: \"peer@example.org\", body: \"\", encryptionProfile: \"modern\",",
-    0
-   ],
-   [
-    "var unsent = StoredMessage(id: UUID().uuidString, accountID: account, chatID: \"peer@example.org\", senderID: \"peer@example.org\", body: \"\", encryptionProfile: \"modern\")",
     0
    ],
    [
@@ -4555,18 +4477,6 @@
   "line_length": [
    [
     "message: StoredMessage(id: \"m3\", accountID: account, chatID: peer, senderID: peer, body: \"Synthetic\", sentAt: Date(timeIntervalSince1970: 1_800_000_010),",
-    0
-   ]
-  ]
- },
- "Packages/MessagingCore/Tests/MessagingCoreTests/RevisionResumptionTests.swift": {
-  "line_length": [
-   [
-    "try await store.insertMessage(.init(id: \"mine\", accountID: account, chatID: peer, senderID: account, body: \"mine\", isOutgoing: true, encryptionProfile: \"legacy\", wireID: \"mine\"))",
-    0
-   ],
-   [
-    "try await store.insertMessage(.init(id: \"theirs\", accountID: account, chatID: peer, senderID: peer, body: \"theirs\", encryptionProfile: \"legacy\", wireID: \"w\"))",
     0
    ]
   ]
@@ -4990,10 +4900,6 @@
    [
     "let reactions = \"<reactions xmlns='urn:xmpp:reactions:0' id='t&lt;1&gt;'><reaction>\ud83d\udc4d</reaction><reaction>\ud83d\udc4d</reaction><reaction>ordinary text</reaction><reaction>\u2764\ufe0f</reaction></reactions>\"",
     0
-   ],
-   [
-    "let sealed = try EncryptedContent.encodeReaction(targetWireID: \"t<1>\", reactions: [\"\ud83d\udc4d\", \"\u2764\ufe0f\"], sender: account, recipient: peer, originID: \"r1\", modern: true)",
-    0
    ]
   ]
  },
@@ -5025,7 +4931,7 @@
   "file_length": [
    [
     "",
-    537
+    533
    ]
   ],
   "line_length": [
@@ -5079,7 +4985,7 @@
   "type_body_length": [
    [
     "@MainActor final class GroupServiceTests: XCTestCase {",
-    450
+    446
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -5209,7 +5115,7 @@
   "file_length": [
    [
     "",
-    1383
+    1377
    ]
   ],
   "force_unwrapping": [
@@ -5281,10 +5187,6 @@
    ],
    [
     "keys: [XMPPOMEMOKey(recipientJID: f.bob, deviceID: bob.deviceID, keyExchange: false, data: Data(repeating: 7, count: 64))],",
-    0
-   ],
-   [
-    "let again = try XMPPClient.decodeOutgoingEncryptedMessageXML(try XMPPClient.encryptedMessageXML(to: f.bob, envelope: try await f.a.outgoingEnvelope(account: f.alice, messageID: second.id), id: second.id, requestReceipt: true), from: f.alice)",
     0
    ],
    [
@@ -5365,7 +5267,7 @@
   "type_body_length": [
    [
     "final class ServiceTests: XCTestCase {",
-    1155
+    1149
    ]
   ],
   "unneeded_throws_rethrows": [
@@ -6463,10 +6365,6 @@
    ],
    [
     "func archived(from: String = \"a@example.org\", query: String = \"query\", id: String = \"archive-1\", inner: String = \"<message xmlns='jabber:client' from='b@example.org/r' to='a@example.org/r'><body>hello</body></message>\") -> String {",
-    0
-   ],
-   [
-    "let redacted = \"<message><result xmlns='urn:xmpp:mam:2' queryid='query' id='redacted'><forwarded xmlns='urn:xmpp:forward:0'><delay xmlns='urn:xmpp:delay' stamp='2026-09-14T12:00:00Z'/></forwarded></result></message>\"",
     0
    ]
   ],

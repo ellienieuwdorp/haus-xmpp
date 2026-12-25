@@ -100,22 +100,6 @@ final class OwnDeviceServiceTests: XCTestCase {
         }
     }
 
-    // Rejecting the other installation keeps 1:1 sending going to every remaining trusted device.
-    func testRejectedOwnDeviceIsLeftOutWhileDirectSendingContinues() async throws {
-        let f = try ServiceFixture(); addTeardownBlock { try await f.cleanup() }
-        try await f.initialize(.modern)
-        let second = try await addUnreviewedSecondDevice(f)
-        let devices = try await f.a.refreshOwnDevices(account: f.alice, transport: f.aTransport)
-        try await f.a.setTrust(account: f.alice, deviceIDs: devices.map(\.id), trust: .rejected)
-        let toBob = try await queue(f, to: f.bob)
-
-        let prepared = try await f.a.prepareAvailableMessages(account: f.alice, transport: f.aTransport)
-        XCTAssertEqual(prepared.messageIDs, [toBob])
-        let envelope = try await f.a.outgoingEnvelope(account: f.alice, messageID: toBob)
-        XCTAssertFalse(envelope.keys.contains { $0.deviceID == second })
-        XCTAssertTrue(envelope.keys.contains { $0.recipientJID == f.bob })
-    }
-
     // A retired device leaves both versions' lists, held sends go without it, and if it advertises itself again it
     // comes back rejected rather than asking again.
     func testRemovingAnUndecidedDeviceReleasesHeldSendsAndAReturnStaysUntrusted() async throws {

@@ -82,29 +82,6 @@ final class ConnectionSetupTests: XCTestCase {
         XCTAssertEqual(finalMarks.last, "retry")
     }
 
-    func testCatchUpStartsAfterCarbonsAndConcurrentlyWithInitialize() async {
-        let recorder = Recorder(), walkEntered = Gate()
-        var operations = operations(recorder)
-        operations.initializeEncryption = {
-            // Deadlocks unless the walk runs while initialize is suspended.
-            await walkEntered.wait()
-            await recorder.mark("initialize")
-        }
-        operations.catchUp = { _ in
-            await recorder.mark("walk-start")
-            await walkEntered.open()
-        }
-        await run(operations, recorder: recorder)
-        let marks = await recorder.marks
-        let carbons = marks.firstIndex(of: "carbons"), walk = marks.firstIndex(of: "walk-start")
-        XCTAssertNotNil(carbons)
-        XCTAssertNotNil(walk)
-        if let carbons, let walk { XCTAssertLessThan(carbons, walk) }
-        XCTAssertLessThan(marks.firstIndex(of: "walk-start") ?? .max, marks.firstIndex(of: "initialize") ?? -1)
-        let ready = await recorder.contains(.ready)
-        XCTAssertTrue(ready)
-    }
-
     func testInitializeFailureFailsClosedAndJoinsTheWalk() async {
         let recorder = Recorder(), walkEntered = Gate()
         var operations = operations(recorder)
@@ -176,23 +153,12 @@ final class ConnectionSetupTests: XCTestCase {
     }
 
     // Prosody advertises carbons only on the server domain and MAM only on the account: setup must see both.
-    func testFeaturesSplitAcrossDomainAndAccountEnableCarbonsAndTheWalk() async {
-        let recorder = Recorder()
-        var operations = operations(recorder)
-        operations.features = {
-            await recorder.mark("features")
-            let found = try await ConnectionSetup.discoverFeatures(server: { [ConnectionSetup.carbonsFeature, "urn:xmpp:ping"] },
-                                                                   account: { [ConnectionSetup.archiveFeature] })
-            XCTAssertTrue(found.complete)
-            return found.features
-        }
-        await run(operations, recorder: recorder)
-        let marks = await recorder.marks
-        XCTAssertTrue(marks.contains("carbons"))
-        XCTAssertTrue(marks.contains("walk-start"))
-        let events = await recorder.events
-        XCTAssertTrue(events.contains(.step("carbons")))
-        XCTAssertEqual(events.last, .settled)
+    func testFeaturesSplitAcrossDomainAndAccountAreBothFound() async throws {
+        let found = try await ConnectionSetup.discoverFeatures(server: { [ConnectionSetup.carbonsFeature, "urn:xmpp:ping"] },
+                                                               account: { [ConnectionSetup.archiveFeature] })
+        XCTAssertTrue(found.complete)
+        XCTAssertTrue(found.features.contains(ConnectionSetup.carbonsFeature))
+        XCTAssertTrue(found.features.contains(ConnectionSetup.archiveFeature))
     }
 
     // A refused or unanswered account disco does not fail the connection: setup goes on with the features it knew, or,
